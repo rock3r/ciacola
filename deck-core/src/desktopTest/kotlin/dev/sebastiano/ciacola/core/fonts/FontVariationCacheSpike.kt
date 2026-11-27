@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.core.fonts
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -20,7 +22,7 @@ import org.jetbrains.skia.Data
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontVariation
-import org.jetbrains.skia.GraphicsKt
+import org.jetbrains.skia.Graphics
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.Typeface
@@ -173,8 +175,8 @@ class FontVariationCacheSpike {
             log(
                 "$label: RSS start=${rss0 / 1024}MB peak=${maxOf(peak, rssHeld) / 1024}MB " +
                     "afterLoop=${rssHeld / 1024}MB afterRelease=${rssAfter / 1024}MB " +
-                    "| skia fontCache=${GraphicsKt.fontCacheUsed / 1024}KB/${GraphicsKt.fontCacheLimit / 1024}KB " +
-                    "count=${GraphicsKt.fontCacheCountUsed}/${GraphicsKt.fontCacheCountLimit}",
+                    "| skia fontCache=${Graphics.fontCacheUsed / 1024}KB/${Graphics.fontCacheLimit / 1024}KB " +
+                    "count=${Graphics.fontCacheCountUsed}/${Graphics.fontCacheCountLimit}",
             )
         }
         run("close-each (bounded)", closeEach = true)
@@ -278,8 +280,8 @@ class FontVariationCacheSpike {
             cache.close()
         }
         log(
-            "skia fontCache=${GraphicsKt.fontCacheUsed / 1024}KB/${GraphicsKt.fontCacheLimit / 1024}KB " +
-                "count=${GraphicsKt.fontCacheCountUsed}/${GraphicsKt.fontCacheCountLimit}",
+            "skia fontCache=${Graphics.fontCacheUsed / 1024}KB/${Graphics.fontCacheLimit / 1024}KB " +
+                "count=${Graphics.fontCacheCountUsed}/${Graphics.fontCacheCountLimit}",
         )
         surface.close()
         base.close()
@@ -316,10 +318,12 @@ class FontVariationCacheSpike {
     // 5. Compose path baseline: a new FontFamily per distinct axis value
     // ---------------------------------------------------------------------------------------
 
+    @OptIn(InternalComposeUiApi::class)
     @Test
     fun `5 compose FontFamily per frame baseline`() {
         if (!enabled) return
         val bytes = File(fontsDir(), "Roboto-VariableFont_wdth_wght.ttf").readBytes()
+        registerSkikoComposeImplementation() // Compose 1.13 needs a text implementation registered.
         val measurer = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
         val frames = 600
         fun familyFor(w: Int) = FontFamily(
