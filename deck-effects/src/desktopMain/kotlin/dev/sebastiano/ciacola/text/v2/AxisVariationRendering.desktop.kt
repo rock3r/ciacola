@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.isUnspecified
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.effects.v2.GlyphScramble
 import java.text.Bidi
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Canvas as SkiaCanvas
