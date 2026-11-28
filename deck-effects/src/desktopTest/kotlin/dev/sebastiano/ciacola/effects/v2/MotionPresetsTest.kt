@@ -464,14 +464,16 @@ class MotionPresetsTest {
         val half = assertNotNull(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("turns" to 0.6f)).perspective)
         assertEquals(180f, half.rotationX, 0.5f)
 
-        // At 45° the back-face rule never hides the piece, so the enter fades in and the exit out.
+        // At 45° the back-face rule never hides the piece; the fade still brings it in and takes it out.
         val shallow = EffectArgs.of("angle" to 45f)
         assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0f, shallow).alpha, eps)
         assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 1f, shallow).alpha, eps)
         assertEquals(1f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 0.5f, shallow).alpha, 0.05f)
-        // At 90° the back-face rule does the fading and no opacity channel is added.
-        val steep = assertNotNull(MotionPresets.resolve(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, EffectArgs.Empty))
-        assertNull(steep.channels["opacity"])
+        // At 90° the enter still ramps its opacity, so pieces do not pop in as they swing open.
+        val steep = eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0.05f, ctx = context(textBounds = Rect(0f, 0f, 60f, 120f)))
+        assertTrue(steep.alpha < 0.5f)
+        val none = assertNotNull(MotionPresets.resolve(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, EffectArgs.of("fadeWindow" to 0f)))
+        assertNull(none.channels["opacity"])
     }
 
     @Test

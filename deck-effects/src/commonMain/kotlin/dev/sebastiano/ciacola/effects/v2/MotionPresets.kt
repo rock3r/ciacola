@@ -9,9 +9,7 @@ import dev.sebastiano.ciacola.document.MotionKeyframeSpec
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.MotionWaveSpec
 import dev.sebastiano.ciacola.document.WaveShape
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.round
 
 /**
@@ -602,8 +600,9 @@ object MotionPresets {
     /**
      * Rotation for the 3D presets, always turning the same way ([sign]): from `-angle` to rest on
      * enter, rest to `angle` on exit, and `turns` whole turns as an emphasis (rounded, so it always
-     * lands facing the viewer). A piece edge-on or facing away is faded by the back-face rule; an
-     * angle that leaves it visible at the far end (under 90°) also fades it over `fadeWindow`.
+     * lands facing the viewer). A piece edge-on or facing away is faded by the back-face rule, and
+     * enters and exits also fade over `fadeWindow`: the eased rotation swings fast near edge-on, so
+     * without it a piece would pop to full opacity within a frame or two.
      */
     private fun turnChannels(channel: String, sign: Double, kind: EffectBuildKind, args: EffectArgs): LinkedHashMap<String, MotionChannelSpec> {
         val angle = args.float("angle", 90f).toDouble()
@@ -617,10 +616,8 @@ object MotionPresets {
                 curve = IN_OUT_CUBIC,
             )
         }
-        // Tolerance: cos(90°) evaluates to about 6e-17, not 0.
-        val hiddenAtEnd = cos(angle * PI / 180.0) <= 1e-6
-        val fade = args.float("fadeWindow", 0.3f).toDouble().coerceIn(0.0, 1.0)
-        if (!hiddenAtEnd && fade > 0.0) {
+        val fade = args.float("fadeWindow", 0.2f).toDouble().coerceIn(0.0, 1.0)
+        if (fade > 0.0) {
             when (kind) {
                 EffectBuildKind.Enter ->
                     channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(0.0, fade))
