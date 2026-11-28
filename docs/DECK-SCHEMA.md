@@ -267,10 +267,11 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
 | `axisWave` (emphasis) | Layer | All | Yes | — | `2400 ms` | `axis` (tag, `wght`), `amplitude` (axis units, `200`), `offset` (`0`), `cycles` (`2`), `phasePerPiece` (`0.08`), `phasePerLine` (`0`), `shape` (`sine`), `fade` (`0.15`) |
 | `axisRise` | Layer | All | Yes | `up`, `down`, `left`, `right` | `900 ms` | `axis` (tag, `wght`), `axisFrom` (axis units, `-300`), `distance` (em, `0.5`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
 | `scramble` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `charset` (`glyphs`, `letters`, `upper`, `lower`, `digits`, `binary`, `hex`, `symbols`; default `glyphs`), `characters` (custom set, overrides `charset`), `swaps` (glyph changes per piece, `14`), `dim` (scrambled glyph opacity, `0.55`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
+| `fontCycle` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `fonts` (comma-separated deck font families, required), `swaps` (font changes per piece, `8`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
 
 ### 5.1 Motion presets and channels
 
-`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise` and `scramble` are **motion presets**: typographic effects built
+`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble` and `fontCycle` are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
 amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
@@ -291,6 +292,7 @@ line of the node's height):
 | `tracking` | `0` | em per glyph, spread around the centre of each line |
 | `axis.<tag>` | `0` | offset in the axis's own units (for example `axis.wght`, `axis.wdth`) |
 | `scramble` | `0` | 0..1 share of each piece's characters drawn as substitute glyphs |
+| `fontCycle` | `0` | 0..1 share of each piece's characters drawn in a cycling substitute font family |
 
 An `axis.<tag>` channel varies a variable font axis per piece. Its value is added to the piece's
 resting coordinate and clamped to the axis range; an axis the face does not have is ignored. The
@@ -309,6 +311,15 @@ glyph set and swap rate; adding a `scramble` channel to another preset uses the 
 set. Glyphs the font lacks are skipped. Like axis motion, it needs the node's font declared in the
 deck's `fonts` and draws only for plain single-style left-to-right pieces without surrogate pairs,
 combining marks or shaping that merges characters (ligatures such as `fi`); other pieces keep their own glyphs and still play the other channels.
+
+The `fontCycle` channel works the same way with typefaces: that trailing share of characters is
+drawn in a family picked from the `fontCycle` preset's `fonts` list (deck font family names, at the
+node's weight and style where the family has them), condensed if wider than the resting cell, and
+characters lock into the node's own font from the start of the piece. A family that is not declared
+in the deck's `fonts`, or lacks a glyph, falls back to the node's font. The channel only acts inside
+the `fontCycle` preset, which supplies the families; add other channels to that build (for example
+`"channels": { "offsetY": { "from": 0.5, "to": 0 }, "axis.wght": { "from": -300, "to": 0 } }`) to
+combine font cycling with movement or axis motion.
 
 A channel value is `base + wave` over the piece's progress (`0..1`):
 

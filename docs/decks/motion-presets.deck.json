@@ -9,7 +9,11 @@
     { "family": "Inter", "src": "fonts/Inter-Medium.ttf", "weight": 500 },
     { "family": "Inter", "src": "fonts/Inter-Bold.ttf", "weight": 700 },
     { "family": "Inter", "src": "fonts/Inter-ExtraBold.ttf", "weight": 800 },
-    { "family": "Roboto", "src": "fonts/Roboto-VariableFont_wdth_wght.ttf", "variable": true }
+    { "family": "Roboto", "src": "fonts/Roboto-VariableFont_wdth_wght.ttf", "variable": true },
+    { "family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Bold.ttf", "weight": 700 },
+    { "family": "Fredoka", "src": "fonts/Fredoka-VariableFont_wdth_wght.ttf", "variable": true },
+    { "family": "Montserrat", "src": "fonts/Montserrat-VariableFont_wght.ttf", "variable": true },
+    { "family": "Nanum Pen Script", "src": "fonts/NanumPenScript-Regular.ttf", "weight": 400 }
   ],
   "themes": {
     "dark": {
@@ -186,6 +190,42 @@
             { "kind": "enter", "beat": 1, "effect": "scramble", "by": "character", "stagger": { "ms": 35 }, "durationMs": 1100 },
             { "kind": "emphasis", "beat": 2, "effect": "scramble", "args": { "charset": "binary", "swaps": 20 }, "by": "word", "stagger": { "ms": 120 }, "durationMs": 1400 },
             { "kind": "exit", "beat": 3, "effect": "scramble", "args": { "charset": "symbols", "lockAt": 0.7 }, "by": "character", "stagger": { "ms": 20 }, "durationMs": 700 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "font-cycle",
+      "title": "Font cycle",
+      "beats": [
+        { "notes": "Base: empty stage." },
+        { "notes": "Letters flick through other typefaces and settle on Inter, left to right." },
+        { "notes": "Every letter shuffles its typeface again and settles." }
+      ],
+      "nodes": [
+        {
+          "id": "font-cycle:word",
+          "frame": { "x": 160, "y": 380, "w": 1600, "h": 320 },
+          "text": { "value": "Typeface", "font": "Inter", "size": 220, "lineHeight": 260, "weight": 700, "align": "center" },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "fontCycle",
+              "args": { "fonts": "JetBrains Mono, Fredoka, Montserrat, Nanum Pen Script", "swaps": 7 },
+              "by": "character",
+              "stagger": { "ms": 70 },
+              "durationMs": 1300
+            },
+            {
+              "kind": "emphasis",
+              "beat": 2,
+              "effect": "fontCycle",
+              "args": { "fonts": "JetBrains Mono, Fredoka, Montserrat, Nanum Pen Script", "swaps": 10, "lockAt": 0.9 },
+              "by": "character",
+              "stagger": { "ms": 40, "distribution": "fromCenter" },
+              "durationMs": 1800
+            }
           ]
         }
       ]

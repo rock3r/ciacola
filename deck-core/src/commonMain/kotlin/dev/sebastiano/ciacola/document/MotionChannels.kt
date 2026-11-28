@@ -130,8 +130,14 @@ object MotionChannelNames {
      */
     const val SCRAMBLE: String = "scramble"
 
+    /**
+     * Share (`0..1`) of a piece's characters drawn in a cycling substitute font family instead of
+     * their own, locking in from the start of the piece like [SCRAMBLE].
+     */
+    const val FONT_CYCLE: String = "fontCycle"
+
     val all: Set<String> = linkedSetOf(
-        OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING, SCRAMBLE,
+        OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING, SCRAMBLE, FONT_CYCLE,
     )
 
     /**
