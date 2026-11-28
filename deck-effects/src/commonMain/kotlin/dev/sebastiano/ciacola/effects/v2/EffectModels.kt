@@ -319,10 +319,11 @@ data class Perspective3D(
     val originY: Float = 0f,
 ) {
     /**
-     * How squarely the layer faces the camera, given its in-plane translation: the cosine of the
-     * angle between its normal and the direction to the camera. 1 facing it, 0 edge-on, negative
-     * when the camera sees its back. Measured from the actual camera position, so a piece off to
-     * one side of the vanishing point turns edge-on exactly when its projection does.
+     * How squarely the layer faces the viewer, given its in-plane translation: 1 facing it, 0
+     * edge-on, negative when its back shows. It is the smaller of two cosines: the angle between
+     * the normal and the direction to the actual camera, so a piece off to one side of the
+     * vanishing point hides before its projection mirrors, and the angle between the normal and
+     * the screen's normal, so a piece turned 90° is hidden wherever it sits.
      */
     fun facing(translationX: Float, translationY: Float): Float {
         val p = placement(translationX, translationY)
@@ -331,7 +332,7 @@ data class Perspective3D(
         val vz = p.d - p.tz
         val length = sqrt(vx * vx + vy * vy + vz * vz)
         if (length <= 0.0) return 0f
-        return ((p.r02 * vx + p.r12 * vy + p.r22 * vz) / length).toFloat()
+        return minOf((p.r02 * vx + p.r12 * vy + p.r22 * vz) / length, p.r22).toFloat()
     }
 
     /**

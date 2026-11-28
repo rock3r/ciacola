@@ -611,7 +611,8 @@ object MotionPresets {
                 curve = IN_OUT_CUBIC,
             )
         }
-        val hiddenAtEnd = cos(angle * PI / 180.0) <= 0.0
+        // Tolerance: cos(90°) evaluates to about 6e-17, not 0.
+        val hiddenAtEnd = cos(angle * PI / 180.0) <= 1e-6
         val fade = args.float("fadeWindow", 0.3f).toDouble().coerceIn(0.0, 1.0)
         if (!hiddenAtEnd && fade > 0.0) {
             when (kind) {
