@@ -29,6 +29,7 @@ import org.jetbrains.skia.Point
 import org.jetbrains.skia.TextBlob
 import org.jetbrains.skia.Typeface as SkiaTypeface
 import org.jetbrains.skia.shaper.Shaper
+import org.jetbrains.skia.shaper.ShapingOptions
 
 /**
  * Bounded cache of Skia typeface clones at animated variable-axis coordinates.
@@ -187,10 +188,14 @@ internal object AxisPiecePainter {
         val color = style.color.takeIf { it.isSpecified } ?: Color.Black
         val argb = color.toArgb()
         val baselineLocal = piece.paintedBaselineY - piece.originY
+        val options = VectorGlyphOutlineBuilder.parseShapingOptions(style.fontFeatureSettings, isRtl = false)
         if (scramble != null) {
+            // Locked characters draw their nominal glyphs one by one, which only matches the resting
+            // paragraph when shaping maps each character to its own glyph (no ligatures or
+            // contextual substitutions); otherwise the piece keeps its normal paint.
+            if (!ScrambleGlyphs.shapesOneToOne(raw, varied, sizePx, style.fontFeatureSettings, options)) return null
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies)
         }
-        val options = VectorGlyphOutlineBuilder.parseShapingOptions(style.fontFeatureSettings, isRtl = false)
 
         return paint@{ canvas ->
             val shaper = Shaper.makeShapeDontWrapOrReorder()
@@ -349,6 +354,37 @@ internal object ScrambleGlyphs {
     private val lock = Any()
     private val cache = object : LinkedHashMap<Pair<Int, String>, GlyphSet>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Int, String>, GlyphSet>?): Boolean = size > CAPACITY
+    }
+
+    private val oneToOne = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+    }
+
+    /**
+     * True when shaping [text] in [typeface] yields exactly one glyph per character, each the
+     * character's nominal glyph, so drawing characters one by one reproduces the shaped run.
+     */
+    fun shapesOneToOne(
+        text: String,
+        typeface: SkiaTypeface,
+        sizePx: Float,
+        featureSettings: String?,
+        options: ShapingOptions,
+    ): Boolean {
+        if (text.length <= 1) return true
+        val key = "${typeface.uniqueId}|${featureSettings.orEmpty()}|$text"
+        synchronized(lock) { oneToOne[key]?.let { return it } }
+        val result = SkiaFont(typeface, sizePx).use { font ->
+            val nominal = font.getStringGlyphs(text)
+            val shaper = Shaper.makeShapeDontWrapOrReorder()
+            try {
+                shaper.shapeLine(text, font, options).use { line -> line.glyphs.contentEquals(nominal) }
+            } finally {
+                shaper.close()
+            }
+        }
+        synchronized(lock) { oneToOne[key] = result }
+        return result
     }
 
     fun available(font: SkiaFont, typeface: SkiaTypeface, characters: String): GlyphSet {
