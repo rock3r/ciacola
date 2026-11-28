@@ -30,6 +30,23 @@ palettes, fonts, node trees, builds, transitions, and loop periods. `.storyboard
 ephemeral window/session preferences (`session.json` via `StudioSessionStore`) and slide review
 comments (`deck-review`).
 
+App-wide state lives outside the workspace in OS-native directories resolved by `CiacolaAppPaths`
+(`:deck-core`, IntelliJ-style layout). Directories are resolved, not created, until first write:
+
+| OS | `configDir` | `cacheDir` | `logDir` | `dataDir` |
+|---|---|---|---|---|
+| macOS | `~/Library/Application Support/Ciacola` | `~/Library/Caches/Ciacola` | `~/Library/Logs/Ciacola` | `~/Library/Application Support/Ciacola` |
+| Linux (XDG) | `$XDG_CONFIG_HOME/ciacola` (`~/.config/ciacola`) | `$XDG_CACHE_HOME/ciacola` (`~/.cache/ciacola`) | `$XDG_STATE_HOME/ciacola/logs` (`~/.local/state/ciacola/logs`) | `$XDG_DATA_HOME/ciacola` (`~/.local/share/ciacola`) |
+| Windows | `%APPDATA%\Ciacola` | `%LOCALAPPDATA%\Ciacola\cache` | `%LOCALAPPDATA%\Ciacola\logs` | `%LOCALAPPDATA%\Ciacola\data` |
+
+`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies. Overrides, highest
+precedence first: per-directory `-Dciacola.config.dir`, `-Dciacola.cache.dir`, `-Dciacola.log.dir`,
+`-Dciacola.data.dir`, and `-Dciacola.recovery.dir`; then `-Dciacola.home.dir=<root>`, which places
+every directory under `<root>/{config,cache,logs,data}`; then the OS default. Tests and custom
+launches should set `-Dciacola.home.dir` so they never touch host user directories. Recovery copies
+written by earlier releases to the former lowercase `ciacola/recovery` location (directly under
+`%LOCALAPPDATA%` on Windows) stay in use until the new recovery directory exists.
+
 Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, `39` live specimens):
 
 | Deck ID | Slides | Beats | Specimens | Summary |

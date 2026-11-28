@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.decks
 
 import androidx.compose.runtime.Immutable
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.core.paths.effectiveRecoveryDir
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
@@ -14,7 +16,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 const val DECKS_DIR_SYSTEM_PROPERTY: String = "ciacola.decks.dir"
-const val RECOVERY_DIR_SYSTEM_PROPERTY: String = "ciacola.recovery.dir"
+const val RECOVERY_DIR_SYSTEM_PROPERTY: String = CiacolaAppPaths.RECOVERY_DIR_PROPERTY
 
 /**
  * Location from which a `<deckId>.deck.json` document is opened:
@@ -99,31 +101,23 @@ fun resolveDefaultDecksDirectory(
 }
 
 /**
- * Resolves the OS app-data recovery root directory (`…/ciacola/recovery`) outside `.storyboard/`.
+ * Resolves the app-scoped recovery root directory outside `.storyboard/`.
+ *
+ * An explicit [overrideProperty] (`-Dciacola.recovery.dir`) wins; otherwise this delegates to
+ * [CiacolaAppPaths.recoveryDir] (`<dataDir>/recovery`, honouring `-Dciacola.home.dir` and
+ * `-Dciacola.data.dir`), falling back to a pre-existing legacy recovery root from earlier releases
+ * while the new location has not been created yet.
  */
 fun resolveAppDataRecoveryRoot(
     overrideProperty: String? = System.getProperty(RECOVERY_DIR_SYSTEM_PROPERTY),
+    appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
+    isDirectory: (Path) -> Boolean = Files::isDirectory,
 ): Path {
     val explicit = overrideProperty?.trim()?.takeIf { it.isNotEmpty() }
     if (explicit != null) {
         return Path.of(explicit).toAbsolutePath().normalize()
     }
-    val os = System.getProperty("os.name").orEmpty().lowercase()
-    val home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath().normalize()
-    return when {
-        "mac" in os || "darwin" in os ->
-            home.resolve("Library").resolve("Application Support").resolve("ciacola").resolve("recovery")
-        "win" in os -> {
-            val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let(Path::of)
-                ?: home.resolve("AppData").resolve("Local")
-            localAppData.resolve("ciacola").resolve("recovery")
-        }
-        else -> {
-            val xdgData = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }?.let(Path::of)
-                ?: home.resolve(".local").resolve("share")
-            xdgData.resolve("ciacola").resolve("recovery")
-        }
-    }
+    return appPaths.effectiveRecoveryDir(isDirectory)
 }
 
 /**
