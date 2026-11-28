@@ -20,13 +20,13 @@ import dev.sebastiano.ciacola.effects.v2.LayerEffects
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.PieceContext
+import dev.sebastiano.ciacola.effects.v2.skiaMatrix
 import kotlin.math.abs
 import org.jetbrains.skia.BlendMode as SkiaBlendMode
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.ImageFilter
-import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
 
@@ -855,7 +855,7 @@ internal object MagicTextV2Drawing {
                     // In-plane rotation and scale first, then the 3D placement, which also carries the
                     // translation so it shrinks with depth like the piece does.
                     native.translate(originX + pivotX, originY + pivotY)
-                    native.concat(Matrix33(perspective.homography(state.translationX, state.translationY)))
+                    native.concat(perspective.skiaMatrix(state.translationX, state.translationY))
                     if (state.rotationZ != 0f) native.rotate(state.rotationZ)
                     if (state.scaleX != 1f || state.scaleY != 1f) native.scale(state.scaleX, state.scaleY)
                     native.translate(-pivotX, -pivotY)
