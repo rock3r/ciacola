@@ -413,6 +413,138 @@ class MotionPresetsTest {
         assertTrue(assertNotNull(half.scramble).fontFraction > 0f)
     }
 
+    /** Screen position, relative to the pivot's resting place, of the point ([u], [v]) from the pivot. */
+    private fun project(perspective: Perspective3D, u: Float, v: Float, tx: Float = 0f, ty: Float = 0f): Pair<Float, Float> {
+        val h = perspective.homography(tx, ty)
+        val w = h[6] * u + h[7] * v + h[8]
+        return (h[0] * u + h[1] * v + h[2]) / w to (h[3] * u + h[4] * v + h[5]) / w
+    }
+
+    @Test
+    fun `drum rolls pieces up from below the drum and lands flat`() {
+        val start = eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Enter, 0f)
+        // Edge-on at the start, so the back-face fade hides it.
+        assertEquals(0f, start.alpha, eps)
+        val startPerspective = assertNotNull(start.perspective)
+        assertEquals(-90f, startPerspective.rotationX, eps)
+        assertEquals(0.6f * em, startPerspective.depth, eps)
+        assertEquals(6f * em, startPerspective.distance, eps)
+
+        val early = assertNotNull(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Enter, 0.1f).perspective)
+        assertTrue(early.rotationX < 0f && early.rotationX > -90f)
+        assertTrue(project(early, 0f, 0f).second > 0f, "the piece starts below its line")
+
+        assertTrue(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Enter, 1f).isIdentity)
+
+        val down = assertNotNull(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Enter, 0.1f, EffectArgs.of("direction" to "down")).perspective)
+        assertTrue(down.rotationX > 0f)
+        assertTrue(project(down, 0f, 0f).second < 0f, "rolling down, the piece starts above its line")
+
+        val exit = assertNotNull(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Exit, 0.9f).perspective)
+        assertTrue(project(exit, 0f, 0f).second < 0f, "rolling up, the piece leaves over the top")
+    }
+
+    @Test
+    fun `drum emphasis turns a full revolution and hides the back of the drum`() {
+        val back = eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 0.5f)
+        assertEquals(180f, assertNotNull(back.perspective).rotationX, 0.5f)
+        assertEquals(0f, back.alpha, eps)
+        assertTrue(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 1f).isIdentity)
+        // Two turns pass through a whole turn half way, where the piece is flat and fully visible.
+        val twice = eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("turns" to 2f))
+        assertNull(twice.perspective)
+        assertEquals(1f, twice.alpha, eps)
+    }
+
+    @Test
+    fun `turns round to whole revolutions and shallow angles fade`() {
+        // Half a turn would end facing away; it rounds to a whole turn and lands flat and visible.
+        val end = eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 1f, EffectArgs.of("turns" to 0.6f))
+        assertTrue(end.isIdentity)
+        val half = assertNotNull(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("turns" to 0.6f)).perspective)
+        assertEquals(180f, half.rotationX, 0.5f)
+
+        // At 45° the back-face rule never hides the piece; the fade still brings it in and takes it out.
+        val shallow = EffectArgs.of("angle" to 45f)
+        assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0f, shallow).alpha, eps)
+        assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 1f, shallow).alpha, eps)
+        assertEquals(1f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 0.5f, shallow).alpha, 0.05f)
+        // At 90° the enter still ramps its opacity, so pieces do not pop in as they swing open.
+        val steep = eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0.05f, ctx = context(textBounds = Rect(0f, 0f, 60f, 120f)))
+        assertTrue(steep.alpha < 0.5f)
+        val none = assertNotNull(MotionPresets.resolve(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, EffectArgs.of("fadeWindow" to 0f)))
+        assertNull(none.channels["opacity"])
+    }
+
+    @Test
+    fun `flip turns pieces in place around their own axis`() {
+        // A text box centred on the piece puts the vanishing point on its pivot.
+        val centred = context(textBounds = Rect(0f, 0f, 60f, 120f))
+        val half = assertNotNull(eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0.1f, ctx = centred).perspective)
+        assertTrue(half.rotationY < 0f)
+        assertEquals(0f, half.rotationX, eps)
+        assertEquals(0f, half.depth, eps)
+        // The pivot stays put while the piece narrows.
+        val (px, py) = project(half, 0f, 0f)
+        assertEquals(0f, px, 0.01f)
+        assertEquals(0f, py, 0.01f)
+        val edge = project(half, 30f, 0f).first
+        assertTrue(edge < 30f && edge > 0f)
+
+        val vertical = assertNotNull(eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0.1f, EffectArgs.of("direction" to "up")).perspective)
+        assertTrue(vertical.rotationX < 0f)
+        assertEquals(0f, vertical.rotationY, eps)
+        assertTrue(eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 0f).isIdentity)
+        assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 1f).alpha, eps)
+    }
+
+    @Test
+    fun `perspective projects like a pinhole camera towards the text's centre`() {
+        // Piece box centred at (30, 60); text centred at (500, 60).
+        val args = EffectArgs.of(
+            MotionPresets.CHANNELS_ARG to mapOf(
+                "offsetZ" to MotionChannelSpec(from = 1.0, to = 1.0),
+                "rotationY" to MotionChannelSpec(from = 30.0, to = 30.0),
+            ),
+        )
+        val state = eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 1f, args)
+        val p = assertNotNull(state.perspective)
+        assertEquals(470f, p.originX, eps)
+        assertEquals(0f, p.originY, eps)
+        val d = p.distance
+        val u = 20f
+        val v = -10f
+        // Rotate (u, v, 0) by 30° around y, push it em towards the camera, then project around the origin.
+        val b = Math.toRadians(30.0)
+        val x = u * kotlin.math.cos(b)
+        val z = -u * kotlin.math.sin(b) + em
+        val scale = d / (d - z)
+        val expectedX = (470 + (x - 470) * scale).toFloat()
+        val expectedY = (v * scale).toFloat()
+        val (sx, sy) = project(p, u, v)
+        assertEquals(expectedX, sx, 0.01f)
+        assertEquals(expectedY, sy, 0.01f)
+    }
+
+    @Test
+    fun `back faces hide before an off-centre piece's projection mirrors`() {
+        // Seen from a camera 470 px off to the side, a -60° turn already shows the back of the piece.
+        val p = Perspective3D(rotationY = -60f, distance = 600f, originX = 470f)
+        val left = project(p, -30f, 0f).first
+        val right = project(p, 30f, 0f).first
+        assertTrue(right < left, "the projection is mirrored")
+        assertTrue(p.facing(0f, 0f) < 0f)
+        // Centred on the camera, the same turn still faces it.
+        assertEquals(0.5f, Perspective3D(rotationY = -60f, distance = 600f).facing(0f, 0f), 0.01f)
+    }
+
+    @Test
+    fun `homography at rest is the identity`() {
+        val h = Perspective3D(distance = 600f, originX = 200f, originY = -40f).homography(0f, 0f)
+        val identity = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        for (i in 0 until 9) assertEquals(identity[i], h[i], eps)
+    }
+
     @Test
     fun `reduced motion degrades to a dissolve`() {
         val state = eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 0.5f, ctx = context(reducedMotion = true))

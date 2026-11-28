@@ -17,6 +17,8 @@ object MotionPresetDeclarations {
     const val AXIS_RISE: String = "axisRise"
     const val SCRAMBLE: String = "scramble"
     const val FONT_CYCLE: String = "fontCycle"
+    const val DRUM: String = "drum"
+    const val FLIP: String = "flip"
 
     val WAVE_SHAPES: List<String> = listOf("sine", "triangle", "square", "saw", "noise")
 
@@ -33,6 +35,7 @@ object MotionPresetDeclarations {
     )
 
     private val RISE_DIRECTIONS: Set<String> = setOf("up", "down", "left", "right")
+    private val DRUM_DIRECTIONS: Set<String> = setOf("up", "down")
 
     val all: List<BuildEffectDeclaration> = listOf(
         BuildEffectDeclaration(
@@ -159,6 +162,35 @@ object MotionPresetDeclarations {
                 ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
             ),
             defaultDurationMs = 1200,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = DRUM,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            supportedDirections = DRUM_DIRECTIONS,
+            args = listOf(
+                ParamSpec.FloatParam("angle", label = "Roll angle (deg)", defaultValue = 90f, range = 0f..360f, step = 1f),
+                ParamSpec.FloatParam("radius", label = "Drum radius (em)", defaultValue = 0.6f, range = 0f..20f, step = 0.05f),
+                ParamSpec.FloatParam("perspective", label = "Camera distance (em)", defaultValue = 6f, range = 1f..100f, step = 0.5f),
+                ParamSpec.FloatParam("turns", label = "Emphasis turns (whole)", defaultValue = 1f, range = 0f..20f, step = 1f),
+                ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.2f, range = 0f..1f, step = 0.05f),
+            ),
+            defaultDurationMs = 900,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = FLIP,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            supportedDirections = RISE_DIRECTIONS,
+            args = listOf(
+                ParamSpec.FloatParam("angle", label = "Flip angle (deg)", defaultValue = 90f, range = 0f..360f, step = 1f),
+                ParamSpec.FloatParam("perspective", label = "Camera distance (em)", defaultValue = 6f, range = 1f..100f, step = 0.5f),
+                ParamSpec.FloatParam("turns", label = "Emphasis turns (whole)", defaultValue = 1f, range = 0f..20f, step = 1f),
+                ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.2f, range = 0f..1f, step = 0.05f),
+            ),
+            defaultDurationMs = 800,
             defaultCurve = Curve.Linear,
         ),
     )

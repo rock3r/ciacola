@@ -6,7 +6,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Architectural tier of a Ciacola v2 build effect.
@@ -236,6 +240,8 @@ data class LayerState(
      * draw pieces apply it; other layers ignore it.
      */
     val scramble: GlyphScramble? = null,
+    /** 3D rotation and depth drawn with perspective, or `null` for a flat layer. */
+    val perspective: Perspective3D? = null,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -248,7 +254,8 @@ data class LayerState(
             colorMatrix == null &&
             clip == EffectClip.None &&
             axisOffsets.isEmpty() &&
-            scramble == null
+            scramble == null &&
+            perspective == null
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -264,7 +271,8 @@ data class LayerState(
             (colorMatrix contentEquals other.colorMatrix) &&
             clip == other.clip &&
             axisOffsets == other.axisOffsets &&
-            scramble == other.scramble
+            scramble == other.scramble &&
+            perspective == other.perspective
     }
 
     override fun hashCode(): Int {
@@ -280,12 +288,109 @@ data class LayerState(
         result = 31 * result + clip.hashCode()
         result = 31 * result + axisOffsets.hashCode()
         result = 31 * result + (scramble?.hashCode() ?: 0)
+        result = 31 * result + (perspective?.hashCode() ?: 0)
         return result
     }
 
     companion object {
         val Identity: LayerState = LayerState()
         val Hidden: LayerState = LayerState(alpha = 0f)
+    }
+}
+
+/**
+ * 3D placement of a layer drawn with perspective. Angles are in degrees, lengths in px.
+ *
+ * The layer first tilts by [rotationX] (positive tips its top edge away from the viewer), then
+ * turns by [rotationY] (positive swings its right edge away), both around a centre [depth] px
+ * behind its pivot: 0 flips it in place, a positive depth rolls it around a drum. It then moves
+ * [translationZ] px towards the viewer. A camera [distance] px in front of the layer's resting
+ * plane looks at the point ([originX], [originY]) px from the pivot, so the pieces of one text
+ * share a vanishing point.
+ */
+@Immutable
+data class Perspective3D(
+    val rotationX: Float = 0f,
+    val rotationY: Float = 0f,
+    val translationZ: Float = 0f,
+    val depth: Float = 0f,
+    val distance: Float,
+    val originX: Float = 0f,
+    val originY: Float = 0f,
+) {
+    /**
+     * How squarely the layer faces the viewer, given its in-plane translation: 1 facing it, 0
+     * edge-on, negative when its back shows. It is the smaller of two cosines: the angle between
+     * the normal and the direction to the actual camera, so a piece off to one side of the
+     * vanishing point hides before its projection mirrors, and the angle between the normal and
+     * the screen's normal, so a piece turned 90° is hidden wherever it sits.
+     */
+    fun facing(translationX: Float, translationY: Float): Float {
+        val p = placement(translationX, translationY)
+        val vx = originX - p.tx
+        val vy = originY - p.ty
+        val vz = p.d - p.tz
+        val length = sqrt(vx * vx + vy * vy + vz * vz)
+        if (length <= 0.0) return 0f
+        return minOf((p.r02 * vx + p.r12 * vy + p.r22 * vz) / length, p.r22).toFloat()
+    }
+
+    /**
+     * Row-major 3×3 homography mapping a point of the layer, relative to its pivot (after any
+     * in-plane rotation and scale), to the screen relative to the pivot's resting position, with
+     * the layer also moved by ([translationX], [translationY]) px in its plane.
+     */
+    fun homography(translationX: Float, translationY: Float): FloatArray {
+        val p = placement(translationX, translationY)
+        val d = p.d
+        val ox = originX.toDouble()
+        val oy = originY.toDouble()
+        return floatArrayOf(
+            (p.r00 - ox * p.r20 / d).toFloat(),
+            (p.r01 - ox * p.r21 / d).toFloat(),
+            (p.tx - ox * p.tz / d).toFloat(),
+            (p.r10 - oy * p.r20 / d).toFloat(),
+            (p.r11 - oy * p.r21 / d).toFloat(),
+            (p.ty - oy * p.tz / d).toFloat(),
+            (-p.r20 / d).toFloat(),
+            (-p.r21 / d).toFloat(),
+            (1.0 - p.tz / d).toFloat(),
+        )
+    }
+
+    /** Rotation R = Ry · Rx (y down the screen, z towards the viewer) and the pivot's 3D position. */
+    private class Placement(
+        val r00: Double, val r01: Double, val r02: Double,
+        val r10: Double, val r11: Double, val r12: Double,
+        val r20: Double, val r21: Double, val r22: Double,
+        val tx: Double, val ty: Double, val tz: Double, val d: Double,
+    )
+
+    private fun placement(translationX: Float, translationY: Float): Placement {
+        val sa = sin(rotationX * DEG)
+        val ca = cos(rotationX * DEG)
+        val sb = sin(rotationY * DEG)
+        val cb = cos(rotationY * DEG)
+        val r02 = sb * ca
+        val r12 = -sa
+        val r22 = cb * ca
+        val d = distance.toDouble().coerceAtLeast(1.0)
+        val r = depth.toDouble()
+        // Rotating around a centre `depth` behind the pivot also moves the pivot: R·(0,0,r) − (0,0,r).
+        return Placement(
+            r00 = cb, r01 = sb * sa, r02 = r02,
+            r10 = 0.0, r11 = ca, r12 = r12,
+            r20 = -sb, r21 = cb * sa, r22 = r22,
+            tx = translationX + r02 * r,
+            ty = translationY + r12 * r,
+            // Keep the pivot in front of the camera however far the layer is pushed towards it.
+            tz = (translationZ + r22 * r - r).coerceAtMost(0.9 * d),
+            d = d,
+        )
+    }
+
+    private companion object {
+        const val DEG: Double = PI / 180.0
     }
 }
 

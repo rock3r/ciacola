@@ -336,6 +336,35 @@ object BuildEffects {
                 EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
             ),
         ),
+        EffectDeclaration(
+            id = MotionPresetDeclarations.DRUM,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
+            supportedNodeKinds = allNodes,
+            params = listOf(
+                EffectParamSpec("direction", EffectParamType.Direction8),
+                EffectParamSpec("angle", EffectParamType.Float, minValue = 0f, maxValue = 360f),
+                EffectParamSpec("radius", EffectParamType.Float, minValue = 0f, maxValue = 20f),
+                EffectParamSpec("perspective", EffectParamType.Float, minValue = 1f, maxValue = 100f),
+                EffectParamSpec("turns", EffectParamType.Float, minValue = 0f, maxValue = 20f),
+                EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
+        EffectDeclaration(
+            id = MotionPresetDeclarations.FLIP,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
+            supportedNodeKinds = allNodes,
+            params = listOf(
+                EffectParamSpec("direction", EffectParamType.Direction8),
+                EffectParamSpec("angle", EffectParamType.Float, minValue = 0f, maxValue = 360f),
+                EffectParamSpec("perspective", EffectParamType.Float, minValue = 1f, maxValue = 100f),
+                EffectParamSpec("turns", EffectParamType.Float, minValue = 0f, maxValue = 20f),
+                EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
     ).associateBy { it.id }
 
     fun get(id: String): EffectDeclaration? = declarations[id]

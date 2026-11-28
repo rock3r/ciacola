@@ -230,6 +230,37 @@
       ]
     },
     {
+      "id": "turn",
+      "title": "Drum and flip",
+      "beats": [
+        { "notes": "Base: empty stage." },
+        { "notes": "Letters roll up into place on a drum, like slot machine reels." },
+        { "notes": "The second line flips in letter by letter." },
+        { "notes": "The drum spins every letter round once more." },
+        { "notes": "The second line flips away word by word." }
+      ],
+      "nodes": [
+        {
+          "id": "turn:drum",
+          "frame": { "x": 160, "y": 250, "w": 1600, "h": 240 },
+          "text": { "value": "Roll the drum", "font": "Inter", "size": 170, "lineHeight": 200, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "enter", "beat": 1, "effect": "drum", "direction": "up", "by": "character", "stagger": { "ms": 45 }, "durationMs": 1000 },
+            { "kind": "emphasis", "beat": 3, "effect": "drum", "direction": "up", "by": "character", "stagger": { "ms": 35 }, "durationMs": 1400 }
+          ]
+        },
+        {
+          "id": "turn:flip",
+          "frame": { "x": 160, "y": 580, "w": 1600, "h": 240 },
+          "text": { "value": "Flip it over", "font": "Inter", "size": 170, "lineHeight": 200, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "enter", "beat": 2, "effect": "flip", "direction": "right", "by": "character", "stagger": { "ms": 50 }, "durationMs": 800 },
+            { "kind": "exit", "beat": 4, "effect": "flip", "direction": "up", "by": "word", "stagger": { "ms": 120 }, "durationMs": 700 }
+          ]
+        }
+      ]
+    },
+    {
       "id": "axis",
       "title": "Axis motion",
       "beats": [

@@ -1069,14 +1069,12 @@ object DocumentMotionEvaluator {
             scaleX = a.scaleX * b.scaleX,
             scaleY = a.scaleY * b.scaleY,
             rotationZ = a.rotationZ + b.rotationZ,
-            transformOrigin = if (b.scaleX != 1f || b.scaleY != 1f || b.rotationZ != 0f) {
-                b.transformOrigin
-            } else {
-                a.transformOrigin
-            },
+            // The pivot belongs to whichever state transforms around it.
+            transformOrigin = if (b.scaleX != 1f || b.scaleY != 1f || b.rotationZ != 0f || b.perspective != null) b.transformOrigin else a.transformOrigin,
             blurRadiusPx = a.blurRadiusPx + b.blurRadiusPx,
             colorMatrix = b.colorMatrix ?: a.colorMatrix,
             clip = if (b.clip != EffectClip.None) b.clip else a.clip,
+            perspective = b.perspective ?: a.perspective,
         )
     }
 
