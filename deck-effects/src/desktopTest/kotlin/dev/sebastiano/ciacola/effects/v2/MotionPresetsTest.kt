@@ -450,13 +450,17 @@ class MotionPresetsTest {
         assertEquals(180f, assertNotNull(back.perspective).rotationX, 0.5f)
         assertEquals(0f, back.alpha, eps)
         assertTrue(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 1f).isIdentity)
+        // Two turns pass through a whole turn half way, where the piece is flat and fully visible.
         val twice = eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("turns" to 2f))
-        assertEquals(360f, assertNotNull(twice.perspective).rotationX, 0.5f)
+        assertNull(twice.perspective)
+        assertEquals(1f, twice.alpha, eps)
     }
 
     @Test
     fun `flip turns pieces in place around their own axis`() {
-        val half = assertNotNull(eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0.1f).perspective)
+        // A text box centred on the piece puts the vanishing point on its pivot.
+        val centred = context(textBounds = Rect(0f, 0f, 60f, 120f))
+        val half = assertNotNull(eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0.1f, ctx = centred).perspective)
         assertTrue(half.rotationY < 0f)
         assertEquals(0f, half.rotationX, eps)
         assertEquals(0f, half.depth, eps)
