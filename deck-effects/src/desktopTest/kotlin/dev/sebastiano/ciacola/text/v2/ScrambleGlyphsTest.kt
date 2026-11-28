@@ -44,7 +44,7 @@ class ScrambleGlyphsTest {
         val inter = load("Inter-Bold.ttf")
         Font(inter, 100f).use { font ->
             val set = ScrambleGlyphs.available(font, inter, "WM@%il!|:;()[]1ABCDEFGH0")
-            assertTrue(set.advancesEm.toList().zipWithNext().all { (a, b) -> a <= b })
+            assertTrue(set.inkEm.toList().zipWithNext().all { (a, b) -> a <= b })
             fun cellOf(c: Char) = font.getWidths(shortArrayOf(font.getUTF32Glyph(c.code)))[0] / 100f
             val wide = setOf('W', 'M', '@', '%').map { font.getUTF32Glyph(it.code) }.toSet()
             val narrowPicks = (0 until 200).map { k -> set.pickFitting(cellOf('i')) { count -> k % count } }.toSet()

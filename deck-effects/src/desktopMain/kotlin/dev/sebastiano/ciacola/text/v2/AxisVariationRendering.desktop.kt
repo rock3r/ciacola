@@ -345,31 +345,31 @@ internal object ScrambleGlyphs {
     private const val CAPACITY = 64
 
     /**
-     * Glyph ids of the usable substitutes, with the characters they came from and their advances
-     * in em (sorted narrowest first, so a narrow cell can pick among the glyphs that fit it).
+     * Glyph ids of the usable substitutes, with the characters they came from and their ink widths
+     * in em (sorted narrowest first, so a cell can pick among the glyphs whose ink suits it).
      */
-    class GlyphSet(val glyphs: ShortArray, val asString: String, val advancesEm: FloatArray) {
+    class GlyphSet(val glyphs: ShortArray, val asString: String, val inkEm: FloatArray) {
         val size: Int get() = glyphs.size
         fun isNotEmpty(): Boolean = glyphs.isNotEmpty()
         operator fun get(index: Int): Short = glyphs[index]
 
         /**
-         * A substitute for a cell [cellEm] wide: [pick] chooses among the glyphs between
-         * [MIN_FIT] and [MAX_FIT] times the cell's width, widened towards the closest widths until
-         * there are at least [MIN_CHOICES], so a W never stands in for an i and an M cell does not
-         * flicker through slivers.
+         * A substitute for a cell [cellEm] wide: [pick] chooses among the glyphs whose ink is
+         * between [MIN_FIT] and [MAX_FIT] times the cell's width, widened towards the closest widths
+         * until there are at least [MIN_CHOICES], so a W never stands in for an i and an M cell
+         * does not flicker through slivers such as `:` or `|`.
          */
         fun pickFitting(cellEm: Float, pick: (count: Int) -> Int): Short {
             val n = glyphs.size
             var lo = 0
-            while (lo < n && advancesEm[lo] < cellEm * MIN_FIT) lo++
+            while (lo < n && inkEm[lo] < cellEm * MIN_FIT) lo++
             var hi = lo
-            while (hi < n && advancesEm[hi] <= cellEm * MAX_FIT) hi++
+            while (hi < n && inkEm[hi] <= cellEm * MAX_FIT) hi++
             val want = minOf(MIN_CHOICES, n)
             while (hi - lo < want) {
                 // Grow towards whichever neighbour is closer to the cell's width.
-                val below = if (lo > 0) cellEm - advancesEm[lo - 1] else Float.MAX_VALUE
-                val above = if (hi < n) advancesEm[hi] - cellEm else Float.MAX_VALUE
+                val below = if (lo > 0) cellEm - inkEm[lo - 1] else Float.MAX_VALUE
+                val above = if (hi < n) inkEm[hi] - cellEm else Float.MAX_VALUE
                 if (below <= above) lo-- else hi++
             }
             return glyphs[lo + pick(hi - lo).coerceIn(0, hi - lo - 1)]
@@ -377,7 +377,7 @@ internal object ScrambleGlyphs {
 
         private companion object {
             const val MIN_FIT = 0.45f
-            const val MAX_FIT = 1.2f
+            const val MAX_FIT = 1.05f
             const val MIN_CHOICES = 6
         }
     }
@@ -429,13 +429,14 @@ internal object ScrambleGlyphs {
             found += c to g
         }
         val size = font.size.takeIf { it > 0f } ?: 1f
-        val widths = font.getWidths(ShortArray(found.size) { found[it].second })
+        val bounds = font.getBounds(ShortArray(found.size) { found[it].second })
+        val widths = FloatArray(found.size) { bounds[it].width }
         // Stable sort keeps the character set's order among equally wide glyphs.
         val order = found.indices.sortedBy { widths[it] }
         val set = GlyphSet(
             glyphs = ShortArray(order.size) { found[order[it]].second },
             asString = order.joinToString("") { found[it].first.toString() },
-            advancesEm = FloatArray(order.size) { widths[order[it]] / size },
+            inkEm = FloatArray(order.size) { widths[order[it]] / size },
         )
         synchronized(lock) { cache[key] = set }
         return set
