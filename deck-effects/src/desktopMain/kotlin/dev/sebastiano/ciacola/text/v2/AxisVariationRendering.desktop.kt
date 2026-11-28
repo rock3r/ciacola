@@ -271,7 +271,7 @@ internal object AxisPiecePainter {
                         val cell = cells[i]
                         val isScrambled = i >= firstScrambled && substitutes.isNotEmpty()
                         val glyph = if (isScrambled) {
-                            substitutes[scramble.substituteIndex(i, substitutes.size)]
+                            substitutes.pickFitting(cell.width / sizePx) { scramble.substituteIndex(i, it) }
                         } else {
                             font.getUTF32Glyph(c.code)
                         }
@@ -344,11 +344,30 @@ internal object AxisPiecePainter {
 internal object ScrambleGlyphs {
     private const val CAPACITY = 64
 
-    /** Glyph ids of the usable substitutes, with the characters they came from. */
-    class GlyphSet(val glyphs: ShortArray, val asString: String) {
+    /**
+     * Glyph ids of the usable substitutes, with the characters they came from and their advances
+     * in em (sorted narrowest first, so a narrow cell can pick among the glyphs that fit it).
+     */
+    class GlyphSet(val glyphs: ShortArray, val asString: String, val advancesEm: FloatArray) {
         val size: Int get() = glyphs.size
         fun isNotEmpty(): Boolean = glyphs.isNotEmpty()
         operator fun get(index: Int): Short = glyphs[index]
+
+        /**
+         * A substitute for a cell [cellEm] wide: [pick] chooses among the glyphs no wider than
+         * [FIT_SLACK] times the cell (at least the narrowest few), so a W never stands in for an i.
+         */
+        fun pickFitting(cellEm: Float, pick: (count: Int) -> Int): Short {
+            var fitting = 0
+            while (fitting < glyphs.size && advancesEm[fitting] <= cellEm * FIT_SLACK) fitting++
+            val count = fitting.coerceAtLeast(minOf(MIN_CHOICES, glyphs.size))
+            return glyphs[pick(count).coerceIn(0, count - 1)]
+        }
+
+        private companion object {
+            const val FIT_SLACK = 1.15f
+            const val MIN_CHOICES = 3
+        }
     }
 
     private val lock = Any()
@@ -390,16 +409,22 @@ internal object ScrambleGlyphs {
     fun available(font: SkiaFont, typeface: SkiaTypeface, characters: String): GlyphSet {
         val key = typeface.uniqueId to characters
         synchronized(lock) { cache[key]?.let { return it } }
-        val glyphs = ArrayList<Short>(characters.length)
-        val kept = StringBuilder(characters.length)
+        val found = ArrayList<Pair<Char, Short>>(characters.length)
         for (c in characters) {
             if (c.isSurrogate()) continue
             val g = font.getUTF32Glyph(c.code)
             if (g.toInt() == 0) continue
-            glyphs += g
-            kept.append(c)
+            found += c to g
         }
-        val set = GlyphSet(glyphs.toShortArray(), kept.toString())
+        val size = font.size.takeIf { it > 0f } ?: 1f
+        val widths = font.getWidths(ShortArray(found.size) { found[it].second })
+        // Stable sort keeps the character set's order among equally wide glyphs.
+        val order = found.indices.sortedBy { widths[it] }
+        val set = GlyphSet(
+            glyphs = ShortArray(order.size) { found[order[it]].second },
+            asString = order.joinToString("") { found[it].first.toString() },
+            advancesEm = FloatArray(order.size) { widths[order[it]] / size },
+        )
         synchronized(lock) { cache[key] = set }
         return set
     }
