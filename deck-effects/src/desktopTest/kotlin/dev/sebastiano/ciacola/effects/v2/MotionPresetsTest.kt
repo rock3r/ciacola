@@ -525,6 +525,18 @@ class MotionPresetsTest {
     }
 
     @Test
+    fun `back faces hide before an off-centre piece's projection mirrors`() {
+        // Seen from a camera 470 px off to the side, a -60° turn already shows the back of the piece.
+        val p = Perspective3D(rotationY = -60f, distance = 600f, originX = 470f)
+        val left = project(p, -30f, 0f).first
+        val right = project(p, 30f, 0f).first
+        assertTrue(right < left, "the projection is mirrored")
+        assertTrue(p.facing(0f, 0f) < 0f)
+        // Centred on the camera, the same turn still faces it.
+        assertEquals(0.5f, Perspective3D(rotationY = -60f, distance = 600f).facing(0f, 0f), 0.01f)
+    }
+
+    @Test
     fun `homography at rest is the identity`() {
         val h = Perspective3D(distance = 600f, originX = 200f, originY = -40f).homography(0f, 0f)
         val identity = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)

@@ -188,12 +188,14 @@ object MotionPresets {
 
         val perspective = perspective3D(resolved, context, em, ::value)
         // A piece turning away from the viewer fades out instead of showing its mirrored back.
-        if (perspective != null) opacity *= smoothstep(perspective.facing / BACK_FACE_FADE)
+        val translationX = (value(MotionChannelNames.OFFSET_X).toFloat() + tracking * trackingSlots) * em
+        val translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * em
+        if (perspective != null) opacity *= smoothstep(perspective.facing(translationX, translationY) / BACK_FACE_FADE)
 
         return LayerState(
             alpha = opacity.coerceIn(0f, 1f),
-            translationX = (value(MotionChannelNames.OFFSET_X).toFloat() + tracking * trackingSlots) * em,
-            translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * em,
+            translationX = translationX,
+            translationY = translationY,
             scaleX = scale * value(MotionChannelNames.SCALE_X).toFloat(),
             scaleY = scale * value(MotionChannelNames.SCALE_Y).toFloat(),
             rotationZ = value(MotionChannelNames.ROTATION).toFloat(),

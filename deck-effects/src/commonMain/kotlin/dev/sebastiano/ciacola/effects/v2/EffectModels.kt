@@ -10,6 +10,7 @@ import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Architectural tier of a Ciacola v2 build effect.
@@ -317,9 +318,21 @@ data class Perspective3D(
     val originX: Float = 0f,
     val originY: Float = 0f,
 ) {
-    /** Depth component of the layer's normal: 1 facing the viewer, 0 edge-on, negative facing away. */
-    val facing: Float
-        get() = (cos(rotationX * DEG) * cos(rotationY * DEG)).toFloat()
+    /**
+     * How squarely the layer faces the camera, given its in-plane translation: the cosine of the
+     * angle between its normal and the direction to the camera. 1 facing it, 0 edge-on, negative
+     * when the camera sees its back. Measured from the actual camera position, so a piece off to
+     * one side of the vanishing point turns edge-on exactly when its projection does.
+     */
+    fun facing(translationX: Float, translationY: Float): Float {
+        val p = placement(translationX, translationY)
+        val vx = originX - p.tx
+        val vy = originY - p.ty
+        val vz = p.d - p.tz
+        val length = sqrt(vx * vx + vy * vy + vz * vz)
+        if (length <= 0.0) return 0f
+        return ((p.r02 * vx + p.r12 * vy + p.r22 * vz) / length).toFloat()
+    }
 
     /**
      * Row-major 3×3 homography mapping a point of the layer, relative to its pivot (after any
@@ -327,39 +340,51 @@ data class Perspective3D(
      * the layer also moved by ([translationX], [translationY]) px in its plane.
      */
     fun homography(translationX: Float, translationY: Float): FloatArray {
+        val p = placement(translationX, translationY)
+        val d = p.d
+        val ox = originX.toDouble()
+        val oy = originY.toDouble()
+        return floatArrayOf(
+            (p.r00 - ox * p.r20 / d).toFloat(),
+            (p.r01 - ox * p.r21 / d).toFloat(),
+            (p.tx - ox * p.tz / d).toFloat(),
+            (p.r10 - oy * p.r20 / d).toFloat(),
+            (p.r11 - oy * p.r21 / d).toFloat(),
+            (p.ty - oy * p.tz / d).toFloat(),
+            (-p.r20 / d).toFloat(),
+            (-p.r21 / d).toFloat(),
+            (1.0 - p.tz / d).toFloat(),
+        )
+    }
+
+    /** Rotation R = Ry · Rx (y down the screen, z towards the viewer) and the pivot's 3D position. */
+    private class Placement(
+        val r00: Double, val r01: Double, val r02: Double,
+        val r10: Double, val r11: Double, val r12: Double,
+        val r20: Double, val r21: Double, val r22: Double,
+        val tx: Double, val ty: Double, val tz: Double, val d: Double,
+    )
+
+    private fun placement(translationX: Float, translationY: Float): Placement {
         val sa = sin(rotationX * DEG)
         val ca = cos(rotationX * DEG)
         val sb = sin(rotationY * DEG)
         val cb = cos(rotationY * DEG)
-        // R = Ry · Rx, with y pointing down the screen and z towards the viewer.
-        val r00 = cb
-        val r01 = sb * sa
-        val r10 = 0.0
-        val r11 = ca
-        val r20 = -sb
-        val r21 = cb * sa
         val r02 = sb * ca
         val r12 = -sa
         val r22 = cb * ca
         val d = distance.toDouble().coerceAtLeast(1.0)
         val r = depth.toDouble()
         // Rotating around a centre `depth` behind the pivot also moves the pivot: R·(0,0,r) − (0,0,r).
-        val tx = translationX + r02 * r
-        val ty = translationY + r12 * r
-        // Keep the pivot in front of the camera however far the layer is pushed towards it.
-        val tz = (translationZ + r22 * r - r).coerceAtMost(0.9 * d)
-        val ox = originX.toDouble()
-        val oy = originY.toDouble()
-        return floatArrayOf(
-            (r00 - ox * r20 / d).toFloat(),
-            (r01 - ox * r21 / d).toFloat(),
-            (tx - ox * tz / d).toFloat(),
-            (r10 - oy * r20 / d).toFloat(),
-            (r11 - oy * r21 / d).toFloat(),
-            (ty - oy * tz / d).toFloat(),
-            (-r20 / d).toFloat(),
-            (-r21 / d).toFloat(),
-            (1.0 - tz / d).toFloat(),
+        return Placement(
+            r00 = cb, r01 = sb * sa, r02 = r02,
+            r10 = 0.0, r11 = ca, r12 = r12,
+            r20 = -sb, r21 = cb * sa, r22 = r22,
+            tx = translationX + r02 * r,
+            ty = translationY + r12 * r,
+            // Keep the pivot in front of the camera however far the layer is pushed towards it.
+            tz = (translationZ + r22 * r - r).coerceAtMost(0.9 * d),
+            d = d,
         )
     }
 
