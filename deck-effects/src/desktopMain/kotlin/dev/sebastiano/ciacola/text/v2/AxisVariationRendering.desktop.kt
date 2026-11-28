@@ -118,24 +118,31 @@ internal object AxisVariationCache {
 }
 
 /**
- * Draws one admitted piece with variable-axis offsets applied, glyph for glyph, instead of painting
- * its prebuilt paragraph layout.
+ * Draws one admitted piece glyph for glyph instead of painting its prebuilt paragraph layout, with
+ * variable-axis offsets and substitute (scrambled) glyphs applied.
  *
- * The piece keeps its resting horizontal centre while the axis changes its advance, and stays on
- * its painted baseline. Only plain single-style, left-to-right pieces qualify (no shadow, brush,
- * decoration or background); anything else keeps its normal paint and simply does not animate its
- * axes.
+ * With axis offsets alone the piece keeps its resting horizontal centre while the axis changes its
+ * advance, and stays on its painted baseline. With a scramble, every character is placed in its own
+ * resting cell from the paragraph layout and substitutes are centred in the cell they replace, so
+ * the line never reflows while it decodes. Only plain single-style, left-to-right pieces qualify
+ * (no shadow, brush, decoration or background); anything else keeps its normal paint and simply
+ * does not animate its axes or scramble.
  */
 internal object AxisPiecePainter {
 
-    /** A paint routine for [piece] at [offsets], or `null` when the piece cannot vary its axes. */
+    /**
+     * A paint routine for [piece] at [offsets] with [scramble], or `null` when the piece cannot be
+     * drawn glyph by glyph (or neither has anything to draw).
+     */
     fun prepare(
         piece: AdmittedPiece,
         offsets: Map<String, Float>,
         density: Density,
         fontResolver: DeckFontResolver?,
+        scramble: GlyphScramble? = null,
     ): ((SkiaCanvas) -> Unit)? {
-        if (offsets.isEmpty() || piece.isRtl) return null
+        if (offsets.isEmpty() && scramble == null) return null
+        if (piece.isRtl) return null
         val layout = piece.layout
         val text = layout.layoutInput.text
         val raw = text.text
@@ -161,10 +168,11 @@ internal object AxisPiecePainter {
             fontResolver = fontResolver,
             fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
         ) ?: return null
-        if (rest.variationAxes?.any { it.tag in offsets } != true) return null
+        val varies = rest.variationAxes?.any { it.tag in offsets } == true
+        if (!varies && scramble == null) return null
         // An offset that rounds to rest still draws here, with the rest face: switching to the
         // paragraph paint for a frame mid-animation shows as a twitch, however closely the two match.
-        val varied = AxisVariationCache.withOffsets(rest, offsets) ?: rest
+        val varied = if (varies) AxisVariationCache.withOffsets(rest, offsets) ?: rest else rest
         val raster = rasterization(baseStyle)
 
         val pxPerSp = density.density * density.fontScale
@@ -178,6 +186,9 @@ internal object AxisPiecePainter {
         val color = style.color.takeIf { it.isSpecified } ?: Color.Black
         val argb = color.toArgb()
         val baselineLocal = piece.paintedBaselineY - piece.originY
+        if (scramble != null) {
+            return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies)
+        }
         val options = VectorGlyphOutlineBuilder.parseShapingOptions(style.fontFeatureSettings, isRtl = false)
 
         return paint@{ canvas ->
@@ -215,6 +226,68 @@ internal object AxisPiecePainter {
         }
     }
 
+    /**
+     * Per-character paint for a scrambling piece: locked characters draw their own glyph at their
+     * resting cell, the trailing [GlyphScramble.scrambledCount] draw a substitute centred in theirs.
+     * Returns `null` (normal paint) when nothing is scrambled and nothing moves, or when the piece
+     * holds characters that cannot be drawn one by one (surrogate pairs or combining marks).
+     */
+    private fun prepareScramble(
+        piece: AdmittedPiece,
+        raw: String,
+        scramble: GlyphScramble,
+        typeface: SkiaTypeface,
+        sizePx: Float,
+        raster: Rasterization,
+        argb: Int,
+        baselineLocal: Float,
+        moved: Boolean,
+    ): ((SkiaCanvas) -> Unit)? {
+        if (raw.any { it.isSurrogate() || it.isCombiningMark() }) return null
+        val candidates = raw.indices.filter { !raw[it].isWhitespace() }
+        val scrambled = scramble.scrambledCount(candidates.size)
+        if (scrambled == 0 && !moved) return null
+        val firstScrambled = if (scrambled == 0) Int.MAX_VALUE else candidates[candidates.size - scrambled]
+        val layout = piece.layout
+        val cells = Array(raw.length) { layout.getBoundingBox(it) }
+        val alpha = (argb ushr 24) and 0xFF
+        val dimArgb = (((alpha * scramble.dim.coerceIn(0f, 1f)) + 0.5f).toInt().coerceIn(0, 255) shl 24) or (argb and 0xFFFFFF)
+
+        return paint@{ canvas ->
+            SkiaFont(typeface, sizePx).use { font ->
+                configure(font, raster)
+                val substitutes = ScrambleGlyphs.available(font, typeface, scramble.characters)
+                SkiaPaint().use { paint ->
+                    paint.isAntiAlias = true
+                    for (i in raw.indices) {
+                        val c = raw[i]
+                        if (c.isWhitespace()) continue
+                        val cell = cells[i]
+                        val isScrambled = i >= firstScrambled && substitutes.isNotEmpty()
+                        val glyph = if (isScrambled) {
+                            substitutes[scramble.substituteIndex(i, substitutes.size)]
+                        } else {
+                            font.getUTF32Glyph(c.code)
+                        }
+                        val advance = font.getWidths(shortArrayOf(glyph))[0]
+                        // Locked glyphs sit where the paragraph put them unless an axis changed their
+                        // advance; substitutes and varied glyphs centre in the resting cell.
+                        val x = if (!isScrambled && !moved) cell.left else cell.left + (cell.width - advance) / 2f
+                        val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineLocal)), font) ?: continue
+                        paint.color = if (isScrambled) dimArgb else argb
+                        canvas.drawTextBlob(blob, 0f, 0f, paint)
+                        blob.close()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Char.isCombiningMark(): Boolean = when (Character.getType(this).toByte()) {
+        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
+        else -> false
+    }
+
     /** Skia font settings matching what Compose applies to the piece's paragraph. */
     private class Rasterization(
         val edging: FontEdging,
@@ -249,5 +322,42 @@ internal object AxisPiecePainter {
         font.hinting = raster.hinting
         font.edging = raster.edging
         font.isAutoHintingForced = raster.forceAutoHinting
+    }
+}
+
+/**
+ * Substitute glyph sets filtered to the glyphs a typeface actually has, so a scramble never draws
+ * a missing-glyph box. Bounded: one entry per (typeface, character set) in use.
+ */
+internal object ScrambleGlyphs {
+    private const val CAPACITY = 64
+
+    /** Glyph ids of the usable substitutes, with the characters they came from. */
+    class GlyphSet(val glyphs: ShortArray, val asString: String) {
+        val size: Int get() = glyphs.size
+        fun isNotEmpty(): Boolean = glyphs.isNotEmpty()
+        operator fun get(index: Int): Short = glyphs[index]
+    }
+
+    private val lock = Any()
+    private val cache = object : LinkedHashMap<Pair<Int, String>, GlyphSet>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Int, String>, GlyphSet>?): Boolean = size > CAPACITY
+    }
+
+    fun available(font: SkiaFont, typeface: SkiaTypeface, characters: String): GlyphSet {
+        val key = typeface.uniqueId to characters
+        synchronized(lock) { cache[key]?.let { return it } }
+        val glyphs = ArrayList<Short>(characters.length)
+        val kept = StringBuilder(characters.length)
+        for (c in characters) {
+            if (c.isSurrogate()) continue
+            val g = font.getUTF32Glyph(c.code)
+            if (g.toInt() == 0) continue
+            glyphs += g
+            kept.append(c)
+        }
+        val set = GlyphSet(glyphs.toShortArray(), kept.toString())
+        synchronized(lock) { cache[key] = set }
+        return set
     }
 }

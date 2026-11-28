@@ -169,6 +169,28 @@
       ]
     },
     {
+      "id": "scramble",
+      "title": "Scramble",
+      "beats": [
+        { "notes": "Base: empty stage." },
+        { "notes": "Letters arrive as cycling glyphs and decode left to right." },
+        { "notes": "Each word flickers through binary and decodes again." },
+        { "notes": "The text scrambles into symbols and fades away." }
+      ],
+      "nodes": [
+        {
+          "id": "scramble:text",
+          "frame": { "x": 160, "y": 330, "w": 1600, "h": 420 },
+          "text": { "value": "Decoding\nthe signal", "font": "Inter", "size": 170, "lineHeight": 200, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "enter", "beat": 1, "effect": "scramble", "by": "character", "stagger": { "ms": 35 }, "durationMs": 1100 },
+            { "kind": "emphasis", "beat": 2, "effect": "scramble", "args": { "charset": "binary", "swaps": 20 }, "by": "word", "stagger": { "ms": 120 }, "durationMs": 1400 },
+            { "kind": "exit", "beat": 3, "effect": "scramble", "args": { "charset": "symbols", "lockAt": 0.7 }, "by": "character", "stagger": { "ms": 20 }, "durationMs": 700 }
+          ]
+        }
+      ]
+    },
+    {
       "id": "axis",
       "title": "Axis motion",
       "beats": [

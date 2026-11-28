@@ -481,15 +481,15 @@ internal object MagicTextV2Drawing {
                 context = ctx,
                 curve = eff.curve ?: timing.curve,
             )
-            val axisPaint = if (layerState.axisOffsets.isEmpty()) {
+            val axisPaint = if (layerState.axisOffsets.isEmpty() && layerState.scramble == null) {
                 null
             } else {
-                AxisPiecePainter.prepare(piece, layerState.axisOffsets, this, config.fontResolver)
+                AxisPiecePainter.prepare(piece, layerState.axisOffsets, this, config.fontResolver, layerState.scramble)
             }
             if (axisPaint == null) {
                 drawPieceWithLayerState(piece, layerState)
             } else {
-                // Varying an axis changes the ink, so the verified rest bounds no longer apply.
+                // Varying an axis or scrambling changes the ink, so the verified rest bounds no longer apply.
                 drawLayoutWithLayerState(
                     layout = piece.layout,
                     originX = piece.originX,

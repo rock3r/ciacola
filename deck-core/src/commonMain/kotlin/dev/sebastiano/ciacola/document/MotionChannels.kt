@@ -123,8 +123,15 @@ object MotionChannelNames {
     const val BLUR: String = "blur"
     const val TRACKING: String = "tracking"
 
+    /**
+     * Share (`0..1`) of a piece's characters drawn as cycling substitute glyphs instead of their
+     * own. Characters lock in from the start of the piece as the value falls, so a 1 → 0 tween
+     * decodes left to right; a one-character piece shows its own glyph only at 0.
+     */
+    const val SCRAMBLE: String = "scramble"
+
     val all: Set<String> = linkedSetOf(
-        OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING,
+        OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING, SCRAMBLE,
     )
 
     /**
