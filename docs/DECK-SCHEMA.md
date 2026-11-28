@@ -314,7 +314,8 @@ combining marks or shaping that merges characters (ligatures such as `fi`); othe
 
 The `fontCycle` channel works the same way with typefaces: that trailing share of characters is
 drawn in a family picked from the `fontCycle` preset's `fonts` list (deck font family names, at the
-node's weight and style where the family has them), condensed if wider than the resting cell, and
+node's weight and style where the family has them), scaled and shifted so its ink matches the
+height and baseline of the node's own glyph, condensed if wider than the resting cell, and
 characters lock into the node's own font from the start of the piece. A family that is not declared
 in the deck's `fonts`, or lacks a glyph, falls back to the node's font. The channel only acts inside
 the `fontCycle` preset, which supplies the families; add other channels to that build (for example

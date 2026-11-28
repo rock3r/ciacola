@@ -305,6 +305,19 @@ internal object AxisPiecePainter {
                                 glyphFont = font
                             }
                             val isSubstituted = isScrambled || glyphFont !== font
+                            var baselineY = baselineLocal
+                            if (glyphFont !== font) {
+                                // Families differ in proportions and in where they sit on the
+                                // baseline: match the swapped glyph's ink height and ink bottom to
+                                // the piece's own glyph for the same character.
+                                val own = font.getBounds(shortArrayOf(font.getUTF32Glyph(c.code)))[0]
+                                val swapped = glyphFont.getBounds(shortArrayOf(glyph))[0]
+                                if (own.height > 0f && swapped.height > 0f) {
+                                    val scale = (own.height / swapped.height).coerceIn(MIN_SWAP_SCALE, MAX_SWAP_SCALE)
+                                    glyphFont.size = sizePx * scale
+                                    baselineY += own.bottom - swapped.bottom * scale
+                                }
+                            }
                             val advance = glyphFont.getWidths(shortArrayOf(glyph))[0]
                             // A substitute wider than the cell it replaces (W, M, @ in place of an i,
                             // or a wider family) is condensed to fit, so neighbours never overlap.
@@ -313,7 +326,7 @@ internal object AxisPiecePainter {
                             // Locked glyphs sit where the paragraph put them unless an axis changed their
                             // advance; substitutes and varied glyphs centre in the resting cell.
                             val x = if (!isSubstituted && !moved) cell.left else cell.left + (cell.width - advance * squeeze) / 2f
-                            val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineLocal)), glyphFont)
+                            val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineY)), glyphFont)
                             glyphFont.scaleX = 1f
                             if (blob == null) continue
                             paint.color = if (isScrambled) dimArgb else argb
@@ -327,6 +340,10 @@ internal object AxisPiecePainter {
             }
         }
     }
+
+    /** Bounds on how far a swapped family's glyph is scaled to match the piece's own ink height. */
+    private const val MIN_SWAP_SCALE: Float = 0.6f
+    private const val MAX_SWAP_SCALE: Float = 1.8f
 
     private fun Char.isCombiningMark(): Boolean = when (Character.getType(this).toByte()) {
         Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
