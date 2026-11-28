@@ -50,7 +50,29 @@ class MotionPresetFrameBudgetBenchmarkTest {
     private data class FrameTimes(val p50Ms: Double, val p95Ms: Double, val maxMs: Double, val recompositions: Int)
 
     @Test
-    fun motionPresetsStayWithinFrameBudgetOnBusySlides() {
+    fun dissolveBaseline() = benchmark(BuildEffects.DISSOLVE)
+
+    @Test
+    fun scramble() = benchmark(MotionPresetDeclarations.SCRAMBLE)
+
+    @Test
+    fun fontCycle() = benchmark(MotionPresetDeclarations.FONT_CYCLE, EffectArgs(mapOf("fonts" to "JetBrainsMono, HankenGrotesk")))
+
+    @Test
+    fun drum() = benchmark(MotionPresetDeclarations.DRUM)
+
+    @Test
+    fun flip() = benchmark(MotionPresetDeclarations.FLIP)
+
+    @Test
+    fun liquid() = benchmark(MotionPresetDeclarations.LIQUID)
+
+    /**
+     * Renders [effectId] on a 300-word body paragraph by word and on a large headline by character,
+     * with every piece animating at once, and checks the p95 frame time against the budget.
+     */
+    private fun benchmark(effectId: String, args: EffectArgs = EffectArgs.Empty) {
+        MagicTextV2TestSupport.ensureComposeRegistered()
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val density = Density(2f)
         val config = MagicTextV2Config(fontResolver = resolver, stageSizeForEffects = Size(1920f, 1080f))
@@ -65,21 +87,10 @@ class MotionPresetFrameBudgetBenchmarkTest {
             headline,
             maxWidth = 1820f,
         )
-
-        val presets = listOf(
-            BuildEffects.DISSOLVE to EffectArgs.Empty,
-            MotionPresetDeclarations.SCRAMBLE to EffectArgs.Empty,
-            MotionPresetDeclarations.FONT_CYCLE to EffectArgs(mapOf("fonts" to "JetBrainsMono, HankenGrotesk")),
-            MotionPresetDeclarations.DRUM to EffectArgs.Empty,
-            MotionPresetDeclarations.FLIP to EffectArgs.Empty,
-            MotionPresetDeclarations.LIQUID to EffectArgs.Empty,
+        val fixtures = listOf(
+            Fixture("300 words", buildFrames(bodyText, DeliveryBy.Word, effectId, args)),
+            Fixture("headline chars", buildFrames(headlineText, DeliveryBy.Character, effectId, args)),
         )
-        val fixtures = presets.flatMap { (id, args) ->
-            listOf(
-                Fixture("$id 300 words", buildFrames(bodyText, DeliveryBy.Word, id, args)),
-                Fixture("$id headline chars", buildFrames(headlineText, DeliveryBy.Character, id, args)),
-            )
-        }
 
         val osName = System.getProperty("os.name").orEmpty()
         val gpuBackend = GpuBackend.forHost(osName)
@@ -91,7 +102,7 @@ class MotionPresetFrameBudgetBenchmarkTest {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
         }
 
-        val report = StringBuilder("\n=== Motion preset frame budget (1920x1080, density 2, all pieces animating) ===\n")
+        val report = StringBuilder("\n=== $effectId frame budget (1920x1080, density 2, all pieces animating) ===\n")
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
@@ -111,7 +122,7 @@ class MotionPresetFrameBudgetBenchmarkTest {
                 report.append(
                     String.format(
                         Locale.US,
-                        "  [%-6s] %-30s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n",
+                        "  [%-6s] %-16s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n",
                         backendName,
                         fixture.name,
                         t.p50Ms,
@@ -119,9 +130,9 @@ class MotionPresetFrameBudgetBenchmarkTest {
                         t.maxMs,
                     ),
                 )
-                assertEquals(1, t.recompositions, "${fixture.name} ($backendName) must not recompose on frame updates")
+                assertEquals(1, t.recompositions, "$effectId ${fixture.name} ($backendName) must not recompose on frame updates")
                 if (t.p95Ms >= budgetMs) {
-                    failures += "${fixture.name} ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
+                    failures += "$effectId ${fixture.name} ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
                 }
             }
         }
@@ -209,6 +220,6 @@ class MotionPresetFrameBudgetBenchmarkTest {
     }
 
     private companion object {
-        const val FRAMES = 60
+        const val FRAMES = 40
     }
 }

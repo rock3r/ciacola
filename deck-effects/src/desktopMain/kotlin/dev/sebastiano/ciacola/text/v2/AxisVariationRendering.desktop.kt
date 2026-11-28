@@ -399,6 +399,7 @@ internal object AxisPiecePainter {
  */
 internal object ScrambleGlyphs {
     private const val CAPACITY = 64
+    private const val ONE_TO_ONE_CAPACITY = 8192
 
     /**
      * Glyph ids of the usable substitutes, with the characters they came from and their ink widths
@@ -443,8 +444,11 @@ internal object ScrambleGlyphs {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Int, String>, GlyphSet>?): Boolean = size > CAPACITY
     }
 
-    private val oneToOne = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+    // One entry per distinct multi-character piece drawn, and every piece of a build is drawn each
+    // frame, so this must hold a whole busy slide: an LRU smaller than the piece count misses on
+    // every lookup and reshapes every piece every frame.
+    private val oneToOne = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > ONE_TO_ONE_CAPACITY
     }
 
     /**
