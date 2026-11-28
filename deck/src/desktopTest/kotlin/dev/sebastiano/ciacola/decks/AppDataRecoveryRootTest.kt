@@ -7,11 +7,11 @@ import kotlin.test.assertEquals
 
 class AppDataRecoveryRootTest {
     private val appPaths = CiacolaAppPaths(
-        configDir = Path.of("/app/config"),
-        cacheDir = Path.of("/app/cache"),
-        logDir = Path.of("/app/logs"),
-        dataDir = Path.of("/app/data"),
-        legacyRecoveryDirs = listOf(Path.of("/legacy/ciacola/recovery")),
+        configDir = abs("/app/config"),
+        cacheDir = abs("/app/cache"),
+        logDir = abs("/app/logs"),
+        dataDir = abs("/app/data"),
+        legacyRecoveryDirs = listOf(abs("/legacy/ciacola/recovery")),
     )
 
     @Test
@@ -22,12 +22,12 @@ class AppDataRecoveryRootTest {
     @Test
     fun `explicit recovery override wins over app paths`() {
         val root = resolveAppDataRecoveryRoot(
-            overrideProperty = " /custom/./recovery ",
+            overrideProperty = " ${HOST_ROOT.resolve("custom/./recovery")} ",
             appPaths = appPaths,
             isDirectory = { true },
         )
 
-        assertEquals(Path.of("/custom/recovery"), root)
+        assertEquals(abs("/custom/recovery"), root)
     }
 
     @Test
@@ -38,19 +38,19 @@ class AppDataRecoveryRootTest {
             isDirectory = { false },
         )
 
-        assertEquals(Path.of("/app/data/recovery"), root)
+        assertEquals(abs("/app/data/recovery"), root)
     }
 
     @Test
     fun `existing legacy recovery root is kept until the new location exists`() {
-        val legacy = Path.of("/legacy/ciacola/recovery")
+        val legacy = abs("/legacy/ciacola/recovery")
 
         assertEquals(
             legacy,
             resolveAppDataRecoveryRoot(overrideProperty = null, appPaths = appPaths, isDirectory = { it == legacy }),
         )
         assertEquals(
-            Path.of("/app/data/recovery"),
+            abs("/app/data/recovery"),
             resolveAppDataRecoveryRoot(overrideProperty = null, appPaths = appPaths, isDirectory = { true }),
         )
     }
@@ -58,7 +58,7 @@ class AppDataRecoveryRootTest {
     @Test
     fun `home override yields a deterministic recovery root`() {
         val properties = mapOf(
-            CiacolaAppPaths.HOME_DIR_PROPERTY to "/tmp/ciacola-home",
+            CiacolaAppPaths.HOME_DIR_PROPERTY to abs("/tmp/ciacola-home").toString(),
             "os.name" to "Windows 11",
         )
         val root = resolveAppDataRecoveryRoot(
@@ -67,6 +67,11 @@ class AppDataRecoveryRootTest {
             isDirectory = { false },
         )
 
-        assertEquals(Path.of("/tmp/ciacola-home/data/recovery"), root)
+        assertEquals(abs("/tmp/ciacola-home/data/recovery"), root)
     }
 }
+
+/** Host-absolute fixture path, so expectations hold on Windows drive-letter filesystems too. */
+private fun abs(path: String): Path = HOST_ROOT.resolve(path.removePrefix("/")).normalize()
+
+private val HOST_ROOT: Path = Path.of("").toAbsolutePath().root

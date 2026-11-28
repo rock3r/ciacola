@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class CiacolaAppPathsTest {
-    private val home = Path.of("/home/tester")
+    private val home = abs("/home/tester")
 
     private fun resolve(
         hostOs: HostOs,
@@ -26,14 +26,14 @@ class CiacolaAppPathsTest {
     fun `macOS uses Library application support, caches, and logs`() {
         val paths = resolve(HostOs.MacOs)
 
-        val appSupport = Path.of("/home/tester/Library/Application Support/Ciacola")
+        val appSupport = abs("/home/tester/Library/Application Support/Ciacola")
         assertEquals(appSupport, paths.configDir)
-        assertEquals(Path.of("/home/tester/Library/Caches/Ciacola"), paths.cacheDir)
-        assertEquals(Path.of("/home/tester/Library/Logs/Ciacola"), paths.logDir)
+        assertEquals(abs("/home/tester/Library/Caches/Ciacola"), paths.cacheDir)
+        assertEquals(abs("/home/tester/Library/Logs/Ciacola"), paths.logDir)
         assertEquals(appSupport, paths.dataDir)
         assertEquals(appSupport.resolve("recovery"), paths.recoveryDir)
         assertEquals(
-            listOf(Path.of("/home/tester/Library/Application Support/ciacola/recovery")),
+            listOf(abs("/home/tester/Library/Application Support/ciacola/recovery")),
             paths.legacyRecoveryDirs,
         )
     }
@@ -42,21 +42,21 @@ class CiacolaAppPathsTest {
     fun `macOS ignores XDG and Windows environment variables`() {
         val paths = resolve(
             HostOs.MacOs,
-            env = mapOf("XDG_CONFIG_HOME" to "/xdg/config", "APPDATA" to "/win/roaming"),
+            env = mapOf("XDG_CONFIG_HOME" to abs("/xdg/config").toString(), "APPDATA" to abs("/win/roaming").toString()),
         )
 
-        assertEquals(Path.of("/home/tester/Library/Application Support/Ciacola"), paths.configDir)
+        assertEquals(abs("/home/tester/Library/Application Support/Ciacola"), paths.configDir)
     }
 
     @Test
     fun `Linux without XDG variables uses the XDG default fallbacks`() {
         val paths = resolve(HostOs.Linux)
 
-        assertEquals(Path.of("/home/tester/.config/ciacola"), paths.configDir)
-        assertEquals(Path.of("/home/tester/.cache/ciacola"), paths.cacheDir)
-        assertEquals(Path.of("/home/tester/.local/state/ciacola/logs"), paths.logDir)
-        assertEquals(Path.of("/home/tester/.local/share/ciacola"), paths.dataDir)
-        assertEquals(Path.of("/home/tester/.local/share/ciacola/recovery"), paths.recoveryDir)
+        assertEquals(abs("/home/tester/.config/ciacola"), paths.configDir)
+        assertEquals(abs("/home/tester/.cache/ciacola"), paths.cacheDir)
+        assertEquals(abs("/home/tester/.local/state/ciacola/logs"), paths.logDir)
+        assertEquals(abs("/home/tester/.local/share/ciacola"), paths.dataDir)
+        assertEquals(abs("/home/tester/.local/share/ciacola/recovery"), paths.recoveryDir)
         assertEquals(emptyList(), paths.legacyRecoveryDirs)
     }
 
@@ -65,18 +65,18 @@ class CiacolaAppPathsTest {
         val paths = resolve(
             HostOs.Linux,
             env = mapOf(
-                "XDG_CONFIG_HOME" to "/xdg/config",
-                "XDG_CACHE_HOME" to "/xdg/cache",
-                "XDG_STATE_HOME" to "/xdg/state",
-                "XDG_DATA_HOME" to "/xdg/data/",
+                "XDG_CONFIG_HOME" to abs("/xdg/config").toString(),
+                "XDG_CACHE_HOME" to abs("/xdg/cache").toString(),
+                "XDG_STATE_HOME" to abs("/xdg/state").toString(),
+                "XDG_DATA_HOME" to abs("/xdg/data/").toString(),
             ),
         )
 
-        assertEquals(Path.of("/xdg/config/ciacola"), paths.configDir)
-        assertEquals(Path.of("/xdg/cache/ciacola"), paths.cacheDir)
-        assertEquals(Path.of("/xdg/state/ciacola/logs"), paths.logDir)
-        assertEquals(Path.of("/xdg/data/ciacola"), paths.dataDir)
-        assertEquals(Path.of("/xdg/data/ciacola/recovery"), paths.recoveryDir)
+        assertEquals(abs("/xdg/config/ciacola"), paths.configDir)
+        assertEquals(abs("/xdg/cache/ciacola"), paths.cacheDir)
+        assertEquals(abs("/xdg/state/ciacola/logs"), paths.logDir)
+        assertEquals(abs("/xdg/data/ciacola"), paths.dataDir)
+        assertEquals(abs("/xdg/data/ciacola/recovery"), paths.recoveryDir)
     }
 
     @Test
@@ -91,35 +91,35 @@ class CiacolaAppPathsTest {
             ),
         )
 
-        assertEquals(Path.of("/home/tester/.config/ciacola"), paths.configDir)
-        assertEquals(Path.of("/home/tester/.cache/ciacola"), paths.cacheDir)
-        assertEquals(Path.of("/home/tester/.local/state/ciacola/logs"), paths.logDir)
-        assertEquals(Path.of("/home/tester/.local/share/ciacola"), paths.dataDir)
+        assertEquals(abs("/home/tester/.config/ciacola"), paths.configDir)
+        assertEquals(abs("/home/tester/.cache/ciacola"), paths.cacheDir)
+        assertEquals(abs("/home/tester/.local/state/ciacola/logs"), paths.logDir)
+        assertEquals(abs("/home/tester/.local/share/ciacola"), paths.dataDir)
     }
 
     @Test
     fun `Windows uses APPDATA for config and LOCALAPPDATA for cache, logs, and data`() {
         val paths = resolve(
             HostOs.Windows,
-            env = mapOf("APPDATA" to "/win/Roaming", "LOCALAPPDATA" to "/win/Local"),
+            env = mapOf("APPDATA" to abs("/win/Roaming").toString(), "LOCALAPPDATA" to abs("/win/Local").toString()),
         )
 
-        assertEquals(Path.of("/win/Roaming/Ciacola"), paths.configDir)
-        assertEquals(Path.of("/win/Local/Ciacola/cache"), paths.cacheDir)
-        assertEquals(Path.of("/win/Local/Ciacola/logs"), paths.logDir)
-        assertEquals(Path.of("/win/Local/Ciacola/data"), paths.dataDir)
-        assertEquals(Path.of("/win/Local/Ciacola/data/recovery"), paths.recoveryDir)
-        assertEquals(listOf(Path.of("/win/Local/ciacola/recovery")), paths.legacyRecoveryDirs)
+        assertEquals(abs("/win/Roaming/Ciacola"), paths.configDir)
+        assertEquals(abs("/win/Local/Ciacola/cache"), paths.cacheDir)
+        assertEquals(abs("/win/Local/Ciacola/logs"), paths.logDir)
+        assertEquals(abs("/win/Local/Ciacola/data"), paths.dataDir)
+        assertEquals(abs("/win/Local/Ciacola/data/recovery"), paths.recoveryDir)
+        assertEquals(listOf(abs("/win/Local/ciacola/recovery")), paths.legacyRecoveryDirs)
     }
 
     @Test
     fun `Windows without APPDATA variables falls back under the user profile`() {
         val paths = resolve(HostOs.Windows, env = mapOf("APPDATA" to " "))
 
-        assertEquals(Path.of("/home/tester/AppData/Roaming/Ciacola"), paths.configDir)
-        assertEquals(Path.of("/home/tester/AppData/Local/Ciacola/cache"), paths.cacheDir)
-        assertEquals(Path.of("/home/tester/AppData/Local/Ciacola/logs"), paths.logDir)
-        assertEquals(Path.of("/home/tester/AppData/Local/Ciacola/data"), paths.dataDir)
+        assertEquals(abs("/home/tester/AppData/Roaming/Ciacola"), paths.configDir)
+        assertEquals(abs("/home/tester/AppData/Local/Ciacola/cache"), paths.cacheDir)
+        assertEquals(abs("/home/tester/AppData/Local/Ciacola/logs"), paths.logDir)
+        assertEquals(abs("/home/tester/AppData/Local/Ciacola/data"), paths.dataDir)
     }
 
     @Test
@@ -127,15 +127,15 @@ class CiacolaAppPathsTest {
         for (os in HostOs.entries) {
             val paths = resolve(
                 os,
-                properties = mapOf(CiacolaAppPaths.HOME_DIR_PROPERTY to "/tmp/ciacola-home"),
-                env = mapOf("XDG_CONFIG_HOME" to "/xdg/config", "APPDATA" to "/win/Roaming"),
+                properties = mapOf(CiacolaAppPaths.HOME_DIR_PROPERTY to abs("/tmp/ciacola-home").toString()),
+                env = mapOf("XDG_CONFIG_HOME" to abs("/xdg/config").toString(), "APPDATA" to abs("/win/Roaming").toString()),
             )
 
-            assertEquals(Path.of("/tmp/ciacola-home/config"), paths.configDir, "config on $os")
-            assertEquals(Path.of("/tmp/ciacola-home/cache"), paths.cacheDir, "cache on $os")
-            assertEquals(Path.of("/tmp/ciacola-home/logs"), paths.logDir, "logs on $os")
-            assertEquals(Path.of("/tmp/ciacola-home/data"), paths.dataDir, "data on $os")
-            assertEquals(Path.of("/tmp/ciacola-home/data/recovery"), paths.recoveryDir, "recovery on $os")
+            assertEquals(abs("/tmp/ciacola-home/config"), paths.configDir, "config on $os")
+            assertEquals(abs("/tmp/ciacola-home/cache"), paths.cacheDir, "cache on $os")
+            assertEquals(abs("/tmp/ciacola-home/logs"), paths.logDir, "logs on $os")
+            assertEquals(abs("/tmp/ciacola-home/data"), paths.dataDir, "data on $os")
+            assertEquals(abs("/tmp/ciacola-home/data/recovery"), paths.recoveryDir, "recovery on $os")
             assertEquals(emptyList(), paths.legacyRecoveryDirs, "legacy on $os")
         }
     }
@@ -145,31 +145,31 @@ class CiacolaAppPathsTest {
         val paths = resolve(
             HostOs.Linux,
             properties = mapOf(
-                CiacolaAppPaths.HOME_DIR_PROPERTY to "/tmp/home",
-                CiacolaAppPaths.CONFIG_DIR_PROPERTY to "/custom/config",
-                CiacolaAppPaths.CACHE_DIR_PROPERTY to "/custom/cache",
-                CiacolaAppPaths.LOG_DIR_PROPERTY to "/custom/logs",
-                CiacolaAppPaths.DATA_DIR_PROPERTY to "/custom/data",
+                CiacolaAppPaths.HOME_DIR_PROPERTY to abs("/tmp/home").toString(),
+                CiacolaAppPaths.CONFIG_DIR_PROPERTY to abs("/custom/config").toString(),
+                CiacolaAppPaths.CACHE_DIR_PROPERTY to abs("/custom/cache").toString(),
+                CiacolaAppPaths.LOG_DIR_PROPERTY to abs("/custom/logs").toString(),
+                CiacolaAppPaths.DATA_DIR_PROPERTY to abs("/custom/data").toString(),
             ),
         )
 
-        assertEquals(Path.of("/custom/config"), paths.configDir)
-        assertEquals(Path.of("/custom/cache"), paths.cacheDir)
-        assertEquals(Path.of("/custom/logs"), paths.logDir)
-        assertEquals(Path.of("/custom/data"), paths.dataDir)
-        assertEquals(Path.of("/custom/data/recovery"), paths.recoveryDir)
+        assertEquals(abs("/custom/config"), paths.configDir)
+        assertEquals(abs("/custom/cache"), paths.cacheDir)
+        assertEquals(abs("/custom/logs"), paths.logDir)
+        assertEquals(abs("/custom/data"), paths.dataDir)
+        assertEquals(abs("/custom/data/recovery"), paths.recoveryDir)
     }
 
     @Test
     fun `a single per-directory override leaves the other directories on their defaults`() {
         val paths = resolve(
             HostOs.MacOs,
-            properties = mapOf(CiacolaAppPaths.CACHE_DIR_PROPERTY to "/custom/cache"),
+            properties = mapOf(CiacolaAppPaths.CACHE_DIR_PROPERTY to abs("/custom/cache").toString()),
         )
 
-        assertEquals(Path.of("/custom/cache"), paths.cacheDir)
-        assertEquals(Path.of("/home/tester/Library/Application Support/Ciacola"), paths.configDir)
-        assertEquals(Path.of("/home/tester/Library/Logs/Ciacola"), paths.logDir)
+        assertEquals(abs("/custom/cache"), paths.cacheDir)
+        assertEquals(abs("/home/tester/Library/Application Support/Ciacola"), paths.configDir)
+        assertEquals(abs("/home/tester/Library/Logs/Ciacola"), paths.logDir)
         assertEquals(1, paths.legacyRecoveryDirs.size)
     }
 
@@ -178,14 +178,14 @@ class CiacolaAppPathsTest {
         val paths = resolve(
             HostOs.Windows,
             properties = mapOf(
-                CiacolaAppPaths.HOME_DIR_PROPERTY to "/tmp/home",
-                CiacolaAppPaths.DATA_DIR_PROPERTY to "/custom/data",
-                CiacolaAppPaths.RECOVERY_DIR_PROPERTY to "/custom/recovery",
+                CiacolaAppPaths.HOME_DIR_PROPERTY to abs("/tmp/home").toString(),
+                CiacolaAppPaths.DATA_DIR_PROPERTY to abs("/custom/data").toString(),
+                CiacolaAppPaths.RECOVERY_DIR_PROPERTY to abs("/custom/recovery").toString(),
             ),
         )
 
-        assertEquals(Path.of("/custom/data"), paths.dataDir)
-        assertEquals(Path.of("/custom/recovery"), paths.recoveryDir)
+        assertEquals(abs("/custom/data"), paths.dataDir)
+        assertEquals(abs("/custom/recovery"), paths.recoveryDir)
         assertEquals(emptyList(), paths.legacyRecoveryDirs)
     }
 
@@ -195,12 +195,12 @@ class CiacolaAppPathsTest {
             HostOs.Linux,
             properties = mapOf(
                 CiacolaAppPaths.HOME_DIR_PROPERTY to "  ",
-                CiacolaAppPaths.CONFIG_DIR_PROPERTY to " /custom/./nested/../config ",
+                CiacolaAppPaths.CONFIG_DIR_PROPERTY to " ${HOST_ROOT.resolve("custom/./nested/../config")} ",
             ),
         )
 
-        assertEquals(Path.of("/custom/config"), paths.configDir)
-        assertEquals(Path.of("/home/tester/.cache/ciacola"), paths.cacheDir)
+        assertEquals(abs("/custom/config"), paths.configDir)
+        assertEquals(abs("/home/tester/.cache/ciacola"), paths.cacheDir)
     }
 
     @Test
@@ -226,10 +226,10 @@ class CiacolaAppPathsTest {
 
     @Test
     fun `resolve reads os name and user home from properties by default`() {
-        val properties = mapOf("os.name" to "Mac OS X", "user.home" to "/Users/someone")
+        val properties = mapOf("os.name" to "Mac OS X", "user.home" to abs("/Users/someone").toString())
         val paths = CiacolaAppPaths.resolve(property = properties::get, env = { null })
 
-        assertEquals(Path.of("/Users/someone/Library/Caches/Ciacola"), paths.cacheDir)
+        assertEquals(abs("/Users/someone/Library/Caches/Ciacola"), paths.cacheDir)
     }
 
     @Test
@@ -277,3 +277,8 @@ class CiacolaAppPathsTest {
         assertEquals(root.resolve("Ciacola/recovery"), paths.effectiveRecoveryDir())
     }
 }
+
+/** Host-absolute fixture path, so expectations hold on Windows drive-letter filesystems too. */
+private fun abs(path: String): Path = HOST_ROOT.resolve(path.removePrefix("/")).normalize()
+
+private val HOST_ROOT: Path = Path.of("").toAbsolutePath().root
