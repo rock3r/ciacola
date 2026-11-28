@@ -546,6 +546,44 @@ class MotionPresetsTest {
     }
 
     @Test
+    fun `liquid enter settles from a flowing ripple to sharp text`() {
+        val start = eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Enter, 0f)
+        assertEquals(0f, start.alpha, eps)
+        val ripple = assertNotNull(start.distortion)
+        assertEquals(0.2f * em, ripple.amountPx, eps)
+        assertEquals(0.9f * em, ripple.wavelengthPx, eps)
+        assertEquals(0f, ripple.phase, eps)
+
+        val half = assertNotNull(eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Enter, 0.5f, EffectArgs.of("flow" to 2f)).distortion)
+        assertEquals(1f, half.phase, eps)
+        assertTrue(half.amountPx < 0.2f * em)
+        assertTrue(eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Enter, 1f).isIdentity)
+
+        assertTrue(eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Exit, 0f).isIdentity)
+        val exit = eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Exit, 1f)
+        assertEquals(0f, exit.alpha, eps)
+        assertEquals(0.2f * em, assertNotNull(exit.distortion).amountPx, eps)
+
+        val swell = assertNotNull(eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Emphasis, 0.3f, EffectArgs.of("amount" to 0.5f)).distortion)
+        assertEquals(0.5f * em, swell.amountPx, eps)
+        assertTrue(eval(MotionPresetDeclarations.LIQUID, EffectBuildKind.Emphasis, 1f).isIdentity)
+    }
+
+    @Test
+    fun `distort channel on another preset uses the default ripple`() {
+        val args = EffectArgs.of(MotionPresets.CHANNELS_ARG to mapOf("distort" to MotionChannelSpec(from = 0.3, to = 0.0)))
+        val ripple = assertNotNull(eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 0f, args).distortion)
+        assertEquals(0.3f * em, ripple.amountPx, eps)
+        assertEquals(MotionPresets.LiquidStyle.Default.scaleEm * em, ripple.wavelengthPx, eps)
+    }
+
+    @Test
+    fun `liquid shader compiles`() {
+        val filter = LiquidDistortionFilter.make(LiquidDistortion(12f, 80f, 0.25f, 3), 10f, 20f, null)
+        assertNotNull(filter).close()
+    }
+
+    @Test
     fun `reduced motion degrades to a dissolve`() {
         val state = eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 0.5f, ctx = context(reducedMotion = true))
         assertEquals(0f, state.translationY, eps)

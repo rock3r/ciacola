@@ -242,6 +242,8 @@ data class LayerState(
     val scramble: GlyphScramble? = null,
     /** 3D rotation and depth drawn with perspective, or `null` for a flat layer. */
     val perspective: Perspective3D? = null,
+    /** Flowing ripple displacing the layer's pixels, or `null` for none. */
+    val distortion: LiquidDistortion? = null,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -255,7 +257,8 @@ data class LayerState(
             clip == EffectClip.None &&
             axisOffsets.isEmpty() &&
             scramble == null &&
-            perspective == null
+            perspective == null &&
+            distortion == null
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -272,7 +275,8 @@ data class LayerState(
             clip == other.clip &&
             axisOffsets == other.axisOffsets &&
             scramble == other.scramble &&
-            perspective == other.perspective
+            perspective == other.perspective &&
+            distortion == other.distortion
     }
 
     override fun hashCode(): Int {
@@ -289,6 +293,7 @@ data class LayerState(
         result = 31 * result + axisOffsets.hashCode()
         result = 31 * result + (scramble?.hashCode() ?: 0)
         result = 31 * result + (perspective?.hashCode() ?: 0)
+        result = 31 * result + (distortion?.hashCode() ?: 0)
         return result
     }
 
@@ -297,6 +302,19 @@ data class LayerState(
         val Hidden: LayerState = LayerState(alpha = 0f)
     }
 }
+
+/**
+ * Liquid ripple over a layer: each pixel is pushed by up to [amountPx] along a smooth field of
+ * overlapping sine waves [wavelengthPx] long. [phase] (in cycles) moves the field so the ripple
+ * flows over time, and [seed] picks a different field.
+ */
+@Immutable
+data class LiquidDistortion(
+    val amountPx: Float,
+    val wavelengthPx: Float,
+    val phase: Float,
+    val seed: Int,
+)
 
 /**
  * 3D placement of a layer drawn with perspective. Angles are in degrees, lengths in px.

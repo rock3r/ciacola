@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectClip
 import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
 import dev.sebastiano.ciacola.effects.v2.LayerEffects
 import dev.sebastiano.ciacola.effects.v2.LayerState
+import dev.sebastiano.ciacola.effects.v2.LiquidDistortionFilter
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.PieceContext
 import dev.sebastiano.ciacola.effects.v2.skiaMatrix
@@ -826,7 +827,8 @@ internal object MagicTextV2Drawing {
         val pivotX = pieceW * state.transformOrigin.pivotFractionX
         val pivotY = pieceH * state.transformOrigin.pivotFractionY
 
-        val needsLayer = alpha < 0.999f || state.blurRadiusPx > 0.05f || state.colorMatrix != null
+        val needsLayer = alpha < 0.999f || state.blurRadiusPx > 0.05f || state.colorMatrix != null ||
+            state.distortion != null
         val perspective = state.perspective
         val hasTransform = state.translationX != 0f ||
             state.translationY != 0f ||
@@ -888,14 +890,15 @@ internal object MagicTextV2Drawing {
                     val paint = reusableLayerPaint.get()
                     paint.reset()
                     setLayerAlphaZeroAlloc(paint, alpha)
-                    val imageFilter = buildPieceImageFilter(state)
+                    val imageFilter = buildPieceImageFilter(state, originX, originY)
                     paint.imageFilter = imageFilter
                     val nonTranslationTransform = state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f ||
                         perspective != null
                     val layerBounds = if (state.blurRadiusPx > 0.05f && nonTranslationTransform) {
                         null
                     } else {
-                        PieceInkBounds.expandForBlur(verifiedInkBounds, state.blurRadiusPx)
+                        // A ripple pushes ink up to its amount away, so it widens the layer like a blur.
+                        PieceInkBounds.expandForBlur(verifiedInkBounds, state.blurRadiusPx + (state.distortion?.amountPx ?: 0f))
                     }
                     try {
                         // Empirically verified bounds (expanded for blur) or null unbounded: never clips.
@@ -981,7 +984,7 @@ internal object MagicTextV2Drawing {
         }
     }
 
-    private fun buildPieceImageFilter(state: LayerState): ImageFilter? {
+    private fun buildPieceImageFilter(state: LayerState, originX: Float, originY: Float): ImageFilter? {
         val blur = if (state.blurRadiusPx > 0.05f) {
             val sigma = state.blurRadiusPx * 0.57735f
             ImageFilter.makeBlur(sigma, sigma, FilterTileMode.DECAL)
@@ -997,7 +1000,11 @@ internal object MagicTextV2Drawing {
                 blur?.close()
             }
         }
-        return cm ?: blur
+        val base = cm ?: blur
+        val distortion = state.distortion ?: return base
+        val liquid = LiquidDistortionFilter.make(distortion, originX, originY, base) ?: return base
+        base?.close()
+        return liquid
     }
 
     /**

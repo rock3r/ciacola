@@ -269,11 +269,12 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
 | `scramble` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `charset` (`glyphs`, `letters`, `upper`, `lower`, `digits`, `binary`, `hex`, `symbols`; default `glyphs`), `characters` (custom set, overrides `charset`), `swaps` (glyph changes per piece, `14`), `dim` (scrambled glyph opacity, `0.55`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
 | `fontCycle` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `fonts` (comma-separated deck font families, required), `swaps` (font changes per piece, `8`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
 | `drum` | Layer | All (+ emphasis) | Yes | `up`, `down` | `900 ms` | `angle` (deg, `90`), `radius` (em, `0.6`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (enter/exit fade share, `0.2`) |
+| `liquid` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `amount` (em, `0.2`), `scale` (ripple size, em, `0.9`), `flow` (cycles per build, `1.5`), `fadeWindow` (`0.4`), `seed` (`1`) |
 | `flip` | Layer | All (+ emphasis) | Yes | `up`, `down`, `left`, `right` | `800 ms` | `angle` (deg, `90`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (enter/exit fade share, `0.2`) |
 
 ### 5.1 Motion presets and channels
 
-`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum` and `flip` are **motion presets**: typographic effects built
+`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip` and `liquid` are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
 amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
@@ -297,6 +298,7 @@ line of the node's height):
 | `fontCycle` | `0` | 0..1 share of each piece's characters drawn in a cycling substitute font family |
 | `rotationX`, `rotationY` | `0` | degrees of 3D rotation (positive tips the top edge, or swings the right edge, away) |
 | `offsetZ` | `0` | em towards the viewer |
+| `distort` | `0` | em of liquid ripple displacement |
 
 An `axis.<tag>` channel varies a variable font axis per piece. Its value is added to the piece's
 resting coordinate and clamped to the axis range; an axis the face does not have is ignored. The
@@ -339,6 +341,14 @@ whole revolutions (rounded), so they always land facing the viewer. Enters and e
 over `fadeWindow` of the build, so pieces never pop in at full opacity while they swing fast near
 edge-on. On a whole node (no pieces), the 3D placement applies around the node's centre,
 with its flat translation, scale and rotation on top.
+
+The `distort` channel ripples a piece's pixels as if seen through moving water: each pixel is
+pushed by up to that many em along a smooth field of overlapping waves `scale` em long, which
+flows `flow` cycles over the build. The pieces of one text share a single continuous field, so a
+ripple runs across letters rather than restarting in each. `liquid` starts an enter fully rippled
+and settles it sharp while fading in over `fadeWindow`, ripples an exit away while fading out, and
+as an emphasis swells to `amount` over the first 30% of the build and settles again. Adding a
+`distort` channel to another preset uses a `0.9` em ripple flowing `1.5` cycles.
 
 A channel value is `base + wave` over the piece's progress (`0..1`):
 

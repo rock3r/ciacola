@@ -62,7 +62,17 @@ object MotionPresets {
         val perspectiveEm: Float = DEFAULT_PERSPECTIVE_EM,
         /** How far behind each piece its 3D rotations pivot, in em: 0 flips in place, more rolls a drum. */
         val depthEm: Float = 0f,
+        /** Ripple shape for the `distort` channel; channel overrides on other presets use [LiquidStyle.Default]. */
+        val liquid: LiquidStyle? = null,
     )
+
+    /** Ripple wavelength ([scaleEm], in em), [flow] (cycles over the build) and [seed] for `distort`. */
+    @Immutable
+    data class LiquidStyle(val scaleEm: Float, val flow: Float, val seed: Int) {
+        companion object {
+            val Default: LiquidStyle = LiquidStyle(scaleEm = 0.9f, flow = 1.5f, seed = 1)
+        }
+    }
 
     /**
      * How a `scramble` channel draws its substitutes: glyphs from [characters], swapped [swaps]
@@ -110,6 +120,7 @@ object MotionPresets {
             MotionPresetDeclarations.FONT_CYCLE -> resolveFontCycle(kind, args)
             MotionPresetDeclarations.DRUM -> resolveDrum(kind, args)
             MotionPresetDeclarations.FLIP -> resolveFlip(kind, args)
+            MotionPresetDeclarations.LIQUID -> resolveLiquid(kind, args)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -208,6 +219,21 @@ object MotionPresets {
             axisOffsets = axisOffsets(resolved, ::value),
             scramble = glyphScramble(resolved, p, piece.index, ::value),
             perspective = perspective,
+            distortion = liquidDistortion(resolved, p, em, ::value),
+        )
+    }
+
+    /** Ripple from the `distort` channel, or `null` while it is at rest. */
+    private fun liquidDistortion(resolved: ResolvedMotion, progress: Float, em: Float, value: (String) -> Double): LiquidDistortion? {
+        if (MotionChannelNames.DISTORT !in resolved.channels) return null
+        val amount = value(MotionChannelNames.DISTORT).toFloat() * em
+        if (!(amount > 0.01f) || !amount.isFinite()) return null
+        val style = resolved.liquid ?: LiquidStyle.Default
+        return LiquidDistortion(
+            amountPx = amount,
+            wavelengthPx = (style.scaleEm * em).coerceAtLeast(1f),
+            phase = progress * style.flow,
+            seed = style.seed,
         )
     }
 
@@ -627,6 +653,49 @@ object MotionPresets {
             }
         }
         return channels
+    }
+
+    /**
+     * Liquid: pieces ripple as if seen through moving water. Enter starts fully rippled and settles
+     * sharp as it fades in; exit ripples up as it fades out; emphasis swells and settles again. The
+     * ripple flows `flow` cycles over the build.
+     */
+    private fun resolveLiquid(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val amount = args.float("amount", 0.2f).toDouble().coerceAtLeast(0.0)
+        val fade = args.float("fadeWindow", 0.4f).toDouble().coerceIn(0.0, 1.0)
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        when (kind) {
+            EffectBuildKind.Enter -> {
+                channels[MotionChannelNames.DISTORT] = MotionChannelSpec(from = amount, to = 0.0, curve = OUT_QUINT)
+                if (fade > 0.0) {
+                    channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(0.0, fade))
+                }
+            }
+            EffectBuildKind.Exit -> {
+                channels[MotionChannelNames.DISTORT] = MotionChannelSpec(from = 0.0, to = amount, curve = IN_QUINT)
+                if (fade > 0.0) {
+                    channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 1.0, to = 0.0, window = listOf(1.0 - fade, 1.0))
+                }
+            }
+            EffectBuildKind.Emphasis -> channels[MotionChannelNames.DISTORT] = MotionChannelSpec(
+                keyframes = listOf(
+                    MotionKeyframeSpec(at = 0.0, value = 0.0),
+                    MotionKeyframeSpec(at = 0.3, value = amount, curve = OUT_QUINT),
+                    MotionKeyframeSpec(at = 1.0, value = 0.0, curve = IN_OUT_CUBIC),
+                ),
+            )
+        }
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.LIQUID,
+            kind = kind,
+            channels = channels,
+            revealPaddingEm = null,
+            liquid = LiquidStyle(
+                scaleEm = args.float("scale", 0.9f).coerceAtLeast(0.05f),
+                flow = args.float("flow", 1.5f),
+                seed = args.int("seed", 1),
+            ),
+        )
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
