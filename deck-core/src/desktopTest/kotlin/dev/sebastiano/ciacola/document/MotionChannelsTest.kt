@@ -277,8 +277,10 @@ class MotionChannelsTest {
             java.io.File("../docs/decks/motion-presets.deck.json"),
         ).first { it.isFile }
         val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(file.readText()))
+        // Specimens live in the deck module; MotionPresetsDeckTest checks refs against that registry.
         val problems = DeckDocumentCodec.validate(decoded.document).filter {
-            it.severity == IssueSeverity.LoadError || it.severity == IssueSeverity.LintError
+            (it.severity == IssueSeverity.LoadError || it.severity == IssueSeverity.LintError) &&
+                it.code != "UNKNOWN_SPECIMEN_REF"
         }
         assertTrue(problems.isEmpty(), "$problems")
     }
