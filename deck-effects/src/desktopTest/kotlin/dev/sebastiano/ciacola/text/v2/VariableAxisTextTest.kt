@@ -11,8 +11,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Color
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.Surface
 import org.jetbrains.skia.Typeface
 
 /** Specimen text drawn at absolute, quantized variable-axis coordinates. */
@@ -49,7 +52,8 @@ class VariableAxisTextTest {
             },
         )
         assertEquals(4, condensed.runs.size)
-        assertTrue(condensed.runs[0].typeface !== condensed.runs[1].typeface)
+        assertEquals(75.0, condensed.runs[0].coordinates["wdth"])
+        assertEquals(100.0, condensed.runs[1].coordinates["wdth"])
         assertTrue(condensed.width < uniform.width, "${condensed.width} vs ${uniform.width}")
         assertTrue(condensed.height > 0f)
     }
@@ -80,6 +84,34 @@ class VariableAxisTextTest {
             val s = sin(-index * 0.6)
             mapOf("wght" to 500.0 + 300.0 * s, "wdth" to 87.5 + 12.5 * s)
         }
-        assertTrue(abs(assertNotNull(again).runs[0].typeface.coordinate("wght") - 500f) <= 1.6f)
+        val first = assertNotNull(again).runs[0]
+        assertTrue(abs(VariableAxisTextLayout.typefaceAt(roboto, first.coordinates).coordinate("wght") - 500f) <= 1.6f)
+    }
+
+    @Test
+    fun `axes requested only by later characters still vary the text`() {
+        val layout = VariableAxisTextLayout.measure("Axis", roboto, 100f, emptyMap()) { index, _ ->
+            if (index == 0) emptyMap() else mapOf("wght" to 800.0)
+        }
+        assertEquals(4, assertNotNull(layout).runs.size)
+    }
+
+    @Test
+    fun `a retained layout still draws after its clones are evicted`() {
+        val layout = assertNotNull(
+            VariableAxisTextLayout.measure("Axis", roboto, 100f, emptyMap()) { index, _ ->
+                mapOf("wght" to 200.0 + index * 150.0)
+            },
+        )
+        // Churn the shared cache well past its capacity so the layout's clones are retired and closed.
+        repeat(AxisVariationCache.CAPACITY + AxisVariationCache.RETIRED_LIMIT + 50) { i ->
+            VariableAxisTextLayout.typefaceAt(roboto, mapOf("wght" to 100.0 + i * 2.0, "wdth" to 76.0))
+        }
+        Surface.makeRasterN32Premul(600, 200).use { surface ->
+            layout.draw(surface.canvas, Color.BLACK, null)
+            val pixels = assertNotNull(surface.makeImageSnapshot().use { Bitmap.makeFromImage(it) })
+            val inked = (0 until pixels.width).sumOf { x -> (0 until pixels.height).count { y -> pixels.getColor(x, y) != 0 } }
+            assertTrue(inked > 0, "nothing was drawn")
+        }
     }
 }

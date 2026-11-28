@@ -64,8 +64,14 @@ fun VariableAxisText(
     }
 }
 
-/** Shaped glyph runs of one [VariableAxisText] frame, each drawn with its own axis clone. */
+/**
+ * Shaped glyph runs of one [VariableAxisText] frame, each drawn at its own axis coordinates.
+ *
+ * Runs keep coordinates rather than typefaces: the shared clone cache may close an evicted clone
+ * while this layout is still retained, so [draw] looks each clone up again right before using it.
+ */
 internal class VariableAxisTextLayout(
+    val rest: SkiaTypeface,
     val runs: List<Run>,
     val sizePx: Float,
     val width: Float,
@@ -74,15 +80,15 @@ internal class VariableAxisTextLayout(
 ) {
     val height: Float get() = descent - ascent
 
-    /** Glyphs drawn with [typeface], with positions relative to the run origin [x] on the baseline. */
-    class Run(val typeface: SkiaTypeface, val glyphs: ShortArray, val positions: FloatArray, val x: Float)
+    /** Glyphs drawn at [coordinates], with positions relative to the run origin [x] on the baseline. */
+    class Run(val coordinates: Map<String, Double>, val glyphs: ShortArray, val positions: FloatArray, val x: Float)
 
     fun draw(canvas: SkiaCanvas, argb: Int, raster: AxisPiecePainter.Rasterization?) {
         SkiaPaint().use { paint ->
             paint.isAntiAlias = true
             paint.color = argb
             for (run in runs) {
-                SkiaFont(run.typeface, sizePx).use { font ->
+                SkiaFont(typefaceAt(rest, run.coordinates), sizePx).use { font ->
                     raster?.let { AxisPiecePainter.configure(font, it) }
                     val placed = Array(run.glyphs.size) { gi ->
                         Point(run.x + run.positions[gi * 2], -ascent + run.positions[gi * 2 + 1])
@@ -117,18 +123,17 @@ internal class VariableAxisTextLayout(
         ): VariableAxisTextLayout? {
             if (text.isEmpty() || text.any { it.isSurrogate() }) return null
             if (Bidi.requiresBidi(text.toCharArray(), 0, text.length)) return null
+            val pieces = if (perCharacterAxes == null) {
+                listOf(text to axes)
+            } else {
+                text.mapIndexed { i, c -> c.toString() to axes + perCharacterAxes(i, c) }
+            }
             val tags = rest.variationAxes?.map { it.tag }?.toSet().orEmpty()
-            val requested = axes.keys + perCharacterAxes?.invoke(0, text[0])?.keys.orEmpty()
-            if (requested.none { it in tags }) return null
+            if (pieces.none { (_, coordinates) -> coordinates.keys.any { it in tags } }) return null
 
             val options = VectorGlyphOutlineBuilder.parseShapingOptions(null, isRtl = false)
             val shaper = Shaper.makeShapeDontWrapOrReorder()
             try {
-                val pieces = if (perCharacterAxes == null) {
-                    listOf(text to axes)
-                } else {
-                    text.mapIndexed { i, c -> c.toString() to axes + perCharacterAxes(i, c) }
-                }
                 val runs = ArrayList<Run>(pieces.size)
                 var pen = 0f
                 for ((piece, coordinates) in pieces) {
@@ -137,7 +142,7 @@ internal class VariableAxisTextLayout(
                         raster?.let { AxisPiecePainter.configure(font, it) }
                         if (perCharacterAxes == null) {
                             shaper.shapeLine(piece, font, options).use { line ->
-                                runs += Run(typeface, line.glyphs, line.positions, pen)
+                                runs += Run(coordinates, line.glyphs, line.positions, pen)
                                 pen += line.width
                             }
                         } else {
@@ -151,13 +156,13 @@ internal class VariableAxisTextLayout(
                                 positions[gi * 2] = x
                                 x += widths[gi]
                             }
-                            runs += Run(typeface, glyphs, positions, pen)
+                            runs += Run(coordinates, glyphs, positions, pen)
                             pen += x
                         }
                     }
                 }
                 val metrics = SkiaFont(rest, sizePx).use { it.metrics }
-                return VariableAxisTextLayout(runs, sizePx, pen, metrics.ascent, metrics.descent)
+                return VariableAxisTextLayout(rest, runs, sizePx, pen, metrics.ascent, metrics.descent)
             } finally {
                 shaper.close()
             }
