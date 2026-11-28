@@ -213,10 +213,34 @@ class DocumentDeckLintController(
             if (isPaused || closed) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
-            // After a full-deck audit, re-checking one slide refreshes only that slide's issues.
+            // After a full-deck audit, re-checking one slide refreshes this slide's issues plus
+            // cross-slide/neighborhood Structural Insights anchored within the refreshed window.
             issues = if (auditScope == LintAuditScope.Deck) {
                 val refreshedIds = report.issues.mapTo(HashSet()) { it.id }
-                issues.filterNot { it.slideIndex == slideIndex || it.id in refreshedIds } + report.issues
+                val invalidatedNeighborhood = DocumentDeckStructuralInsights
+                    .deckWideNeighborhoodSlideIndices(store.document, slideIndex)
+                    .toHashSet()
+                val invalidatedNeighborIds = setOfNotNull(
+                    store.document.slides.getOrNull(slideIndex - 1)?.id,
+                    store.document.slides.getOrNull(slideIndex + 1)?.id,
+                )
+                val merged = issues.filterNot { existing ->
+                    existing.slideIndex == slideIndex ||
+                        existing.id in refreshedIds ||
+                        (existing.source == DocumentLintSource.CrossSlide && existing.slideId in invalidatedNeighborIds) ||
+                        (
+                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
+                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
+                                existing.slideIndex in invalidatedNeighborhood
+                        )
+                } + report.issues
+                merged.sortedWith(
+                    compareBy<DocumentLintIssue> { it.severity.ordinal }
+                        .thenBy { it.slideIndex }
+                        .thenBy { it.beatIndex }
+                        .thenBy { it.code }
+                        .thenBy { it.id },
+                )
             } else {
                 report.issues
             }

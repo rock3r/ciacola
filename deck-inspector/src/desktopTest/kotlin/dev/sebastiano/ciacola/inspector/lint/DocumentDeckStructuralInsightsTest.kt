@@ -383,7 +383,7 @@ class DocumentDeckStructuralInsightsTest {
     }
 
     @Test
-    fun `animation spam flags copy-pasted entrance effects across nodes and spares restrained builds`() = runBlocking {
+    fun `animation spam flags copy-pasted entrance effects across nodes and spares restrained or sequenced builds`() = runBlocking {
         val copiedBuild = listOf(Build.Enter(beat = 0, effect = "fadeMove", direction = "up"))
         val posDoc = baseDoc(
             listOf(
@@ -398,7 +398,7 @@ class DocumentDeckStructuralInsightsTest {
                 ),
             ),
         )
-        val negDoc = baseDoc(
+        val focalDoc = baseDoc(
             listOf(
                 SlideSpec(
                     id = "s1",
@@ -411,6 +411,37 @@ class DocumentDeckStructuralInsightsTest {
                 ),
             ),
         )
+        val beatStaggerDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Progressive beat reveals",
+                    beats = listOf(
+                        dev.sebastiano.ciacola.document.BeatSpec(),
+                        dev.sebastiano.ciacola.document.BeatSpec(),
+                        dev.sebastiano.ciacola.document.BeatSpec(),
+                    ),
+                    nodes = listOf(
+                        textNode("n1", 120.0, 120.0, 600.0, 80.0, "Beat 0", builds = listOf(Build.Enter(beat = 0, effect = "fadeMove", direction = "up"))),
+                        textNode("n2", 120.0, 240.0, 600.0, 80.0, "Beat 1", builds = listOf(Build.Enter(beat = 1, effect = "fadeMove", direction = "up"))),
+                        textNode("n3", 120.0, 360.0, 600.0, 80.0, "Beat 2", builds = listOf(Build.Enter(beat = 2, effect = "fadeMove", direction = "up"))),
+                    ),
+                ),
+            ),
+        )
+        val afterChainDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Sequenced chain",
+                    nodes = listOf(
+                        textNode("n1", 120.0, 120.0, 600.0, 80.0, "First", builds = listOf(Build.Enter(beat = 0, id = "b1", effect = "fadeMove", direction = "up"))),
+                        textNode("n2", 120.0, 240.0, 600.0, 80.0, "Second", builds = listOf(Build.Enter(beat = 0, id = "b2", effect = "fadeMove", direction = "up", after = "b1"))),
+                        textNode("n3", 120.0, 360.0, 600.0, 80.0, "Third", builds = listOf(Build.Enter(beat = 0, id = "b3", effect = "fadeMove", direction = "up", after = "b2"))),
+                    ),
+                ),
+            ),
+        )
 
         DocumentDeckLintEngine().use { engine ->
             val pos = engine.lintFullDeck(posDoc)
@@ -418,8 +449,9 @@ class DocumentDeckStructuralInsightsTest {
             assertEquals(1, hits.size, "Expected ANIMATION_SPAM hit: ${pos.issues}")
             assertCleanCopy(hits)
 
-            val neg = engine.lintFullDeck(negDoc)
-            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_ANIMATION_SPAM })
+            assertEquals(0, engine.lintFullDeck(focalDoc).issues.count { it.code == DocumentDeckStructuralInsights.RULE_ANIMATION_SPAM })
+            assertEquals(0, engine.lintFullDeck(beatStaggerDoc).issues.count { it.code == DocumentDeckStructuralInsights.RULE_ANIMATION_SPAM })
+            assertEquals(0, engine.lintFullDeck(afterChainDoc).issues.count { it.code == DocumentDeckStructuralInsights.RULE_ANIMATION_SPAM })
         }
     }
 
@@ -583,6 +615,59 @@ class DocumentDeckStructuralInsightsTest {
             assertTrue(controller.filteredIssues.all { it.severity == LintSeverity.Warning })
             controller.severityFilter = LintSeverityFilter.All
             assertEquals(controller.issues.size, controller.filteredIssues.size)
+        }
+    }
+
+    @Test
+    fun `single-slide refresh after full-deck audit clears resolved neighbor template repetition insight`() = runBlocking {
+        fun repeatedGridSlide(id: String): SlideSpec = SlideSpec(
+            id = id,
+            title = id,
+            nodes = listOf(
+                textNode("$id-title", 120.0, 90.0, 900.0, 90.0, "Section $id", size = 72.0, style = "title"),
+                NodeSpec(
+                    id = "$id-c1",
+                    frame = FrameSpec(120.0, 260.0, 500.0, 400.0),
+                    column = ContainerPayload(children = listOf(textNode("$id-t1", 0.0, 0.0, 400.0, 80.0, "Point A"))),
+                ),
+                NodeSpec(
+                    id = "$id-c2",
+                    frame = FrameSpec(680.0, 260.0, 500.0, 400.0),
+                    column = ContainerPayload(children = listOf(textNode("$id-t2", 0.0, 0.0, 400.0, 80.0, "Point B"))),
+                ),
+            ),
+        )
+
+        val repetitiveDoc = baseDoc(listOf(repeatedGridSlide("s1"), repeatedGridSlide("s2"), repeatedGridSlide("s3")))
+        val store = DeckDocumentStore(repetitiveDoc, initialLoad = DeckLoadState.Loaded)
+        DocumentDeckLintController(store).use { controller ->
+            val job = controller.startFullDeckAudit(this)
+            job.join()
+            assertEquals(
+                1,
+                controller.issues.count { it.code == StructuralInsightRules.TEMPLATE_REPETITION && it.slideId == "s3" },
+                "Expected full-deck TEMPLATE_REPETITION anchored on s3: ${controller.issues}",
+            )
+
+            // Break the layout repetition by changing slide 1 (index 0) and rechecking slide 1 only.
+            store.edit("Break repetition on s1") { doc ->
+                doc.copy(
+                    slides = listOf(
+                        SlideSpec(
+                            id = "s1",
+                            title = "Hero",
+                            nodes = listOf(textNode("s1-hero", 240.0, 420.0, 1440.0, 140.0, "Distinct opening", size = 96.0, style = "hero")),
+                        ),
+                    ) + doc.slides.drop(1),
+                )
+            }
+
+            controller.lintSlideNow(0)
+            assertEquals(
+                0,
+                controller.issues.count { it.code == StructuralInsightRules.TEMPLATE_REPETITION },
+                "Expected stale sibling TEMPLATE_REPETITION on s3 to clear after fixing s1: ${controller.issues}",
+            )
         }
     }
 }

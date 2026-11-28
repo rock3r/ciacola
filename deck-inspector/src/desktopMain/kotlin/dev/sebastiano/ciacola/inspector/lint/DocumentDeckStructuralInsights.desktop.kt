@@ -205,6 +205,22 @@ internal object DocumentDeckStructuralInsights {
     }
 
     /**
+     * Returns the ordered active-slide indices in the bounded neighborhood window around
+     * [targetSlideIndex] examined by [evaluateDeckWideNeighborhood].
+     */
+    fun deckWideNeighborhoodSlideIndices(
+        document: DeckDocument,
+        targetSlideIndex: Int,
+    ): List<Int> {
+        val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
+        val pos = activeIndices.indexOf(targetSlideIndex)
+        if (pos < 0 || activeIndices.size < 3) return emptyList()
+        val windowStart = (pos - 10).coerceAtLeast(0)
+        val windowEnd = (pos + 10).coerceAtMost(activeIndices.lastIndex)
+        return activeIndices.subList(windowStart, windowEnd + 1)
+    }
+
+    /**
      * Evaluates deck-wide Tier 1 structural Insights for a single target slide by inspecting only
      * a bounded local window of active neighbor slides so interactive single-slide linting stays O(1).
      */
@@ -214,18 +230,14 @@ internal object DocumentDeckStructuralInsights {
         targetSlideIndex: Int,
         maybeYield: suspend () -> Unit = {},
     ): List<DocumentLintIssue> {
-        val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
-        val pos = activeIndices.indexOf(targetSlideIndex)
-        if (pos < 0 || activeIndices.size < 3) return emptyList()
-        val windowStart = (pos - 10).coerceAtLeast(0)
-        val windowEnd = (pos + 10).coerceAtMost(activeIndices.lastIndex)
+        val windowIndices = deckWideNeighborhoodSlideIndices(document, targetSlideIndex)
+        if (windowIndices.size < 3) return emptyList()
         val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, themeName)
         val stageW = document.stage.width.toFloat().coerceAtLeast(1f)
         val stageH = document.stage.height.toFloat().coerceAtLeast(1f)
-        val summaries = ArrayList<DeckWideSlideSummary>(windowEnd - windowStart + 1)
-        for (i in windowStart..windowEnd) {
+        val summaries = ArrayList<DeckWideSlideSummary>(windowIndices.size)
+        for (idx in windowIndices) {
             currentCoroutineContext().ensureActive()
-            val idx = activeIndices[i]
             val slide = document.slides[idx]
             val restingBeat = (slide.beats.size - 1).coerceAtLeast(0)
             val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, restingBeat, document, themeSpec)
@@ -647,7 +659,7 @@ internal object DocumentDeckStructuralInsights {
         stageRect: Rect,
         out: MutableList<DocumentLintIssue>,
     ) {
-        val entranceTags = mutableListOf<Triple<LaidOutNode, String, Int>>()
+        val entranceTags = mutableListOf<Triple<LaidOutNode, String, Triple<Int, Int, String>>>()
         for (entry in laidOut) {
             if (isFullBleedOrBackdrop(entry, stageRect)) continue
             if (entry.node.shape?.geometry == ShapeGeometry.Line || entry.node.connector != null) continue
@@ -656,17 +668,18 @@ internal object DocumentDeckStructuralInsights {
                 val effect = build.effect.trim().ifEmpty { "appear" }
                 if (effect == "appear" || effect == "lineDraw") continue
                 val dir = build.direction.orEmpty()
-                val delayKey = build.delayMs ?: 0
-                entranceTags += Triple(entry, "$effect:$dir", delayKey)
+                val timingKey = Triple(build.beat, build.delayMs ?: 0, build.after.orEmpty())
+                entranceTags += Triple(entry, "$effect:$dir", timingKey)
             }
         }
         if (entranceTags.size < 3) return
         val grouped = entranceTags.groupBy { it.second }
         val dominant = grouped.maxByOrNull { it.value.size } ?: return
-        // Distinguish deliberate staggered beat/sequence cascades (increasing non-zero delays or >= 2 beats)
-        // from unsequenced copy-paste of identical entrance timings onto every element.
-        val distinctDelays = dominant.value.map { it.third }.toSet()
-        if (dominant.value.size == entranceTags.size && distinctDelays.size <= 1) {
+        // Only flag copied simultaneous entrances: progressive beats, distinct delays, or `after`
+        // sequence chains indicate intentional pacing rather than copy-pasted animation spam.
+        val distinctTimings = dominant.value.map { it.third }.toSet()
+        val hasSequencingChain = dominant.value.any { it.third.third.isNotEmpty() }
+        if (dominant.value.size == entranceTags.size && distinctTimings.size <= 1 && !hasSequencingChain) {
             val anchor = dominant.value.first().first
             out += insightIssue(
                 id = "insight:$RULE_ANIMATION_SPAM:${slide.id}",
