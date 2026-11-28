@@ -190,7 +190,13 @@ object MotionPresets {
         // A piece turning away from the viewer fades out instead of showing its mirrored back.
         val translationX = (value(MotionChannelNames.OFFSET_X).toFloat() + tracking * trackingSlots) * em
         val translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * em
-        if (perspective != null) opacity *= smoothstep(perspective.facing(translationX, translationY) / BACK_FACE_FADE)
+        if (perspective != null) {
+            // Pieces carry their translation through the 3D placement; a whole node's graphics layer
+            // applies it flat on top, so its camera view ignores it.
+            val placed = piece.textBounds != null
+            val facing = perspective.facing(if (placed) translationX else 0f, if (placed) translationY else 0f)
+            opacity *= smoothstep(facing / BACK_FACE_FADE)
+        }
 
         return LayerState(
             alpha = opacity.coerceIn(0f, 1f),
