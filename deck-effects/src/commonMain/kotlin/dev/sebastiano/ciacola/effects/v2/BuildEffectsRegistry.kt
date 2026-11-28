@@ -352,6 +352,20 @@ object BuildEffects {
             ),
         ),
         EffectDeclaration(
+            id = MotionPresetDeclarations.LIQUID,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
+            supportedNodeKinds = allNodes,
+            params = listOf(
+                EffectParamSpec("amount", EffectParamType.Float, minValue = 0f, maxValue = 2f),
+                EffectParamSpec("scale", EffectParamType.Float, minValue = 0.05f, maxValue = 20f),
+                EffectParamSpec("flow", EffectParamType.Float, minValue = -20f, maxValue = 20f),
+                EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec("seed", EffectParamType.Int, minValue = 0f, maxValue = 9999f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
+        EffectDeclaration(
             id = MotionPresetDeclarations.FLIP,
             tier = EffectTier.Layer,
             supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),

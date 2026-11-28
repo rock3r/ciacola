@@ -104,7 +104,9 @@ private fun buildSkiaImageFilter(state: LayerState): ImageFilter? {
             crop = null,
         )
     }
-    return colorFilter ?: blur
+    val base = colorFilter ?: blur
+    val distortion = state.distortion ?: return base
+    return LiquidDistortionFilter.make(distortion, 0f, 0f, base) ?: base
 }
 
 /**

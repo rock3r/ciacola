@@ -151,9 +151,15 @@ object MotionChannelNames {
     /** Depth offset in em: positive values move the piece towards the viewer, so it looks bigger. */
     const val OFFSET_Z: String = "offsetZ"
 
+    /**
+     * Liquid distortion in em: how far a flowing ripple pushes the piece's pixels. The ripple's
+     * size, flow and seed come from the `liquid` preset (or its defaults when added to another).
+     */
+    const val DISTORT: String = "distort"
+
     val all: Set<String> = linkedSetOf(
         OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING, SCRAMBLE, FONT_CYCLE,
-        ROTATION_X, ROTATION_Y, OFFSET_Z,
+        ROTATION_X, ROTATION_Y, OFFSET_Z, DISTORT,
     )
 
     /**

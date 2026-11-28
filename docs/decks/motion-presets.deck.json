@@ -261,6 +261,28 @@
       ]
     },
     {
+      "id": "liquid",
+      "title": "Liquid",
+      "beats": [
+        { "notes": "Base: empty stage." },
+        { "notes": "Words surface through moving water and settle sharp." },
+        { "notes": "A ripple swells across the whole line and calms down." },
+        { "notes": "Letters dissolve back into the ripple." }
+      ],
+      "nodes": [
+        {
+          "id": "liquid:word",
+          "frame": { "x": 160, "y": 380, "w": 1600, "h": 320 },
+          "text": { "value": "Still waters", "font": "Inter", "size": 200, "lineHeight": 240, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "enter", "beat": 1, "effect": "liquid", "by": "word", "stagger": { "ms": 180 }, "durationMs": 1500 },
+            { "kind": "emphasis", "beat": 2, "effect": "liquid", "args": { "amount": 0.12, "scale": 1.4, "flow": 2 }, "durationMs": 2200 },
+            { "kind": "exit", "beat": 3, "effect": "liquid", "args": { "amount": 0.3 }, "by": "character", "stagger": { "ms": 30 }, "durationMs": 1000 }
+          ]
+        }
+      ]
+    },
+    {
       "id": "axis",
       "title": "Axis motion",
       "beats": [

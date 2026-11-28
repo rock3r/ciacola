@@ -19,6 +19,7 @@ object MotionPresetDeclarations {
     const val FONT_CYCLE: String = "fontCycle"
     const val DRUM: String = "drum"
     const val FLIP: String = "flip"
+    const val LIQUID: String = "liquid"
 
     val WAVE_SHAPES: List<String> = listOf("sine", "triangle", "square", "saw", "noise")
 
@@ -191,6 +192,20 @@ object MotionPresetDeclarations {
                 ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.2f, range = 0f..1f, step = 0.05f),
             ),
             defaultDurationMs = 800,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = LIQUID,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            args = listOf(
+                ParamSpec.FloatParam("amount", label = "Distortion (em)", defaultValue = 0.2f, range = 0f..2f, step = 0.01f),
+                ParamSpec.FloatParam("scale", label = "Ripple size (em)", defaultValue = 0.9f, range = 0.05f..20f, step = 0.05f),
+                ParamSpec.FloatParam("flow", label = "Flow (cycles per build)", defaultValue = 1.5f, range = -20f..20f, step = 0.25f),
+                ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.4f, range = 0f..1f, step = 0.05f),
+                ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
+            ),
+            defaultDurationMs = 1200,
             defaultCurve = Curve.Linear,
         ),
     )
