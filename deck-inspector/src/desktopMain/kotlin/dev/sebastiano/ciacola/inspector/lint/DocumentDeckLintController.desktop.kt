@@ -199,6 +199,8 @@ class DocumentDeckLintController(
             activeSingleSlideJobs += singleJob
         }
         val isFullDeckRefresh = auditScope == LintAuditScope.Deck
+        val primaryTheme = themeNames.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(store.document)
+        val hadDeckSummaries = engine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
         return try {
             val report = withContext(singleJob) {
                 engine.lintSingleSlide(
@@ -209,31 +211,35 @@ class DocumentDeckLintController(
                     assetsDir = assetsDir,
                     externalEditWarnings = externalEditWarningsProvider(),
                     ignoreStore = ignoreStore,
-                    reevaluateDeckWideNeighborhood = isFullDeckRefresh,
+                    reevaluateDeckWideContext = isFullDeckRefresh,
                 )
             }
             if (isPaused || closed) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
-            // After a full-deck audit, re-checking one slide refreshes this slide's issues plus
-            // cross-slide/neighborhood Structural Insights anchored within the refreshed window.
+            // After a full-deck audit, re-checking one slide refreshes this slide's issues,
+            // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             issues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
                 val refreshedIds = report.issues.mapTo(HashSet()) { it.id }
-                val invalidatedNeighborhood = DocumentDeckStructuralInsights
-                    .deckWideNeighborhoodSlideIndices(store.document, slideIndex)
-                    .toHashSet()
-                val invalidatedNeighborIds = setOfNotNull(
-                    store.document.slides.getOrNull(slideIndex - 1)?.id,
-                    store.document.slides.getOrNull(slideIndex + 1)?.id,
-                )
+                val invalidatedBoundaryPrefixes = engine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
+                val invalidatedNeighborhood = if (hadDeckSummaries) {
+                    null
+                } else {
+                    DocumentDeckStructuralInsights
+                        .deckWideNeighborhoodSlideIndices(store.document, slideIndex)
+                        .toHashSet()
+                }
                 val merged = issues.filterNot { existing ->
                     existing.slideIndex == slideIndex ||
                         existing.id in refreshedIds ||
-                        (existing.source == DocumentLintSource.CrossSlide && existing.slideId in invalidatedNeighborIds) ||
+                        (
+                            existing.source == DocumentLintSource.CrossSlide &&
+                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
+                        ) ||
                         (
                             (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
                                 existing.code == StructuralInsightRules.MARGIN_JITTER) &&
-                                existing.slideIndex in invalidatedNeighborhood
+                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
                         )
                 } + report.issues
                 merged.sortedWith(

@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
@@ -746,6 +747,94 @@ class DocumentDeckStructuralInsightsTest {
                 setOf("s2", "s5"),
                 controller.issues.filter { it.code == StructuralInsightRules.MARGIN_JITTER }.map { it.slideId }.toSet(),
                 "Unrelated margin cluster on s5 must be preserved after rechecking s1: ${controller.issues}",
+            )
+        }
+    }
+
+    @Test
+    fun `single-slide refresh preserves global margin cluster context on a 50-slide deck`() = runBlocking {
+        val slides = (1..50).map { n ->
+            val marginX = if (n <= 21) 126.0 else 120.0
+            SlideSpec(
+                id = "s$n",
+                title = "Slide $n",
+                nodes = listOf(
+                    textNode("s$n-title", marginX, 90.0, 900.0, 90.0, "Heading $n", size = 72.0, style = "title"),
+                ),
+            )
+        }
+        val doc = baseDoc(slides)
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        DocumentDeckLintController(store).use { controller ->
+            val job = controller.startFullDeckAudit(this)
+            job.join()
+
+            val initialJitter = controller.issues.filter { it.code == StructuralInsightRules.MARGIN_JITTER }
+            assertEquals(1, initialJitter.size, "Expected global MARGIN_JITTER issue: $initialJitter")
+            assertEquals("s1", initialJitter.single().slideId)
+
+            // Rechecking slide 1 only must retain global modal margin context (120 from slides 22..50).
+            controller.lintSlideNow(0)
+            val afterJitter = controller.issues.filter { it.code == StructuralInsightRules.MARGIN_JITTER }
+            assertEquals(1, afterJitter.size, "Expected global MARGIN_JITTER preserved after refreshing s1: ${controller.issues}")
+            assertEquals("s1", afterJitter.single().slideId)
+        }
+    }
+
+    @Test
+    fun `single-slide refresh invalidates cross-slide warnings only on touched transition boundaries`() = runBlocking {
+        fun shearedNode(id: String): NodeSpec = NodeSpec(
+            id = id,
+            frame = FrameSpec(200.0, 200.0, 300.0, 160.0),
+            scale = ScaleValue.NonUniform(2.0, 1.0),
+            stack = ContainerPayload(
+                children = listOf(
+                    NodeSpec(
+                        id = "shared-child",
+                        frame = FrameSpec(40.0, 40.0, 120.0, 60.0),
+                        rotation = 30.0,
+                        text = TextPayload(value = RichTextValue.Plain("Rotated"), size = 32.0),
+                    ),
+                ),
+            ),
+        )
+
+        val doc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Slide A",
+                    nodes = listOf(textNode("s1-title", 120.0, 90.0, 700.0, 90.0, "Alpha", size = 72.0)),
+                ),
+                SlideSpec(
+                    id = "s2",
+                    title = "Slide B",
+                    nodes = listOf(shearedNode("sheared-b")),
+                ),
+                SlideSpec(
+                    id = "s3",
+                    title = "Slide C",
+                    nodes = listOf(shearedNode("sheared-c")),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        DocumentDeckLintController(store).use { controller ->
+            val job = controller.startFullDeckAudit(this)
+            job.join()
+
+            val initialCrossSlide = controller.issues.filter { it.source == DocumentLintSource.CrossSlide }
+            assertTrue(
+                initialCrossSlide.any { it.detail.startsWith("s2->s3/") },
+                "Expected s2->s3 CrossSlide warning in $initialCrossSlide",
+            )
+
+            // Refreshing slide A (index 0) touches only s1->s2 and must preserve s2->s3 warnings.
+            controller.lintSlideNow(0)
+            val afterCrossSlide = controller.issues.filter { it.source == DocumentLintSource.CrossSlide }
+            assertTrue(
+                afterCrossSlide.any { it.detail.startsWith("s2->s3/") },
+                "Expected unrelated s2->s3 CrossSlide warning to survive refreshing s1: ${controller.issues}",
             )
         }
     }

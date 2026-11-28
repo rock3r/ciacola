@@ -12,7 +12,6 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.Fill
-import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -21,7 +20,6 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
-import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
@@ -131,13 +129,26 @@ class DocumentDeckLintEngine(
         val fingerprint: String,
     )
 
+    private data class CachedDeckWideSummary(
+        val cacheKey: String,
+        val summary: DocumentDeckStructuralInsights.DeckWideSlideSummary,
+    )
+
+    private data class DeckWideSummarySnapshot(
+        val deckId: String,
+        val themeName: String,
+        val summariesBySlideId: LinkedHashMap<String, CachedDeckWideSummary>,
+    )
+
     private val slideCache = LinkedHashMap<String, CachedSlideResult>(256, 0.75f, true)
     private val assetStatCache = HashMap<Path, AssetStatCacheEntry>()
     private val backdropRenderer = DocumentDeckLintBackdropRenderer(specimens)
+    private var lastFullDeckSummarySnapshot: DeckWideSummarySnapshot? = null
 
     fun clearCache() {
         slideCache.clear()
         assetStatCache.clear()
+        lastFullDeckSummarySnapshot = null
     }
 
     fun cacheEntryCount(): Int = slideCache.size
@@ -170,7 +181,7 @@ class DocumentDeckLintEngine(
         externalEditWarnings: List<DocumentIssue> = emptyList(),
         ignoreStore: InsightsIgnoreStore? = null,
         includeStructuralInsights: Boolean = true,
-        reevaluateDeckWideNeighborhood: Boolean = false,
+        reevaluateDeckWideContext: Boolean = false,
     ): DocumentLintReport {
         val startNs = System.nanoTime()
         if (slideIndex !in document.slides.indices) {
@@ -208,6 +219,7 @@ class DocumentDeckLintEngine(
 
         val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
         val seenResolvedHashes = HashSet<String>()
+        var targetSlideSummary: CachedDeckWideSummary? = null
 
         for (themeName in resolvedThemes) {
             currentCoroutineContext().ensureActive()
@@ -241,6 +253,9 @@ class DocumentDeckLintEngine(
                 putCachedSlide(cacheKey, computed)
                 computed
             }
+            if (targetSlideSummary == null && result.deckWideSummary != null) {
+                targetSlideSummary = CachedDeckWideSummary(styleHash, result.deckWideSummary)
+            }
             staticChecks += result.staticContrastChecks
             pixelRenders += result.pixelContrastRenders
             unknownCount += result.unknownContrastCount
@@ -252,14 +267,38 @@ class DocumentDeckLintEngine(
         }
         if (includeStructuralInsights) {
             val primaryTheme = resolvedThemes.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(document)
-            for (
-                deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideNeighborhood(
+            val snapshot = lastFullDeckSummarySnapshot
+            val deckInsights = if (
+                reevaluateDeckWideContext &&
+                snapshot != null &&
+                snapshot.deckId == document.id &&
+                snapshot.themeName == primaryTheme
+            ) {
+                val refreshedSummaries = buildDeckSummariesFromCache(
+                    document = document,
+                    themeName = primaryTheme,
+                    cachedSummaries = snapshot.summariesBySlideId,
+                    updatedSlideIndex = slideIndex,
+                    updatedSummary = targetSlideSummary,
+                )
+                lastFullDeckSummarySnapshot = DeckWideSummarySnapshot(
+                    deckId = document.id,
+                    themeName = primaryTheme,
+                    summariesBySlideId = refreshedSummaries,
+                )
+                DocumentDeckStructuralInsights.evaluateDeckWideFromSummaries(
+                    document = document,
+                    summaries = refreshedSummaries.values.map { it.summary },
+                )
+            } else {
+                DocumentDeckStructuralInsights.evaluateDeckWideNeighborhood(
                     document = document,
                     themeName = primaryTheme,
                     targetSlideIndex = slideIndex,
-                    reevaluateNeighborhood = reevaluateDeckWideNeighborhood,
+                    reevaluateNeighborhood = reevaluateDeckWideContext,
                 )
-            ) {
+            }
+            for (deckInsight in deckInsights) {
                 allIssues.putIfAbsent(deckInsight.id, deckInsight)
             }
         }
@@ -363,7 +402,8 @@ class DocumentDeckLintEngine(
             maybeYieldSlice()
         }
 
-        val deckWideSummaries = ArrayList<DocumentDeckStructuralInsights.DeckWideSlideSummary>(activeIndices.size)
+        val primarySummaryTheme = resolvedThemes.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(document)
+        val deckWideSummaries = ArrayList<CachedDeckWideSummary>(activeIndices.size)
 
         // 3. Per-slide layout + static contrast + real 480x270 pixel fallback, with per-slide caching
         // and smart resolved-style theme deduplication.
@@ -418,7 +458,7 @@ class DocumentDeckLintEngine(
                     computed
                 }
                 if (!recordedSlideSummary && result.deckWideSummary != null) {
-                    deckWideSummaries += result.deckWideSummary
+                    deckWideSummaries += CachedDeckWideSummary(styleHash, result.deckWideSummary)
                     recordedSlideSummary = true
                 }
                 staticChecks += result.staticContrastChecks
@@ -437,11 +477,28 @@ class DocumentDeckLintEngine(
             maybeYieldSlice(force = hasFrameClock)
         }
 
-        if (includeStructuralInsights && deckWideSummaries.size >= 3) {
-            for (deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideFromSummaries(document, deckWideSummaries)) {
-                allIssues.putIfAbsent(deckInsight.id, deckInsight)
+        if (includeStructuralInsights) {
+            val summaryMap = LinkedHashMap<String, CachedDeckWideSummary>(deckWideSummaries.size)
+            for (entry in deckWideSummaries) {
+                val id = document.slides.getOrNull(entry.summary.slideIndex)?.id ?: continue
+                summaryMap[id] = entry
             }
-            maybeYieldSlice()
+            lastFullDeckSummarySnapshot = DeckWideSummarySnapshot(
+                deckId = document.id,
+                themeName = primarySummaryTheme,
+                summariesBySlideId = summaryMap,
+            )
+            if (deckWideSummaries.size >= 3) {
+                for (
+                    deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideFromSummaries(
+                        document,
+                        deckWideSummaries.map { it.summary },
+                    )
+                ) {
+                    allIssues.putIfAbsent(deckInsight.id, deckInsight)
+                }
+                maybeYieldSlice()
+            }
         }
 
         val tailSliceMs = (System.nanoTime() - sliceStartNs) / 1_000_000.0
@@ -468,6 +525,51 @@ class DocumentDeckLintEngine(
                 estimatedCacheMemoryBytes = estimateCacheMemoryBytes(),
             ),
         )
+    }
+
+    private fun buildDeckSummariesFromCache(
+        document: DeckDocument,
+        themeName: String,
+        cachedSummaries: Map<String, CachedDeckWideSummary>,
+        updatedSlideIndex: Int,
+        updatedSummary: CachedDeckWideSummary?,
+    ): LinkedHashMap<String, CachedDeckWideSummary> {
+        val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, themeName)
+        val stageW = document.stage.width.toFloat().coerceAtLeast(1f)
+        val stageH = document.stage.height.toFloat().coerceAtLeast(1f)
+        val out = LinkedHashMap<String, CachedDeckWideSummary>(document.slides.size)
+        for (idx in document.slides.indices) {
+            val slide = document.slides[idx]
+            if (slide.skipped) continue
+            val entry = if (idx == updatedSlideIndex && updatedSummary != null) {
+                CachedDeckWideSummary(updatedSummary.cacheKey, updatedSummary.summary.copy(slideIndex = idx))
+            } else {
+                val styleHash = DocumentDeckLintLayout.computeResolvedSlideStyleHash(slide, document, themeName)
+                val cached = cachedSummaries[slide.id]
+                if (cached != null && cached.cacheKey == styleHash) {
+                    CachedDeckWideSummary(styleHash, cached.summary.copy(slideIndex = idx))
+                } else {
+                    val restingBeat = (slide.beats.size - 1).coerceAtLeast(0)
+                    val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, restingBeat, document, themeSpec)
+                    CachedDeckWideSummary(
+                        cacheKey = styleHash,
+                        summary = DocumentDeckStructuralInsights.summarizeForDeckWide(
+                            slideIndex = idx,
+                            laidOut = laidOut,
+                            stageWidth = stageW,
+                            stageHeight = stageH,
+                        ),
+                    )
+                }
+            }
+            out[slide.id] = entry
+        }
+        return out
+    }
+
+    internal fun hasFullDeckSummarySnapshot(document: DeckDocument, primaryTheme: String): Boolean {
+        val snap = lastFullDeckSummarySnapshot ?: return false
+        return snap.deckId == document.id && snap.themeName == primaryTheme
     }
 
     /**
@@ -876,43 +978,7 @@ class DocumentDeckLintEngine(
         stageW: Float,
         stageH: Float,
         out: MutableList<DocumentLintIssue>,
-    ) {
-        val b = entry.bounds
-        if (b.left < -0.5f || b.top < -0.5f || b.right > stageW + 0.5f || b.bottom > stageH + 0.5f) {
-            out += DocumentLintIssue(
-                id = "oob:${slide.id}:$beat:${entry.node.id}",
-                code = "STAGE_OUT_OF_BOUNDS",
-                severity = LintSeverity.Error,
-                source = DocumentLintSource.Layout,
-                slideIndex = slideIndex,
-                slideId = slide.id,
-                beatIndex = beat,
-                nodeId = entry.node.id,
-                title = "Node extends outside stage",
-                detail = "'${entry.node.id}' rect [${b.left.roundToInt()},${b.top.roundToInt()}..${b.right.roundToInt()},${b.bottom.roundToInt()}] exceeds ${stageW.roundToInt()}×${stageH.roundToInt()}.",
-                stageBounds = b,
-            )
-        } else if (
-            b.left < SAFE_AREA_MARGIN_PX ||
-            b.top < SAFE_AREA_MARGIN_PX ||
-            b.right > stageW - SAFE_AREA_MARGIN_PX ||
-            b.bottom > stageH - SAFE_AREA_MARGIN_PX
-        ) {
-            out += DocumentLintIssue(
-                id = "safe-area:${slide.id}:$beat:${entry.node.id}",
-                code = "SAFE_AREA_BLEED",
-                severity = LintSeverity.Warning,
-                source = DocumentLintSource.Layout,
-                slideIndex = slideIndex,
-                slideId = slide.id,
-                beatIndex = beat,
-                nodeId = entry.node.id,
-                title = "Node enters stage safe-area margin",
-                detail = "'${entry.node.id}' lies within ${SAFE_AREA_MARGIN_PX.roundToInt()} units of the stage edge.",
-                stageBounds = b,
-            )
-        }
-    }
+    ) = DocumentDeckLintAssets.checkBounds(slide, slideIndex, beat, entry, stageW, stageH, out)
 
     private fun checkTinyText(
         slide: SlideSpec,
@@ -921,24 +987,7 @@ class DocumentDeckLintEngine(
         entry: LaidOutNode,
         fontSizeUnits: Double,
         out: MutableList<DocumentLintIssue>,
-    ) {
-        val fontSizeSp = (fontSizeUnits / 2.0).toFloat()
-        if (fontSizeSp > 0f && fontSizeSp < TINY_TEXT_MIN_SP) {
-            out += DocumentLintIssue(
-                id = "tiny-text:${slide.id}:$beat:${entry.node.id}",
-                code = "TINY_STAGE_TEXT",
-                severity = LintSeverity.Warning,
-                source = DocumentLintSource.Layout,
-                slideIndex = slideIndex,
-                slideId = slide.id,
-                beatIndex = beat,
-                nodeId = entry.node.id,
-                title = "Text smaller than stage minimum",
-                detail = "'${entry.node.id}' font size ${fontSizeUnits.roundToInt()}u (${fontSizeSp.roundToInt()}sp) is below ${TINY_TEXT_MIN_SP.roundToInt()}sp.",
-                stageBounds = entry.bounds,
-            )
-        }
-    }
+    ) = DocumentDeckLintAssets.checkTinyText(slide, slideIndex, beat, entry, fontSizeUnits, out)
 
     private fun lowContrastIssue(
         slide: SlideSpec,
@@ -950,19 +999,16 @@ class DocumentDeckLintEngine(
         ratio: Float,
         requiredRatio: Float,
         note: String,
-    ): DocumentLintIssue = DocumentLintIssue(
-        id = "contrast:${slide.id}:$beat:${entry.node.id}:$themeName",
-        code = "LOW_CONTRAST",
-        severity = if (ratio < WCAG_LARGE_TEXT_RATIO) LintSeverity.Error else LintSeverity.Warning,
-        source = source,
+    ): DocumentLintIssue = DocumentDeckLintAssets.lowContrastIssue(
+        slide = slide,
         slideIndex = slideIndex,
-        slideId = slide.id,
-        beatIndex = beat,
-        nodeId = entry.node.id,
+        beat = beat,
+        entry = entry,
         themeName = themeName,
-        title = "Low text contrast (${"%.2f".format(Locale.US, ratio)}:1)",
-        detail = "[$themeName] '${entry.node.id}' contrast ${"%.2f".format(Locale.US, ratio)}:1 < WCAG ${"%.1f".format(Locale.US, requiredRatio)}:1 ($note).",
-        stageBounds = entry.bounds,
+        source = source,
+        ratio = ratio,
+        requiredRatio = requiredRatio,
+        note = note,
     )
 
     private fun contrastUnknownIssue(
@@ -972,99 +1018,39 @@ class DocumentDeckLintEngine(
         entry: LaidOutNode,
         themeName: String,
         reason: String,
-    ): DocumentLintIssue = DocumentLintIssue(
-        id = "contrast-unknown:${slide.id}:$beat:${entry.node.id}:$themeName",
-        code = "CONTRAST_UNKNOWN",
-        severity = LintSeverity.Warning,
-        source = DocumentLintSource.PixelContrast480x270,
+    ): DocumentLintIssue = DocumentDeckLintAssets.contrastUnknownIssue(
+        slide = slide,
         slideIndex = slideIndex,
-        slideId = slide.id,
-        beatIndex = beat,
-        nodeId = entry.node.id,
+        beat = beat,
+        entry = entry,
         themeName = themeName,
-        title = "Contrast could not be determined",
-        detail = "[$themeName] '${entry.node.id}': $reason.",
-        stageBounds = entry.bounds,
+        reason = reason,
     )
 
     private fun collectTodoVideoIssues(
         slide: SlideSpec,
         slideIndex: Int,
         out: MutableMap<String, DocumentLintIssue>,
-    ) {
-        for (node in DocumentThemeResolver.flattenNodes(slide.nodes)) {
-            val sp = node.specimen ?: continue
-            if (sp.ref == "todo.video") {
-                val src = sp.params["src"]?.toString() ?: "(unspecified asset)"
-                val issue = DocumentLintIssue(
-                    id = "todo-video:${slide.id}:${node.id}",
-                    code = "TODO_VIDEO",
-                    severity = LintSeverity.Warning,
-                    source = DocumentLintSource.TodoVideo,
-                    slideIndex = slideIndex,
-                    slideId = slide.id,
-                    nodeId = node.id,
-                    title = "Unconverted video specimen placeholder (todo.video)",
-                    detail = "Node '${node.id}' references todo.video for $src; replace with a live specimen.",
-                )
-                out.putIfAbsent(issue.id, issue)
-            }
-        }
-    }
+    ) = DocumentDeckLintAssets.collectTodoVideoIssues(slide, slideIndex, out)
 
     private fun clipAssetReader(deckId: String, deckDir: Path?, assetsDir: Path?): (String) -> DocumentClipLint.ClipSource =
         DocumentClipLint.assetProbe(deckId) { src -> resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) }
+
+    internal fun crossSlideRefreshedBoundaryPrefixes(document: DeckDocument, slideIndex: Int): Set<String> =
+        DocumentDeckLintAssets.crossSlideRefreshedBoundaryPrefixes(document, slideIndex)
 
     private fun collectCrossSlideIssuesForNeighbor(
         document: DeckDocument,
         slideIndex: Int,
         out: MutableMap<String, DocumentLintIssue>,
-    ) {
-        val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
-        val pos = activeIndices.indexOf(slideIndex)
-        if (pos < 0) return
-        if (pos > 0) {
-            val prevIdx = activeIndices[pos - 1]
-            CrossSlideGeometry.matchCrossSlidePairs(document.slides[prevIdx], document.slides[slideIndex], document.stage)
-                .lintIssues.forEach {
-                    val m = mapDocumentIssue(it, document, defaultSlideIndex = prevIdx, source = DocumentLintSource.CrossSlide)
-                    out.putIfAbsent(m.id, m)
-                }
-        }
-        if (pos < activeIndices.lastIndex) {
-            val nextIdx = activeIndices[pos + 1]
-            CrossSlideGeometry.matchCrossSlidePairs(document.slides[slideIndex], document.slides[nextIdx], document.stage)
-                .lintIssues.forEach {
-                    val m = mapDocumentIssue(it, document, defaultSlideIndex = slideIndex, source = DocumentLintSource.CrossSlide)
-                    out.putIfAbsent(m.id, m)
-                }
-        }
-    }
+    ) = DocumentDeckLintAssets.collectCrossSlideIssuesForNeighbor(document, slideIndex, out)
 
     private fun mapDocumentIssue(
         issue: DocumentIssue,
         document: DeckDocument,
         defaultSlideIndex: Int,
         source: DocumentLintSource = DocumentLintSource.StaticValidation,
-    ): DocumentLintIssue {
-        val matchedSlideIndex = document.slides.indexOfFirst { s -> issue.address.contains(s.id) }
-            .takeIf { it >= 0 } ?: defaultSlideIndex
-        val slideId = document.slides.getOrNull(matchedSlideIndex)?.id ?: "<deck>"
-        val severity = when (issue.severity) {
-            IssueSeverity.LoadError, IssueSeverity.LintError -> LintSeverity.Error
-            IssueSeverity.LintWarning -> LintSeverity.Warning
-        }
-        return DocumentLintIssue(
-            id = "doc:${issue.code}:${issue.address}:${issue.message.hashCode()}",
-            code = issue.code,
-            severity = severity,
-            source = source,
-            slideIndex = matchedSlideIndex,
-            slideId = slideId,
-            title = issue.code,
-            detail = "${issue.address}: ${issue.message}",
-        )
-    }
+    ): DocumentLintIssue = DocumentDeckLintAssets.mapDocumentIssue(issue, document, defaultSlideIndex, source)
 
     private fun putCachedSlide(key: String, value: CachedSlideResult) {
         slideCache[key] = value
