@@ -65,7 +65,7 @@ fun Modifier.applyLayerState(state: LayerState): Modifier {
  */
 private fun Modifier.perspective(state: LayerState): Modifier {
     val perspective = state.perspective ?: return this
-    val matrix = Matrix33(*perspective.homography(0f, 0f))
+    val matrix = Matrix33(perspective.homography(0f, 0f))
     return drawWithContent {
         val pivotX = size.width * state.transformOrigin.pivotFractionX
         val pivotY = size.height * state.transformOrigin.pivotFractionY

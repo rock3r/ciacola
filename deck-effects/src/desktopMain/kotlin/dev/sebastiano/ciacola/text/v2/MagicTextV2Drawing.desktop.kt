@@ -855,7 +855,7 @@ internal object MagicTextV2Drawing {
                     // In-plane rotation and scale first, then the 3D placement, which also carries the
                     // translation so it shrinks with depth like the piece does.
                     native.translate(originX + pivotX, originY + pivotY)
-                    native.concat(Matrix33(*perspective.homography(state.translationX, state.translationY)))
+                    native.concat(Matrix33(perspective.homography(state.translationX, state.translationY)))
                     if (state.rotationZ != 0f) native.rotate(state.rotationZ)
                     if (state.scaleX != 1f || state.scaleY != 1f) native.scale(state.scaleX, state.scaleY)
                     native.translate(-pivotX, -pivotY)
