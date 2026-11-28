@@ -494,13 +494,18 @@ internal object MagicTextV2Drawing {
             if (axisPaint == null) {
                 drawPieceWithLayerState(piece, layerState)
             } else {
-                // Varying an axis or scrambling changes the ink, so the verified rest bounds no longer apply.
+                // Varying an axis or scrambling changes the ink, so the verified rest bounds no longer
+                // apply. Bound the layer generously instead of leaving it unbounded: a full-stage layer
+                // per piece while a busy slide fades in costs tens of milliseconds a frame.
+                val w = piece.layout.size.width.toFloat()
+                val h = piece.layout.size.height.toFloat()
+                val padX = maxOf(h, w * 0.5f)
                 drawLayoutWithLayerState(
                     layout = piece.layout,
                     originX = piece.originX,
                     originY = piece.originY,
                     state = layerState,
-                    verifiedInkBounds = null,
+                    verifiedInkBounds = SkiaRect.makeLTRB(-padX, -h, w + padX, h * 2f),
                     paintOverride = axisPaint,
                 )
             }
