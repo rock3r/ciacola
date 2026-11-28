@@ -309,7 +309,9 @@ class InsightsIgnoreStoreTest {
         assertFalse(presentStore.save(InsightsIgnoreDocument(ignores = listOf(extra))))
         val writeRes = presentStore.saveWithResult(InsightsIgnoreDocument(ignores = listOf(extra)))
         assertTrue(writeRes is InsightsIgnoreWriteResult.ReadOnly)
-        assertEquals(loaded, presentStore.update { InsightsIgnoreDocument.Empty })
+        val updateRes = presentStore.update { InsightsIgnoreDocument.Empty }
+        assertTrue(updateRes is InsightsIgnoreUpdateResult.ReadOnly)
+        assertEquals(loaded, presentStore.load())
 
         // Missing bundled sidecar returns Empty gracefully and stays read-only.
         val missingStore = InsightsIgnoreStore.forClasspathDeck(
@@ -319,6 +321,95 @@ class InsightsIgnoreStoreTest {
         assertTrue(missingStore.isReadOnly)
         assertEquals(InsightsIgnoreDocument.Empty, missingStore.load())
         assertFalse(missingStore.addIgnore(extra))
+    }
+
+    @Test
+    fun `read-modify-write mutations reject malformed or newer-format files without overwriting them`() {
+        val dir = Files.createTempDirectory("ciacola-insights-protect-")
+        try {
+            val sidecar = dir.resolve("protected.insights-ignores.json")
+            val store = InsightsIgnoreStore(sidecar)
+            val entry = InsightsIgnoreEntry(rule = "NEW_RULE", scope = InsightsIgnoreScope.Deck)
+
+            // Malformed JSON: load() still falls back to Empty for read/filtering,
+            // but addIgnore / restoreIgnore / restoreWhere / update refuse to overwrite disk.
+            val brokenPayload = "{ not valid json"
+            Files.writeString(sidecar, brokenPayload, StandardCharsets.UTF_8)
+            assertEquals(InsightsIgnoreDocument.Empty, store.load())
+            assertTrue(store.loadWithResult() is InsightsIgnoreDecodeResult.FallbackEmpty)
+            assertFalse(store.addIgnore(entry))
+            assertFalse(store.restoreIgnore(entry))
+            assertFalse(store.restoreWhere { true })
+            val malformedUpdate = store.update { current -> current.copy(ignores = current.ignores + entry) }
+            assertTrue(malformedUpdate is InsightsIgnoreUpdateResult.LoadFailed)
+            assertEquals(brokenPayload, Files.readString(sidecar, StandardCharsets.UTF_8))
+
+            // Newer format version: existing file must remain untouched on add/restore/update.
+            val newerPayload = """
+                {
+                  "format": 99,
+                  "ignores": [
+                    {
+                      "rule": "FUTURE_RULE",
+                      "scope": "deck",
+                      "note": "Written by newer app"
+                    }
+                  ]
+                }
+            """.trimIndent() + "\n"
+            Files.writeString(sidecar, newerPayload, StandardCharsets.UTF_8)
+            assertEquals(InsightsIgnoreDocument.Empty, store.load())
+            assertTrue(store.loadWithResult() is InsightsIgnoreDecodeResult.FallbackEmpty)
+            assertFalse(store.addIgnore(entry))
+            assertFalse(store.restoreIgnore(InsightsIgnoreEntry(rule = "FUTURE_RULE", scope = InsightsIgnoreScope.Deck)))
+            assertFalse(store.restoreWhere { true })
+            val newerUpdate = store.update { current -> current.copy(ignores = current.ignores + entry) }
+            assertTrue(newerUpdate is InsightsIgnoreUpdateResult.LoadFailed)
+            assertEquals(newerPayload, Files.readString(sidecar, StandardCharsets.UTF_8))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `update propagates persistence failures and rejected format versions`() {
+        val dir = Files.createTempDirectory("ciacola-insights-update-fail-")
+        try {
+            val sidecar = dir.resolve("update.insights-ignores.json")
+            val store = InsightsIgnoreStore(sidecar)
+            val initial = InsightsIgnoreEntry(rule = "OLD_RULE", scope = InsightsIgnoreScope.Deck)
+            assertTrue(store.addIgnore(initial))
+            val beforeText = Files.readString(sidecar, StandardCharsets.UTF_8)
+
+            // Persistence failure after writability check -> SaveFailed, file untouched.
+            val next = InsightsIgnoreEntry(rule = "NEW_RULE", scope = InsightsIgnoreScope.Deck)
+            val saveFailed = store.updateInternal(
+                writer = { _, _ -> throw java.io.IOException("simulated disk full") },
+            ) { current ->
+                current.copy(ignores = current.ignores + next)
+            }
+            assertTrue(saveFailed is InsightsIgnoreUpdateResult.SaveFailed)
+            assertEquals(beforeText, Files.readString(sidecar, StandardCharsets.UTF_8))
+            assertEquals(listOf(initial), store.load().ignores)
+
+            // Unsupported format version -> Rejected, file untouched.
+            val rejected = store.update { current ->
+                current.copy(format = 2, ignores = current.ignores + next)
+            }
+            assertTrue(rejected is InsightsIgnoreUpdateResult.Rejected)
+            assertEquals(beforeText, Files.readString(sidecar, StandardCharsets.UTF_8))
+            assertEquals(listOf(initial), store.load().ignores)
+
+            // Valid update -> Updated and persisted.
+            val succeeded = store.update { current ->
+                current.copy(ignores = current.ignores + next)
+            }
+            assertTrue(succeeded is InsightsIgnoreUpdateResult.Updated)
+            assertEquals(2, succeeded.document.ignores.size)
+            assertEquals(succeeded.document, store.load())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

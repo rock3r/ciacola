@@ -152,6 +152,17 @@ sealed interface InsightsIgnoreWriteResult {
 }
 
 /**
+ * Result of a read-modify-write update on [InsightsIgnoreStore].
+ */
+sealed interface InsightsIgnoreUpdateResult {
+    data class Updated(val document: InsightsIgnoreDocument) : InsightsIgnoreUpdateResult
+    data class ReadOnly(val reason: String) : InsightsIgnoreUpdateResult
+    data class LoadFailed(val reason: String) : InsightsIgnoreUpdateResult
+    data class Rejected(val reason: String) : InsightsIgnoreUpdateResult
+    data class SaveFailed(val message: String, val cause: Throwable? = null) : InsightsIgnoreUpdateResult
+}
+
+/**
  * Persistent store for per-deck Insights suppressions stored in `<deckId>.insights-ignores.json`
  * adjacent to `<deckId>.deck.json`.
  *
@@ -159,6 +170,8 @@ sealed interface InsightsIgnoreWriteResult {
  * - Deterministic, canonical JSON output (clean Git diffs).
  * - Atomic temp-file write + move (`ATOMIC_MOVE` with `REPLACE_EXISTING` fallback).
  * - Resilient loading when the sidecar is missing, unreadable, or contains malformed JSON.
+ * - Read-modify-write mutations refuse to overwrite existing unreadable, malformed, or
+ *   newer-format sidecar files so existing suppressions are never silently discarded.
  * - Safe read-only operation for bundled classpath decks or non-writable paths: reads bundled
  *   sidecars if present and refuses/no-ops persistence writes without crashing.
  */
@@ -175,10 +188,7 @@ class InsightsIgnoreStore(
     )
 
     val isReadOnly: Boolean
-        get() = when (source) {
-            is InsightsIgnoreSource.File -> isPathReadOnly(source.file)
-            is InsightsIgnoreSource.Classpath, InsightsIgnoreSource.ReadOnly -> true
-        }
+        get() = readOnlyReasonOrNull() != null
 
     val lastLoadWarning: String?
         get() = synchronized(lockFor(source)) { lastWarning }
@@ -191,6 +201,20 @@ class InsightsIgnoreStore(
      */
     fun load(): InsightsIgnoreDocument = synchronized(lockFor(source)) {
         loadUnlocked()
+    }
+
+    /**
+     * Loads the current [InsightsIgnoreDocument] from [source], returning
+     * [InsightsIgnoreDecodeResult.FallbackEmpty] when an existing sidecar could not be read or
+     * decoded cleanly. Missing files return [InsightsIgnoreDecodeResult.Loaded] with
+     * [InsightsIgnoreDocument.Empty].
+     */
+    fun loadWithResult(): InsightsIgnoreDecodeResult = synchronized(lockFor(source)) {
+        when (val attempt = loadAttemptUnlocked()) {
+            LoadAttempt.Missing -> InsightsIgnoreDecodeResult.Loaded(InsightsIgnoreDocument.Empty)
+            is LoadAttempt.Loaded -> InsightsIgnoreDecodeResult.Loaded(attempt.document, attempt.warnings)
+            is LoadAttempt.Failed -> InsightsIgnoreDecodeResult.FallbackEmpty(attempt.reason)
+        }
     }
 
     /**
@@ -220,40 +244,69 @@ class InsightsIgnoreStore(
     }
 
     /**
-     * Atomically applies [transform] to the latest loaded document and persists if writable.
-     * Returns the resulting canonical document (for read-only sources, returns the loaded document
-     * unchanged without writing).
+     * Atomically applies [transform] to the latest loaded document and persists if writable,
+     * returning a structured [InsightsIgnoreUpdateResult].
+     *
+     * Refuses to mutate read-only sources or existing sidecars that cannot be read or decoded
+     * (e.g. malformed JSON or a newer unsupported format version), and propagates persistence
+     * failures or rejected format versions instead of claiming the update succeeded.
      */
-    fun update(transform: (InsightsIgnoreDocument) -> InsightsIgnoreDocument): InsightsIgnoreDocument {
-        return synchronized(lockFor(source)) {
-            val current = loadUnlocked()
-            if (isReadOnly) return@synchronized current
-            val updated = transform(current).canonicalized()
-            saveUnlocked(updated)
-            updated
+    fun update(
+        deleteWhenEmpty: Boolean = false,
+        transform: (InsightsIgnoreDocument) -> InsightsIgnoreDocument,
+    ): InsightsIgnoreUpdateResult = updateInternal(
+        deleteWhenEmpty = deleteWhenEmpty,
+        writer = ::writeAtomically,
+        transform = transform,
+    )
+
+    internal fun updateInternal(
+        deleteWhenEmpty: Boolean = false,
+        writer: (Path, String) -> Unit = ::writeAtomically,
+        transform: (InsightsIgnoreDocument) -> InsightsIgnoreDocument,
+    ): InsightsIgnoreUpdateResult = synchronized(lockFor(source)) {
+        readOnlyReasonOrNull()?.let { reason ->
+            return@synchronized InsightsIgnoreUpdateResult.ReadOnly(reason)
+        }
+        val current = when (val attempt = loadAttemptUnlocked()) {
+            LoadAttempt.Missing -> InsightsIgnoreDocument.Empty
+            is LoadAttempt.Loaded -> attempt.document
+            is LoadAttempt.Failed -> return@synchronized InsightsIgnoreUpdateResult.LoadFailed(attempt.reason)
+        }
+        val transformed = transform(current)
+        if (transformed.format != CURRENT_INSIGHTS_IGNORE_FORMAT_VERSION) {
+            return@synchronized InsightsIgnoreUpdateResult.Rejected(
+                "Unsupported insights ignore format v${transformed.format}.",
+            )
+        }
+        val updated = transformed.canonicalized()
+        when (val writeResult = saveUnlocked(updated, deleteWhenEmpty = deleteWhenEmpty, writer = writer)) {
+            InsightsIgnoreWriteResult.Saved -> InsightsIgnoreUpdateResult.Updated(updated)
+            is InsightsIgnoreWriteResult.ReadOnly -> InsightsIgnoreUpdateResult.ReadOnly(writeResult.reason)
+            is InsightsIgnoreWriteResult.Rejected -> InsightsIgnoreUpdateResult.Rejected(writeResult.reason)
+            is InsightsIgnoreWriteResult.Failed ->
+                InsightsIgnoreUpdateResult.SaveFailed(writeResult.message, writeResult.cause)
         }
     }
 
     /**
      * Adds or updates [entry] (canonicalizing scope-irrelevant fields and coalescing duplicate
      * `(rule, scope, slideId, nodeId)` entries) and persists the sidecar if writable.
-     * Returns `true` if persisted to a writable file, `false` if read-only or invalid entry.
+     * Returns `true` if persisted to a writable file, `false` if read-only, invalid entry,
+     * existing sidecar could not be decoded, or persistence failed.
      */
     fun addIgnore(entry: InsightsIgnoreEntry): Boolean {
         val normalized = entry.normalized()
         if (!normalized.isApplicable()) return false
-        return synchronized(lockFor(source)) {
-            if (isReadOnly) return@synchronized false
-            val current = loadUnlocked()
-            val updated = current.copy(ignores = current.ignores + normalized).canonicalized()
-            saveUnlocked(updated) is InsightsIgnoreWriteResult.Saved
-        }
+        return update { current ->
+            current.copy(ignores = current.ignores + normalized)
+        } is InsightsIgnoreUpdateResult.Updated
     }
 
     /**
      * Removes [entry] (matched by canonical semantic identity `(rule, scope, slideId, nodeId)`)
      * from the sidecar and persists if writable. Returns `true` if an entry was removed and saved,
-     * `false` if read-only or not present.
+     * `false` if read-only, not present, existing sidecar could not be decoded, or persistence failed.
      */
     fun restoreIgnore(
         entry: InsightsIgnoreEntry,
@@ -261,26 +314,24 @@ class InsightsIgnoreStore(
     ): Boolean {
         val normalized = entry.normalized()
         val key = normalized.identityKey()
-        return synchronized(lockFor(source)) {
-            if (isReadOnly) return@synchronized false
-            val current = loadUnlocked()
-            val remaining = current.ignores.filterNot { it.normalized().identityKey() == key }
-            if (remaining.size == current.ignores.size) return@synchronized false
-            val updated = current.copy(ignores = remaining).canonicalized()
-            saveUnlocked(updated, deleteWhenEmpty = deleteWhenEmpty) is InsightsIgnoreWriteResult.Saved
-        }
+        return restoreWhere(deleteWhenEmpty = deleteWhenEmpty) { it.normalized().identityKey() == key }
     }
 
     /**
      * Removes entries matching [predicate] and persists if writable. Returns `true` if at least one
-     * entry was removed and saved, `false` if read-only or nothing matched.
+     * entry was removed and saved, `false` if read-only, nothing matched, existing sidecar could not
+     * be decoded, or persistence failed.
      */
     fun restoreWhere(
         deleteWhenEmpty: Boolean = false,
         predicate: (InsightsIgnoreEntry) -> Boolean,
     ): Boolean = synchronized(lockFor(source)) {
-        if (isReadOnly) return@synchronized false
-        val current = loadUnlocked()
+        if (readOnlyReasonOrNull() != null) return@synchronized false
+        val current = when (val attempt = loadAttemptUnlocked()) {
+            LoadAttempt.Missing -> return@synchronized false
+            is LoadAttempt.Loaded -> attempt.document
+            is LoadAttempt.Failed -> return@synchronized false
+        }
         val remaining = current.ignores.filterNot(predicate)
         if (remaining.size == current.ignores.size) return@synchronized false
         val updated = current.copy(ignores = remaining).canonicalized()
@@ -317,60 +368,95 @@ class InsightsIgnoreStore(
         }
     }
 
-    private fun loadUnlocked(): InsightsIgnoreDocument {
+    private sealed interface LoadAttempt {
+        data object Missing : LoadAttempt
+        data class Loaded(
+            val document: InsightsIgnoreDocument,
+            val warnings: List<String> = emptyList(),
+        ) : LoadAttempt
+        data class Failed(val reason: String) : LoadAttempt
+    }
+
+    private sealed interface ReadAttempt {
+        data object Missing : ReadAttempt
+        data class Present(val content: String) : ReadAttempt
+        data class Failed(val reason: String) : ReadAttempt
+    }
+
+    private fun readOnlyReasonOrNull(): String? = when (source) {
+        is InsightsIgnoreSource.File -> {
+            val normalized = source.file.toAbsolutePath().normalize()
+            if (isPathReadOnly(normalized)) {
+                "Insights ignore path is not writable: $normalized"
+            } else {
+                null
+            }
+        }
+        is InsightsIgnoreSource.Classpath, InsightsIgnoreSource.ReadOnly ->
+            "Insights ignore source is read-only."
+    }
+
+    private fun loadUnlocked(): InsightsIgnoreDocument = when (val attempt = loadAttemptUnlocked()) {
+        LoadAttempt.Missing -> InsightsIgnoreDocument.Empty
+        is LoadAttempt.Loaded -> attempt.document
+        is LoadAttempt.Failed -> InsightsIgnoreDocument.Empty
+    }
+
+    private fun loadAttemptUnlocked(): LoadAttempt {
         lastWarning = null
-        val raw = readRawTextOrNull() ?: return InsightsIgnoreDocument.Empty
+        val raw = when (val read = readRawText()) {
+            ReadAttempt.Missing -> return LoadAttempt.Missing
+            is ReadAttempt.Failed -> {
+                lastWarning = read.reason
+                warn(read.reason)
+                return LoadAttempt.Failed(read.reason)
+            }
+            is ReadAttempt.Present -> read.content
+        }
         return when (val result = InsightsIgnoreCodec.decode(raw)) {
             is InsightsIgnoreDecodeResult.Loaded -> {
                 lastWarning = result.warnings.takeIf { it.isNotEmpty() }?.joinToString("; ")
                 lastWarning?.let(warn)
-                result.document
+                LoadAttempt.Loaded(result.document, result.warnings)
             }
             is InsightsIgnoreDecodeResult.FallbackEmpty -> {
                 lastWarning = result.reason
                 warn(result.reason)
-                InsightsIgnoreDocument.Empty
+                LoadAttempt.Failed(result.reason)
             }
         }
     }
 
-    private fun readRawTextOrNull(): String? = when (val src = source) {
+    private fun readRawText(): ReadAttempt = when (val src = source) {
         is InsightsIgnoreSource.File -> {
             val file = src.file
             if (!Files.exists(file)) {
-                null
+                ReadAttempt.Missing
             } else if (!Files.isRegularFile(file)) {
-                val msg = "Insights ignores path is not a regular file: $file"
-                lastWarning = msg
-                warn(msg)
-                null
+                ReadAttempt.Failed("Insights ignores path is not a regular file: $file")
             } else {
-                runCatching { Files.readString(file, StandardCharsets.UTF_8) }
+                runCatching { ReadAttempt.Present(Files.readString(file, StandardCharsets.UTF_8)) }
                     .getOrElse { err ->
-                        val msg = "Failed to read $file: ${err.message ?: err::class.simpleName}"
-                        lastWarning = msg
-                        warn(msg)
-                        null
+                        ReadAttempt.Failed("Failed to read $file: ${err.message ?: err::class.simpleName}")
                     }
             }
         }
         is InsightsIgnoreSource.Classpath -> {
             runCatching {
-                val stream = src.classLoader.getResourceAsStream(src.resourcePath) ?: return@runCatching null
-                stream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+                val stream = src.classLoader.getResourceAsStream(src.resourcePath)
+                    ?: return@runCatching ReadAttempt.Missing
+                ReadAttempt.Present(stream.use { it.readBytes().toString(StandardCharsets.UTF_8) })
             }.getOrElse { err ->
-                val msg = "Failed to read classpath resource '${src.resourcePath}': ${err.message}"
-                lastWarning = msg
-                warn(msg)
-                null
+                ReadAttempt.Failed("Failed to read classpath resource '${src.resourcePath}': ${err.message}")
             }
         }
-        InsightsIgnoreSource.ReadOnly -> null
+        InsightsIgnoreSource.ReadOnly -> ReadAttempt.Missing
     }
 
     private fun saveUnlocked(
         document: InsightsIgnoreDocument,
         deleteWhenEmpty: Boolean = false,
+        writer: (Path, String) -> Unit = ::writeAtomically,
     ): InsightsIgnoreWriteResult {
         val fileSource = source as? InsightsIgnoreSource.File
             ?: return InsightsIgnoreWriteResult.ReadOnly("Insights ignore source is read-only.")
@@ -400,7 +486,7 @@ class InsightsIgnoreStore(
             }
         }
         return try {
-            writeAtomically(normalized, InsightsIgnoreCodec.print(canonical))
+            writer(normalized, InsightsIgnoreCodec.print(canonical))
             InsightsIgnoreWriteResult.Saved
         } catch (err: Exception) {
             val msg = "Failed to write $normalized: ${err.message ?: err::class.simpleName}"
