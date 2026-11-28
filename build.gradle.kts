@@ -210,9 +210,12 @@ allprojects {
                 languageVersion.set(JavaLanguageVersion.of(25))
                 vendor.set(JvmVendorSpec.JETBRAINS)
             }
+            val testCiacolaHome = project.layout.buildDirectory.dir("test-ciacola-home").get().asFile.absolutePath
             tasks.withType(Test::class.java).configureEach {
                 javaLauncher.set(jbr25Launcher)
                 jvmArgs("--enable-native-access=ALL-UNNAMED")
+                // Keep app-scoped config, caches, logs, and recovery data out of host user directories.
+                systemProperty("ciacola.home.dir", testCiacolaHome)
             }
             tasks.withType(JavaExec::class.java).configureEach {
                 jvmArgs("--enable-native-access=ALL-UNNAMED")
