@@ -194,11 +194,17 @@ internal object AxisPiecePainter {
             // paragraph when shaping maps each character to its own glyph (no ligatures or
             // contextual substitutions); otherwise the piece keeps its normal paint.
             if (!ScrambleGlyphs.shapesOneToOne(raw, varied, sizePx, style.fontFeatureSettings, options)) return null
+            // Resolve through the same path as the node's own face, so declared system families
+            // (which have no bundled typeface) fall through to the Compose font resolver.
             val swapFace: (String) -> SkiaTypeface? = { family ->
                 fontResolver?.resolveFamily(family)?.let { resolved ->
-                    val face = resolved.resolveFace(style.fontWeight ?: FontWeight.Normal, style.fontStyle ?: FontStyle.Normal)
-                        ?: resolved.resolveFace(FontWeight.Normal, FontStyle.Normal)
-                    face?.let { fontResolver.renderingTypeface(it) }
+                    SkiaTypefaceCache.resolve(
+                        fontFamily = resolved.fontFamily,
+                        weight = style.fontWeight ?: FontWeight.Normal,
+                        style = style.fontStyle ?: FontStyle.Normal,
+                        fontResolver = fontResolver,
+                        fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
+                    )
                 }
             }
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
