@@ -124,8 +124,8 @@ internal object AxisVariationCache {
  *
  * With axis offsets alone the piece keeps its resting horizontal centre while the axis changes its
  * advance, and stays on its painted baseline. With a scramble, every character is placed in its own
- * resting cell from the paragraph layout and substitutes are centred in the cell they replace, so
- * the line never reflows while it decodes. Only plain single-style, left-to-right pieces qualify
+ * resting cell from the paragraph layout and substitutes are centred in the cell they replace
+ * (condensed when wider than it), so the line never reflows or overlaps while it decodes. Only plain single-style, left-to-right pieces qualify
  * (no shadow, brush, decoration or background); anything else keeps its normal paint and simply
  * does not animate its axes or scramble.
  */
@@ -271,10 +271,16 @@ internal object AxisPiecePainter {
                             font.getUTF32Glyph(c.code)
                         }
                         val advance = font.getWidths(shortArrayOf(glyph))[0]
+                        // A substitute wider than the cell it replaces (W, M, @ in place of an i) is
+                        // condensed to fit, so scrambling neighbours never overlap.
+                        val squeeze = if (isScrambled && advance > cell.width && cell.width > 0f) cell.width / advance else 1f
+                        font.scaleX = squeeze
                         // Locked glyphs sit where the paragraph put them unless an axis changed their
                         // advance; substitutes and varied glyphs centre in the resting cell.
-                        val x = if (!isScrambled && !moved) cell.left else cell.left + (cell.width - advance) / 2f
-                        val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineLocal)), font) ?: continue
+                        val x = if (!isScrambled && !moved) cell.left else cell.left + (cell.width - advance * squeeze) / 2f
+                        val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineLocal)), font)
+                        font.scaleX = 1f
+                        if (blob == null) continue
                         paint.color = if (isScrambled) dimArgb else argb
                         canvas.drawTextBlob(blob, 0f, 0f, paint)
                         blob.close()

@@ -303,8 +303,8 @@ changes.
 The `scramble` channel draws cycling substitute glyphs in place of a piece's characters. At `1`
 every non-space character is substituted; as it falls, characters lock into the real text from the
 start of the piece, so a `1 → 0` tween decodes left to right (a one-character piece shows its own
-glyph only at `0`). Substitutes are centred in the resting cell of the character they replace, so
-the line never reflows, and are drawn at the preset's `dim` opacity. The `scramble` preset sets the
+glyph only at `0`). Substitutes are centred in the resting cell of the character they replace
+(condensed when wider than it), so the line never reflows, and are drawn at the preset's `dim` opacity. The `scramble` preset sets the
 glyph set and swap rate; adding a `scramble` channel to another preset uses the default `glyphs`
 set. Glyphs the font lacks are skipped. Like axis motion, it needs the node's font declared in the
 deck's `fonts` and draws only for plain single-style left-to-right pieces without surrogate pairs
