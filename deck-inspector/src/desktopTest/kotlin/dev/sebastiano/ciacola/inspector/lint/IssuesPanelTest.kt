@@ -159,4 +159,68 @@ class IssuesPanelTest {
             assertEquals(780.0, edge.y)
         }
     }
+
+    @Test
+    fun insightRowAndFilteredEmptyStatesRenderCleanly() = runComposeUiTest {
+        val insightDoc = DeckDocument(
+            id = "insight-panel-doc",
+            title = "Insights UI",
+            defaultTheme = "dark",
+            themes = mapOf(
+                "dark" to DeckThemeSpec(
+                    preset = "stageDark",
+                    colors = mapOf("background" to "#111827", "foreground" to "#F8FAFC", "accent" to "#FF6B5E"),
+                ),
+            ),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Emoji",
+                    background = Fill.Solid("background"),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "emoji-title",
+                            frame = FrameSpec(x = 120.0, y = 120.0, w = 800.0, h = 90.0),
+                            text = TextPayload(
+                                value = RichTextValue.Plain("\uD83D\uDE80 Launch"),
+                                color = "foreground",
+                                size = 64.0,
+                                style = "title",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(insightDoc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1100.dp, 320.dp)) {
+                    DocumentDeckLintPanel(
+                        controller = controller,
+                        currentSlideIndex = 0,
+                        autoAuditCurrentSlide = false,
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+        waitForIdle()
+
+        val insight = controller.issues.first { it.severity == LintSeverity.Insight }
+        onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-lint-stripe-${insight.id}", useUnmergedTree = true).assertExists()
+
+        runOnIdle { controller.severityFilter = LintSeverityFilter.ErrorsOnly }
+        waitForIdle()
+        onNodeWithText("No errors", useUnmergedTree = true).assertExists()
+        onNodeWithText("Only insights remain.", useUnmergedTree = true).assertExists()
+
+        runOnIdle { controller.severityFilter = LintSeverityFilter.WarningsOnly }
+        waitForIdle()
+        onNodeWithText("No warnings", useUnmergedTree = true).assertExists()
+        onNodeWithText("Only insights remain.", useUnmergedTree = true).assertExists()
+    }
 }

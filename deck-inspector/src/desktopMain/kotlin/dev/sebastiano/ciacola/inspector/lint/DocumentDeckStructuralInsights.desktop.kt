@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -204,6 +205,8 @@ internal object DocumentDeckStructuralInsights {
         return issues
     }
 
+    private const val DECK_WIDE_NEIGHBORHOOD_RADIUS = 10
+
     /**
      * Returns the ordered active-slide indices in the bounded neighborhood window around
      * [targetSlideIndex] examined by [evaluateDeckWideNeighborhood].
@@ -211,32 +214,48 @@ internal object DocumentDeckStructuralInsights {
     fun deckWideNeighborhoodSlideIndices(
         document: DeckDocument,
         targetSlideIndex: Int,
+        radius: Int = DECK_WIDE_NEIGHBORHOOD_RADIUS,
     ): List<Int> {
         val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
         val pos = activeIndices.indexOf(targetSlideIndex)
         if (pos < 0 || activeIndices.size < 3) return emptyList()
-        val windowStart = (pos - 10).coerceAtLeast(0)
-        val windowEnd = (pos + 10).coerceAtMost(activeIndices.lastIndex)
+        val windowStart = (pos - radius).coerceAtLeast(0)
+        val windowEnd = (pos + radius).coerceAtMost(activeIndices.lastIndex)
         return activeIndices.subList(windowStart, windowEnd + 1)
     }
 
     /**
-     * Evaluates deck-wide Tier 1 structural Insights for a single target slide by inspecting only
-     * a bounded local window of active neighbor slides so interactive single-slide linting stays O(1).
+     * Evaluates deck-wide Tier 1 structural Insights for [targetSlideIndex] by inspecting a bounded
+     * local window of active neighbor slides so interactive single-slide linting stays O(1).
+     *
+     * When [reevaluateNeighborhood] is `true`, evaluates all deck-wide Insights anchored inside the
+     * invalidated neighborhood window (`±10` active slides) using a wider `±20` active-slide
+     * context window so unrelated runs or clusters in that window are recomputed cleanly instead
+     * of being dropped.
      */
     suspend fun evaluateDeckWideNeighborhood(
         document: DeckDocument,
         themeName: String,
         targetSlideIndex: Int,
+        reevaluateNeighborhood: Boolean = false,
         maybeYield: suspend () -> Unit = {},
     ): List<DocumentLintIssue> {
-        val windowIndices = deckWideNeighborhoodSlideIndices(document, targetSlideIndex)
-        if (windowIndices.size < 3) return emptyList()
+        val invalidatedIndices = deckWideNeighborhoodSlideIndices(document, targetSlideIndex)
+        if (invalidatedIndices.size < 3) return emptyList()
+        val contextIndices = if (reevaluateNeighborhood) {
+            deckWideNeighborhoodSlideIndices(
+                document = document,
+                targetSlideIndex = targetSlideIndex,
+                radius = DECK_WIDE_NEIGHBORHOOD_RADIUS * 2,
+            )
+        } else {
+            invalidatedIndices
+        }
         val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, themeName)
         val stageW = document.stage.width.toFloat().coerceAtLeast(1f)
         val stageH = document.stage.height.toFloat().coerceAtLeast(1f)
-        val summaries = ArrayList<DeckWideSlideSummary>(windowIndices.size)
-        for (idx in windowIndices) {
+        val summaries = ArrayList<DeckWideSlideSummary>(contextIndices.size)
+        for (idx in contextIndices) {
             currentCoroutineContext().ensureActive()
             val slide = document.slides[idx]
             val restingBeat = (slide.beats.size - 1).coerceAtLeast(0)
@@ -244,7 +263,13 @@ internal object DocumentDeckStructuralInsights {
             summaries += summarizeForDeckWide(idx, laidOut, stageW, stageH)
             maybeYield()
         }
-        return evaluateDeckWideFromSummaries(document, summaries, setOf(targetSlideIndex))
+        val targetIndices = if (reevaluateNeighborhood) invalidatedIndices.toSet() else setOf(targetSlideIndex)
+        val evaluated = evaluateDeckWideFromSummaries(document, summaries, targetIndices)
+        return if (reevaluateNeighborhood) {
+            evaluated.filter { it.slideIndex in targetIndices }
+        } else {
+            evaluated
+        }
     }
 
     private fun evaluateCarditis(
@@ -303,8 +328,8 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = primary.node.id,
-                title = "Card nested inside another card",
-                detail = "Nested card containers add visual clutter; flatten into one shared layout grid.",
+                title = "Card inside another card",
+                detail = "A card sits inside another card; remove the outer one.",
                 stageBounds = unionBounds(nestedCards.map { it.bounds }, primary.bounds),
             )
             return
@@ -337,8 +362,8 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = primary.node.id,
-                title = "Every content block is wrapped in a card",
-                detail = "All text blocks sit inside separate rounded boxes; keep key points open on the slide.",
+                title = "Every text block is boxed",
+                detail = "Each text block sits in its own box; let the key points sit directly on the slide.",
                 stageBounds = unionBounds(topLevelCards.map { it.bounds }, primary.bounds),
             )
         }
@@ -389,7 +414,7 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = candidate.node.id,
-                title = "Redundant numbered or uppercase label above heading",
+                title = "Label above the heading",
                 detail = "A small label above the heading repeats what the heading already says; fold it in or remove it.",
                 stageBounds = mergedBounds,
             )
@@ -453,8 +478,8 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = anchor.node.id,
-                title = "Slide holds too much reading text",
-                detail = "This slide puts $totalWords words on screen; trim to one takeaway and move details to speaker notes.",
+                title = "Too much text on the slide",
+                detail = "This slide shows $totalWords words; keep one takeaway and move the rest to speaker notes.",
                 stageBounds = unionBounds(textEntries.map { it.bounds }, anchor.bounds),
             )
         }
@@ -481,8 +506,8 @@ internal object DocumentDeckStructuralInsights {
                         slideId = slide.id,
                         beatIndex = beat,
                         nodeId = proseTarget.node.id,
-                        title = "Weak contrast between heading and body text sizes",
-                        detail = "Title and body text sit too close in size; enlarge the headline so the eye lands there first.",
+                        title = "Heading and body are almost the same size",
+                        detail = "The heading barely stands out from the body text; make it noticeably larger.",
                         stageBounds = unionBounds(textEntries.map { it.bounds }, proseTarget.bounds),
                     )
                 }
@@ -562,10 +587,12 @@ internal object DocumentDeckStructuralInsights {
             if (parsed.alpha < 0.99f) return
             val match = findClosestToken(parsed, declaredTokens, maxRgbDistance = 6.0) ?: return
             val (tokenName, exact) = match
+            val displayToken = humanizeTokenKey(tokenName).ifEmpty { tokenName }
+            val hex = parsed.toHexString(includeAlpha = false)
             val msg = if (exact) {
-                "Uses raw color ${parsed.toHexString(includeAlpha = false)} instead of theme token '$tokenName'; reference the token."
+                "This color ($hex) duplicates the $displayToken theme color; use the theme color instead."
             } else {
-                "Uses raw color ${parsed.toHexString(includeAlpha = false)} close to theme token '$tokenName'; reuse the token instead."
+                "This color ($hex) is close to the $displayToken theme color; use the theme color so it follows theme changes."
             }
             bypassCandidates += Triple(nodeId ?: "<slide>", bounds, msg)
         }
@@ -608,7 +635,7 @@ internal object DocumentDeckStructuralInsights {
                 beatIndex = beat,
                 nodeId = resolvedNodeId,
                 themeName = themeName,
-                title = "Hardcoded hex color bypasses theme token",
+                title = "Color doesn't use the theme",
                 detail = detailMsg,
                 stageBounds = bounds,
             )
@@ -644,8 +671,8 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = entry.node.id,
-                title = "Heading uses an emoji as a substitute icon",
-                detail = "A decorative emoji prefixes this text block; replace it with clean typography or a real icon.",
+                title = "Emoji used as an icon",
+                detail = "This text starts with a decorative emoji; use a real icon or plain text.",
                 stageBounds = entry.bounds,
             )
         }
@@ -688,8 +715,8 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = anchor.node.id,
-                title = "Identical entrance animation repeated across every element",
-                detail = "${dominant.value.size} elements reuse the same entrance effect; reserve motion for one focal moment.",
+                title = "Every element enters the same way",
+                detail = "${dominant.value.size} elements use the same entrance; animate only the one that matters most.",
                 stageBounds = unionBounds(dominant.value.map { it.first.bounds }, anchor.bounds),
             )
         }
@@ -722,8 +749,8 @@ internal object DocumentDeckStructuralInsights {
                         slideId = slide.id,
                         beatIndex = beat,
                         nodeId = anchor.firstForegroundNodeId,
-                        title = "$runLen consecutive slides share the same layout",
-                        detail = "$runLen slides in a row repeat the same structural layout; vary composition to keep attention.",
+                        title = "$runLen slides in a row share a layout",
+                        detail = "$runLen slides in a row use the same layout; vary at least one to keep attention.",
                         stageBounds = anchor.firstForegroundBounds ?: stageRect,
                     )
                 }
@@ -776,11 +803,10 @@ internal object DocumentDeckStructuralInsights {
                 slideId = slide.id,
                 beatIndex = beat,
                 nodeId = jittered.nodeId,
-                title = "Left margin drifts across consecutive slides",
-                detail = "Left alignment shifts slightly across slides (${xs.take(3).joinToString(", ")}u); snap them to one grid line.",
+                title = "Left edges don't line up across slides",
+                detail = "Left edges shift slightly between slides (${xs.take(3).joinToString(", ")}); align them to one position.",
                 stageBounds = jittered.bounds,
             )
-            return
         }
     }
 

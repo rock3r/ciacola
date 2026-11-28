@@ -91,6 +91,7 @@ fun DocumentDeckLintStageOverlay(
     val highlightedId = controller.selectedIssueId
     val errorColor = Color(0xFFE5484D)
     val warningColor = Color(0xFFF5A623)
+    val insightColor = Color(0xFF6E7781)
     val textMeasurer = rememberTextMeasurer()
     val badgeStyle = remember {
         TextStyle(
@@ -113,17 +114,29 @@ fun DocumentDeckLintStageOverlay(
 
         var errorCounter = 0
         var warningCounter = 0
+        var insightCounter = 0
 
         for (issue in issues) {
-            val codePrefix = if (issue.severity == LintSeverity.Error) {
-                errorCounter++
-                "E$errorCounter"
-            } else {
-                warningCounter++
-                "W$warningCounter"
+            val codePrefix = when (issue.severity) {
+                LintSeverity.Error -> {
+                    errorCounter++
+                    "E$errorCounter"
+                }
+                LintSeverity.Warning -> {
+                    warningCounter++
+                    "W$warningCounter"
+                }
+                LintSeverity.Insight -> {
+                    insightCounter++
+                    "I$insightCounter"
+                }
             }
             val isHighlighted = issue.id == highlightedId
-            val color = if (issue.severity == LintSeverity.Error) errorColor else warningColor
+            val color = when (issue.severity) {
+                LintSeverity.Error -> errorColor
+                LintSeverity.Warning -> warningColor
+                LintSeverity.Insight -> insightColor
+            }
             val rawLeft = issue.stageBounds.left * sx
             val rawTop = issue.stageBounds.top * sy
             val rawRight = issue.stageBounds.right * sx

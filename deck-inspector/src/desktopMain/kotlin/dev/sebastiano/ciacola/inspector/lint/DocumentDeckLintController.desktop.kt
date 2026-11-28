@@ -198,6 +198,7 @@ class DocumentDeckLintController(
             }
             activeSingleSlideJobs += singleJob
         }
+        val isFullDeckRefresh = auditScope == LintAuditScope.Deck
         return try {
             val report = withContext(singleJob) {
                 engine.lintSingleSlide(
@@ -208,6 +209,7 @@ class DocumentDeckLintController(
                     assetsDir = assetsDir,
                     externalEditWarnings = externalEditWarningsProvider(),
                     ignoreStore = ignoreStore,
+                    reevaluateDeckWideNeighborhood = isFullDeckRefresh,
                 )
             }
             if (isPaused || closed) {
@@ -215,7 +217,7 @@ class DocumentDeckLintController(
             }
             // After a full-deck audit, re-checking one slide refreshes this slide's issues plus
             // cross-slide/neighborhood Structural Insights anchored within the refreshed window.
-            issues = if (auditScope == LintAuditScope.Deck) {
+            issues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
                 val refreshedIds = report.issues.mapTo(HashSet()) { it.id }
                 val invalidatedNeighborhood = DocumentDeckStructuralInsights
                     .deckWideNeighborhoodSlideIndices(store.document, slideIndex)

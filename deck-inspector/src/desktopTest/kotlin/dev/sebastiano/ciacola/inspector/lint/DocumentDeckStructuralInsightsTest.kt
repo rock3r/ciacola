@@ -300,6 +300,7 @@ class DocumentDeckStructuralInsightsTest {
             val pos = engine.lintFullDeck(jitterDoc)
             val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_MARGIN_JITTER }
             assertEquals(1, hits.size, "Expected MARGIN_JITTER hit: ${pos.issues}")
+            assertFalse("u)" in hits.single().detail, "Did not expect 'u' unit suffix in ${hits.single().detail}")
             assertCleanCopy(hits)
 
             val neg = engine.lintFullDeck(alignedDoc)
@@ -337,6 +338,8 @@ class DocumentDeckStructuralInsightsTest {
             val pos = engine.lintFullDeck(bypassDoc)
             val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_THEME_TOKEN_BYPASS }
             assertEquals(2, hits.size, "Expected exact + drifted THEME_TOKEN_BYPASS hits: ${pos.issues}")
+            assertTrue(hits.all { "Accent theme color" in it.detail }, "Expected humanized Accent theme color: ${hits.map { it.detail }}")
+            assertTrue(hits.none { "'accent'" in it.detail }, "Raw token key leaked: ${hits.map { it.detail }}")
             assertCleanCopy(hits)
 
             val neg = engine.lintFullDeck(tokenizedDoc)
@@ -667,6 +670,82 @@ class DocumentDeckStructuralInsightsTest {
                 0,
                 controller.issues.count { it.code == StructuralInsightRules.TEMPLATE_REPETITION },
                 "Expected stale sibling TEMPLATE_REPETITION on s3 to clear after fixing s1: ${controller.issues}",
+            )
+        }
+    }
+
+    @Test
+    fun `single-slide refresh preserves unrelated neighbor template repetition and margin jitter insights`() = runBlocking {
+        fun layoutA(id: String, marginX: Double): SlideSpec = SlideSpec(
+            id = id,
+            title = id,
+            nodes = listOf(
+                textNode("$id-title", marginX, 90.0, 900.0, 90.0, "Group A $id", size = 72.0, style = "title"),
+                NodeSpec(
+                    id = "$id-c1",
+                    frame = FrameSpec(120.0, 260.0, 500.0, 400.0),
+                    column = ContainerPayload(children = listOf(textNode("$id-t1", 0.0, 0.0, 400.0, 80.0, "Point A"))),
+                ),
+                NodeSpec(
+                    id = "$id-c2",
+                    frame = FrameSpec(680.0, 260.0, 500.0, 400.0),
+                    column = ContainerPayload(children = listOf(textNode("$id-t2", 0.0, 0.0, 400.0, 80.0, "Point B"))),
+                ),
+            ),
+        )
+
+        fun layoutB(id: String, marginX: Double): SlideSpec = SlideSpec(
+            id = id,
+            title = id,
+            nodes = listOf(
+                textNode("$id-title", marginX, 90.0, 1400.0, 90.0, "Group B $id", size = 72.0, style = "title"),
+                NodeSpec(
+                    id = "$id-r1",
+                    frame = FrameSpec(120.0, 260.0, 1500.0, 180.0),
+                    row = ContainerPayload(children = listOf(textNode("$id-t1", 0.0, 0.0, 500.0, 80.0, "Row 1"))),
+                ),
+                NodeSpec(
+                    id = "$id-r2",
+                    frame = FrameSpec(120.0, 480.0, 1500.0, 180.0),
+                    row = ContainerPayload(children = listOf(textNode("$id-t2", 0.0, 0.0, 500.0, 80.0, "Row 2"))),
+                ),
+                textNode("$id-foot", 120.0, 720.0, 900.0, 70.0, "Footer"),
+            ),
+        )
+
+        // Two distinct repeated runs (s1..s3 and s4..s6) plus two distinct margin-jitter clusters
+        // (~120 and ~320) all within the ±10 neighborhood of slide 1 (index 0).
+        val doc = baseDoc(
+            listOf(
+                layoutA("s1", 120.0),
+                layoutA("s2", 126.0),
+                layoutA("s3", 120.0),
+                layoutB("s4", 320.0),
+                layoutB("s5", 328.0),
+                layoutB("s6", 320.0),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        DocumentDeckLintController(store).use { controller ->
+            val job = controller.startFullDeckAudit(this)
+            job.join()
+
+            val initialReps = controller.issues.filter { it.code == StructuralInsightRules.TEMPLATE_REPETITION }
+            assertEquals(setOf("s3", "s6"), initialReps.map { it.slideId }.toSet(), "Expected both runs flagged: $initialReps")
+            val initialJitter = controller.issues.filter { it.code == StructuralInsightRules.MARGIN_JITTER }
+            assertEquals(setOf("s2", "s5"), initialJitter.map { it.slideId }.toSet(), "Expected both margin clusters flagged: $initialJitter")
+
+            // Rechecking unchanged slide 1 must preserve both unrelated neighbor Insights on s6 / s5.
+            controller.lintSlideNow(0)
+            assertEquals(
+                setOf("s3", "s6"),
+                controller.issues.filter { it.code == StructuralInsightRules.TEMPLATE_REPETITION }.map { it.slideId }.toSet(),
+                "Unchanged run on s6 must be preserved after rechecking s1: ${controller.issues}",
+            )
+            assertEquals(
+                setOf("s2", "s5"),
+                controller.issues.filter { it.code == StructuralInsightRules.MARGIN_JITTER }.map { it.slideId }.toSet(),
+                "Unrelated margin cluster on s5 must be preserved after rechecking s1: ${controller.issues}",
             )
         }
     }

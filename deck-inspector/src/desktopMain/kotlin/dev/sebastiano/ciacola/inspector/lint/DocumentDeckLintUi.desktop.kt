@@ -314,8 +314,24 @@ private fun LintEmptyState(controller: DocumentDeckLintController, onCheckDeck: 
         controller.isPaused ->
             "Checks paused while presenting" to "Leave Present mode to run slide or deck checks."
         controller.issues.isNotEmpty() -> when (controller.severityFilter) {
-            LintSeverityFilter.ErrorsOnly -> "No errors" to "Only warnings remain."
-            LintSeverityFilter.WarningsOnly -> "No warnings" to "Only errors remain."
+            LintSeverityFilter.ErrorsOnly -> {
+                val other = when {
+                    controller.warningCount > 0 && controller.insightCount > 0 -> "Only warnings and insights remain."
+                    controller.warningCount > 0 -> "Only warnings remain."
+                    controller.insightCount > 0 -> "Only insights remain."
+                    else -> null
+                }
+                "No errors" to other
+            }
+            LintSeverityFilter.WarningsOnly -> {
+                val other = when {
+                    controller.errorCount > 0 && controller.insightCount > 0 -> "Only errors and insights remain."
+                    controller.errorCount > 0 -> "Only errors remain."
+                    controller.insightCount > 0 -> "Only insights remain."
+                    else -> null
+                }
+                "No warnings" to other
+            }
             LintSeverityFilter.All -> "No issues" to null
         }
         controller.auditScope == LintAuditScope.None -> "Not checked yet" to "Check the deck for contrast, overflow, and layout problems."
@@ -382,7 +398,7 @@ private fun LintIssueRow(
     val severityColor = when (issue.severity) {
         LintSeverity.Error -> colors.outlines.error
         LintSeverity.Warning -> colors.outlines.warning
-        LintSeverity.Insight -> colors.outlines.focused
+        LintSeverity.Insight -> colors.borders.normal
     }
     val accent = inspectorAccent()
     // Fixed-width action column: theme tag, `Show` and a reserved `Fix` slot, so `Show` lines up on

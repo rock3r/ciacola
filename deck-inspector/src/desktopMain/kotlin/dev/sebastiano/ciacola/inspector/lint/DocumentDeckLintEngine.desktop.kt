@@ -170,6 +170,7 @@ class DocumentDeckLintEngine(
         externalEditWarnings: List<DocumentIssue> = emptyList(),
         ignoreStore: InsightsIgnoreStore? = null,
         includeStructuralInsights: Boolean = true,
+        reevaluateDeckWideNeighborhood: Boolean = false,
     ): DocumentLintReport {
         val startNs = System.nanoTime()
         if (slideIndex !in document.slides.indices) {
@@ -251,7 +252,14 @@ class DocumentDeckLintEngine(
         }
         if (includeStructuralInsights) {
             val primaryTheme = resolvedThemes.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(document)
-            for (deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideNeighborhood(document, primaryTheme, slideIndex)) {
+            for (
+                deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideNeighborhood(
+                    document = document,
+                    themeName = primaryTheme,
+                    targetSlideIndex = slideIndex,
+                    reevaluateNeighborhood = reevaluateDeckWideNeighborhood,
+                )
+            ) {
                 allIssues.putIfAbsent(deckInsight.id, deckInsight)
             }
         }
