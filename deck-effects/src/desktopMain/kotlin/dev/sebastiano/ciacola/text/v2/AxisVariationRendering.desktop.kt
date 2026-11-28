@@ -354,19 +354,31 @@ internal object ScrambleGlyphs {
         operator fun get(index: Int): Short = glyphs[index]
 
         /**
-         * A substitute for a cell [cellEm] wide: [pick] chooses among the glyphs no wider than
-         * [FIT_SLACK] times the cell (at least the narrowest few), so a W never stands in for an i.
+         * A substitute for a cell [cellEm] wide: [pick] chooses among the glyphs between
+         * [MIN_FIT] and [MAX_FIT] times the cell's width, widened towards the closest widths until
+         * there are at least [MIN_CHOICES], so a W never stands in for an i and an M cell does not
+         * flicker through slivers.
          */
         fun pickFitting(cellEm: Float, pick: (count: Int) -> Int): Short {
-            var fitting = 0
-            while (fitting < glyphs.size && advancesEm[fitting] <= cellEm * FIT_SLACK) fitting++
-            val count = fitting.coerceAtLeast(minOf(MIN_CHOICES, glyphs.size))
-            return glyphs[pick(count).coerceIn(0, count - 1)]
+            val n = glyphs.size
+            var lo = 0
+            while (lo < n && advancesEm[lo] < cellEm * MIN_FIT) lo++
+            var hi = lo
+            while (hi < n && advancesEm[hi] <= cellEm * MAX_FIT) hi++
+            val want = minOf(MIN_CHOICES, n)
+            while (hi - lo < want) {
+                // Grow towards whichever neighbour is closer to the cell's width.
+                val below = if (lo > 0) cellEm - advancesEm[lo - 1] else Float.MAX_VALUE
+                val above = if (hi < n) advancesEm[hi] - cellEm else Float.MAX_VALUE
+                if (below <= above) lo-- else hi++
+            }
+            return glyphs[lo + pick(hi - lo).coerceIn(0, hi - lo - 1)]
         }
 
         private companion object {
-            const val FIT_SLACK = 1.15f
-            const val MIN_CHOICES = 3
+            const val MIN_FIT = 0.45f
+            const val MAX_FIT = 1.2f
+            const val MIN_CHOICES = 6
         }
     }
 

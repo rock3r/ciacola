@@ -21,7 +21,7 @@ object MotionPresetDeclarations {
 
     /** Named substitute-glyph sets for [SCRAMBLE]; a non-empty `characters` arg replaces them. */
     val SCRAMBLE_CHARSETS: Map<String, String> = linkedMapOf(
-        "glyphs" to "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*+=<>/?!$@",
+        "glyphs" to "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*+=<>/?!$@|:;()[]{}",
         "letters" to "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
         "upper" to "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
         "lower" to "abcdefghijklmnopqrstuvwxyz",
