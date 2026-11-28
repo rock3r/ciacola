@@ -24,11 +24,12 @@ primitive alongside the three full Keynote talk replications.
 
 Every deck is authored as a canonical tracked `<deckId>.deck.json` file paired with a static
 `DeckSpecimenRegistry` (`deckSpecimens { ... }`) for live `@Composable` and SkSL specimens. There are
-no sidecar override JSON files, no bake/snippet generators, and no Kotlin slide DSL:
-`<deckId>.deck.json` is the single source of truth for slides, beats, speaker notes, themes,
-palettes, fonts, node trees, builds, transitions, and loop periods. `.storyboard/` holds only local
-ephemeral window/session preferences (`session.json` via `StudioSessionStore`) and slide review
-comments (`deck-review`).
+no sidecar override JSON files for authored slide content, no bake/snippet generators, and no Kotlin
+slide DSL: `<deckId>.deck.json` is the single source of truth for slides, beats, speaker notes,
+themes, palettes, fonts, node trees, builds, transitions, and loop periods. Intentional Insights
+design suppressions travel beside the deck in `<deckId>.insights-ignores.json` (`InsightsIgnoreStore`
+in `:deck-core`). `.storyboard/` holds only local ephemeral window/session preferences
+(`session.json` via `StudioSessionStore`) and slide review comments (`deck-review`).
 
 App-wide state lives outside the workspace in OS-native directories resolved by `CiacolaAppPaths`
 (`:deck-core`, IntelliJ-style layout). Directories are resolved, not created, until first write:
