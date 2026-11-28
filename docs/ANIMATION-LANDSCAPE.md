@@ -111,7 +111,6 @@ PowerPoint 2003 chrome.
 | Scale/zoom slide transition | Keynote | Pairs well with Magic Move for diagram zoom-ins. |
 | Object-aware transitions (Object Push, Object Zoom) | Keynote | Reuses Magic Move machinery: unmatched objects exit/enter with a build effect instead of a plain fade. Worth building as a `magicMove` option, not separate transitions. |
 | Chart/table builds (by series, category, row) | Both | Valuable once data nodes exist. Defer until charts are first-class. |
-| Click-to-trigger on a specific object | Both | Good for interactive demos. Beat model needs a trigger id. |
 | Animation Painter style copy | PowerPoint | Studio UX: copy builds from one node to another. |
 | Typewriter variants (random typing, letter pop/hop/spin) | Keynote | Mostly covered by the second preset batch (scramble, drum, flip). |
 | Zoom to slide/section (non-linear navigation) | PowerPoint | Navigation feature, high demo value. Own design needed. |
@@ -123,6 +122,7 @@ PowerPoint 2003 chrome.
 |---|---|
 | Particle/novelty transitions: Confetti, Fireworks, Droplet, Shred, Honeycomb, Glitter, Vortex, Origami, Page Curl, Ripple, Peel Off | Visually dated, high render cost, hard to keep deterministic in video export. Import maps them to dissolve. |
 | Dozens of PowerPoint entrance duplicates (Peek In, Plus, Diamond, Wheel, Random Bars, Checkerboard, Credits, Whip, Boomerang) | Same motion as existing channels with different masks. Offer mask shapes on `wipe` instead. |
+| Click-object triggers (start an animation by clicking an object) | Ciacola supports only scripted and forward/back animation. Click triggers break that navigation model. |
 | Sound effects on transitions | Out of scope for a talk deck. |
 | Timed auto-advance for every slide | Conflicts with live presenting. Keep as an optional per-slide setting only if requested. |
 | SmartArt branch/level builds | No SmartArt equivalent. |
@@ -136,12 +136,11 @@ PowerPoint 2003 chrome.
 2. **Magic Move upgrades:** pairing ids, fade-unmatched toggle, per-object build for unmatched
    objects (Object Push/Zoom equivalent).
 3. **Compositor additions:** split, cover/uncover, scale, flip, cube.
-4. **Authoring:** path orientation, copy-builds, click-object triggers.
+4. **Authoring:** path orientation, copy-builds.
 5. **Later, needs new node types:** chart builds, zoom navigation.
 
-### Open questions for Seb
+### Decisions
 
-- Should the Keynote importer keep mapping skipped effects to the closest supported one (current
-  behaviour), or warn and drop? A lint warning with a fallback seems best.
-- Is click-object triggering worth adding to the beat model, or does it fight the linear
-  forward/backward navigation?
+- Scope is scripted and forward/back animation only, so click-object triggers are out.
+- Skipped effects keep mapping to the closest supported one in the Keynote importer (current
+  behaviour); a lint warning for the fallback is still worth considering.
