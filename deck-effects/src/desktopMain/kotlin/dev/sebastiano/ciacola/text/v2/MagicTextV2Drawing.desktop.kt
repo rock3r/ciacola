@@ -23,10 +23,13 @@ import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.PieceContext
 import dev.sebastiano.ciacola.effects.v2.skiaMatrix
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import org.jetbrains.skia.BlendMode as SkiaBlendMode
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
 import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.IRect
 import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
@@ -491,13 +494,18 @@ internal object MagicTextV2Drawing {
             if (axisPaint == null) {
                 drawPieceWithLayerState(piece, layerState)
             } else {
-                // Varying an axis or scrambling changes the ink, so the verified rest bounds no longer apply.
+                // Varying an axis or scrambling changes the ink, so the verified rest bounds no longer
+                // apply. Bound the layer generously instead of leaving it unbounded: a full-stage layer
+                // per piece while a busy slide fades in costs tens of milliseconds a frame.
+                val w = piece.layout.size.width.toFloat()
+                val h = piece.layout.size.height.toFloat()
+                val padX = maxOf(h, w * 0.5f)
                 drawLayoutWithLayerState(
                     layout = piece.layout,
                     originX = piece.originX,
                     originY = piece.originY,
                     state = layerState,
-                    verifiedInkBounds = null,
+                    verifiedInkBounds = SkiaRect.makeLTRB(-padX, -h, w + padX, h * 2f),
                     paintOverride = axisPaint,
                 )
             }
@@ -890,7 +898,7 @@ internal object MagicTextV2Drawing {
                     val paint = reusableLayerPaint.get()
                     paint.reset()
                     setLayerAlphaZeroAlloc(paint, alpha)
-                    val imageFilter = buildPieceImageFilter(state, originX, originY)
+                    val imageFilter = buildPieceImageFilter(state, originX, originY, verifiedInkBounds, pieceW, pieceH)
                     paint.imageFilter = imageFilter
                     val nonTranslationTransform = state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f ||
                         perspective != null
@@ -984,7 +992,14 @@ internal object MagicTextV2Drawing {
         }
     }
 
-    private fun buildPieceImageFilter(state: LayerState, originX: Float, originY: Float): ImageFilter? {
+    private fun buildPieceImageFilter(
+        state: LayerState,
+        originX: Float,
+        originY: Float,
+        inkBounds: SkiaRect?,
+        pieceW: Float,
+        pieceH: Float,
+    ): ImageFilter? {
         val blur = if (state.blurRadiusPx > 0.05f) {
             val sigma = state.blurRadiusPx * 0.57735f
             ImageFilter.makeBlur(sigma, sigma, FilterTileMode.DECAL)
@@ -1002,7 +1017,17 @@ internal object MagicTextV2Drawing {
         }
         val base = cm ?: blur
         val distortion = state.distortion ?: return base
-        val liquid = LiquidDistortionFilter.make(distortion, originX, originY, base) ?: return base
+        // Ink can overhang the layout box (italics, accents), so an unverified piece gets a line of
+        // slack on every side before the ripple's own reach.
+        val ink = inkBounds ?: SkiaRect.makeLTRB(-pieceH, -pieceH, pieceW + pieceH, pieceH * 2f)
+        val reach = PieceInkBounds.expandForBlur(ink, state.blurRadiusPx + distortion.amountPx) ?: ink
+        val crop = IRect.makeLTRB(
+            floor(reach.left).toInt(),
+            floor(reach.top).toInt(),
+            ceil(reach.right).toInt(),
+            ceil(reach.bottom).toInt(),
+        )
+        val liquid = LiquidDistortionFilter.make(distortion, originX, originY, base, crop) ?: return base
         base?.close()
         return liquid
     }

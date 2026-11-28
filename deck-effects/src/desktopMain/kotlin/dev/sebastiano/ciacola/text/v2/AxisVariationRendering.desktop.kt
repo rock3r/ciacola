@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.isUnspecified
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.effects.v2.GlyphScramble
 import java.text.Bidi
+import kotlin.math.floor
+import kotlin.math.round
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Canvas as SkiaCanvas
 import org.jetbrains.skia.Font as SkiaFont
@@ -319,7 +321,7 @@ internal object AxisPiecePainter {
                                 val own = font.getBounds(shortArrayOf(font.getUTF32Glyph(c.code)))[0]
                                 val swapped = glyphFont.getBounds(shortArrayOf(glyph))[0]
                                 if (own.height > 0f && swapped.height > 0f) {
-                                    val scale = (own.height / swapped.height).coerceIn(MIN_SWAP_SCALE, MAX_SWAP_SCALE)
+                                    val scale = quantizeScale((own.height / swapped.height).coerceIn(MIN_SWAP_SCALE, MAX_SWAP_SCALE))
                                     glyphFont.size = sizePx * scale
                                     baselineY += own.bottom - swapped.bottom * scale
                                 }
@@ -327,7 +329,13 @@ internal object AxisPiecePainter {
                             val advance = glyphFont.getWidths(shortArrayOf(glyph))[0]
                             // A substitute wider than the cell it replaces (W, M, @ in place of an i,
                             // or a wider family) is condensed to fit, so neighbours never overlap.
-                            val squeeze = if (isSubstituted && advance > cell.width && cell.width > 0f) cell.width / advance else 1f
+                            // Rounded down to a few steps: each distinct scale is its own glyph cache
+                            // entry, and a per-cell scale would churn that cache every frame.
+                            val squeeze = if (isSubstituted && advance > cell.width && cell.width > 0f) {
+                                (floor(cell.width / advance * SCALE_STEPS) / SCALE_STEPS).coerceAtLeast(1f / SCALE_STEPS)
+                            } else {
+                                1f
+                            }
                             glyphFont.scaleX = squeeze
                             // Locked glyphs sit where the paragraph put them unless an axis changed their
                             // advance; substitutes and varied glyphs centre in the resting cell.
@@ -350,6 +358,15 @@ internal object AxisPiecePainter {
     /** Bounds on how far a swapped family's glyph is scaled to match the piece's own ink height. */
     private const val MIN_SWAP_SCALE: Float = 0.6f
     private const val MAX_SWAP_SCALE: Float = 1.8f
+
+    /**
+     * Steps per unit for the scales a scramble draws substitutes at. Skia caches rasterised glyphs
+     * per font size and horizontal scale, so continuous per-cell scales on a busy slide overflow that
+     * cache and re-rasterise glyphs every frame; a sixteenth is below what the eye can tell apart.
+     */
+    private const val SCALE_STEPS: Float = 16f
+
+    private fun quantizeScale(scale: Float): Float = round(scale * SCALE_STEPS) / SCALE_STEPS
 
     private fun Char.isCombiningMark(): Boolean = when (Character.getType(this).toByte()) {
         Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
@@ -399,6 +416,7 @@ internal object AxisPiecePainter {
  */
 internal object ScrambleGlyphs {
     private const val CAPACITY = 64
+    private const val ONE_TO_ONE_CAPACITY = 8192
 
     /**
      * Glyph ids of the usable substitutes, with the characters they came from and their ink widths
@@ -443,8 +461,11 @@ internal object ScrambleGlyphs {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Int, String>, GlyphSet>?): Boolean = size > CAPACITY
     }
 
-    private val oneToOne = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+    // One entry per distinct multi-character piece drawn, and every piece of a build is drawn each
+    // frame, so this must hold a whole busy slide: an LRU smaller than the piece count misses on
+    // every lookup and reshapes every piece every frame.
+    private val oneToOne = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > ONE_TO_ONE_CAPACITY
     }
 
     /**

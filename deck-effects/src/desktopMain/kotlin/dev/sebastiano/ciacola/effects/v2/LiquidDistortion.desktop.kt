@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.effects.v2
 
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
+import org.jetbrains.skia.IRect
 import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.RuntimeShaderBuilder
 import kotlin.math.PI
@@ -32,8 +33,18 @@ internal object LiquidDistortionFilter {
      * Builds the filter over [input] (`null` for the layer itself). [originX] and [originY] place
      * the layer inside its text, so the pieces of one text share a single continuous ripple.
      * Returns `null` when the shader is unavailable, in which case the layer draws undistorted.
+     *
+     * A runtime shader can draw anywhere, so without [crop] Skia evaluates it over the whole clip
+     * (the full stage for an unclipped piece). Pass the layer's ink bounds, expanded by the ripple,
+     * to keep the work to the pixels it can actually reach.
      */
-    fun make(distortion: LiquidDistortion, originX: Float, originY: Float, input: ImageFilter?): ImageFilter? {
+    fun make(
+        distortion: LiquidDistortion,
+        originX: Float,
+        originY: Float,
+        input: ImageFilter?,
+        crop: IRect? = null,
+    ): ImageFilter? {
         val effect = compileOrGetSkslEffect(SKSL).getOrNull() ?: return null
         val builder = RuntimeShaderBuilder(effect)
         return try {
@@ -42,7 +53,16 @@ internal object LiquidDistortionFilter {
             builder.uniform("uPhase", distortion.phase)
             builder.uniform("uSeed", (distortion.seed % 10_000).toFloat())
             builder.uniform("uOrigin", originX, originY)
-            ImageFilter.makeRuntimeShader(runtimeShaderBuilder = builder, shaderName = "content", input = input)
+            val ripple = ImageFilter.makeRuntimeShader(runtimeShaderBuilder = builder, shaderName = "content", input = input)
+            if (crop == null) {
+                ripple
+            } else {
+                try {
+                    ImageFilter.makeOffset(0f, 0f, ripple, crop)
+                } finally {
+                    ripple.close()
+                }
+            }
         } finally {
             builder.close()
         }
