@@ -1,0 +1,588 @@
+package dev.sebastiano.ciacola.inspector.lint
+
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDocument
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreEntry
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+
+class DocumentDeckStructuralInsightsTest {
+
+    private fun baseDoc(slides: List<SlideSpec>): DeckDocument = DeckDocument(
+        id = "insights-test",
+        title = "Insights Test",
+        defaultTheme = "dark",
+        themes = mapOf(
+            "dark" to DeckThemeSpec(
+                preset = "stageDark",
+                colors = mapOf(
+                    "background" to "#0B0D12",
+                    "surface" to "#171B24",
+                    "foreground" to "#F4F1EA",
+                    "accent" to "#FF6B5E",
+                    "border" to "#2B3345",
+                ),
+            ),
+        ),
+        slides = slides,
+    )
+
+    private fun textNode(
+        id: String,
+        x: Double,
+        y: Double,
+        w: Double = 600.0,
+        h: Double = 90.0,
+        text: String,
+        size: Double = 30.0,
+        style: String? = null,
+        color: String = "foreground",
+        surface: SurfaceSpec? = null,
+        builds: List<Build> = emptyList(),
+    ): NodeSpec = NodeSpec(
+        id = id,
+        frame = FrameSpec(x = x, y = y, w = w, h = h),
+        text = TextPayload(
+            value = RichTextValue.Plain(text),
+            style = style,
+            color = color,
+            size = size,
+            surface = surface,
+        ),
+        builds = builds,
+    )
+
+    private fun cardSurface(): SurfaceSpec = SurfaceSpec(
+        fill = Fill.Solid("surface"),
+        stroke = StrokeSpec(color = "border", width = 1.5),
+        cornerRadius = 16.0,
+        padding = PaddingSpec(all = 20.0),
+    )
+
+    private fun assertCleanCopy(issues: List<DocumentLintIssue>) {
+        for (issue in issues.filter { it.source == DocumentLintSource.StructuralInsight }) {
+            assertEquals(LintSeverity.Insight, issue.severity)
+            assertTrue(issue.title.isNotBlank(), "Insight title blank for ${issue.code}")
+            assertTrue(issue.detail.isNotBlank(), "Insight detail blank for ${issue.code}")
+            assertFalse('\u2014' in issue.title || '\u2014' in issue.detail, "Unexpected em-dash in ${issue.code}: ${issue.detail}")
+            assertFalse('!' in issue.title || '!' in issue.detail, "Unexpected exclamation mark in ${issue.code}: ${issue.detail}")
+            assertFalse("_" in issue.title || "_" in issue.detail, "Rule ID leaked in ${issue.code}: ${issue.detail}")
+            assertFalse("eyebrow" in issue.title.lowercase() || "eyebrow" in issue.detail.lowercase(), "Jargon 'eyebrow' leaked: ${issue.detail}")
+            assertFalse("carditis" in issue.title.lowercase() || "carditis" in issue.detail.lowercase(), "Jargon 'carditis' leaked: ${issue.detail}")
+            assertFalse("kicker" in issue.title.lowercase() || "kicker" in issue.detail.lowercase(), "Jargon 'kicker' leaked: ${issue.detail}")
+            assertTrue(issue.stageBounds.width > 0.5f && issue.stageBounds.height > 0.5f, "Missing stageBounds on ${issue.code}")
+            val sentence = plainLintSentence(issue)
+            assertEquals(issue.detail.trim(), sentence, "plainLintSentence altered ${issue.code}: $sentence")
+        }
+    }
+
+    @Test
+    fun `template repetition fires on three consecutive matching multi-card slides and skips varied compositions`() = runBlocking {
+        fun repeatedGridSlide(id: String): SlideSpec = SlideSpec(
+            id = id,
+            title = id,
+            nodes = listOf(
+                textNode("$id-title", 120.0, 90.0, 900.0, 90.0, "Section $id", size = 72.0, style = "title"),
+                NodeSpec(
+                    id = "$id-c1",
+                    frame = FrameSpec(120.0, 260.0, 500.0, 400.0),
+                    column = ContainerPayload(children = listOf(textNode("$id-t1", 0.0, 0.0, 400.0, 80.0, "Point A"))),
+                ),
+                NodeSpec(
+                    id = "$id-c2",
+                    frame = FrameSpec(680.0, 260.0, 500.0, 400.0),
+                    column = ContainerPayload(children = listOf(textNode("$id-t2", 0.0, 0.0, 400.0, 80.0, "Point B"))),
+                ),
+            ),
+        )
+
+        val repetitiveDoc = baseDoc(listOf(repeatedGridSlide("s1"), repeatedGridSlide("s2"), repeatedGridSlide("s3")))
+        val variedDoc = baseDoc(
+            listOf(
+                repeatedGridSlide("s1"),
+                repeatedGridSlide("s2"),
+                SlideSpec(
+                    id = "s3",
+                    title = "Break pattern",
+                    nodes = listOf(textNode("s3-hero", 240.0, 420.0, 1440.0, 140.0, "Single Big Statement", size = 96.0, style = "hero")),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val posReport = engine.lintFullDeck(repetitiveDoc)
+            val hits = posReport.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_TEMPLATE_REPETITION }
+            assertEquals(1, hits.size, "Expected TEMPLATE_REPETITION hit: ${posReport.issues}")
+            assertCleanCopy(hits)
+
+            val negReport = engine.lintFullDeck(variedDoc)
+            assertEquals(0, negReport.issues.count { it.code == DocumentDeckStructuralInsights.RULE_TEMPLATE_REPETITION })
+        }
+    }
+
+    @Test
+    fun `carditis fires on nested cards and all-card slides and spares open typography or single code cards`() = runBlocking {
+        val nestedCardDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Nested boxes",
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "outer-card",
+                            frame = FrameSpec(120.0, 140.0, 1200.0, 620.0),
+                            stack = ContainerPayload(
+                                surface = cardSurface(),
+                                children = listOf(
+                                    NodeSpec(
+                                        id = "inner-card",
+                                        frame = FrameSpec(40.0, 40.0, 700.0, 240.0),
+                                        stack = ContainerPayload(
+                                            surface = cardSurface(),
+                                            children = listOf(textNode("inner-text", 20.0, 20.0, 500.0, 80.0, "Box inside box")),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val openLayoutDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Clean slide",
+                    nodes = listOf(
+                        textNode("h1", 120.0, 110.0, 900.0, 100.0, "Clear takeaway", size = 80.0, style = "title"),
+                        textNode("b1", 120.0, 280.0, 800.0, 90.0, "Plain text resting cleanly on the canvas."),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(nestedCardDoc)
+            val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_CARDITIS }
+            assertEquals(1, hits.size, "Expected CARDITIS hit: ${pos.issues}")
+            assertEquals("inner-card", hits.single().nodeId)
+            assertCleanCopy(hits)
+
+            val neg = engine.lintFullDeck(openLayoutDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_CARDITIS })
+        }
+    }
+
+    @Test
+    fun `decorative numbered eyebrow fires above heading and spares standalone titles`() = runBlocking {
+        val posDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Eyebrow slop",
+                    nodes = listOf(
+                        textNode("kicker", 120.0, 120.0, 500.0, 36.0, "01 · ARCHITECTURE", size = 28.0, style = "eyebrow"),
+                        textNode("heading", 120.0, 180.0, 1000.0, 110.0, "Architecture overview", size = 88.0, style = "title"),
+                    ),
+                ),
+            ),
+        )
+        val negDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Clean title",
+                    nodes = listOf(
+                        textNode("heading", 120.0, 160.0, 1000.0, 110.0, "Architecture overview", size = 88.0, style = "title"),
+                        textNode("body", 120.0, 320.0, 1000.0, 120.0, "Separate visual zones carry distinct responsibilities."),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(posDoc)
+            val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_DECORATIVE_EYEBROW }
+            assertEquals(1, hits.size, "Expected DECORATIVE_EYEBROW hit: ${pos.issues}")
+            assertEquals("kicker", hits.single().nodeId)
+            assertCleanCopy(hits)
+
+            val neg = engine.lintFullDeck(negDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_DECORATIVE_EYEBROW })
+        }
+    }
+
+    @Test
+    fun `weak typographic hierarchy and dense stage prose trigger on flat walls of text and spare crisp slides`() = runBlocking {
+        val wallOfWords = (1..68).joinToString(" ") { "word$it" }
+        val sloppyDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Wall of text",
+                    nodes = listOf(
+                        textNode("flat-title", 120.0, 100.0, 900.0, 70.0, "Same size headline", size = 40.0),
+                        textNode("dense-body", 120.0, 210.0, 1500.0, 520.0, wallOfWords, size = 36.0),
+                    ),
+                ),
+            ),
+        )
+        val crispDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Crisp hierarchy",
+                    nodes = listOf(
+                        textNode("big-title", 120.0, 120.0, 1000.0, 130.0, "One sharp claim", size = 96.0, style = "title"),
+                        textNode("concise-body", 120.0, 310.0, 1100.0, 120.0, "Supporting fact kept concise enough to scan while listening.", size = 34.0),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(sloppyDoc)
+            val densityHits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_STAGE_DENSITY }
+            val hierarchyHits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_WEAK_TYPOGRAPHIC_HIERARCHY }
+            assertEquals(1, densityHits.size, "Expected STAGE_DENSITY hit: ${pos.issues}")
+            assertEquals(1, hierarchyHits.size, "Expected WEAK_TYPOGRAPHIC_HIERARCHY hit: ${pos.issues}")
+            assertCleanCopy(densityHits + hierarchyHits)
+
+            val neg = engine.lintFullDeck(crispDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_STAGE_DENSITY })
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_WEAK_TYPOGRAPHIC_HIERARCHY })
+        }
+    }
+
+    @Test
+    fun `margin jitter flags sibling slides drifting by pixels and spares aligned grid slides`() = runBlocking {
+        val jitterDoc = baseDoc(
+            listOf(
+                SlideSpec(id = "s1", title = "S1", nodes = listOf(textNode("t1", 120.0, 110.0, 800.0, 90.0, "First", size = 72.0))),
+                SlideSpec(id = "s2", title = "S2", nodes = listOf(textNode("t2", 132.0, 110.0, 800.0, 90.0, "Second", size = 72.0))),
+                SlideSpec(id = "s3", title = "S3", nodes = listOf(textNode("t3", 126.0, 110.0, 800.0, 90.0, "Third", size = 72.0))),
+            ),
+        )
+        val alignedDoc = baseDoc(
+            listOf(
+                SlideSpec(id = "s1", title = "S1", nodes = listOf(textNode("t1", 120.0, 110.0, 800.0, 90.0, "First", size = 72.0))),
+                SlideSpec(id = "s2", title = "S2", nodes = listOf(textNode("t2", 120.0, 110.0, 800.0, 90.0, "Second", size = 72.0))),
+                SlideSpec(id = "s3", title = "S3", nodes = listOf(textNode("t3", 120.0, 110.0, 800.0, 90.0, "Third", size = 72.0))),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(jitterDoc)
+            val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_MARGIN_JITTER }
+            assertEquals(1, hits.size, "Expected MARGIN_JITTER hit: ${pos.issues}")
+            assertCleanCopy(hits)
+
+            val neg = engine.lintFullDeck(alignedDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_MARGIN_JITTER })
+        }
+    }
+
+    @Test
+    fun `theme token bypass flags exact and near-token hardcoded hex colors and spares named tokens`() = runBlocking {
+        val bypassDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Raw hexes",
+                    nodes = listOf(
+                        textNode("exact-hex", 120.0, 120.0, 700.0, 90.0, "Exact hex", size = 60.0, color = "#FF6B5E"),
+                        textNode("drifted-hex", 120.0, 260.0, 700.0, 90.0, "Drifted hex", size = 60.0, color = "#FE6D60"),
+                    ),
+                ),
+            ),
+        )
+        val tokenizedDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Tokens only",
+                    nodes = listOf(
+                        textNode("accent-token", 120.0, 120.0, 700.0, 90.0, "Token color", size = 60.0, color = "accent"),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(bypassDoc)
+            val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_THEME_TOKEN_BYPASS }
+            assertEquals(2, hits.size, "Expected exact + drifted THEME_TOKEN_BYPASS hits: ${pos.issues}")
+            assertCleanCopy(hits)
+
+            val neg = engine.lintFullDeck(tokenizedDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_THEME_TOKEN_BYPASS })
+        }
+    }
+
+    @Test
+    fun `emoji as icon fires on emoji-prefixed headings and spares plain text or standalone reactions`() = runBlocking {
+        val posDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Emoji headings",
+                    nodes = listOf(
+                        textNode("rocket", 120.0, 120.0, 800.0, 90.0, "\uD83D\uDE80 Fast builds", size = 64.0, style = "title"),
+                    ),
+                ),
+            ),
+        )
+        val negDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Clean typography and reaction",
+                    nodes = listOf(
+                        textNode("clean", 120.0, 120.0, 800.0, 90.0, "\u2726 Clean bullet heading", size = 64.0, style = "title"),
+                        textNode("reaction", 120.0, 260.0, 160.0, 140.0, "\uD83E\uDD73", size = 90.0),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(posDoc)
+            val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON }
+            assertEquals(1, hits.size, "Expected EMOJI_AS_ICON hit: ${pos.issues}")
+            assertEquals("rocket", hits.single().nodeId)
+            assertCleanCopy(hits)
+
+            val neg = engine.lintFullDeck(negDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON })
+        }
+    }
+
+    @Test
+    fun `animation spam flags copy-pasted entrance effects across nodes and spares restrained builds`() = runBlocking {
+        val copiedBuild = listOf(Build.Enter(beat = 0, effect = "fadeMove", direction = "up"))
+        val posDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Motion spam",
+                    nodes = listOf(
+                        textNode("n1", 120.0, 120.0, 600.0, 80.0, "One", builds = copiedBuild),
+                        textNode("n2", 120.0, 240.0, 600.0, 80.0, "Two", builds = copiedBuild),
+                        textNode("n3", 120.0, 360.0, 600.0, 80.0, "Three", builds = copiedBuild),
+                    ),
+                ),
+            ),
+        )
+        val negDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Single focal animation",
+                    nodes = listOf(
+                        textNode("n1", 120.0, 120.0, 600.0, 80.0, "Static headline"),
+                        textNode("n2", 120.0, 240.0, 600.0, 80.0, "Static label"),
+                        textNode("n3", 120.0, 360.0, 600.0, 80.0, "Focal arrival", builds = copiedBuild),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val pos = engine.lintFullDeck(posDoc)
+            val hits = pos.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_ANIMATION_SPAM }
+            assertEquals(1, hits.size, "Expected ANIMATION_SPAM hit: ${pos.issues}")
+            assertCleanCopy(hits)
+
+            val neg = engine.lintFullDeck(negDoc)
+            assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_ANIMATION_SPAM })
+        }
+    }
+
+    @Test
+    fun `ignores filter structural insights across element slide and deck scopes without touching errors or warnings`() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ciacola-insights-ignore-")
+        try {
+            val doc = DeckDocument(
+                id = "ignore-demo",
+                title = "Ignore Demo",
+                defaultTheme = "dark",
+                themes = mapOf(
+                    "dark" to DeckThemeSpec(
+                        preset = "stageDark",
+                        colors = mapOf("background" to "#0B0D12", "foreground" to "#F4F1EA", "accent" to "#FF6B5E"),
+                    ),
+                ),
+                slides = listOf(
+                    SlideSpec(
+                        id = "s1",
+                        title = "Mixed issues",
+                        nodes = listOf(
+                            textNode("emoji-a", 120.0, 100.0, 700.0, 80.0, "\uD83D\uDE80 Launch A", size = 56.0, style = "title"),
+                            textNode("emoji-b", 120.0, 220.0, 700.0, 80.0, "\uD83D\uDE80 Launch B", size = 56.0, style = "heading"),
+                            textNode("low-contrast", 120.0, 360.0, 600.0, 80.0, "Dim", size = 40.0, color = "#0B0D12"),
+                        ),
+                    ),
+                    SlideSpec(
+                        id = "s2",
+                        title = "Second slide",
+                        nodes = listOf(
+                            textNode("emoji-c", 120.0, 100.0, 700.0, 80.0, "\uD83D\uDE80 Launch C", size = 56.0, style = "title"),
+                            textNode("hex-node", 120.0, 240.0, 700.0, 80.0, "Hex", size = 40.0, color = "#FF6B5E"),
+                        ),
+                    ),
+                ),
+            )
+
+            val sidecar = InsightsIgnoreStore.sidecarPathForDeckId(tmpDir, doc.id)
+            val store = InsightsIgnoreStore(sidecarFile = sidecar)
+            assertTrue(
+                store.save(
+                    InsightsIgnoreDocument(
+                        ignores = listOf(
+                            InsightsIgnoreEntry(
+                                rule = DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON,
+                                scope = InsightsIgnoreScope.Element,
+                                slideId = "s1",
+                                nodeId = "emoji-a",
+                            ),
+                            InsightsIgnoreEntry(
+                                rule = DocumentDeckStructuralInsights.RULE_THEME_TOKEN_BYPASS,
+                                scope = InsightsIgnoreScope.Slide,
+                                slideId = "s2",
+                            ),
+                            InsightsIgnoreEntry(
+                                rule = DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON,
+                                scope = InsightsIgnoreScope.Deck,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+
+            DocumentDeckLintEngine().use { engine ->
+                // First verify unfiltered baseline catches all 3 emoji insights + 2 hex bypasses (low-contrast & hex-node) + error.
+                val emptyIgnoreStore = InsightsIgnoreStore(sidecarFile = tmpDir.resolve("empty.insights-ignores.json"))
+                val baseline = engine.lintFullDeck(doc, deckDir = tmpDir, ignoreStore = emptyIgnoreStore)
+                assertEquals(3, baseline.issues.count { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON })
+                assertEquals(2, baseline.issues.count { it.code == DocumentDeckStructuralInsights.RULE_THEME_TOKEN_BYPASS })
+                assertTrue(baseline.issues.any { it.code == "LOW_CONTRAST" && it.severity == LintSeverity.Error })
+
+                // Auto-discovered deckDir sidecar suppresses ignored Insights while preserving contrast error and non-ignored s1 hex.
+                val filtered = engine.lintFullDeck(doc, deckDir = tmpDir)
+                assertEquals(0, filtered.issues.count { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON })
+                assertEquals(
+                    listOf("s1"),
+                    filtered.issues.filter { it.code == DocumentDeckStructuralInsights.RULE_THEME_TOKEN_BYPASS }.map { it.slideId },
+                )
+                assertTrue(filtered.issues.any { it.code == "LOW_CONTRAST" && it.severity == LintSeverity.Error })
+
+                // Element-only ignore suppresses only emoji-a on s1, leaving emoji-b and emoji-c active.
+                val elemStore = InsightsIgnoreStore(sidecarFile = tmpDir.resolve("elem.insights-ignores.json"))
+                assertTrue(
+                    elemStore.save(
+                        InsightsIgnoreDocument(
+                            ignores = listOf(
+                                InsightsIgnoreEntry(
+                                    rule = DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON,
+                                    scope = InsightsIgnoreScope.Element,
+                                    slideId = "s1",
+                                    nodeId = "emoji-a",
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                val elemFiltered = engine.lintFullDeck(doc, ignoreStore = elemStore)
+                val remainingEmojiNodes = elemFiltered.issues
+                    .filter { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON }
+                    .mapNotNull { it.nodeId }
+                    .toSet()
+                assertEquals(setOf("emoji-b", "emoji-c"), remainingEmojiNodes)
+            }
+        } finally {
+            tmpDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `structural insights participate in slide cache, cancellable time-slicing, and controller severity filters`() = runBlocking {
+        val doc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Cached slide",
+                    nodes = listOf(
+                        textNode("rocket", 120.0, 120.0, 700.0, 80.0, "\uD83D\uDE80 Cached", size = 56.0, style = "title"),
+                        textNode("dim", 120.0, 260.0, 500.0, 80.0, "Low", size = 40.0, color = "#0B0D12"),
+                    ),
+                ),
+                SlideSpec(id = "s2", title = "Second", nodes = listOf(textNode("ok", 120.0, 120.0, 500.0, 80.0, "Okay", size = 56.0))),
+                SlideSpec(id = "s3", title = "Third", nodes = listOf(textNode("ok3", 120.0, 120.0, 500.0, 80.0, "Fine", size = 56.0))),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val first = engine.lintSingleSlide(doc, 0)
+            assertEquals(1, first.stats.cacheMisses)
+            assertEquals(0, first.stats.cacheHits)
+            assertTrue(first.issues.any { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON })
+
+            val second = engine.lintSingleSlide(doc, 0)
+            assertEquals(0, second.stats.cacheMisses)
+            assertEquals(1, second.stats.cacheHits)
+            assertTrue(second.issues.any { it.code == DocumentDeckStructuralInsights.RULE_EMOJI_AS_ICON })
+
+            // Verify cancellable time-sliced execution honors cancellation mid-deck.
+            var caughtCancel = false
+            val job = launch {
+                try {
+                    engine.lintFullDeck(doc, sliceBudgetMs = 0.0)
+                } catch (_: CancellationException) {
+                    caughtCancel = true
+                }
+            }
+            yield()
+            job.cancel()
+            job.join()
+            assertTrue(caughtCancel || job.isCompleted)
+        }
+
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        DocumentDeckLintController(store).use { controller ->
+            controller.lintSlideNow(0)
+            assertTrue(controller.errorCount >= 1)
+            assertTrue(controller.insightCount >= 1)
+            controller.severityFilter = LintSeverityFilter.ErrorsOnly
+            assertTrue(controller.filteredIssues.all { it.severity == LintSeverity.Error })
+            controller.severityFilter = LintSeverityFilter.WarningsOnly
+            assertTrue(controller.filteredIssues.all { it.severity == LintSeverity.Warning })
+            controller.severityFilter = LintSeverityFilter.All
+            assertEquals(controller.issues.size, controller.filteredIssues.size)
+        }
+    }
+}

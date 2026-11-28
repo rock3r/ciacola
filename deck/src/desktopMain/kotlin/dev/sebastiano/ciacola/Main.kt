@@ -38,6 +38,7 @@ import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveAppDataRecoveryRoot
+import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
@@ -337,12 +338,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
             specimens = activeDeck.specimens,
             deckDir = (deckSource as? DeckSource.File)?.file?.toAbsolutePath()?.normalize()?.parent,
             assetsDir = (deckSource as? DeckSource.File)?.assetsDir,
+            ignoreStore = deckSource.resolveInsightsIgnoreStore(),
             externalEditWarningsProvider = { fileSync?.externalEditLintWarnings.orEmpty() },
         )
     }
-    DisposableEffect(lintController) {
-        onDispose { lintController.close() }
-    }
+    DisposableEffect(lintController) { onDispose { lintController.close() } }
 
     val latestReducedMotion by rememberUpdatedState(effectiveReducedMotion)
     val timelineController = remember(store, activeDeck.id) {

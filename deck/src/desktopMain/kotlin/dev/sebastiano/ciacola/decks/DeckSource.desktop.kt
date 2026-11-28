@@ -254,3 +254,15 @@ fun openReadOnlyFileDeckStore(
     }
     return store
 }
+
+/**
+ * Resolves the [dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore] sidecar matching
+ * this [DeckSource], preserving file stem and packaged classpath semantics.
+ */
+fun DeckSource.resolveInsightsIgnoreStore(): dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore =
+    when (this) {
+        is DeckSource.File ->
+            dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore.forDeckFile(file)
+        is DeckSource.Resource ->
+            dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore.forClasspathDeck(resourcePath)
+    }

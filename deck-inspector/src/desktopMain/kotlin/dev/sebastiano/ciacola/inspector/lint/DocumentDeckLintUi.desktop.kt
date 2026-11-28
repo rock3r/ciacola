@@ -87,6 +87,7 @@ fun humanLintSourceLabel(source: DocumentLintSource): String = when (source) {
     DocumentLintSource.CrossSlide -> "Cross-Slide"
     DocumentLintSource.Provenance -> "External Edit"
     DocumentLintSource.TodoVideo -> "Video TODO"
+    DocumentLintSource.StructuralInsight -> "Insight"
 }
 
 /** Compact filter label for the Issues segmented control (`All 5`, `Errors 2`, `Warnings 3`). */
@@ -377,7 +378,12 @@ private fun LintIssueRow(
 ) {
     val colors = JewelTheme.globalColors
     val isError = issue.severity == LintSeverity.Error
-    val severityColor = if (isError) colors.outlines.error else colors.outlines.warning
+    val isInsight = issue.severity == LintSeverity.Insight
+    val severityColor = when (issue.severity) {
+        LintSeverity.Error -> colors.outlines.error
+        LintSeverity.Warning -> colors.outlines.warning
+        LintSeverity.Insight -> colors.outlines.focused
+    }
     val accent = inspectorAccent()
     // Fixed-width action column: theme tag, `Show` and a reserved `Fix` slot, so `Show` lines up on
     // every row whether or not the issue has a fix.
@@ -425,8 +431,16 @@ private fun LintIssueRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                if (isError) AllIconsKeys.General.Error else AllIconsKeys.General.Warning,
-                contentDescription = if (isError) "Error" else "Warning",
+                when {
+                    isError -> AllIconsKeys.General.Error
+                    isInsight -> AllIconsKeys.General.Information
+                    else -> AllIconsKeys.General.Warning
+                },
+                contentDescription = when (issue.severity) {
+                    LintSeverity.Error -> "Error"
+                    LintSeverity.Warning -> "Warning"
+                    LintSeverity.Insight -> "Insight"
+                },
                 modifier = Modifier.size(13.dp),
             )
             if (compactHorizontal) {

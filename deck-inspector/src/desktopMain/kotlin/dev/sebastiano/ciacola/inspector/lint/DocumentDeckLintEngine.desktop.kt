@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -40,6 +41,7 @@ enum class DocumentLintSource {
     CrossSlide,
     Provenance,
     TodoVideo,
+    StructuralInsight,
 }
 
 @Immutable
@@ -120,6 +122,7 @@ class DocumentDeckLintEngine(
         val staticContrastChecks: Int,
         val pixelContrastRenders: Int,
         val unknownContrastCount: Int,
+        val deckWideSummary: DocumentDeckStructuralInsights.DeckWideSlideSummary? = null,
     )
 
     private data class AssetStatCacheEntry(
@@ -165,6 +168,8 @@ class DocumentDeckLintEngine(
         deckDir: Path? = null,
         assetsDir: Path? = null,
         externalEditWarnings: List<DocumentIssue> = emptyList(),
+        ignoreStore: InsightsIgnoreStore? = null,
+        includeStructuralInsights: Boolean = true,
     ): DocumentLintReport {
         val startNs = System.nanoTime()
         if (slideIndex !in document.slides.indices) {
@@ -239,13 +244,24 @@ class DocumentDeckLintEngine(
             pixelRenders += result.pixelContrastRenders
             unknownCount += result.unknownContrastCount
             for (issue in result.issues) {
-                allIssues.putIfAbsent(issue.id, issue)
+                if (includeStructuralInsights || issue.source != DocumentLintSource.StructuralInsight) {
+                    allIssues.putIfAbsent(issue.id, issue)
+                }
+            }
+        }
+        if (includeStructuralInsights) {
+            val primaryTheme = resolvedThemes.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(document)
+            for (deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideNeighborhood(document, primaryTheme, slideIndex)) {
+                allIssues.putIfAbsent(deckInsight.id, deckInsight)
             }
         }
 
+        val resolvedIgnoreStore = ignoreStore
+            ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(document.id, deckDir, assetsDir)
+        val filtered = DocumentDeckStructuralInsights.applyIgnores(allIssues.values.toList(), resolvedIgnoreStore)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         return DocumentLintReport(
-            issues = sortIssues(allIssues.values),
+            issues = sortIssues(filtered),
             stats = DocumentDeckLintStats(
                 slidesAudited = 1,
                 beatsAudited = slide.beats.size.coerceAtLeast(1),
@@ -274,6 +290,8 @@ class DocumentDeckLintEngine(
         assetsDir: Path? = null,
         externalEditWarnings: List<DocumentIssue> = emptyList(),
         sliceBudgetMs: Double = DEFAULT_LINT_SLICE_BUDGET_MS,
+        ignoreStore: InsightsIgnoreStore? = null,
+        includeStructuralInsights: Boolean = true,
         onProgress: (Float) -> Unit = {},
     ): DocumentLintReport {
         val totalStartNs = System.nanoTime()
@@ -337,6 +355,8 @@ class DocumentDeckLintEngine(
             maybeYieldSlice()
         }
 
+        val deckWideSummaries = ArrayList<DocumentDeckStructuralInsights.DeckWideSlideSummary>(activeIndices.size)
+
         // 3. Per-slide layout + static contrast + real 480x270 pixel fallback, with per-slide caching
         // and smart resolved-style theme deduplication.
         val totalSlides = document.slides.size.coerceAtLeast(1)
@@ -352,6 +372,7 @@ class DocumentDeckLintEngine(
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
             val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
             val seenStyleHashes = HashSet<String>()
+            var recordedSlideSummary = false
 
             for (themeName in resolvedThemes) {
                 currentCoroutineContext().ensureActive()
@@ -388,12 +409,18 @@ class DocumentDeckLintEngine(
                     putCachedSlide(cacheKey, computed)
                     computed
                 }
+                if (!recordedSlideSummary && result.deckWideSummary != null) {
+                    deckWideSummaries += result.deckWideSummary
+                    recordedSlideSummary = true
+                }
                 staticChecks += result.staticContrastChecks
                 pixelRenders += result.pixelContrastRenders
                 unknownCount += result.unknownContrastCount
                 beatsAudited += slide.beats.size.coerceAtLeast(1)
                 for (issue in result.issues) {
-                    allIssues.putIfAbsent(issue.id, issue)
+                    if (includeStructuralInsights || issue.source != DocumentLintSource.StructuralInsight) {
+                        allIssues.putIfAbsent(issue.id, issue)
+                    }
                 }
                 maybeYieldSlice()
             }
@@ -402,12 +429,23 @@ class DocumentDeckLintEngine(
             maybeYieldSlice(force = hasFrameClock)
         }
 
+        if (includeStructuralInsights && deckWideSummaries.size >= 3) {
+            for (deckInsight in DocumentDeckStructuralInsights.evaluateDeckWideFromSummaries(document, deckWideSummaries)) {
+                allIssues.putIfAbsent(deckInsight.id, deckInsight)
+            }
+            maybeYieldSlice()
+        }
+
         val tailSliceMs = (System.nanoTime() - sliceStartNs) / 1_000_000.0
         if (tailSliceMs > 0.0) sliceDurations += tailSliceMs
         val totalMs = (System.nanoTime() - totalStartNs) / 1_000_000.0
 
+        val resolvedIgnoreStore = ignoreStore
+            ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(document.id, deckDir, assetsDir)
+        val filtered = DocumentDeckStructuralInsights.applyIgnores(allIssues.values.toList(), resolvedIgnoreStore)
+
         return DocumentLintReport(
-            issues = sortIssues(allIssues.values),
+            issues = sortIssues(filtered),
             stats = DocumentDeckLintStats(
                 slidesAudited = document.slides.count { !it.skipped },
                 beatsAudited = beatsAudited,
@@ -460,7 +498,7 @@ class DocumentDeckLintEngine(
         for (rel in refs) {
             val file = resolveAssetPathOnDisk(document.id, rel, deckDir, assetsDir)
             if (file == null || !Files.isRegularFile(file)) {
-                out[rel] = if (hasClasspathAsset(document.id, rel)) "classpath" else "missing"
+                out[rel] = if (DocumentDeckLintAssets.hasClasspathAsset(document.id, rel)) "classpath" else "missing"
                 continue
             }
             val size = runCatching { Files.size(file) }.getOrDefault(-1L)
@@ -508,9 +546,15 @@ class DocumentDeckLintEngine(
         var pixelRenders = 0
         var unknownCount = 0
 
+        var restingLaidOut: List<LaidOutNode> = emptyList()
+        val restingBeatIndex = (beatCount - 1).coerceAtLeast(0)
+
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()
             val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, beat, document, themeSpec)
+            if (beat == restingBeatIndex) {
+                restingLaidOut = laidOut
+            }
             val textEntries = laidOut.filter { entry ->
                 val text = entry.node.text
                 text != null &&
@@ -768,18 +812,29 @@ class DocumentDeckLintEngine(
             }
         }
 
+        issues += DocumentDeckStructuralInsights.evaluatePerSlide(
+            document = document,
+            slide = slide,
+            slideIndex = slideIndex,
+            themeName = themeName,
+            precomputedRestingLaidOut = restingLaidOut,
+        )
+        val summary = DocumentDeckStructuralInsights.summarizeForDeckWide(
+            slideIndex = slideIndex,
+            laidOut = restingLaidOut,
+            stageWidth = stageW,
+            stageHeight = stageH,
+        )
+
         return CachedSlideResult(
             issues = issues,
             staticContrastChecks = staticChecks,
             pixelContrastRenders = pixelRenders,
             unknownContrastCount = unknownCount,
+            deckWideSummary = summary,
         )
     }
 
-    /**
-     * Returns a reason string if [entry] sits over an image fill/node whose asset does not exist
-     * on disk or classpath (so we report `CONTRAST_UNKNOWN` instead of contrasting against empty canvas).
-     */
     private fun findMissingBackdropAssetReason(
         entry: LaidOutNode,
         allNodes: List<LaidOutNode>,
@@ -787,95 +842,23 @@ class DocumentDeckLintEngine(
         deckId: String,
         deckDir: Path?,
         assetsDir: Path?,
-    ): String? {
-        fun assetMissing(src: String): Boolean =
-            resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) == null &&
-                !hasClasspathAsset(deckId, src)
-
-        val ownSurfaceImg = entry.node.text?.surface?.fill as? Fill.Image
-        if (ownSurfaceImg != null && assetMissing(ownSurfaceImg.image.src)) {
-            return "Missing surface image asset '${ownSurfaceImg.image.src}'"
-        }
-        if (entry.surfaceOpaqueFill != null) return null
-
-        val slideBgImg = slide.background as? Fill.Image
-        if (slideBgImg != null && assetMissing(slideBgImg.image.src)) {
-            return "Missing slide background image asset '${slideBgImg.image.src}'"
-        }
-
-        for (other in allNodes) {
-            if (other.paintOrder >= entry.paintOrder) break
-            val imgSrc = other.node.image?.src
-                ?: (other.node.shape?.fill as? Fill.Image)?.image?.src
-                ?: (other.node.stack?.surface?.fill as? Fill.Image)?.image?.src
-                ?: (other.node.row?.surface?.fill as? Fill.Image)?.image?.src
-                ?: (other.node.column?.surface?.fill as? Fill.Image)?.image?.src
-            if (imgSrc != null && rectsIntersectStrictly(other.bounds, entry.bounds) && assetMissing(imgSrc)) {
-                return "Missing overlapping image asset '$imgSrc' on '${other.node.id}'"
-            }
-        }
-        return null
-    }
-
-    // ── Asset resolution helpers (deckDir, assetsDir, and classpath) ────────────────────────────
+    ): String? = DocumentDeckLintAssets.findMissingBackdropAssetReason(entry, allNodes, slide, deckId, deckDir, assetsDir)
 
     private fun buildAssetExistsFn(
         deckId: String,
         deckDir: Path?,
         assetsDir: Path?,
-    ): ((String) -> Boolean)? {
-        if (deckDir == null && assetsDir == null) return null
-        return { rel ->
-            resolveAssetPathOnDisk(deckId, rel, deckDir, assetsDir) != null ||
-                hasClasspathAsset(deckId, rel)
-        }
-    }
+    ): ((String) -> Boolean)? = DocumentDeckLintAssets.buildAssetExistsFn(deckId, deckDir, assetsDir)
 
     private fun resolveAssetPathOnDisk(
         deckId: String,
         src: String,
         deckDir: Path?,
         assetsDir: Path?,
-    ): Path? {
-        val clean = src.trim().removePrefix("/")
-        if (clean.isEmpty()) return null
-        val candidates = buildList {
-            if (assetsDir != null) {
-                add(assetsDir.resolve(clean).normalize())
-            }
-            if (deckDir != null) {
-                add(deckDir.resolve("$deckId.assets").resolve(clean).normalize())
-                add(deckDir.resolve(clean).normalize())
-            }
-        }
-        return candidates.firstOrNull { Files.isRegularFile(it) }
-    }
-
-    private fun hasClasspathAsset(deckId: String, src: String): Boolean {
-        val clean = src.trim().removePrefix("/")
-        if (clean.isEmpty()) return false
-        val cpCandidates = listOf(
-            "decks/$deckId.assets/$clean",
-            "$deckId.assets/$clean",
-            clean,
-        )
-        val loaders = listOfNotNull(
-            Thread.currentThread().contextClassLoader,
-            DocumentDeckLintEngine::class.java.classLoader,
-        ).distinct()
-        for (cp in cpCandidates) {
-            for (loader in loaders) {
-                if (loader.getResource(cp) != null) return true
-            }
-        }
-        return false
-    }
+    ): Path? = DocumentDeckLintAssets.resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir)
 
     private fun rectsIntersectStrictly(a: Rect, b: Rect): Boolean =
-        a.left < b.right - 0.5f &&
-            a.right > b.left + 0.5f &&
-            a.top < b.bottom - 0.5f &&
-            a.bottom > b.top + 0.5f
+        DocumentDeckLintAssets.rectsIntersectStrictly(a, b)
 
     private fun checkBounds(
         slide: SlideSpec,
@@ -1085,7 +1068,7 @@ class DocumentDeckLintEngine(
 
     private fun sortIssues(issues: Collection<DocumentLintIssue>): List<DocumentLintIssue> =
         issues.sortedWith(
-            compareBy<DocumentLintIssue> { it.severity != LintSeverity.Error }
+            compareBy<DocumentLintIssue> { it.severity.ordinal }
                 .thenBy { it.slideIndex }
                 .thenBy { it.beatIndex }
                 .thenBy { it.code }

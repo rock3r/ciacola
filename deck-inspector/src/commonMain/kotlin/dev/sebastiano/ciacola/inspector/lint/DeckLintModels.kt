@@ -35,6 +35,7 @@ enum class LintRuleId(
 enum class LintSeverity {
     Error,
     Warning,
+    Insight,
 }
 
 enum class LintScope {

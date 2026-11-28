@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.nio.file.Path
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,7 @@ class DocumentDeckLintController(
     val engine: DocumentDeckLintEngine = DocumentDeckLintEngine(),
     var deckDir: Path? = null,
     var assetsDir: Path? = null,
+    var ignoreStore: InsightsIgnoreStore? = null,
     private val externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
 ) : AutoCloseable {
 
@@ -47,12 +49,14 @@ class DocumentDeckLintController(
         effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
         deckDir: Path? = null,
         assetsDir: Path? = null,
+        ignoreStore: InsightsIgnoreStore? = null,
         externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
     ) : this(
         store = store,
         engine = DocumentDeckLintEngine(specimens = specimens, effects = effects),
         deckDir = deckDir,
         assetsDir = assetsDir,
+        ignoreStore = ignoreStore,
         externalEditWarningsProvider = externalEditWarningsProvider,
     )
 
@@ -102,6 +106,9 @@ class DocumentDeckLintController(
 
     val warningCount: Int
         get() = issues.count { it.severity == LintSeverity.Warning }
+
+    val insightCount: Int
+        get() = issues.count { it.severity == LintSeverity.Insight }
 
     /**
      * Returns filtered issues with non-empty [DocumentLintIssue.stageBounds] matching the active
@@ -200,6 +207,7 @@ class DocumentDeckLintController(
                     deckDir = deckDir,
                     assetsDir = assetsDir,
                     externalEditWarnings = externalEditWarningsProvider(),
+                    ignoreStore = ignoreStore,
                 )
             }
             if (isPaused || closed) {
@@ -260,6 +268,7 @@ class DocumentDeckLintController(
                     assetsDir = assetsDir,
                     externalEditWarnings = externalEditWarningsProvider(),
                     sliceBudgetMs = spec.sliceBudgetMs,
+                    ignoreStore = ignoreStore,
                     onProgress = { p ->
                         if (activeRunId == runId && !isPaused && !closed) {
                             progress = p
