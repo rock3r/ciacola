@@ -268,8 +268,8 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
 | `axisRise` | Layer | All | Yes | `up`, `down`, `left`, `right` | `900 ms` | `axis` (tag, `wght`), `axisFrom` (axis units, `-300`), `distance` (em, `0.5`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
 | `scramble` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `charset` (`glyphs`, `letters`, `upper`, `lower`, `digits`, `binary`, `hex`, `symbols`; default `glyphs`), `characters` (custom set, overrides `charset`), `swaps` (glyph changes per piece, `14`), `dim` (scrambled glyph opacity, `0.55`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
 | `fontCycle` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `fonts` (comma-separated deck font families, required), `swaps` (font changes per piece, `8`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
-| `drum` | Layer | All (+ emphasis) | Yes | `up`, `down` | `900 ms` | `angle` (deg, `90`), `radius` (em, `0.6`), `perspective` (camera distance, em, `6`), `turns` (emphasis revolutions, `1`) |
-| `flip` | Layer | All (+ emphasis) | Yes | `up`, `down`, `left`, `right` | `800 ms` | `angle` (deg, `90`), `perspective` (camera distance, em, `6`), `turns` (emphasis revolutions, `1`) |
+| `drum` | Layer | All (+ emphasis) | Yes | `up`, `down` | `900 ms` | `angle` (deg, `90`), `radius` (em, `0.6`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (fade share for angles under 90°, `0.3`) |
+| `flip` | Layer | All (+ emphasis) | Yes | `up`, `down`, `left`, `right` | `800 ms` | `angle` (deg, `90`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (fade share for angles under 90°, `0.3`) |
 
 ### 5.1 Motion presets and channels
 
@@ -335,7 +335,8 @@ fades out as it turns edge-on, so it never shows its mirrored back. `drum` rolls
 horizontal drum `radius` em behind them, like the reels of a slot machine: `up` brings them up from
 below and sends them away over the top. `flip` turns them in place, around their vertical axis for
 `left` and `right` or their horizontal axis for `up` and `down`. As an emphasis both make `turns`
-full revolutions. On a whole node (no pieces), the 3D placement applies around the node's centre,
+whole revolutions (rounded), so they always land facing the viewer. An `angle` under 90° leaves
+pieces visible at the far end, so they also fade over `fadeWindow` of the build. On a whole node (no pieces), the 3D placement applies around the node's centre,
 with its flat translation, scale and rotation on top.
 
 A channel value is `base + wave` over the piece's progress (`0..1`):

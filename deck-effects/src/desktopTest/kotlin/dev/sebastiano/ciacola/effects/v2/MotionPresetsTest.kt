@@ -457,6 +457,24 @@ class MotionPresetsTest {
     }
 
     @Test
+    fun `turns round to whole revolutions and shallow angles fade`() {
+        // Half a turn would end facing away; it rounds to a whole turn and lands flat and visible.
+        val end = eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 1f, EffectArgs.of("turns" to 0.6f))
+        assertTrue(end.isIdentity)
+        val half = assertNotNull(eval(MotionPresetDeclarations.DRUM, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("turns" to 0.6f)).perspective)
+        assertEquals(180f, half.rotationX, 0.5f)
+
+        // At 45° the back-face rule never hides the piece, so the enter fades in and the exit out.
+        val shallow = EffectArgs.of("angle" to 45f)
+        assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, 0f, shallow).alpha, eps)
+        assertEquals(0f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 1f, shallow).alpha, eps)
+        assertEquals(1f, eval(MotionPresetDeclarations.FLIP, EffectBuildKind.Exit, 0.5f, shallow).alpha, 0.05f)
+        // At 90° the back-face rule does the fading and no opacity channel is added.
+        val steep = assertNotNull(MotionPresets.resolve(MotionPresetDeclarations.FLIP, EffectBuildKind.Enter, EffectArgs.Empty))
+        assertNull(steep.channels["opacity"])
+    }
+
+    @Test
     fun `flip turns pieces in place around their own axis`() {
         // A text box centred on the piece puts the vanishing point on its pivot.
         val centred = context(textBounds = Rect(0f, 0f, 60f, 120f))
