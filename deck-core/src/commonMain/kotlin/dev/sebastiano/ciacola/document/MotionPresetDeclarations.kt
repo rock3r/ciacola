@@ -15,8 +15,21 @@ object MotionPresetDeclarations {
     const val TRACKING_BREATHE: String = "trackingBreathe"
     const val AXIS_WAVE: String = "axisWave"
     const val AXIS_RISE: String = "axisRise"
+    const val SCRAMBLE: String = "scramble"
 
     val WAVE_SHAPES: List<String> = listOf("sine", "triangle", "square", "saw", "noise")
+
+    /** Named substitute-glyph sets for [SCRAMBLE]; a non-empty `characters` arg replaces them. */
+    val SCRAMBLE_CHARSETS: Map<String, String> = linkedMapOf(
+        "glyphs" to "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*+=<>/?!$@|:;()[]{}",
+        "letters" to "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+        "upper" to "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "lower" to "abcdefghijklmnopqrstuvwxyz",
+        "digits" to "0123456789",
+        "binary" to "01",
+        "hex" to "0123456789ABCDEF",
+        "symbols" to "!<>-_/[]{}=+*^?#%&@$~|",
+    )
 
     private val RISE_DIRECTIONS: Set<String> = setOf("up", "down", "left", "right")
 
@@ -113,6 +126,22 @@ object MotionPresetDeclarations {
                 ParamSpec.BooleanParam("reveal", label = "Mask to line", defaultValue = true),
                 ParamSpec.FloatParam("revealPadding", label = "Mask padding (em)", defaultValue = 0.12f, range = 0f..2f, step = 0.01f),
                 ParamSpec.FloatParam("fadeWindow", label = "Fade-in share", defaultValue = 0.35f, range = 0f..1f, step = 0.05f),
+            ),
+            defaultDurationMs = 900,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = SCRAMBLE,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            args = listOf(
+                ParamSpec.ChoiceParam("charset", label = "Substitute glyphs", defaultValue = "glyphs", choices = SCRAMBLE_CHARSETS.keys.toList()),
+                ParamSpec.StringParam("characters", label = "Custom glyphs (overrides charset)", defaultValue = ""),
+                ParamSpec.FloatParam("swaps", label = "Glyph swaps per piece", defaultValue = 14f, range = 1f..200f, step = 1f),
+                ParamSpec.FloatParam("dim", label = "Scrambled glyph opacity", defaultValue = 0.55f, range = 0f..1f, step = 0.05f),
+                ParamSpec.FloatParam("lockAt", label = "Locked by (share of piece)", defaultValue = 0.85f, range = 0.05f..1f, step = 0.05f),
+                ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.1f, range = 0f..1f, step = 0.05f),
+                ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
             ),
             defaultDurationMs = 900,
             defaultCurve = Curve.Linear,

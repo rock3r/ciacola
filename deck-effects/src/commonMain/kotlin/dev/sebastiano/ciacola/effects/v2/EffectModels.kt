@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import kotlin.math.ceil
 
 /**
  * Architectural tier of a Ciacola v2 build effect.
@@ -230,6 +231,11 @@ data class LayerState(
      * ignore them.
      */
     val axisOffsets: Map<String, Float> = emptyMap(),
+    /**
+     * Substitute glyphs drawn in place of some of the piece's characters. Only text renderers that
+     * draw pieces apply it; other layers ignore it.
+     */
+    val scramble: GlyphScramble? = null,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -241,7 +247,8 @@ data class LayerState(
             blurRadiusPx == 0f &&
             colorMatrix == null &&
             clip == EffectClip.None &&
-            axisOffsets.isEmpty()
+            axisOffsets.isEmpty() &&
+            scramble == null
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -256,7 +263,8 @@ data class LayerState(
             blurRadiusPx == other.blurRadiusPx &&
             (colorMatrix contentEquals other.colorMatrix) &&
             clip == other.clip &&
-            axisOffsets == other.axisOffsets
+            axisOffsets == other.axisOffsets &&
+            scramble == other.scramble
     }
 
     override fun hashCode(): Int {
@@ -271,12 +279,52 @@ data class LayerState(
         result = 31 * result + (colorMatrix?.contentHashCode() ?: 0)
         result = 31 * result + clip.hashCode()
         result = 31 * result + axisOffsets.hashCode()
+        result = 31 * result + (scramble?.hashCode() ?: 0)
         return result
     }
 
     companion object {
         val Identity: LayerState = LayerState()
         val Hidden: LayerState = LayerState(alpha = 0f)
+    }
+}
+
+/**
+ * Substitute glyphs for a piece mid-scramble.
+ *
+ * [fraction] (`0..1`) is the share of the piece's scrambling characters (everything but whitespace)
+ * that show a substitute; characters lock in from the start of the piece, so the trailing ones
+ * scramble longest. Substitutes come from [characters], picked deterministically from [seed], the
+ * swap [step] and the character's index, so a frame always renders the same glyphs. Scrambled
+ * glyphs are drawn at [dim] times the piece's opacity.
+ */
+@Immutable
+data class GlyphScramble(
+    val fraction: Float,
+    val step: Int,
+    val seed: Int,
+    val characters: String,
+    val dim: Float = 1f,
+) {
+    /** How many of [candidates] scrambling characters show a substitute: the trailing ones. */
+    fun scrambledCount(candidates: Int): Int {
+        if (candidates <= 0 || fraction <= 0f) return 0
+        return ceil(fraction.coerceAtMost(1f) * candidates - 1e-4f).toInt().coerceIn(1, candidates)
+    }
+
+    /**
+     * Index (`0 until count`) of the substitute for the character at [charIndex] at this [step];
+     * [count] defaults to the size of [characters] and may be smaller when a font lacks some.
+     */
+    fun substituteIndex(charIndex: Int, count: Int = characters.length): Int {
+        if (count <= 0) return 0
+        var x = seed.toLong() * -0x61c8864680b583ebL xor
+            step.toLong() * -0x40a7b892e31b1a47L xor
+            charIndex.toLong() * 0x2545f4914f6cdd1dL
+        x = (x xor (x ushr 30)) * -0x40a7b892e31b1a47L
+        x = (x xor (x ushr 27)) * -0x6b2fb644ecceee15L
+        x = x xor (x ushr 31)
+        return ((x ushr 1) % count).toInt()
     }
 }
 

@@ -308,6 +308,81 @@ class MotionPresetsTest {
     }
 
     @Test
+    fun `scramble enters scrambled and decodes by lockAt`() {
+        val start = eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.02f)
+        val scramble = assertNotNull(start.scramble)
+        assertEquals(1f, scramble.fraction, 0.05f)
+        assertEquals(0.55f, scramble.dim, eps)
+        assertEquals(MotionPresetDeclarations.SCRAMBLE_CHARSETS.getValue("glyphs"), scramble.characters)
+        assertTrue(start.alpha in 0.1f..0.3f, "${start.alpha}")
+
+        val half = eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.425f)
+        assertEquals(0.5f, assertNotNull(half.scramble).fraction, 0.01f)
+        assertEquals(1f, half.alpha, eps)
+
+        // Locked from lockAt onwards, and identity at rest.
+        assertNull(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.85f).scramble)
+        assertTrue(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 1f).isIdentity)
+    }
+
+    @Test
+    fun `scramble exit and emphasis start and end on the real text`() {
+        assertNull(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Exit, 0f).scramble)
+        val exitEnd = eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Exit, 1f)
+        assertEquals(1f, assertNotNull(exitEnd.scramble).fraction, eps)
+        assertEquals(0f, exitEnd.alpha, eps)
+
+        assertTrue(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Emphasis, 0f).isIdentity)
+        assertEquals(1f, assertNotNull(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Emphasis, 0.17f).scramble).fraction, eps)
+        assertTrue(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Emphasis, 1f).isIdentity)
+    }
+
+    @Test
+    fun `scramble glyphs swap with progress and differ per piece`() {
+        val args = EffectArgs.of("swaps" to 10f, "charset" to "binary")
+        val a = assertNotNull(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.21f, args).scramble)
+        val sameStep = assertNotNull(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.29f, args).scramble)
+        val nextStep = assertNotNull(eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.31f, args).scramble)
+        assertEquals("01", a.characters)
+        assertEquals(2, a.step)
+        assertEquals(a.step, sameStep.step)
+        assertEquals(3, nextStep.step)
+        val other = assertNotNull(
+            eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.21f, args, ctx = context(index = 3, count = 4)).scramble,
+        )
+        assertTrue(a.seed != other.seed)
+
+        val custom = eval(MotionPresetDeclarations.SCRAMBLE, EffectBuildKind.Enter, 0.2f, EffectArgs.of("characters" to "▲ ●"))
+        assertEquals("▲●", assertNotNull(custom.scramble).characters)
+    }
+
+    @Test
+    fun `glyph scramble locks characters from the start of the piece`() {
+        val s = GlyphScramble(fraction = 0.5f, step = 0, seed = 1, characters = "ab")
+        assertEquals(2, s.scrambledCount(4))
+        assertEquals(1, s.scrambledCount(1))
+        assertEquals(0, s.copy(fraction = 0f).scrambledCount(4))
+        assertEquals(4, s.copy(fraction = 1f).scrambledCount(4))
+        assertEquals(1, s.copy(fraction = 0.01f).scrambledCount(4))
+        // Deterministic and spread over the character set.
+        val picks = (0 until 200).map { GlyphScramble(1f, it, 7, "abcdefgh").substituteIndex(0) }
+        assertEquals(picks, (0 until 200).map { GlyphScramble(1f, it, 7, "abcdefgh").substituteIndex(0) })
+        assertEquals(8, picks.toSet().size)
+        assertTrue(picks.all { it in 0 until 8 })
+        assertEquals(0, s.substituteIndex(3, count = 1))
+    }
+
+    @Test
+    fun `a scramble channel override works on any preset`() {
+        val args = EffectArgs.of(
+            MotionPresets.CHANNELS_ARG to mapOf("scramble" to MotionChannelSpec(from = 1.0, to = 0.0)),
+        )
+        val half = eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 0.5f, args)
+        assertEquals(0.5f, assertNotNull(half.scramble).fraction, eps)
+        assertEquals(MotionPresets.ScrambleStyle.Default.characters, half.scramble?.characters)
+    }
+
+    @Test
     fun `reduced motion degrades to a dissolve`() {
         val state = eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 0.5f, ctx = context(reducedMotion = true))
         assertEquals(0f, state.translationY, eps)

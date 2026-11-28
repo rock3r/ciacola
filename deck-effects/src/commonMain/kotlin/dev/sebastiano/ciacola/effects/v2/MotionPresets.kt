@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.MotionChannelMath
 import dev.sebastiano.ciacola.document.MotionChannelNames
 import dev.sebastiano.ciacola.document.MotionChannelSpec
+import dev.sebastiano.ciacola.document.MotionKeyframeSpec
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.MotionWaveSpec
 import dev.sebastiano.ciacola.document.WaveShape
@@ -50,7 +51,25 @@ object MotionPresets {
         val focusSweep: FocusSweep? = null,
         val revealAlongX: Boolean = false,
         val revealAlongY: Boolean = true,
+        val scramble: ScrambleStyle? = null,
     )
+
+    /**
+     * How a `scramble` channel draws its substitutes: glyphs from [characters], swapped [swaps]
+     * times across the piece's progress and drawn at [dim] opacity. Builds that animate `scramble`
+     * without one (a `channels` override on another preset) use [Default].
+     */
+    @Immutable
+    data class ScrambleStyle(val characters: String, val swaps: Float, val dim: Float, val seed: Int) {
+        companion object {
+            val Default: ScrambleStyle = ScrambleStyle(
+                characters = MotionPresetDeclarations.SCRAMBLE_CHARSETS.getValue("glyphs"),
+                swaps = 14f,
+                dim = 0.55f,
+                seed = 1,
+            )
+        }
+    }
 
     @Immutable
     data class FocusSweep(
@@ -71,6 +90,7 @@ object MotionPresets {
             MotionPresetDeclarations.TRACKING_BREATHE -> resolveTrackingBreathe(kind, args)
             MotionPresetDeclarations.AXIS_WAVE -> resolveAxisWave(kind, args)
             MotionPresetDeclarations.AXIS_RISE -> resolveAxisRise(kind, args)
+            MotionPresetDeclarations.SCRAMBLE -> resolveScramble(kind, args)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -155,6 +175,27 @@ object MotionPresets {
             blurRadiusPx = (blurEm * em).coerceAtLeast(0f),
             clip = clip,
             axisOffsets = axisOffsets(resolved, ::value),
+            scramble = glyphScramble(resolved, p, piece.index, ::value),
+        )
+    }
+
+    private fun glyphScramble(
+        resolved: ResolvedMotion,
+        progress: Float,
+        pieceIndex: Int,
+        value: (String) -> Double,
+    ): GlyphScramble? {
+        if (MotionChannelNames.SCRAMBLE !in resolved.channels) return null
+        val fraction = value(MotionChannelNames.SCRAMBLE).toFloat()
+        if (!(fraction > 0f)) return null
+        val style = resolved.scramble ?: ScrambleStyle.Default
+        if (style.characters.isEmpty()) return null
+        return GlyphScramble(
+            fraction = fraction.coerceAtMost(1f),
+            step = (progress * style.swaps).toInt(),
+            seed = style.seed * 7919 + pieceIndex,
+            characters = style.characters,
+            dim = style.dim,
         )
     }
 
@@ -364,6 +405,60 @@ object MotionPresets {
             }
         }
         return rise.copy(effectId = MotionPresetDeclarations.AXIS_RISE, channels = channels)
+    }
+
+    /**
+     * Decode reveal: pieces show cycling substitute glyphs that lock into the real text. Enter
+     * fades in already scrambled and locks by `lockAt`; exit scrambles from `1 - lockAt` and fades
+     * out at the end; emphasis scrambles quickly and decodes again over the rest of the build.
+     */
+    private fun resolveScramble(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val custom = args.string("characters", "")
+        val characters = custom.filterNot { it.isWhitespace() || it.isSurrogate() }.ifEmpty {
+            MotionPresetDeclarations.SCRAMBLE_CHARSETS[args.string("charset", "glyphs").trim()]
+                ?: MotionPresetDeclarations.SCRAMBLE_CHARSETS.getValue("glyphs")
+        }
+        val style = ScrambleStyle(
+            characters = characters,
+            swaps = args.float("swaps", 14f).coerceIn(1f, 200f),
+            dim = args.float("dim", 0.55f).coerceIn(0f, 1f),
+            seed = args.int("seed", 1),
+        )
+        val lockAt = args.float("lockAt", 0.85f).toDouble().coerceIn(0.05, 1.0)
+        val fade = args.float("fadeWindow", 0.1f).toDouble().coerceIn(0.0, 1.0)
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        when (kind) {
+            EffectBuildKind.Enter -> {
+                channels[MotionChannelNames.SCRAMBLE] = MotionChannelSpec(from = 1.0, to = 0.0, window = listOf(0.0, lockAt))
+                if (fade > 0.0) {
+                    channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(0.0, fade))
+                }
+            }
+            EffectBuildKind.Exit -> {
+                channels[MotionChannelNames.SCRAMBLE] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(1.0 - lockAt, 1.0))
+                if (fade > 0.0) {
+                    channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 1.0, to = 0.0, window = listOf(1.0 - fade, 1.0))
+                }
+            }
+            EffectBuildKind.Emphasis -> {
+                // Scrambles over the first fifth, then decodes over the rest up to lockAt.
+                val peak = (0.2 * lockAt).coerceAtMost(0.2)
+                channels[MotionChannelNames.SCRAMBLE] = MotionChannelSpec(
+                    keyframes = listOf(
+                        MotionKeyframeSpec(at = 0.0, value = 0.0),
+                        MotionKeyframeSpec(at = peak, value = 1.0),
+                        MotionKeyframeSpec(at = lockAt, value = 0.0),
+                    ),
+                )
+            }
+        }
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.SCRAMBLE,
+            kind = kind,
+            channels = channels,
+            revealPaddingEm = null,
+            scramble = style,
+        )
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
