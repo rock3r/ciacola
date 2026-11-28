@@ -290,13 +290,16 @@ data class LayerState(
 }
 
 /**
- * Substitute glyphs for a piece mid-scramble.
+ * Substitute glyphs and fonts for a piece mid-scramble.
  *
  * [fraction] (`0..1`) is the share of the piece's scrambling characters (everything but whitespace)
- * that show a substitute; characters lock in from the start of the piece, so the trailing ones
+ * that show a substitute glyph; characters lock in from the start of the piece, so the trailing ones
  * scramble longest. Substitutes come from [characters], picked deterministically from [seed], the
  * swap [step] and the character's index, so a frame always renders the same glyphs. Scrambled
  * glyphs are drawn at [dim] times the piece's opacity.
+ *
+ * [fontFraction] does the same with font families: that trailing share of characters is drawn in a
+ * family picked from [fonts] (deck font family names) instead of the piece's own.
  */
 @Immutable
 data class GlyphScramble(
@@ -305,11 +308,25 @@ data class GlyphScramble(
     val seed: Int,
     val characters: String,
     val dim: Float = 1f,
+    val fontFraction: Float = 0f,
+    val fonts: List<String> = emptyList(),
 ) {
-    /** How many of [candidates] scrambling characters show a substitute: the trailing ones. */
-    fun scrambledCount(candidates: Int): Int {
-        if (candidates <= 0 || fraction <= 0f) return 0
-        return ceil(fraction.coerceAtMost(1f) * candidates - 1e-4f).toInt().coerceIn(1, candidates)
+    /** How many of [candidates] scrambling characters show a substitute glyph: the trailing ones. */
+    fun scrambledCount(candidates: Int): Int = trailingCount(if (characters.isEmpty()) 0f else fraction, candidates)
+
+    /** How many of [candidates] characters are drawn in a substitute font: the trailing ones. */
+    fun fontSwappedCount(candidates: Int): Int = trailingCount(if (fonts.isEmpty()) 0f else fontFraction, candidates)
+
+    /** Index into [fonts] of the family for the character at [charIndex] at this [step]. */
+    fun fontIndex(charIndex: Int): Int = substituteIndex(charIndex + FONT_SALT, fonts.size)
+
+    private fun trailingCount(share: Float, candidates: Int): Int {
+        if (candidates <= 0 || !(share > 0f)) return 0
+        return ceil(share.coerceAtMost(1f) * candidates - 1e-4f).toInt().coerceIn(1, candidates)
+    }
+
+    private companion object {
+        const val FONT_SALT: Int = 0x5F3759DF
     }
 
     /**

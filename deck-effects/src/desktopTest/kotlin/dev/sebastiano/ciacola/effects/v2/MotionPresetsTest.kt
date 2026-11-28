@@ -383,6 +383,37 @@ class MotionPresetsTest {
     }
 
     @Test
+    fun `font cycle swaps families and settles on the piece's own`() {
+        val args = EffectArgs.of("fonts" to " JetBrains Mono, Fredoka,,Fredoka ", "swaps" to 8f)
+        val start = assertNotNull(eval(MotionPresetDeclarations.FONT_CYCLE, EffectBuildKind.Enter, 0.02f, args).scramble)
+        assertEquals(listOf("JetBrains Mono", "Fredoka"), start.fonts)
+        assertEquals(1f, start.fontFraction, 0.05f)
+        assertEquals(0f, start.fraction, eps)
+        assertEquals(0, start.scrambledCount(5))
+        assertEquals(5, start.fontSwappedCount(5))
+        assertTrue(start.fontIndex(0) in 0..1)
+        assertTrue(eval(MotionPresetDeclarations.FONT_CYCLE, EffectBuildKind.Enter, 1f, args).isIdentity)
+
+        val emphasis = assertNotNull(eval(MotionPresetDeclarations.FONT_CYCLE, EffectBuildKind.Emphasis, 0.17f, args).scramble)
+        assertEquals(1f, emphasis.fontFraction, eps)
+        assertNull(eval(MotionPresetDeclarations.FONT_CYCLE, EffectBuildKind.Exit, 0f, args).scramble)
+
+        // With no fonts there is nothing to swap.
+        assertNull(eval(MotionPresetDeclarations.FONT_CYCLE, EffectBuildKind.Enter, 0.5f).scramble)
+    }
+
+    @Test
+    fun `font cycle takes extra channels such as a rise`() {
+        val args = EffectArgs.of(
+            "fonts" to "Fredoka",
+            MotionPresets.CHANNELS_ARG to mapOf("offsetY" to MotionChannelSpec(from = 0.5, to = 0.0)),
+        )
+        val half = eval(MotionPresetDeclarations.FONT_CYCLE, EffectBuildKind.Enter, 0.5f, args)
+        assertEquals(0.25f * em, half.translationY, eps)
+        assertTrue(assertNotNull(half.scramble).fontFraction > 0f)
+    }
+
+    @Test
     fun `reduced motion degrades to a dissolve`() {
         val state = eval(MotionPresetDeclarations.RISE, EffectBuildKind.Enter, 0.5f, ctx = context(reducedMotion = true))
         assertEquals(0f, state.translationY, eps)

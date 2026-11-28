@@ -60,7 +60,13 @@ object MotionPresets {
      * without one (a `channels` override on another preset) use [Default].
      */
     @Immutable
-    data class ScrambleStyle(val characters: String, val swaps: Float, val dim: Float, val seed: Int) {
+    data class ScrambleStyle(
+        val characters: String,
+        val swaps: Float,
+        val dim: Float,
+        val seed: Int,
+        val fonts: List<String> = emptyList(),
+    ) {
         companion object {
             val Default: ScrambleStyle = ScrambleStyle(
                 characters = MotionPresetDeclarations.SCRAMBLE_CHARSETS.getValue("glyphs"),
@@ -91,6 +97,7 @@ object MotionPresets {
             MotionPresetDeclarations.AXIS_WAVE -> resolveAxisWave(kind, args)
             MotionPresetDeclarations.AXIS_RISE -> resolveAxisRise(kind, args)
             MotionPresetDeclarations.SCRAMBLE -> resolveScramble(kind, args)
+            MotionPresetDeclarations.FONT_CYCLE -> resolveFontCycle(kind, args)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -185,17 +192,21 @@ object MotionPresets {
         pieceIndex: Int,
         value: (String) -> Double,
     ): GlyphScramble? {
-        if (MotionChannelNames.SCRAMBLE !in resolved.channels) return null
-        val fraction = value(MotionChannelNames.SCRAMBLE).toFloat()
-        if (!(fraction > 0f)) return null
+        val hasGlyphs = MotionChannelNames.SCRAMBLE in resolved.channels
+        val hasFonts = MotionChannelNames.FONT_CYCLE in resolved.channels
+        if (!hasGlyphs && !hasFonts) return null
         val style = resolved.scramble ?: ScrambleStyle.Default
-        if (style.characters.isEmpty()) return null
+        val fraction = if (hasGlyphs && style.characters.isNotEmpty()) value(MotionChannelNames.SCRAMBLE).toFloat() else 0f
+        val fontFraction = if (hasFonts && style.fonts.isNotEmpty()) value(MotionChannelNames.FONT_CYCLE).toFloat() else 0f
+        if (!(fraction > 0f) && !(fontFraction > 0f)) return null
         return GlyphScramble(
-            fraction = fraction.coerceAtMost(1f),
+            fraction = fraction.coerceIn(0f, 1f),
             step = (progress * style.swaps).toInt(),
             seed = style.seed * 7919 + pieceIndex,
             characters = style.characters,
             dim = style.dim,
+            fontFraction = fontFraction.coerceIn(0f, 1f),
+            fonts = style.fonts,
         )
     }
 
@@ -424,26 +435,63 @@ object MotionPresets {
             dim = args.float("dim", 0.55f).coerceIn(0f, 1f),
             seed = args.int("seed", 1),
         )
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.SCRAMBLE,
+            kind = kind,
+            channels = lockInChannels(MotionChannelNames.SCRAMBLE, kind, args),
+            revealPaddingEm = null,
+            scramble = style,
+        )
+    }
+
+    /**
+     * Font cycling: pieces flick through the deck font families in `fonts` before settling on their
+     * own, with the same enter, exit and emphasis timing as [resolveScramble].
+     */
+    private fun resolveFontCycle(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val fonts = args.string("fonts", "").split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val style = ScrambleStyle(
+            characters = "",
+            swaps = args.float("swaps", 8f).coerceIn(1f, 200f),
+            dim = 1f,
+            seed = args.int("seed", 1),
+            fonts = fonts,
+        )
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.FONT_CYCLE,
+            kind = kind,
+            channels = lockInChannels(MotionChannelNames.FONT_CYCLE, kind, args),
+            revealPaddingEm = null,
+            scramble = style,
+        )
+    }
+
+    /**
+     * Default channels of the lock-in presets: [channel] runs 1 → 0 by `lockAt` on enter (after a
+     * `fadeWindow` fade in), 0 → 1 from `1 - lockAt` on exit (fading out at the end), and peaks
+     * early then settles by `lockAt` as an emphasis.
+     */
+    private fun lockInChannels(channel: String, kind: EffectBuildKind, args: EffectArgs): LinkedHashMap<String, MotionChannelSpec> {
         val lockAt = args.float("lockAt", 0.85f).toDouble().coerceIn(0.05, 1.0)
         val fade = args.float("fadeWindow", 0.1f).toDouble().coerceIn(0.0, 1.0)
         val channels = LinkedHashMap<String, MotionChannelSpec>()
         when (kind) {
             EffectBuildKind.Enter -> {
-                channels[MotionChannelNames.SCRAMBLE] = MotionChannelSpec(from = 1.0, to = 0.0, window = listOf(0.0, lockAt))
+                channels[channel] = MotionChannelSpec(from = 1.0, to = 0.0, window = listOf(0.0, lockAt))
                 if (fade > 0.0) {
                     channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(0.0, fade))
                 }
             }
             EffectBuildKind.Exit -> {
-                channels[MotionChannelNames.SCRAMBLE] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(1.0 - lockAt, 1.0))
+                channels[channel] = MotionChannelSpec(from = 0.0, to = 1.0, window = listOf(1.0 - lockAt, 1.0))
                 if (fade > 0.0) {
                     channels[MotionChannelNames.OPACITY] = MotionChannelSpec(from = 1.0, to = 0.0, window = listOf(1.0 - fade, 1.0))
                 }
             }
             EffectBuildKind.Emphasis -> {
-                // Scrambles over the first fifth, then decodes over the rest up to lockAt.
+                // Peaks over the first fifth, then locks in over the rest up to lockAt.
                 val peak = (0.2 * lockAt).coerceAtMost(0.2)
-                channels[MotionChannelNames.SCRAMBLE] = MotionChannelSpec(
+                channels[channel] = MotionChannelSpec(
                     keyframes = listOf(
                         MotionKeyframeSpec(at = 0.0, value = 0.0),
                         MotionKeyframeSpec(at = peak, value = 1.0),
@@ -452,13 +500,7 @@ object MotionPresets {
                 )
             }
         }
-        return ResolvedMotion(
-            effectId = MotionPresetDeclarations.SCRAMBLE,
-            kind = kind,
-            channels = channels,
-            revealPaddingEm = null,
-            scramble = style,
-        )
+        return channels
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────

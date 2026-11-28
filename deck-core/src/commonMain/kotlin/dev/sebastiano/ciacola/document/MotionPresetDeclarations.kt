@@ -16,6 +16,7 @@ object MotionPresetDeclarations {
     const val AXIS_WAVE: String = "axisWave"
     const val AXIS_RISE: String = "axisRise"
     const val SCRAMBLE: String = "scramble"
+    const val FONT_CYCLE: String = "fontCycle"
 
     val WAVE_SHAPES: List<String> = listOf("sine", "triangle", "square", "saw", "noise")
 
@@ -144,6 +145,20 @@ object MotionPresetDeclarations {
                 ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
             ),
             defaultDurationMs = 900,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = FONT_CYCLE,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            args = listOf(
+                ParamSpec.StringParam("fonts", label = "Font families (comma-separated deck fonts)", defaultValue = ""),
+                ParamSpec.FloatParam("swaps", label = "Font swaps per piece", defaultValue = 8f, range = 1f..200f, step = 1f),
+                ParamSpec.FloatParam("lockAt", label = "Locked by (share of piece)", defaultValue = 0.85f, range = 0.05f..1f, step = 0.05f),
+                ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.1f, range = 0f..1f, step = 0.05f),
+                ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
+            ),
+            defaultDurationMs = 1200,
             defaultCurve = Curve.Linear,
         ),
     )

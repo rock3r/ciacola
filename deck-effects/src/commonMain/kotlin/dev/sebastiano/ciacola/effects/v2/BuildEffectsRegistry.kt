@@ -322,6 +322,20 @@ object BuildEffects {
                 EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
             ),
         ),
+        EffectDeclaration(
+            id = MotionPresetDeclarations.FONT_CYCLE,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
+            supportedNodeKinds = allNodes,
+            params = listOf(
+                EffectParamSpec("fonts", EffectParamType.String),
+                EffectParamSpec("swaps", EffectParamType.Float, minValue = 1f, maxValue = 200f),
+                EffectParamSpec("lockAt", EffectParamType.Float, minValue = 0.05f, maxValue = 1f),
+                EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec("seed", EffectParamType.Int, minValue = 0f, maxValue = 9999f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
     ).associateBy { it.id }
 
     fun get(id: String): EffectDeclaration? = declarations[id]
