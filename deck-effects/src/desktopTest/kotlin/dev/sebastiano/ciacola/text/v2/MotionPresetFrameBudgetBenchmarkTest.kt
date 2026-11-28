@@ -97,9 +97,10 @@ class MotionPresetFrameBudgetBenchmarkTest {
         val gpuProbe = probeHardwareGpu(gpuBackend)
         val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
             System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
+        // GPU first: it is what the app draws with, so its numbers matter most.
         val backends = buildList<Pair<String, GpuBackend?>> {
-            add("CPU" to null)
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
+            add("CPU" to null)
         }
 
         val report = StringBuilder("\n=== $effectId frame budget (1920x1080, density 2, all pieces animating) ===\n")
