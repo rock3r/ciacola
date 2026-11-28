@@ -1077,6 +1077,7 @@ object DocumentMotionEvaluator {
             blurRadiusPx = a.blurRadiusPx + b.blurRadiusPx,
             colorMatrix = b.colorMatrix ?: a.colorMatrix,
             clip = if (b.clip != EffectClip.None) b.clip else a.clip,
+            perspective = b.perspective ?: a.perspective,
         )
     }
 

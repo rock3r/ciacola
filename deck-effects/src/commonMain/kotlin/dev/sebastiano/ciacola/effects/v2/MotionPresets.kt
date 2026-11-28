@@ -30,6 +30,11 @@ object MotionPresets {
     private val IN_EXPO: Curve = Curve.Bezier(0.7, 0.0, 0.84, 0.0)
     private val OUT_QUINT: Curve = Curve.Bezier(0.22, 1.0, 0.36, 1.0)
     private val IN_QUINT: Curve = Curve.Bezier(0.64, 0.0, 0.78, 0.0)
+    private val IN_OUT_CUBIC: Curve = Curve.Bezier(0.65, 0.0, 0.35, 1.0)
+    private const val DEFAULT_PERSPECTIVE_EM: Float = 6f
+
+    /** Facing value below which a piece turning away from the viewer has fully faded. */
+    private const val BACK_FACE_FADE: Float = 0.12f
 
     fun isPreset(effectId: String): Boolean = effectId in MotionPresetDeclarations.ids
 
@@ -52,6 +57,10 @@ object MotionPresets {
         val revealAlongX: Boolean = false,
         val revealAlongY: Boolean = true,
         val scramble: ScrambleStyle? = null,
+        /** Camera distance for the 3D channels, in em of the piece's font size. */
+        val perspectiveEm: Float = DEFAULT_PERSPECTIVE_EM,
+        /** How far behind each piece its 3D rotations pivot, in em: 0 flips in place, more rolls a drum. */
+        val depthEm: Float = 0f,
     )
 
     /**
@@ -98,6 +107,8 @@ object MotionPresets {
             MotionPresetDeclarations.AXIS_RISE -> resolveAxisRise(kind, args)
             MotionPresetDeclarations.SCRAMBLE -> resolveScramble(kind, args)
             MotionPresetDeclarations.FONT_CYCLE -> resolveFontCycle(kind, args)
+            MotionPresetDeclarations.DRUM -> resolveDrum(kind, args)
+            MotionPresetDeclarations.FLIP -> resolveFlip(kind, args)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -172,6 +183,10 @@ object MotionPresets {
             }
         } ?: EffectClip.None
 
+        val perspective = perspective3D(resolved, context, em, ::value)
+        // A piece turning away from the viewer fades out instead of showing its mirrored back.
+        if (perspective != null) opacity *= smoothstep(perspective.facing / BACK_FACE_FADE)
+
         return LayerState(
             alpha = opacity.coerceIn(0f, 1f),
             translationX = (value(MotionChannelNames.OFFSET_X).toFloat() + tracking * trackingSlots) * em,
@@ -183,6 +198,38 @@ object MotionPresets {
             clip = clip,
             axisOffsets = axisOffsets(resolved, ::value),
             scramble = glyphScramble(resolved, p, piece.index, ::value),
+            perspective = perspective,
+        )
+    }
+
+    /**
+     * 3D placement from the `rotationX`, `rotationY` and `offsetZ` channels, or `null` while they
+     * are all at rest. Pieces share the text box's centre as their vanishing point.
+     */
+    private fun perspective3D(
+        resolved: ResolvedMotion,
+        context: EffectEvalContext,
+        em: Float,
+        value: (String) -> Double,
+    ): Perspective3D? {
+        val rx = value(MotionChannelNames.ROTATION_X).toFloat()
+        val ry = value(MotionChannelNames.ROTATION_Y).toFloat()
+        val tz = value(MotionChannelNames.OFFSET_Z).toFloat() * em
+        // Whole turns land back at rest, so the piece draws flat again.
+        if (rx % 360f == 0f && ry % 360f == 0f && tz == 0f) return null
+        if (!rx.isFinite() || !ry.isFinite() || !tz.isFinite()) return null
+        val box = context.nodeBounds
+        val text = context.piece.textBounds
+        // The camera stays clear of the layer itself, even for a large whole-node layer.
+        val distance = maxOf(resolved.perspectiveEm * em, box.maxDimension * 1.5f, 1f)
+        return Perspective3D(
+            rotationX = rx,
+            rotationY = ry,
+            translationZ = tz,
+            depth = resolved.depthEm * em,
+            distance = distance,
+            originX = if (text != null) text.center.x - box.center.x else 0f,
+            originY = if (text != null) text.center.y - box.center.y else 0f,
         )
     }
 
@@ -499,6 +546,64 @@ object MotionPresets {
                     ),
                 )
             }
+        }
+        return channels
+    }
+
+    /**
+     * Drum roll: pieces turn around a horizontal drum behind them, like the reels of a slot
+     * machine. `up` rolls them up into place from below and away over the top; `down` reverses it.
+     * As an emphasis they make `turns` full turns.
+     */
+    private fun resolveDrum(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val direction = args.direction8("direction", EffectDirection8.BottomToTop)
+        val sign = if (direction.unitVector().y > 0f) -1.0 else 1.0
+        val channels = turnChannels(MotionChannelNames.ROTATION_X, sign, kind, args)
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.DRUM,
+            kind = kind,
+            channels = channels,
+            revealPaddingEm = null,
+            perspectiveEm = args.float("perspective", DEFAULT_PERSPECTIVE_EM).coerceAtLeast(1f),
+            depthEm = args.float("radius", 0.6f).coerceAtLeast(0f),
+        )
+    }
+
+    /**
+     * Card flip: pieces turn in place around their own vertical axis (`left` or `right`) or
+     * horizontal axis (`up` or `down`), edge-on at the start of an enter and the end of an exit.
+     * As an emphasis they make `turns` full turns.
+     */
+    private fun resolveFlip(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val v = args.direction8("direction", EffectDirection8.LeftToRight).unitVector()
+        val horizontal = abs(v.x) >= abs(v.y)
+        val channel = if (horizontal) MotionChannelNames.ROTATION_Y else MotionChannelNames.ROTATION_X
+        val sign = if (horizontal) (if (v.x < 0f) -1.0 else 1.0) else (if (v.y > 0f) -1.0 else 1.0)
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.FLIP,
+            kind = kind,
+            channels = turnChannels(channel, sign, kind, args),
+            revealPaddingEm = null,
+            perspectiveEm = args.float("perspective", DEFAULT_PERSPECTIVE_EM).coerceAtLeast(1f),
+        )
+    }
+
+    /**
+     * Rotation for the 3D presets, always turning the same way ([sign]): from `-angle` to rest on
+     * enter, rest to `angle` on exit, and `turns` full turns as an emphasis. A piece edge-on or
+     * facing away is faded by the back-face rule, so no opacity channel is needed.
+     */
+    private fun turnChannels(channel: String, sign: Double, kind: EffectBuildKind, args: EffectArgs): LinkedHashMap<String, MotionChannelSpec> {
+        val angle = args.float("angle", 90f).toDouble()
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        channels[channel] = when (kind) {
+            EffectBuildKind.Enter -> MotionChannelSpec(from = -sign * angle, to = 0.0, curve = OUT_QUINT)
+            EffectBuildKind.Exit -> MotionChannelSpec(from = 0.0, to = sign * angle, curve = IN_QUINT)
+            EffectBuildKind.Emphasis -> MotionChannelSpec(
+                from = 0.0,
+                to = sign * 360.0 * args.float("turns", 1f).toDouble(),
+                curve = IN_OUT_CUBIC,
+            )
         }
         return channels
     }

@@ -6,7 +6,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Architectural tier of a Ciacola v2 build effect.
@@ -236,6 +239,8 @@ data class LayerState(
      * draw pieces apply it; other layers ignore it.
      */
     val scramble: GlyphScramble? = null,
+    /** 3D rotation and depth drawn with perspective, or `null` for a flat layer. */
+    val perspective: Perspective3D? = null,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -248,7 +253,8 @@ data class LayerState(
             colorMatrix == null &&
             clip == EffectClip.None &&
             axisOffsets.isEmpty() &&
-            scramble == null
+            scramble == null &&
+            perspective == null
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -264,7 +270,8 @@ data class LayerState(
             (colorMatrix contentEquals other.colorMatrix) &&
             clip == other.clip &&
             axisOffsets == other.axisOffsets &&
-            scramble == other.scramble
+            scramble == other.scramble &&
+            perspective == other.perspective
     }
 
     override fun hashCode(): Int {
@@ -280,12 +287,84 @@ data class LayerState(
         result = 31 * result + clip.hashCode()
         result = 31 * result + axisOffsets.hashCode()
         result = 31 * result + (scramble?.hashCode() ?: 0)
+        result = 31 * result + (perspective?.hashCode() ?: 0)
         return result
     }
 
     companion object {
         val Identity: LayerState = LayerState()
         val Hidden: LayerState = LayerState(alpha = 0f)
+    }
+}
+
+/**
+ * 3D placement of a layer drawn with perspective. Angles are in degrees, lengths in px.
+ *
+ * The layer first tilts by [rotationX] (positive tips its top edge away from the viewer), then
+ * turns by [rotationY] (positive swings its right edge away), both around a centre [depth] px
+ * behind its pivot: 0 flips it in place, a positive depth rolls it around a drum. It then moves
+ * [translationZ] px towards the viewer. A camera [distance] px in front of the layer's resting
+ * plane looks at the point ([originX], [originY]) px from the pivot, so the pieces of one text
+ * share a vanishing point.
+ */
+@Immutable
+data class Perspective3D(
+    val rotationX: Float = 0f,
+    val rotationY: Float = 0f,
+    val translationZ: Float = 0f,
+    val depth: Float = 0f,
+    val distance: Float,
+    val originX: Float = 0f,
+    val originY: Float = 0f,
+) {
+    /** Depth component of the layer's normal: 1 facing the viewer, 0 edge-on, negative facing away. */
+    val facing: Float
+        get() = (cos(rotationX * DEG) * cos(rotationY * DEG)).toFloat()
+
+    /**
+     * Row-major 3×3 homography mapping a point of the layer, relative to its pivot (after any
+     * in-plane rotation and scale), to the screen relative to the pivot's resting position, with
+     * the layer also moved by ([translationX], [translationY]) px in its plane.
+     */
+    fun homography(translationX: Float, translationY: Float): FloatArray {
+        val sa = sin(rotationX * DEG)
+        val ca = cos(rotationX * DEG)
+        val sb = sin(rotationY * DEG)
+        val cb = cos(rotationY * DEG)
+        // R = Ry · Rx, with y pointing down the screen and z towards the viewer.
+        val r00 = cb
+        val r01 = sb * sa
+        val r10 = 0.0
+        val r11 = ca
+        val r20 = -sb
+        val r21 = cb * sa
+        val r02 = sb * ca
+        val r12 = -sa
+        val r22 = cb * ca
+        val d = distance.toDouble().coerceAtLeast(1.0)
+        val r = depth.toDouble()
+        // Rotating around a centre `depth` behind the pivot also moves the pivot: R·(0,0,r) − (0,0,r).
+        val tx = translationX + r02 * r
+        val ty = translationY + r12 * r
+        // Keep the pivot in front of the camera however far the layer is pushed towards it.
+        val tz = (translationZ + r22 * r - r).coerceAtMost(0.9 * d)
+        val ox = originX.toDouble()
+        val oy = originY.toDouble()
+        return floatArrayOf(
+            (r00 - ox * r20 / d).toFloat(),
+            (r01 - ox * r21 / d).toFloat(),
+            (tx - ox * tz / d).toFloat(),
+            (r10 - oy * r20 / d).toFloat(),
+            (r11 - oy * r21 / d).toFloat(),
+            (ty - oy * tz / d).toFloat(),
+            (-r20 / d).toFloat(),
+            (-r21 / d).toFloat(),
+            (1.0 - tz / d).toFloat(),
+        )
+    }
+
+    private companion object {
+        const val DEG: Double = PI / 180.0
     }
 }
 

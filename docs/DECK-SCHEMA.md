@@ -268,10 +268,12 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
 | `axisRise` | Layer | All | Yes | `up`, `down`, `left`, `right` | `900 ms` | `axis` (tag, `wght`), `axisFrom` (axis units, `-300`), `distance` (em, `0.5`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
 | `scramble` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `charset` (`glyphs`, `letters`, `upper`, `lower`, `digits`, `binary`, `hex`, `symbols`; default `glyphs`), `characters` (custom set, overrides `charset`), `swaps` (glyph changes per piece, `14`), `dim` (scrambled glyph opacity, `0.55`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
 | `fontCycle` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `fonts` (comma-separated deck font families, required), `swaps` (font changes per piece, `8`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
+| `drum` | Layer | All (+ emphasis) | Yes | `up`, `down` | `900 ms` | `angle` (deg, `90`), `radius` (em, `0.6`), `perspective` (camera distance, em, `6`), `turns` (emphasis revolutions, `1`) |
+| `flip` | Layer | All (+ emphasis) | Yes | `up`, `down`, `left`, `right` | `800 ms` | `angle` (deg, `90`), `perspective` (camera distance, em, `6`), `turns` (emphasis revolutions, `1`) |
 
 ### 5.1 Motion presets and channels
 
-`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble` and `fontCycle` are **motion presets**: typographic effects built
+`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum` and `flip` are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
 amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
@@ -293,6 +295,8 @@ line of the node's height):
 | `axis.<tag>` | `0` | offset in the axis's own units (for example `axis.wght`, `axis.wdth`) |
 | `scramble` | `0` | 0..1 share of each piece's characters drawn as substitute glyphs |
 | `fontCycle` | `0` | 0..1 share of each piece's characters drawn in a cycling substitute font family |
+| `rotationX`, `rotationY` | `0` | degrees of 3D rotation (positive tips the top edge, or swings the right edge, away) |
+| `offsetZ` | `0` | em towards the viewer |
 
 An `axis.<tag>` channel varies a variable font axis per piece. Its value is added to the piece's
 resting coordinate and clamped to the axis range; an axis the face does not have is ignored. The
@@ -321,6 +325,18 @@ in the deck's `fonts`, or lacks a glyph, falls back to the node's font. The chan
 the `fontCycle` preset, which supplies the families; add other channels to that build (for example
 `"channels": { "offsetY": { "from": 0.5, "to": 0 }, "axis.wght": { "from": -300, "to": 0 } }`) to
 combine font cycling with movement or axis motion.
+
+The `rotationX`, `rotationY` and `offsetZ` channels place pieces in 3D and draw them with
+perspective. All the pieces of a text share one vanishing point at the centre of the text box, so a
+line of letters reads as one surface. The camera sits `perspective` em in front of the text (the
+`drum` and `flip` argument; `6` for channels added to other presets). A piece rotates around its
+`transformOrigin` (its centre by default) after `rotation` and `scale` apply in its own plane, and
+fades out as it turns edge-on, so it never shows its mirrored back. `drum` rolls pieces around a
+horizontal drum `radius` em behind them, like the reels of a slot machine: `up` brings them up from
+below and sends them away over the top. `flip` turns them in place, around their vertical axis for
+`left` and `right` or their horizontal axis for `up` and `down`. As an emphasis both make `turns`
+full revolutions. On a whole node (no pieces), the 3D placement applies around the node's centre,
+with its flat translation, scale and rotation on top.
 
 A channel value is `base + wave` over the piece's progress (`0..1`):
 

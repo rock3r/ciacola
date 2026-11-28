@@ -136,8 +136,24 @@ object MotionChannelNames {
      */
     const val FONT_CYCLE: String = "fontCycle"
 
+    /**
+     * 3D tilt in degrees around the piece's horizontal axis: positive values tip the top edge away
+     * from the viewer. Drawn with perspective; past 90° the piece faces away and fades out.
+     */
+    const val ROTATION_X: String = "rotationX"
+
+    /**
+     * 3D turn in degrees around the piece's vertical axis: positive values swing the right edge away
+     * from the viewer. Drawn with perspective; past 90° the piece faces away and fades out.
+     */
+    const val ROTATION_Y: String = "rotationY"
+
+    /** Depth offset in em: positive values move the piece towards the viewer, so it looks bigger. */
+    const val OFFSET_Z: String = "offsetZ"
+
     val all: Set<String> = linkedSetOf(
         OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING, SCRAMBLE, FONT_CYCLE,
+        ROTATION_X, ROTATION_Y, OFFSET_Z,
     )
 
     /**

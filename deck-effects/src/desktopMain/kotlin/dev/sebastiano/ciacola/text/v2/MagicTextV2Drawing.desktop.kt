@@ -26,6 +26,7 @@ import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.ImageFilter
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
 
@@ -826,6 +827,7 @@ internal object MagicTextV2Drawing {
         val pivotY = pieceH * state.transformOrigin.pivotFractionY
 
         val needsLayer = alpha < 0.999f || state.blurRadiusPx > 0.05f || state.colorMatrix != null
+        val perspective = state.perspective
         val hasTransform = state.translationX != 0f ||
             state.translationY != 0f ||
             state.scaleX != 1f ||
@@ -849,8 +851,18 @@ internal object MagicTextV2Drawing {
                         true,
                     )
                 }
-                native.translate(originX + state.translationX, originY + state.translationY)
-                if (hasTransform && (state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f)) {
+                if (perspective != null) {
+                    // In-plane rotation and scale first, then the 3D placement, which also carries the
+                    // translation so it shrinks with depth like the piece does.
+                    native.translate(originX + pivotX, originY + pivotY)
+                    native.concat(Matrix33(*perspective.homography(state.translationX, state.translationY)))
+                    if (state.rotationZ != 0f) native.rotate(state.rotationZ)
+                    if (state.scaleX != 1f || state.scaleY != 1f) native.scale(state.scaleX, state.scaleY)
+                    native.translate(-pivotX, -pivotY)
+                } else {
+                    native.translate(originX + state.translationX, originY + state.translationY)
+                }
+                if (perspective == null && hasTransform && (state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f)) {
                     native.translate(pivotX, pivotY)
                     if (state.rotationZ != 0f) native.rotate(state.rotationZ)
                     if (state.scaleX != 1f || state.scaleY != 1f) native.scale(state.scaleX, state.scaleY)
@@ -878,7 +890,8 @@ internal object MagicTextV2Drawing {
                     setLayerAlphaZeroAlloc(paint, alpha)
                     val imageFilter = buildPieceImageFilter(state)
                     paint.imageFilter = imageFilter
-                    val nonTranslationTransform = state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f
+                    val nonTranslationTransform = state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f ||
+                        perspective != null
                     val layerBounds = if (state.blurRadiusPx > 0.05f && nonTranslationTransform) {
                         null
                     } else {

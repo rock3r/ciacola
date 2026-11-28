@@ -7,13 +7,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.ImageFilter
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.RuntimeShaderBuilder
@@ -37,7 +40,7 @@ fun Modifier.applyLayerState(state: LayerState): Modifier {
         rotationZ = state.rotationZ
         renderEffect = skiaRenderEffect
     }
-    val transformed = this.graphicsLayer(layerBlock)
+    val transformed = this.graphicsLayer(layerBlock).perspective(state)
     return when (val clip = state.clip) {
         EffectClip.None -> transformed
         is EffectClip.Wipe -> transformed.drawWithContent {
@@ -52,7 +55,32 @@ fun Modifier.applyLayerState(state: LayerState): Modifier {
                 this@drawWithContent.drawContent()
             }
         }
-        is EffectClip.RestBounds -> this.restBoundsClip(clip).graphicsLayer(layerBlock)
+        is EffectClip.RestBounds -> this.restBoundsClip(clip).graphicsLayer(layerBlock).perspective(state)
+    }
+}
+
+/**
+ * Draws the content with [LayerState.perspective] around the layer's transform origin. The layer's
+ * own translation, scale and rotation stay on the graphics layer, so they apply flat on top.
+ */
+private fun Modifier.perspective(state: LayerState): Modifier {
+    val perspective = state.perspective ?: return this
+    val matrix = Matrix33(*perspective.homography(0f, 0f))
+    return drawWithContent {
+        val pivotX = size.width * state.transformOrigin.pivotFractionX
+        val pivotY = size.height * state.transformOrigin.pivotFractionY
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            native.save()
+            native.translate(pivotX, pivotY)
+            native.concat(matrix)
+            native.translate(-pivotX, -pivotY)
+        }
+        try {
+            drawContent()
+        } finally {
+            drawIntoCanvas { it.nativeCanvas.restore() }
+        }
     }
 }
 
