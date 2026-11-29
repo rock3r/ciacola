@@ -141,7 +141,9 @@ class FontAxisControlsTest {
         assertNotNull(wght)
         assertTrue(wght in 640.0..660.0, "Expected wght near 650, got $wght")
 
-        onNodeWithTag("ciacola-doc-text-axis-wght-modified-dot", useUnmergedTree = true).performClick()
+        // The Text section sits below the test window's visible area, so trigger the dot's click through semantics.
+        onNodeWithTag("ciacola-doc-text-axis-wght-modified-dot", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
         assertFalse("wght" in nodeAxes(), "Reset removes the node's own coordinate")
     }
