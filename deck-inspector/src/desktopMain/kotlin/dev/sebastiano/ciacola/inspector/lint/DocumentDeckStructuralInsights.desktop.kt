@@ -115,6 +115,52 @@ internal object DocumentDeckStructuralInsights {
         val leftMarginAnchorBounds: Rect?,
     )
 
+    internal data class DeckBackgroundColorStats(
+        val anyTokenSolidBackground: Boolean,
+        val rawHexSolidBackgroundCount: Int,
+    ) {
+        val cacheTag: String
+            get() = "bg:$anyTokenSolidBackground:${rawHexSolidBackgroundCount.coerceAtMost(2)}"
+    }
+
+    internal fun deckBackgroundColorStats(document: DeckDocument): DeckBackgroundColorStats {
+        var anyTokenSolid = false
+        var rawHexSolidCount = 0
+        for (s in document.slides) {
+            val bg = (s.background as? Fill.Solid)?.color?.trim() ?: continue
+            if (bg.startsWith("#")) rawHexSolidCount++ else anyTokenSolid = true
+        }
+        return DeckBackgroundColorStats(
+            anyTokenSolidBackground = anyTokenSolid,
+            rawHexSolidBackgroundCount = rawHexSolidCount,
+        )
+    }
+
+    private fun hasNamedColorTokenInTextOrShape(target: SlideSpec): Boolean {
+        fun scanNodes(nodes: List<NodeSpec>): Boolean {
+            for (n in nodes) {
+                val tc = n.text?.color?.trim()
+                if (tc != null && !tc.startsWith("#")) return true
+                val shFill = (n.shape?.fill as? Fill.Solid)?.color?.trim()
+                if (shFill != null && !shFill.startsWith("#")) return true
+                val shStroke = n.shape?.stroke?.color?.trim()
+                if (shStroke != null && !shStroke.startsWith("#")) return true
+                val surfs = listOfNotNull(n.text?.surface, n.stack?.surface, n.row?.surface, n.column?.surface)
+                for (s in surfs) {
+                    val sf = (s.fill as? Fill.Solid)?.color?.trim()
+                    if (sf != null && !sf.startsWith("#")) return true
+                    val ss = s.stroke?.color?.trim()
+                    if (ss != null && !ss.startsWith("#")) return true
+                }
+                if (n.children.isNotEmpty() && scanNodes(n.children)) return true
+            }
+            return false
+        }
+        val bg = (target.background as? Fill.Solid)?.color?.trim()
+        if (bg != null && !bg.startsWith("#")) return true
+        return scanNodes(target.nodes)
+    }
+
     /**
      * Evaluates all per-slide Tier 1 structural Insights for [slide] under [themeName], reusing
      * [precomputedRestingLaidOut] when supplied by [DocumentDeckLintEngine] to avoid redundant layout passes.
@@ -547,34 +593,12 @@ internal object DocumentDeckStructuralInsights {
             (luminanceApprox(slideBgSolid) > 0.5) != (luminanceApprox(themeCanvas) > 0.5)
         if (isInvertedLegacyBackdrop) return
 
-        fun hasNamedColorTokenInTextOrShape(target: SlideSpec): Boolean {
-            fun scanNodes(nodes: List<NodeSpec>): Boolean {
-                for (n in nodes) {
-                    val tc = n.text?.color?.trim()
-                    if (tc != null && !tc.startsWith("#")) return true
-                    val shFill = (n.shape?.fill as? Fill.Solid)?.color?.trim()
-                    if (shFill != null && !shFill.startsWith("#")) return true
-                    val shStroke = n.shape?.stroke?.color?.trim()
-                    if (shStroke != null && !shStroke.startsWith("#")) return true
-                    val surfs = listOfNotNull(n.text?.surface, n.stack?.surface, n.row?.surface, n.column?.surface)
-                    for (s in surfs) {
-                        val sf = (s.fill as? Fill.Solid)?.color?.trim()
-                        if (sf != null && !sf.startsWith("#")) return true
-                        val ss = s.stroke?.color?.trim()
-                        if (ss != null && !ss.startsWith("#")) return true
-                    }
-                    if (n.children.isNotEmpty() && scanNodes(n.children)) return true
-                }
-                return false
-            }
-            val bg = (target.background as? Fill.Solid)?.color?.trim()
-            if (bg != null && !bg.startsWith("#")) return true
-            return scanNodes(target.nodes)
-        }
+        val bgStats = deckBackgroundColorStats(document)
+        val hasNamedColorTokenOnSlide = hasNamedColorTokenInTextOrShape(slide)
         val isLegacyRawHexDeck = slide.background is Fill.Solid &&
-            (slide.background as Fill.Solid).color.startsWith("#") &&
-            !hasNamedColorTokenInTextOrShape(slide) &&
-            document.slides.none { it != slide && it.background is Fill.Solid && !(it.background as Fill.Solid).color.startsWith("#") }
+            (slide.background as Fill.Solid).color.trim().startsWith("#") &&
+            !hasNamedColorTokenOnSlide &&
+            !bgStats.anyTokenSolidBackground
         if (isLegacyRawHexDeck) return
 
         val bypassCandidates = mutableListOf<Triple<String, Rect, String>>()
@@ -598,7 +622,7 @@ internal object DocumentDeckStructuralInsights {
         }
 
         val bgSolid = slide.background as? Fill.Solid
-        if (bgSolid != null && document.slides.all { it.background !is Fill.Solid || !(it.background as Fill.Solid).color.startsWith("#") || it == slide }) {
+        if (bgSolid != null && bgStats.rawHexSolidBackgroundCount <= 1) {
             inspectRawColor(bgSolid.color, null, stageRect)
         }
 

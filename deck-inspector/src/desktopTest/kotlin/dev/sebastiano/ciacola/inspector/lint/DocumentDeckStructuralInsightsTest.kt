@@ -874,4 +874,98 @@ class DocumentDeckStructuralInsightsTest {
             )
         }
     }
+
+    @Test
+    fun `prepending a slide rebases cached summary indices during full-deck re-audit`() = runBlocking {
+        fun layoutSlide(id: String, marginX: Double) = SlideSpec(
+            id = id,
+            title = id,
+            nodes = listOf(
+                textNode("$id-title", marginX, 90.0, 900.0, 90.0, "Title $id", size = 72.0, style = "title"),
+            ),
+        )
+
+        val initialDoc = baseDoc(
+            listOf(
+                layoutSlide("s1", 120.0),
+                layoutSlide("s2", 126.0),
+                layoutSlide("s3", 120.0),
+            ),
+        )
+        DocumentDeckLintEngine().use { engine ->
+            val first = engine.lintFullDeck(initialDoc)
+            val initialJitter = first.issues.single { it.code == StructuralInsightRules.MARGIN_JITTER }
+            assertEquals("s2", initialJitter.slideId)
+            assertEquals(1, initialJitter.slideIndex)
+
+            // Prepending a slide leaves s2 and s3 with identical immediate left/right neighbor relationships,
+            // shifting every downstream slideIndex by +1.
+            val shiftedDoc = initialDoc.copy(
+                slides = listOf(layoutSlide("s0", 120.0)) + initialDoc.slides,
+            )
+            val second = engine.lintFullDeck(shiftedDoc)
+            val shiftedJitter = second.issues.single { it.code == StructuralInsightRules.MARGIN_JITTER }
+            assertEquals("s2", shiftedJitter.slideId, "Expected jitter anchored on s2: ${second.issues}")
+            assertEquals(2, shiftedJitter.slideIndex, "Expected cached summary slideIndex rebased to 2: $shiftedJitter")
+        }
+    }
+
+    @Test
+    fun `changing a distant slide background token invalidates theme bypass cache on other slides`() = runBlocking {
+        val rawHexSlide1 = SlideSpec(
+            id = "s1",
+            title = "Raw Hex Slide",
+            background = Fill.Solid("#10141F"),
+            nodes = listOf(
+                textNode("accent-txt", 120.0, 120.0, 800.0, 90.0, "Hardcoded accent", size = 72.0, color = "#3B82F6"),
+            ),
+        )
+        fun rawHexFiller(id: String) = SlideSpec(
+            id = id,
+            title = id,
+            background = Fill.Solid("#10141F"),
+            nodes = listOf(textNode("$id-txt", 120.0, 120.0, 800.0, 90.0, "Filler $id", size = 72.0, color = "#94A3B8")),
+        )
+        val allHexDoc = DeckDocument(
+            id = "legacy-hex-invalidation",
+            themes = mapOf(
+                "dark" to DeckThemeSpec(
+                    preset = "stageDark",
+                    colors = mapOf("canvas" to "#10141F", "ink" to "#F8FAFC", "accent" to "#3B82F6"),
+                ),
+            ),
+            defaultTheme = "dark",
+            slides = listOf(rawHexSlide1, rawHexFiller("s2"), rawHexFiller("s3"), rawHexFiller("s4")),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val legacyReport = engine.lintFullDeck(allHexDoc)
+            assertEquals(
+                0,
+                legacyReport.issues.count { it.code == StructuralInsightRules.THEME_TOKEN_BYPASS },
+                "All-raw-hex deck should be exempt from THEME_TOKEN_BYPASS: ${legacyReport.issues}",
+            )
+
+            // Switching slide 4's background to a named token ends the legacy all-hex exemption for slide 1.
+            val tokenizedBgDoc = allHexDoc.copy(
+                slides = allHexDoc.slides.mapIndexed { idx, s ->
+                    if (idx == 3) s.copy(background = Fill.Solid("canvas")) else s
+                },
+            )
+            val mixedReport = engine.lintFullDeck(tokenizedBgDoc)
+            assertEquals(
+                listOf("s1"),
+                mixedReport.issues.filter { it.code == StructuralInsightRules.THEME_TOKEN_BYPASS }.map { it.slideId },
+                "Expected THEME_TOKEN_BYPASS on s1 once s4 uses a named background token: ${mixedReport.issues}",
+            )
+
+            // Reverting slide 4 back to raw hex must clear the previously cached bypass warning on s1.
+            val revertedReport = engine.lintFullDeck(allHexDoc)
+            assertEquals(
+                0,
+                revertedReport.issues.count { it.code == StructuralInsightRules.THEME_TOKEN_BYPASS },
+                "Expected stale THEME_TOKEN_BYPASS cleared when s4 reverts to raw hex: ${revertedReport.issues}",
+            )
+        }
+    }
 }

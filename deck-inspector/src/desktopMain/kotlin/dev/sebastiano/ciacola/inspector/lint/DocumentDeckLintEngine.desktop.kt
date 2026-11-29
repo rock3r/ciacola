@@ -217,6 +217,8 @@ class DocumentDeckLintEngine(
             }
         }
 
+        val deckBgTag = DocumentDeckStructuralInsights.deckBackgroundColorStats(document).cacheTag
+        val lintCacheTag = "$fontResolverTag|$deckBgTag"
         val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
         val seenResolvedHashes = HashSet<String>()
         var targetSlideSummary: CachedDeckWideSummary? = null
@@ -234,7 +236,7 @@ class DocumentDeckLintEngine(
                 themeName = themeName,
                 specimens = specimens,
                 assetFingerprints = fingerprints,
-                fontResolverTag = fontResolverTag,
+                fontResolverTag = lintCacheTag,
             )
             val cached = slideCache[cacheKey]
             val result = if (cached != null) {
@@ -261,7 +263,7 @@ class DocumentDeckLintEngine(
                         slide = slide,
                         themeName = themeName,
                     )
-                    targetSlideSummary = CachedDeckWideSummary(summaryKey, result.deckWideSummary)
+                    targetSlideSummary = CachedDeckWideSummary(summaryKey, result.deckWideSummary.copy(slideIndex = slideIndex))
                 }
             }
             staticChecks += result.staticContrastChecks
@@ -269,7 +271,8 @@ class DocumentDeckLintEngine(
             unknownCount += result.unknownContrastCount
             for (issue in result.issues) {
                 if (includeStructuralInsights || issue.source != DocumentLintSource.StructuralInsight) {
-                    allIssues.putIfAbsent(issue.id, issue)
+                    val rebased = if (issue.slideIndex == slideIndex) issue else issue.copy(slideIndex = slideIndex)
+                    allIssues.putIfAbsent(rebased.id, rebased)
                 }
             }
         }
@@ -413,6 +416,7 @@ class DocumentDeckLintEngine(
 
         val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
         val primarySummaryTheme = if (activeTheme in resolvedThemes) activeTheme else (resolvedThemes.firstOrNull() ?: activeTheme)
+        val lintCacheTag = "$fontResolverTag|${DocumentDeckStructuralInsights.deckBackgroundColorStats(document).cacheTag}"
         val deckWideSummaries = ArrayList<CachedDeckWideSummary>(activeIndices.size)
 
         // 3. Per-slide layout + static contrast + real 480x270 pixel fallback, with per-slide caching
@@ -446,7 +450,7 @@ class DocumentDeckLintEngine(
                     themeName = themeName,
                     specimens = specimens,
                     assetFingerprints = fingerprints,
-                    fontResolverTag = fontResolverTag,
+                    fontResolverTag = lintCacheTag,
                 )
                 val cached = slideCache[cacheKey]
                 val result = if (cached != null) {
@@ -473,7 +477,7 @@ class DocumentDeckLintEngine(
                         slide = slide,
                         themeName = themeName,
                     )
-                    recordedSlideSummary = CachedDeckWideSummary(summaryKey, result.deckWideSummary)
+                    recordedSlideSummary = CachedDeckWideSummary(summaryKey, result.deckWideSummary.copy(slideIndex = slideIndex))
                 }
                 staticChecks += result.staticContrastChecks
                 pixelRenders += result.pixelContrastRenders
@@ -481,7 +485,8 @@ class DocumentDeckLintEngine(
                 beatsAudited += slide.beats.size.coerceAtLeast(1)
                 for (issue in result.issues) {
                     if (includeStructuralInsights || issue.source != DocumentLintSource.StructuralInsight) {
-                        allIssues.putIfAbsent(issue.id, issue)
+                        val rebased = if (issue.slideIndex == slideIndex) issue else issue.copy(slideIndex = slideIndex)
+                        allIssues.putIfAbsent(rebased.id, rebased)
                     }
                 }
                 maybeYieldSlice()
