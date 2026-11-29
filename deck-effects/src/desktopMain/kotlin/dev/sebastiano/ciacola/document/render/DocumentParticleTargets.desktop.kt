@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.document.render
 
-import androidx.compose.ui.graphics.asSkiaPath
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
@@ -9,6 +11,8 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import kotlin.math.ceil
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Canvas as SkiaCanvas
 
 internal actual fun particleTextTargets(
     field: ParticleFieldSpec,
@@ -38,29 +42,45 @@ internal actual fun particleTextTargets(
     )
     val text = layout.layoutInput.text.text
     if (text.isEmpty()) return FloatArray(0)
-    val outline = layout.getPathForRange(0, text.length).asSkiaPath()
     val offsetX = ((frame?.x ?: 0.0) + (padding?.left ?: 0.0) - (particlesNode.frame?.x ?: 0.0)).toFloat()
     val offsetY = ((frame?.y ?: 0.0) + (padding?.top ?: 0.0) - (particlesNode.frame?.y ?: 0.0)).toFloat()
-    return sampleInside(outline, (field.spacing ?: DEFAULT_SPACING).toFloat().coerceAtLeast(1f), offsetX, offsetY)
+    return sampleGlyphs(layout, (field.spacing ?: DEFAULT_SPACING).toFloat().coerceAtLeast(1f), offsetX, offsetY)
 }
 
-/** Grid points [spacing] apart inside [outline], shifted by ([dx], [dy]). */
-internal fun sampleInside(outline: org.jetbrains.skia.Path, spacing: Float, dx: Float, dy: Float): FloatArray {
-    val bounds = outline.bounds
-    val out = ArrayList<Float>()
-    var y = bounds.top + spacing / 2f
-    while (y < bounds.bottom) {
-        var x = bounds.left + spacing / 2f
-        while (x < bounds.right) {
-            if (outline.contains(x, y)) {
-                out += x + dx
-                out += y + dy
+/**
+ * Grid points [spacing] apart that land on [layout]'s glyphs, shifted by ([dx], [dy]). The text is
+ * rasterised in one opaque colour (its own colour and opacity do not matter) and sampled where the
+ * glyph coverage is at least half, so the points form the letters themselves: spaces and counters
+ * stay empty.
+ */
+internal fun sampleGlyphs(layout: TextLayoutResult, spacing: Float, dx: Float, dy: Float): FloatArray {
+    val w = ceil(layout.size.width.toDouble()).toInt()
+    val h = ceil(layout.size.height.toDouble()).toInt()
+    if (w <= 0 || h <= 0) return FloatArray(0)
+    val bitmap = Bitmap()
+    try {
+        bitmap.allocN32Pixels(w, h)
+        bitmap.erase(0)
+        layout.multiParagraph.paint(SkiaCanvas(bitmap).asComposeCanvas(), color = Color.Black)
+        val out = ArrayList<Float>()
+        var y = spacing / 2f
+        while (y < h) {
+            var x = spacing / 2f
+            while (x < w) {
+                if ((bitmap.getColor(x.toInt(), y.toInt()) ushr 24) >= COVERAGE_THRESHOLD) {
+                    out += x + dx
+                    out += y + dy
+                }
+                x += spacing
             }
-            x += spacing
+            y += spacing
         }
-        y += spacing
+        return out.toFloatArray()
+    } finally {
+        bitmap.close()
     }
-    return out.toFloatArray()
 }
+
+private const val COVERAGE_THRESHOLD = 128
 
 private const val DEFAULT_SPACING = 6.0
