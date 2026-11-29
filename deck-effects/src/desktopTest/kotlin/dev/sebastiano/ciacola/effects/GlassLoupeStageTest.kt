@@ -188,6 +188,17 @@ class GlassLoupeStageTest {
     }
 
     @Test
+    fun `nearest sampling leaves bitmaps untouched before emerging and after melting`() {
+        val plain = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, progress = 0f)
+        val emerging = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, emergence = GlassLoupeEmergence(0f))
+        val melted = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, emergence = GlassLoupeEmergence(0f, melting = true))
+        for (y in 0 until stageH) for (x in 0 until stageW) {
+            assertTrue(channelDiff(plain[x, y], emerging[x, y]) <= 2f / 255f, "emerge start differs at ($x, $y)")
+            assertTrue(channelDiff(plain[x, y], melted[x, y]) <= 2f / 255f, "melt end differs at ($x, $y)")
+        }
+    }
+
+    @Test
     fun `nearest sampling keeps hidden bitmaps hidden`() {
         val board = ImageBitmap(8, 8).also { bmp ->
             val canvas = Canvas(bmp)
@@ -397,7 +408,14 @@ class GlassLoupeStageTest {
         return out.toPixelMap()
     }
 
-    private fun captureCheckerboard(sampling: GlassLoupeBitmapSampling): PixelMap {
+    private fun channelDiff(a: Color, b: Color): Float =
+        maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue), abs(a.alpha - b.alpha))
+
+    private fun captureCheckerboard(
+        sampling: GlassLoupeBitmapSampling,
+        progress: Float = 1f,
+        emergence: GlassLoupeEmergence = GlassLoupeEmergence.Resting,
+    ): PixelMap {
         val board = ImageBitmap(8, 8).also { bmp ->
             val canvas = Canvas(bmp)
             val white = Paint().apply { color = Color.White }
@@ -412,12 +430,13 @@ class GlassLoupeStageTest {
                 stageHost {
                     GlassLoupeStage(
                         targetKey = "target",
-                        progress = { 1f },
+                        progress = { progress },
                         optics = { FlatGlass },
                         modifier = Modifier.fillMaxSize(),
                         lensWidth = { 200.dp },
                         zoom = { 4f },
                         bitmapSampling = sampling,
+                        emergence = { emergence },
                     ) {
                         Box(Modifier.fillMaxSize().background(Color.DarkGray)) {
                             listOf(20 to 20, 304 to 184).forEachIndexed { index, (x, y) ->

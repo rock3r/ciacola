@@ -20,6 +20,8 @@ import org.jetbrains.skia.RuntimeShaderBuilder
  *   lens fall back to green, so nothing fringes outside it), a highlight lit from the top left and
  *   a thin specular lip on the silhouette.
  * - **Outside:** a soft premultiplied-black contact shadow that drops and spreads with `uLift`.
+ * - **Meniscus:** while the lens emerges or melts, `uMeniscus` widens the rim band and softens the
+ *   silhouette so the glass reads as liquid.
  *
  * Everything scales with `uThickness`; at 0 the filter returns its input unchanged. The output is
  * premultiplied, as Skia requires.
@@ -35,6 +37,7 @@ internal val GlassLensSksl: String = """
     uniform float uLift;
     uniform float uShadowStrength;
     uniform float4 uRimColor;
+    uniform float uMeniscus;
 
     float sdRoundedBox(float2 p, float2 b, float r) {
         float2 q = abs(p) - b + float2(r);
@@ -51,7 +54,8 @@ internal val GlassLensSksl: String = """
             return base;
         }
         float d = lensDistance(coord);
-        float bevel = max(min(uHalfSize.x, uHalfSize.y), 1.0) * 0.18;
+        // The rim band widens into a liquid meniscus while the lens emerges or melts.
+        float bevel = max(min(uHalfSize.x, uHalfSize.y), 1.0) * mix(0.18, 0.48, uMeniscus);
         // Core: no effect at all away from the rim.
         if (d < -bevel) {
             return base;
@@ -63,7 +67,7 @@ internal val GlassLensSksl: String = """
         float shadowAlpha = (1.0 - smoothstep(-shadowBlur * 0.25, shadowBlur, ds))
             * uShadowStrength * uThickness * mix(0.42, 0.22, uLift);
         half4 shadow = half4(0.0, 0.0, 0.0, shadowAlpha);
-        if (d > 1.0) {
+        if (d > 1.0 + 4.0 * uMeniscus) {
             return shadow;
         }
 
@@ -92,7 +96,8 @@ internal val GlassLensSksl: String = """
         float highlight = clamp((pow(edge, 4.0) * 0.45 + lip) * light * uThickness, 0.0, 1.0) * uRimColor.a;
         glass.rgb = mix(glass.rgb, half3(uRimColor.rgb) * glass.a, half(highlight));
 
-        return mix(shadow, glass, half(smoothstep(0.5, -0.5, d)));
+        float soft = 0.5 + 4.0 * uMeniscus;
+        return mix(shadow, glass, half(smoothstep(soft, -soft, d)));
     }
 """.trimIndent()
 
@@ -116,6 +121,7 @@ internal actual class GlassLensEffectCache actual constructor() {
         b.uniform("uLift", uniforms.lift)
         b.uniform("uShadowStrength", uniforms.shadowStrength)
         b.uniform("uRimColor", uniforms.rimRed, uniforms.rimGreen, uniforms.rimBlue, uniforms.rimAlpha)
+        b.uniform("uMeniscus", uniforms.meniscus)
         val shader = ImageFilter.makeRuntimeShader(runtimeShaderBuilder = b, shaderName = "content", input = null)
         // Runtime-shader image filters are unbounded: without the crop Skia would run the shader
         // over the whole stage instead of the lens layer.
