@@ -160,11 +160,14 @@ internal fun interpolateDocumentNodeProperties(
     val toLoupe = to.loupe
     val loupe = if (fromLoupe != null && toLoupe != null) {
         val base = if (clampedT >= 0.5f) toLoupe else fromLoupe
+        val liftToggles = (fromLoupe.lift == null) != (toLoupe.lift == null)
         base.copy(
             // zoom and size hand over between an explicit value and the lift-derived one without a
             // jump: when either side sets them, both sides are resolved first and then blended.
-            zoom = lerpOverride(fromLoupe.zoom, toLoupe.zoom, fromLoupe.resolvedZoom, toLoupe.resolvedZoom, td),
-            size = lerpOverride(fromLoupe.size, toLoupe.size, fromLoupe.resolvedSize, toLoupe.resolvedSize, td),
+            // Adding or removing lift changes what zoom and size derive from (an absent lift is the
+            // stock 2x, not lift 0), so that also blends the resolved values.
+            zoom = lerpOverride(fromLoupe.zoom, toLoupe.zoom, fromLoupe.resolvedZoom, toLoupe.resolvedZoom, td, liftToggles),
+            size = lerpOverride(fromLoupe.size, toLoupe.size, fromLoupe.resolvedSize, toLoupe.resolvedSize, td, liftToggles),
             // Every other omitted field animates from (or to) the value it renders with.
             diameter = lerpWithDefault(fromLoupe.diameter, toLoupe.diameter, LOUPE_DEFAULT_DIAMETER, td),
             lift = lerpWithDefault(fromLoupe.lift, toLoupe.lift, 0.0, td),
@@ -585,8 +588,15 @@ private fun lerpNullableVec2(a: Vec2?, b: Vec2?, t: Double): Vec2? = when {
 
 /**
  * Blends a property that may be an explicit override or derived (for example from a glass
- * loupe's lift). Unset on both sides stays unset, so it keeps following its source; otherwise the
- * resolved values on each side are blended, so setting or clearing the override never jumps.
+ * loupe's lift). Unset on both sides stays unset, so it keeps following its source, unless
+ * [sourceChanges] (the source itself appears or disappears); otherwise the resolved values on each
+ * side are blended, so setting or clearing the override never jumps.
  */
-internal fun lerpOverride(from: Double?, to: Double?, resolvedFrom: Double, resolvedTo: Double, t: Double): Double? =
-    if (from == null && to == null) null else lerpDouble(resolvedFrom, resolvedTo, t)
+internal fun lerpOverride(
+    from: Double?,
+    to: Double?,
+    resolvedFrom: Double,
+    resolvedTo: Double,
+    t: Double,
+    sourceChanges: Boolean = false,
+): Double? = if (from == null && to == null && !sourceChanges) null else lerpDouble(resolvedFrom, resolvedTo, t)

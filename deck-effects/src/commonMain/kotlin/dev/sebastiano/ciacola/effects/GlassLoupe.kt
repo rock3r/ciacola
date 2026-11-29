@@ -421,8 +421,11 @@ fun GlassLoupeStage(
                         val lensTopLeft = geometry.lensRect.topLeft
                         val lensSize = geometry.lensRect.size
                         drawRect(color = effectiveBg, topLeft = lensTopLeft, size = lensSize)
-                        if (lensBackgroundColor != Color.Unspecified) {
-                            drawRect(color = lensBackgroundColor, topLeft = lensTopLeft, size = lensSize)
+                        // The fill fades with the zoom, so an emerge starts (and a melt ends) on
+                        // exactly the plain slide.
+                        if (lensBackgroundColor != Color.Unspecified && frame.zoomMix > 0f) {
+                            val fill = lensBackgroundColor.copy(alpha = lensBackgroundColor.alpha * frame.zoomMix)
+                            drawRect(color = fill, topLeft = lensTopLeft, size = lensSize)
                         }
                         withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
                             drawLayer(specimenLayer)

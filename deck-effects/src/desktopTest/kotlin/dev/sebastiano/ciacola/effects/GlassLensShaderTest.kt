@@ -138,6 +138,22 @@ class GlassLensShaderTest {
     }
 
     @Test
+    fun `a lens fill is invisible before emerging and after melting`() {
+        val plain = capture(GlassLensOptics(), progress = 0f, stripes = false)
+        val flat = capture(GlassLensOptics(), emergence = GlassLoupeEmergence(0f), stripes = false, lensFill = Color.Red)
+        val melted = capture(
+            GlassLensOptics(),
+            emergence = GlassLoupeEmergence(0f, melting = true),
+            stripes = false,
+            lensFill = Color.Red,
+        )
+        for (y in 0 until stage) for (x in 0 until stage) {
+            assertTrue(maxChannelDiff(plain[x, y], flat[x, y]) <= 2f / 255f, "emerge start shows the fill at ($x, $y)")
+            assertTrue(maxChannelDiff(plain[x, y], melted[x, y]) <= 2f / 255f, "melt end shows the fill at ($x, $y)")
+        }
+    }
+
+    @Test
     fun `half-emerged glass renders a liquid rim without colour outside the lens`() {
         val glass = capture(GlassLensOptics(dispersion = 8f), emergence = GlassLoupeEmergence(0.5f))
         val half = glassEmergenceFrame(GlassLoupeEmergence(0.5f))
@@ -155,6 +171,8 @@ class GlassLensShaderTest {
         optics: GlassLensOptics,
         progress: Float = 1f,
         emergence: GlassLoupeEmergence = GlassLoupeEmergence.Resting,
+        stripes: Boolean = true,
+        lensFill: Color = Color.Unspecified,
     ): PixelMap {
         var result: PixelMap? = null
         runComposeUiTest {
@@ -169,11 +187,14 @@ class GlassLensShaderTest {
                         zoom = { 2f },
                         optics = { optics },
                         emergence = { emergence },
+                        lensBackgroundColor = lensFill,
                     ) {
                         // Grey-scale slide: vertical black/white stripes with white text in the middle.
-                        Row(Modifier.fillMaxSize()) {
-                            repeat(stage / 24) { i ->
-                                Box(Modifier.width(24.dp).fillMaxHeight().background(if (i % 2 == 0) Color.Black else Color.White))
+                        if (stripes) {
+                            Row(Modifier.fillMaxSize()) {
+                                repeat(stage / 24) { i ->
+                                    Box(Modifier.width(24.dp).fillMaxHeight().background(if (i % 2 == 0) Color.Black else Color.White))
+                                }
                             }
                         }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

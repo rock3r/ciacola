@@ -15,4 +15,12 @@ class LoupeInterpolationTest {
         assertEquals(380.0, lerpWithDefault(500.0, null, 260.0, 0.5))
         assertEquals(260.0, lerpWithDefault(500.0, null, 260.0, 1.0))
     }
+
+    @Test
+    fun `adding or removing the source blends the resolved values`() {
+        assertNull(lerpOverride(null, null, 2.0, 4.0, 0.5))
+        assertEquals(2.0, lerpOverride(null, null, 2.0, 4.0, 0.0, sourceChanges = true))
+        assertEquals(3.0, lerpOverride(null, null, 2.0, 4.0, 0.5, sourceChanges = true))
+        assertEquals(4.0, lerpOverride(null, null, 2.0, 4.0, 1.0, sourceChanges = true))
+    }
 }
