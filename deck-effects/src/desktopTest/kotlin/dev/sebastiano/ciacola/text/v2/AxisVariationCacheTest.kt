@@ -108,4 +108,20 @@ class AxisVariationCacheTest {
         )
         assertTrue(AxisVariationCache.liveCount <= AxisVariationCache.CAPACITY, "${AxisVariationCache.liveCount}")
     }
+
+    @Test
+    fun `single-glyph pieces keep their OpenType substitutions`() {
+        val rest = variableFace("HankenGrotesk-VariableFont_wght.ttf")
+        val nominal = org.jetbrains.skia.Font(rest, 100f).use { it.getUTF32Glyph('g'.code) }
+        val plain = ScrambleGlyphs.shapedSingleGlyph(
+            "g", rest, 100f, null, VectorGlyphOutlineBuilder.parseShapingOptions(null, isRtl = false),
+        )
+        assertEquals(nominal, plain)
+        // Hanken Grotesk swaps in a single-storey g under ss01.
+        val alternate = ScrambleGlyphs.shapedSingleGlyph(
+            "g", rest, 100f, "'ss01'", VectorGlyphOutlineBuilder.parseShapingOptions("'ss01'", isRtl = false),
+        )
+        assertNotNull(alternate)
+        assertTrue(alternate != nominal, "ss01 should select an alternate g")
+    }
 }

@@ -241,21 +241,26 @@ internal object AxisPiecePainter {
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
         }
 
-        if (raw.length == 1 && !raw[0].isSurrogate()) {
-            // Per-character delivery: one glyph has nothing to shape (no kerning, ligatures or
-            // reordering), and skipping the shaper keeps a 48-glyph wave well inside a frame.
+        val singleGlyph = if (raw.length == 1 && !raw[0].isSurrogate()) {
+            ScrambleGlyphs.shapedSingleGlyph(raw, rest, sizePx, style.fontFeatureSettings, options)
+        } else {
+            null
+        }
+        if (singleGlyph != null) {
+            // Per-character delivery: the piece's glyph (with its OpenType substitutions) is shaped
+            // once and cached, so a 48-glyph wave only looks up advances each frame. Variation
+            // clones share the resting face's glyph ids.
             return paint@{ canvas ->
-                val code = raw[0].code
+                val glyphs = shortArrayOf(singleGlyph)
                 val restAdvance = SkiaFont(rest, sizePx).use { font ->
                     configure(font, raster)
-                    font.getWidths(shortArrayOf(font.getUTF32Glyph(code)))[0]
+                    font.getWidths(glyphs)[0]
                 }
                 SkiaFont(varied, sizePx).use { font ->
                     configure(font, raster)
-                    val glyph = font.getUTF32Glyph(code)
-                    val advance = font.getWidths(shortArrayOf(glyph))[0]
+                    val advance = font.getWidths(glyphs)[0]
                     val blob = TextBlob.makeFromPos(
-                        shortArrayOf(glyph),
+                        glyphs,
                         arrayOf(Point((restAdvance - advance) / 2f, baselineLocal)),
                         font,
                     ) ?: return@paint
@@ -550,6 +555,37 @@ internal object ScrambleGlyphs {
         }
         synchronized(lock) { oneToOne[key] = result }
         return result
+    }
+
+    private val singleGlyphs = object : LinkedHashMap<String, Short>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Short>?): Boolean = size > ONE_TO_ONE_CAPACITY
+    }
+    private const val NOT_SINGLE: Short = -1
+
+    /**
+     * The one glyph shaping [text] in [typeface] with [options] produces (honouring stylistic sets
+     * and other single substitutions), or `null` when it shapes to more or fewer glyphs. Cached per
+     * face, features and text, since every piece of a per-character build asks every frame.
+     */
+    fun shapedSingleGlyph(
+        text: String,
+        typeface: SkiaTypeface,
+        sizePx: Float,
+        featureSettings: String?,
+        options: ShapingOptions,
+    ): Short? {
+        val key = "${typeface.uniqueId}|${featureSettings.orEmpty()}|$text"
+        synchronized(lock) { singleGlyphs[key]?.let { return it.takeIf { g -> g != NOT_SINGLE } } }
+        val glyph = SkiaFont(typeface, sizePx).use { font ->
+            val shaper = Shaper.makeShapeDontWrapOrReorder()
+            try {
+                shaper.shapeLine(text, font, options).use { line -> line.glyphs.singleOrNull() }
+            } finally {
+                shaper.close()
+            }
+        }
+        synchronized(lock) { singleGlyphs[key] = glyph ?: NOT_SINGLE }
+        return glyph
     }
 
     fun available(font: SkiaFont, typeface: SkiaTypeface, characters: String): GlyphSet {
