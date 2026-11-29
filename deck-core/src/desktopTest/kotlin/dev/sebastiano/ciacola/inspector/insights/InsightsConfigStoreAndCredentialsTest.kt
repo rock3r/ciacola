@@ -1,0 +1,302 @@
+@file:OptIn(ExperimentalPathApi::class)
+
+package dev.sebastiano.ciacola.inspector.insights
+
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class InsightsConfigStoreAndCredentialsTest {
+
+    @Test
+    fun `config store persists and reloads under CiacolaAppPaths configDir without corrupting missing or invalid files`() {
+        val tempRoot = Files.createTempDirectory("ciacola-insights-cfg-")
+        try {
+            val paths = CiacolaAppPaths(
+                configDir = tempRoot.resolve("config"),
+                cacheDir = tempRoot.resolve("cache"),
+                logDir = tempRoot.resolve("logs"),
+                dataDir = tempRoot.resolve("data"),
+            )
+            val warnings = mutableListOf<String>()
+            val store = InsightsConfigStore(paths, warn = warnings::add)
+
+            assertEquals(InsightsConfig.Default, store.load())
+            assertFalse(Files.exists(store.configFile))
+
+            val saved = InsightsConfig(
+                level = InsightsLevel.All,
+                provider = InsightsProviderKind.TypeSafeJev,
+                endpoint = "https://api.typesafe.ai/v1/systemone",
+                model = "jev-1",
+                apiKey = "op://Engineering/TypeSafe/api-key",
+                samples = 5,
+                requestTimeoutMs = 9_000L,
+            )
+            assertTrue(store.save(saved))
+            assertTrue(Files.isRegularFile(store.configFile))
+            assertEquals(saved.normalized(), store.load())
+
+            val updated = store.update { it.copy(samples = 4) }
+            assertEquals(4, updated.samples)
+            assertEquals(updated, store.load())
+
+            Files.writeString(store.configFile, "{ not valid json", StandardCharsets.UTF_8)
+            val fallback = store.loadWithResult()
+            assertIs<InsightsConfigDecodeResult.FallbackDefault>(fallback)
+            assertEquals(InsightsConfig.Default, store.load())
+            assertTrue(warnings.isNotEmpty())
+            assertNull(InsightsConfigStore(paths.copy(configDir = tempRoot.resolve("other"))).lastLoadWarning)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `credential resolver supports loopback keyless mode for 127_0_0_1 localhost and ipv6 loopback`() {
+        val resolver = InsightsCredentialResolver(env = { null })
+        for (url in listOf(
+            "http://127.0.0.1:11434/v1/systemone",
+            "http://localhost:8000/v1/systemone",
+            "http://[::1]:30000/v1/systemone",
+        )) {
+            val cfg = InsightsConfig(
+                provider = InsightsProviderKind.Local,
+                endpoint = url,
+                apiKey = null,
+            )
+            assertEquals(CredentialResolution.Keyless, resolver.resolve(cfg), "Expected keyless for $url")
+        }
+
+        val remoteLocal = InsightsConfig(
+            provider = InsightsProviderKind.Local,
+            endpoint = "https://remote-llm.example.com/v1/systemone",
+            apiKey = null,
+        )
+        assertIs<CredentialResolution.MissingOrInvalid>(resolver.resolve(remoteLocal))
+    }
+
+    @Test
+    fun `credential resolver handles op_uri file_path command and env fallback without leaking secrets`() {
+        val tempHome = Files.createTempDirectory("ciacola-cred-home-")
+        try {
+            val keyDir = tempHome.resolve(".config/typesafe")
+            Files.createDirectories(keyDir)
+            Files.writeString(keyDir.resolve("key"), "  file_secret_abc123 \n", StandardCharsets.UTF_8)
+
+            val recordedCmds = mutableListOf<List<String>>()
+            val resolver = InsightsCredentialResolver(
+                env = { name ->
+                    when (name) {
+                        "TYPESAFE_API_KEY" -> "env_secret_jev_456"
+                        "CLOUDFLARE_API_TOKEN" -> "cf_token_789"
+                        else -> null
+                    }
+                },
+                userHome = tempHome,
+                commandRunner = InsightsCommandRunner { cmd, _ ->
+                    recordedCmds += cmd
+                    when {
+                        cmd == listOf("op", "read", "op://Private/Jev/credential") ->
+                            InsightsCommandOutput(0, "op_secret_xyz\n", "")
+                        cmd.size >= 3 && cmd[0] == "sh" && cmd[1] == "-c" && cmd[2] == "echo cmd_secret_999" ->
+                            InsightsCommandOutput(0, "cmd_secret_999\n", "")
+                        else ->
+                            InsightsCommandOutput(1, "", "secret lookup failed")
+                    }
+                },
+                osName = "Linux",
+            )
+
+            val fromOp = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.TypeSafeJev,
+                    apiKey = "op://Private/Jev/credential",
+                ),
+            )
+            val opBearer = assertIs<CredentialResolution.BearerToken>(fromOp)
+            assertEquals("op_secret_xyz", opBearer.token)
+            assertFalse("op_secret_xyz" in opBearer.toString())
+
+            val fromFile = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.TypeSafeJev,
+                    apiKey = "~/.config/typesafe/key",
+                ),
+            )
+            assertEquals("file_secret_abc123", assertIs<CredentialResolution.BearerToken>(fromFile).token)
+
+            val fromCmd = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.TypeSafeJev,
+                    apiKey = "!echo cmd_secret_999",
+                ),
+            )
+            assertEquals("cmd_secret_999", assertIs<CredentialResolution.BearerToken>(fromCmd).token)
+
+            val fromEnvFallbackJev = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.TypeSafeJev,
+                    apiKey = null,
+                ),
+            )
+            assertEquals("env_secret_jev_456", assertIs<CredentialResolution.BearerToken>(fromEnvFallbackJev).token)
+
+            val fromEnvFallbackCf = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.CloudflareWorkersAi,
+                    endpoint = "https://api.cloudflare.com/client/v4/accounts/acct1/ai/run/@cf/cloudflare/clef-flash",
+                    apiKey = null,
+                ),
+            )
+            assertEquals("cf_token_789", assertIs<CredentialResolution.BearerToken>(fromEnvFallbackCf).token)
+
+            val failedOp = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.TypeSafeJev,
+                    apiKey = "op://Missing/Vault/item",
+                ),
+            )
+            assertIs<CredentialResolution.MissingOrInvalid>(failedOp)
+
+            val missingFile = resolver.resolve(
+                InsightsConfig(
+                    provider = InsightsProviderKind.TypeSafeJev,
+                    apiKey = "~/does-not-exist/key",
+                ),
+            )
+            assertIs<CredentialResolution.MissingOrInvalid>(missingFile)
+
+            assertTrue(recordedCmds.any { it == listOf("op", "read", "op://Private/Jev/credential") })
+        } finally {
+            tempHome.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `credential resolver rejects empty command or missing env var`() {
+        val resolver = InsightsCredentialResolver(env = { null }, osName = "Linux")
+        assertIs<CredentialResolution.MissingOrInvalid>(
+            resolver.resolve(InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = "!")),
+        )
+        assertIs<CredentialResolution.MissingOrInvalid>(
+            resolver.resolve(InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = "\$MISSING_VAR")),
+        )
+        assertIs<CredentialResolution.MissingOrInvalid>(
+            resolver.resolve(InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = "env:1INVALID")),
+        )
+    }
+
+    @Test
+    fun `credential resolver supports file URI env syntax and windows paths`() {
+        val tempDir = Files.createTempDirectory("ciacola-cred-uri-")
+        try {
+            val keyFile = tempDir.resolve("api.key")
+            Files.writeString(keyFile, "uri_file_secret\n", StandardCharsets.UTF_8)
+
+            val recordedWindowsCmds = mutableListOf<List<String>>()
+            val resolver = InsightsCredentialResolver(
+                env = { name ->
+                    when (name) {
+                        "MY_CUSTOM_KEY" -> "custom_env_token"
+                        "BRACED_KEY" -> "braced_env_token"
+                        else -> null
+                    }
+                },
+                isRegularFile = { p -> Files.isRegularFile(p) || p.toString().contains("typesafe.key") },
+                readFile = { p -> if (p.toString().contains("typesafe.key")) "win_file_secret" else Files.readString(p, StandardCharsets.UTF_8) },
+                commandRunner = InsightsCommandRunner { cmd, _ ->
+                    recordedWindowsCmds += cmd
+                    InsightsCommandOutput(0, "win_cmd_secret\n", "")
+                },
+                osName = "Windows 11",
+            )
+
+            assertEquals(
+                "uri_file_secret",
+                assertIs<CredentialResolution.BearerToken>(
+                    resolver.resolve(
+                        InsightsConfig(
+                            provider = InsightsProviderKind.TypeSafeJev,
+                            apiKey = keyFile.toUri().toString(),
+                        ),
+                    ),
+                ).token,
+            )
+            assertEquals(
+                "custom_env_token",
+                assertIs<CredentialResolution.BearerToken>(
+                    resolver.resolve(
+                        InsightsConfig(
+                            provider = InsightsProviderKind.TypeSafeJev,
+                            apiKey = "env:MY_CUSTOM_KEY",
+                        ),
+                    ),
+                ).token,
+            )
+            assertEquals(
+                "braced_env_token",
+                assertIs<CredentialResolution.BearerToken>(
+                    resolver.resolve(
+                        InsightsConfig(
+                            provider = InsightsProviderKind.TypeSafeJev,
+                            apiKey = "\${BRACED_KEY}",
+                        ),
+                    ),
+                ).token,
+            )
+            assertEquals(
+                "win_file_secret",
+                assertIs<CredentialResolution.BearerToken>(
+                    resolver.resolve(
+                        InsightsConfig(
+                            provider = InsightsProviderKind.TypeSafeJev,
+                            apiKey = "C:\\secrets\\typesafe.key",
+                        ),
+                    ),
+                ).token,
+            )
+            assertEquals(
+                "win_cmd_secret",
+                assertIs<CredentialResolution.BearerToken>(
+                    resolver.resolve(
+                        InsightsConfig(
+                            provider = InsightsProviderKind.TypeSafeJev,
+                            apiKey = "!type secret.txt",
+                        ),
+                    ),
+                ).token,
+            )
+            assertEquals(listOf("cmd.exe", "/c", "type secret.txt"), recordedWindowsCmds.single())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `default command runner executes commands and enforces timeouts`() {
+        val ok = DefaultInsightsCommandRunner.run(listOf("sh", "-c", "printf 'runner_ok\\n'"), timeoutMs = 5_000L)
+        assertEquals(0, ok.exitCode)
+        assertEquals("runner_ok\n", ok.stdout)
+
+        val timedOut = DefaultInsightsCommandRunner.run(listOf("sh", "-c", "sleep 5"), timeoutMs = 150L)
+        assertEquals(-1, timedOut.exitCode)
+        assertTrue("timed out" in timedOut.stderr.lowercase())
+    }
+
+    @Test
+    fun `config codec rejects non-object json and future format versions`() {
+        assertIs<InsightsConfigDecodeResult.FallbackDefault>(InsightsConfigCodec.decode("[]"))
+        assertIs<InsightsConfigDecodeResult.FallbackDefault>(InsightsConfigCodec.decode("""{"format": 99}"""))
+        assertIs<InsightsConfigDecodeResult.FallbackDefault>(InsightsConfigCodec.decode("""{"format": 0}"""))
+    }
+}
