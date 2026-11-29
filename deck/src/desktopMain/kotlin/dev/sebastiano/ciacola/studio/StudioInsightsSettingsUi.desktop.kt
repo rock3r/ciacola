@@ -100,6 +100,7 @@ fun StudioInsightsSettingsSheet(
     scope: CoroutineScope,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    currentSlideIndexProvider: (() -> Int)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     val shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
@@ -125,6 +126,7 @@ fun StudioInsightsSettingsSheet(
             controller = controller,
             scope = scope,
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            currentSlideIndexProvider = currentSlideIndexProvider,
         )
     }
 }
@@ -139,6 +141,7 @@ fun InsightsSettingsPage(
     controller: StudioInsightsController,
     scope: CoroutineScope = rememberCoroutineScope(),
     modifier: Modifier = Modifier,
+    currentSlideIndexProvider: (() -> Int)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     val config = controller.config
@@ -506,7 +509,15 @@ fun InsightsSettingsPage(
 
             val lintCtrl = controller.lintController
             val ignoreRev = lintCtrl.ignoreRevision
-            val currentSlideIndex = lintCtrl.store.document.slides.indexOfFirst { !it.skipped }.coerceAtLeast(0)
+            val currentSlideIndex = (
+                if (lintCtrl.auditScope == dev.sebastiano.ciacola.inspector.lint.LintAuditScope.Slide) {
+                    lintCtrl.lastAuditedSlideIndex
+                } else {
+                    null
+                }
+                ?: currentSlideIndexProvider?.invoke()
+                ?: lintCtrl.store.document.slides.indexOfFirst { !it.skipped }
+            ).coerceAtLeast(0)
             val ignoreStore = remember(lintCtrl, ignoreRev) { lintCtrl.effectiveIgnoreStore() }
             val decodeResult = remember(lintCtrl, ignoreRev) { lintCtrl.loadSuppressedIgnores() }
             val suppressedEntries = when (decodeResult) {

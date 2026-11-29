@@ -1026,7 +1026,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
             StudioThemeSheet(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
         },
         insightsSheet = {
-            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(insightsController, appScope, { studioWorkspace.closeInsightsSettings() })
+            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(
+                insightsController, appScope, { studioWorkspace.closeInsightsSettings() },
+                currentSlideIndexProvider = { activeSlideId?.let { id -> store.document.slides.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: animatic.presentedIndex.sceneIndex.coerceAtLeast(0) },
+            )
         },
         issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
             { StudioIssuesDock(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }

@@ -347,4 +347,98 @@ class StudioIssuesReviewAndSuppressTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun `computeIssueCaptureSize preserves non-16x9 deck aspect ratios`() {
+        assertEquals(androidx.compose.ui.unit.IntSize(960, 540), computeIssueCaptureSize(1920, 1080))
+        assertEquals(androidx.compose.ui.unit.IntSize(720, 540), computeIssueCaptureSize(1200, 900))
+        assertEquals(androidx.compose.ui.unit.IntSize(303, 540), computeIssueCaptureSize(1080, 1920))
+    }
+
+    @Test
+    fun `resolveIssueCaptureThemeName prefers diagnosed issue theme when declared in document`() {
+        val doc = testDoc()
+        val declaredTheme = doc.themes.keys.first()
+        val issueWithDeclaredTheme = DocumentLintIssue(
+            id = "i-theme",
+            severity = LintSeverity.Error,
+            source = DocumentLintSource.StaticContrast,
+            code = "LOW_CONTRAST",
+            title = "Low contrast",
+            detail = "Low contrast in theme",
+            slideIndex = 0,
+            slideId = doc.slides.first().id,
+            themeName = declaredTheme,
+        )
+        assertEquals(
+            declaredTheme,
+            resolveIssueCaptureThemeName(issueWithDeclaredTheme, doc, activeThemeName = "other-active"),
+        )
+        val issueWithUnknownTheme = issueWithDeclaredTheme.copy(themeName = "nonexistent")
+        assertEquals(
+            "other-active",
+            resolveIssueCaptureThemeName(issueWithUnknownTheme, doc, activeThemeName = "other-active"),
+        )
+    }
+
+    @Test
+    fun `restoring suppression from Settings refreshes audited non-first slide`() = runComposeUiTest {
+        val tempRoot = Files.createTempDirectory("ciacola-settings-restore-slide2-")
+        try {
+            val appPaths = CiacolaAppPaths(
+                configDir = tempRoot.resolve("config"),
+                dataDir = tempRoot.resolve("data"),
+                logDir = tempRoot.resolve("logs"),
+                cacheDir = tempRoot.resolve("cache"),
+            )
+            val ignoreStore = InsightsIgnoreStore(tempRoot.resolve("issues-review-doc.insights-ignores.json"))
+            val store = DeckDocumentStore(testDoc(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store = store, deckDir = tempRoot, ignoreStore = ignoreStore)
+            val configStore = InsightsConfigStore(appPaths).apply {
+                save(InsightsConfig(level = InsightsLevel.Structure))
+            }
+            val insightsController = StudioInsightsController(
+                lintController = lint,
+                appPaths = appPaths,
+                configStore = configStore,
+            )
+            // Single-slide audit on slide index 1 (second slide)
+            runBlocking {
+                lint.lintSlideNow(1)
+            }
+            assertEquals(1, lint.lastAuditedSlideIndex)
+            val slide2Insight = lint.issues.first {
+                it.severity == LintSeverity.Insight && it.slideIndex == 1
+            }
+            lint.suppressInsight(slide2Insight, InsightsIgnoreScope.Element, note = "ok")
+            runBlocking {
+                lint.lintSlideNow(1)
+            }
+            assertTrue(lint.issues.none { it.code == slide2Insight.code && it.slideIndex == 1 })
+
+            setContent {
+                CiacolaJewelTheme(isDark = true) {
+                    InsightsSettingsPage(
+                        controller = insightsController,
+                        currentSlideIndexProvider = { 0 },
+                    )
+                }
+            }
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-suppressed-toggle").performClick()
+            waitForIdle()
+            val entryKey = stableSuppressedEntryKey(ignoreStore.load().ignores.single())
+            onNodeWithTag("ciacola-suppressed-row-$entryKey", useUnmergedTree = true)
+                .performMouseInput { moveTo(center) }
+            waitForIdle()
+            onNodeWithTag("ciacola-suppressed-restore-$entryKey", useUnmergedTree = true).performClick()
+            waitUntil(timeoutMillis = 8_000) {
+                lint.issues.any { it.code == slide2Insight.code && it.slideIndex == 1 }
+            }
+            assertEquals(1, lint.lastAuditedSlideIndex)
+            insightsController.close()
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

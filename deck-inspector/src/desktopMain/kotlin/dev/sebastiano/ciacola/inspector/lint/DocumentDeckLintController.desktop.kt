@@ -105,6 +105,9 @@ class DocumentDeckLintController(
     /** What has been checked so far; `None` until the first slide or deck audit completes. */
     var auditScope: LintAuditScope by mutableStateOf(LintAuditScope.None)
         private set
+
+    var lastAuditedSlideIndex: Int? by mutableStateOf(null)
+        private set
     /** Whether Tier 1 structural Insights are included when running lint passes. */
     var includeStructuralInsights: Boolean by mutableStateOf(true)
     var showStageOverlay: Boolean by mutableStateOf(true)
@@ -414,6 +417,7 @@ class DocumentDeckLintController(
             }
             lastStats = report.stats
             lastError = null
+            lastAuditedSlideIndex = slideIndex
             if (auditScope != LintAuditScope.Deck) auditScope = LintAuditScope.Slide
             report
         } catch (c: CancellationException) {

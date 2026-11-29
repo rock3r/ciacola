@@ -171,6 +171,37 @@ internal fun prepareIssueReviewPayload(
     )
 }
 
+/**
+ * Computes offscreen review capture dimensions fitting within [maxWidthPx] x [maxHeightPx] while
+ * preserving the deck stage's exact aspect ratio so stage-coordinate overlays align cleanly.
+ */
+internal fun computeIssueCaptureSize(
+    stageWidth: Int,
+    stageHeight: Int,
+    maxWidthPx: Int = CAPTURE_RENDER_WIDTH_PX,
+    maxHeightPx: Int = CAPTURE_RENDER_HEIGHT_PX,
+): IntSize {
+    if (stageWidth <= 0 || stageHeight <= 0) return IntSize(maxWidthPx, maxHeightPx)
+    val scale = minOf(maxWidthPx.toDouble() / stageWidth.toDouble(), maxHeightPx.toDouble() / stageHeight.toDouble())
+    val w = (stageWidth * scale).toInt().coerceAtLeast(1)
+    val h = (stageHeight * scale).toInt().coerceAtLeast(1)
+    return IntSize(w, h)
+}
+
+/**
+ * Resolves the theme that should be used to render and label a review capture for [issue]:
+ * prefers [issue.themeName] when it refers to a theme declared in [document], otherwise falls
+ * back to [activeThemeName].
+ */
+internal fun resolveIssueCaptureThemeName(
+    issue: DocumentLintIssue,
+    document: DeckDocument,
+    activeThemeName: String,
+): String {
+    val diagnosed = issue.themeName?.trim()?.takeIf { it.isNotEmpty() }
+    return if (diagnosed != null && diagnosed in document.themes) diagnosed else activeThemeName
+}
+
 internal fun renderIssueStageBitmapInProcess(
     document: DeckDocument,
     themeName: String,
@@ -179,9 +210,16 @@ internal fun renderIssueStageBitmapInProcess(
     fontsDir: String?,
     sceneIndex: Int,
     beatIndex: Int,
-    widthPx: Int = CAPTURE_RENDER_WIDTH_PX,
-    heightPx: Int = CAPTURE_RENDER_HEIGHT_PX,
+    widthPx: Int? = null,
+    heightPx: Int? = null,
 ): ImageBitmap? = runCatching {
+    val captureSize = if (widthPx != null && heightPx != null) {
+        IntSize(widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1))
+    } else {
+        computeIssueCaptureSize(document.stage.width, document.stage.height)
+    }
+    val renderWidthPx = captureSize.width
+    val renderHeightPx = captureSize.height
     val hostTheme = resolveDeckTheme(document, themeName)
     val materialColors = hostTheme.toMaterialColors()
     val materialTypography = hostTheme.toMaterialTypography()
@@ -216,8 +254,8 @@ internal fun renderIssueStageBitmapInProcess(
     val initialIndex = Storyboard.Index(boundedScene, boundedBeat)
 
     val scene = ImageComposeScene(
-        width = widthPx,
-        height = heightPx,
+        width = renderWidthPx,
+        height = renderHeightPx,
         density = androidx.compose.ui.unit.Density(1f),
         coroutineContext = Dispatchers.Unconfined,
     ) {
@@ -225,7 +263,7 @@ internal fun renderIssueStageBitmapInProcess(
         Easel(animatic, mode = SceneMode.Preview)
     }
 
-    val info = ImageInfo(widthPx, heightPx, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
+    val info = ImageInfo(renderWidthPx, renderHeightPx, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
     val bitmap = Bitmap().apply { allocPixels(info) }
     try {
         var tick = 0L
@@ -270,19 +308,25 @@ internal fun handleIssueSendToReview(
 ) {
     val store = workspace.store
     val document = store.document
-    val themeName = workspace.themeController.activeThemeName.ifBlank {
+    val activeThemeName = workspace.themeController.activeThemeName.ifBlank {
         DocumentThemeResolver.resolveActiveThemeName(document)
     }
+    val captureThemeName = resolveIssueCaptureThemeName(
+        issue = issue,
+        document = document,
+        activeThemeName = activeThemeName,
+    )
     val payload = prepareIssueReviewPayload(
         issue = issue,
         document = document,
-        activeThemeName = themeName,
+        activeThemeName = captureThemeName,
     ) ?: return
 
     val targetIndex = Storyboard.Index(payload.sceneIndex, payload.frameIndex)
     val currentPresented = animatic.presentedIndex
     val sameLiveBeat = currentPresented.sceneIndex == payload.sceneIndex &&
         currentPresented.frameIndex == payload.frameIndex
+    val canReuseLiveBitmap = sameLiveBeat && captureThemeName == activeThemeName
 
     if (editBeforeSending) {
         val coordinator = reviewStageCoordinator ?: return
@@ -294,14 +338,14 @@ internal fun handleIssueSendToReview(
                 workspace.elementController.selectNode(issue.nodeId)
             }
             val capturedBitmap = (
-                if (sameLiveBeat) {
+                if (canReuseLiveBitmap) {
                     coordinator.captureCleanStageBitmap()
                 } else {
                     null
                 }
                 ) ?: renderIssueStageBitmapInProcess(
                 document = document,
-                themeName = themeName,
+                themeName = captureThemeName,
                 specimens = specimens,
                 assetsRootDir = assetsRootDir,
                 fontsDir = fontsDir,
@@ -332,14 +376,14 @@ internal fun handleIssueSendToReview(
     val targetReviewStore = reviewStore ?: return
     scope.launch {
         val bitmap = (
-            if (sameLiveBeat) {
+            if (canReuseLiveBitmap) {
                 reviewStageCoordinator?.captureCleanStageBitmap()
             } else {
                 null
             }
             ) ?: renderIssueStageBitmapInProcess(
             document = document,
-            themeName = themeName,
+            themeName = captureThemeName,
             specimens = specimens,
             assetsRootDir = assetsRootDir,
             fontsDir = fontsDir,
