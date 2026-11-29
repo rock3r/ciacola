@@ -40,6 +40,7 @@ enum class DocumentLintSource {
     Provenance,
     TodoVideo,
     StructuralInsight,
+    CopyInsight,
 }
 
 @Immutable

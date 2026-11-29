@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -116,14 +117,17 @@ class StudioWorkspaceController(
     var elementController: DocumentElementInspectorController by mutableStateOf(elementController)
     var themeController: DocumentThemeInspectorController by mutableStateOf(themeController)
     var lintController: DocumentDeckLintController by mutableStateOf(lintController)
+    var insightsController: StudioInsightsController? by mutableStateOf(null)
     var syncController: DocumentSyncController? by mutableStateOf(syncController)
     var keyboardController: DocumentKeyboardCaptureController? by mutableStateOf(keyboardController)
     var timelineWindow: DocumentTimelineWindow? by mutableStateOf(null)
+    var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
 
     var activeTab: StudioInspectorTab by mutableStateOf(StudioInspectorTab.Design)
     var mode: StudioMode by mutableStateOf(StudioMode.Edit)
         private set
     var themeSheetOpen: Boolean by mutableStateOf(false)
+    var insightsSettingsOpen: Boolean by mutableStateOf(false)
     var issuesDockOpen: Boolean by mutableStateOf(false)
 
     /** Studio shell width measured by the App Bar shell (`NaN` until first layout). */
@@ -216,6 +220,7 @@ class StudioWorkspaceController(
         isFullscreenPresenting = fullscreen
         if (fullscreen) {
             lintController.pauseForPresenting()
+            insightsController?.pauseForPresenting()
         }
     }
 
@@ -257,6 +262,7 @@ class StudioWorkspaceController(
         elementController = newElementController
         themeController = newThemeController
         lintController = newLintController
+        insightsController?.bindLintController(newLintController)
         syncController = newSyncController
         keyboardController = newKeyboardController
         bindControllerHooks()
@@ -318,7 +324,7 @@ class StudioWorkspaceController(
         get() = issuesDockOpen || lintSidecarVisibleProvider()
 
     val isAnyAuthoringToolOpen: Boolean
-        get() = isStudioOpen || themeSheetOpen || issuesDockOpen ||
+        get() = isStudioOpen || themeSheetOpen || insightsSettingsOpen || issuesDockOpen ||
             designSidecarVisibleProvider() || lintSidecarVisibleProvider()
 
     /**
@@ -326,7 +332,7 @@ class StudioWorkspaceController(
      * Presenter View's pre-show warning doesn't fire when only the minimal Edit header is present).
      */
     val hasExpandedAuthoringTools: Boolean
-        get() = isTimelineTracksOpen || isDesignEditorVisible || isLinterVisible
+        get() = isTimelineTracksOpen || isDesignEditorVisible || insightsSettingsOpen || isLinterVisible
 
     /** Inspector width after the narrow-window clamp (`< 1200dp` → at most `320dp`). */
     val effectiveInspectorWidthDp: Float
@@ -375,6 +381,7 @@ class StudioWorkspaceController(
                 elementController.selectNode(null)
                 onCaptureReviewTargetNodeId?.invoke(capturedNodeId)
                 themeSheetOpen = false
+                insightsSettingsOpen = false
                 // Reviewing is stage-first: fold the editing chrome so pins and comments get the room.
                 timelineWindow?.dockedInStoryWindow = false
                 setReviewInspectMode(true)
@@ -383,11 +390,13 @@ class StudioWorkspaceController(
 
             StudioMode.Present -> {
                 lintController.pauseForPresenting()
+                insightsController?.pauseForPresenting()
                 onCaptureReviewTargetNodeId?.invoke(null)
                 cancelAnyActiveGesture()
                 elementController.cancelInlineTextEdit()
                 elementController.selectNode(null)
                 themeSheetOpen = false
+                insightsSettingsOpen = false
                 issuesDockOpen = false
                 setReviewInspectMode(false)
                 onEnterCleanShowMode?.invoke()
@@ -400,14 +409,16 @@ class StudioWorkspaceController(
     /** Records an externally entered Clean Show Mode (e.g. the Presenter readiness banner). */
     fun markPresentMode() {
         lintController.pauseForPresenting()
+        insightsController?.pauseForPresenting()
         themeSheetOpen = false
+        insightsSettingsOpen = false
         issuesDockOpen = false
         mode = StudioMode.Present
     }
 
     /** Leaves Present mode when an authoring tool reopens (e.g. `F5`). */
     fun syncModeWithOpenTools() {
-        if (mode == StudioMode.Present && (isStudioOpen || themeSheetOpen || issuesDockOpen)) {
+        if (mode == StudioMode.Present && (isStudioOpen || themeSheetOpen || insightsSettingsOpen || issuesDockOpen)) {
             mode = StudioMode.Edit
         }
     }
@@ -415,10 +426,32 @@ class StudioWorkspaceController(
     fun toggleDesignSystemEditor() {
         if (mode != StudioMode.Present) {
             setDesignSidecarVisible(false)
-            themeSheetOpen = !themeSheetOpen
+            val next = !themeSheetOpen
+            if (next) insightsSettingsOpen = false
+            themeSheetOpen = next
         } else {
             setDesignSidecarVisible(!designSidecarVisibleProvider())
         }
+    }
+
+    fun openInsightsSettings() {
+        if (mode == StudioMode.Present) {
+            mode = StudioMode.Edit
+        }
+        themeSheetOpen = false
+        insightsSettingsOpen = true
+    }
+
+    fun closeInsightsSettings() {
+        insightsSettingsOpen = false
+    }
+
+    fun showIssuesDock() {
+        if (mode == StudioMode.Present) {
+            mode = StudioMode.Edit
+        }
+        setLintSidecarVisible(false)
+        issuesDockOpen = true
     }
 
     fun toggleDeckLinter() {
@@ -607,8 +640,9 @@ class StudioWorkspaceController(
             return true
         }
 
-        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && themeSheetOpen) {
+        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && (themeSheetOpen || insightsSettingsOpen)) {
             themeSheetOpen = false
+            insightsSettingsOpen = false
             swallowNextEscapeKeyUp = true
             return true
         }
@@ -636,6 +670,7 @@ class StudioWorkspaceController(
             }
             if (!overviewOpen &&
                 !themeSheetOpen &&
+                !insightsSettingsOpen &&
                 !inlineEditBlockedProvider() &&
                 !chromeHasFocus &&
                 isStageFocusedProvider() &&
@@ -665,6 +700,7 @@ class StudioWorkspaceController(
             !isFullscreenPresenting &&
             !overviewOpen &&
             !themeSheetOpen &&
+            !insightsSettingsOpen &&
             !chromeHasFocus &&
             !isTextInputActiveProvider() &&
             event.type == KeyEventType.KeyDown
@@ -798,10 +834,12 @@ fun StudioWorkspaceSyncEffects(
     val isAudiencePresenting = workspace.isAudiencePresenting
     val pauseTimelineSync = workspace.isTimelineBackgroundSyncPaused
     val lintController = workspace.lintController
+    val insightsController = workspace.insightsController
     val timelineController = workspace.timelineController
 
-    LaunchedEffect(lintController, isAudiencePresenting) {
+    LaunchedEffect(lintController, insightsController, isAudiencePresenting) {
         lintController.setPaused(paused = isAudiencePresenting, resumeScope = lintResumeScope)
+        insightsController?.setPaused(paused = isAudiencePresenting, resumeScope = lintResumeScope)
     }
 
     LaunchedEffect(activeSlideId) {

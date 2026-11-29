@@ -20,6 +20,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -44,10 +45,12 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
+import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 
 /**
@@ -68,6 +71,7 @@ class StudioShellWindow(
     var workspace: StudioWorkspaceController,
     var appBar: @Composable () -> Unit,
     var themeSheet: @Composable () -> Unit,
+    var insightsSheet: (@Composable () -> Unit)? = null,
     var issuesDock: (@Composable () -> Unit)? = null,
 ) : EaselWindow {
     override val name: String = "Studio"
@@ -78,6 +82,7 @@ class StudioShellWindow(
             workspace = workspace,
             appBar = appBar,
             themeSheet = themeSheet,
+            insightsSheet = insightsSheet,
             issuesDock = issuesDock,
             content = content,
         )
@@ -101,6 +106,9 @@ class StudioShellWindow(
         Separator()
         CheckboxItem(text = "Deck Theme (F7)", checked = ws.themeSheetOpen) { ws.toggleDesignSystemEditor() }
         CheckboxItem(text = "Issues (F8)", checked = ws.issuesDockOpen) { ws.toggleDeckLinter() }
+        CheckboxItem(text = "Insights Settings…", checked = ws.insightsSettingsOpen) {
+            if (ws.insightsSettingsOpen) ws.closeInsightsSettings() else ws.openInsightsSettings()
+        }
         Separator()
         for (tab in StudioInspectorTab.entries) {
             RadioButtonItem(
@@ -120,13 +128,15 @@ fun rememberStudioShellWindow(
     workspace: StudioWorkspaceController,
     appBar: @Composable () -> Unit,
     themeSheet: @Composable () -> Unit,
+    insightsSheet: (@Composable () -> Unit)? = null,
     issuesDock: (@Composable () -> Unit)? = null,
 ): StudioShellWindow = remember {
-    StudioShellWindow(workspace, appBar, themeSheet, issuesDock)
+    StudioShellWindow(workspace, appBar, themeSheet, insightsSheet, issuesDock)
 }.also {
     it.workspace = workspace
     it.appBar = appBar
     it.themeSheet = themeSheet
+    it.insightsSheet = insightsSheet
     it.issuesDock = issuesDock
 }
 
@@ -140,6 +150,7 @@ internal fun StudioShell(
     workspace: StudioWorkspaceController,
     appBar: @Composable () -> Unit,
     themeSheet: @Composable () -> Unit,
+    insightsSheet: (@Composable () -> Unit)? = null,
     issuesDock: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -155,8 +166,9 @@ internal fun StudioShell(
     var revealBar by remember { mutableStateOf(false) }
     var appBarFocused by remember { mutableStateOf(false) }
     var themeSheetFocused by remember { mutableStateOf(false) }
+    var insightsSheetFocused by remember { mutableStateOf(false) }
     var issuesDockFocused by remember { mutableStateOf(false) }
-    val chromeFocused = appBarFocused || themeSheetFocused || issuesDockFocused
+    val chromeFocused = appBarFocused || themeSheetFocused || insightsSheetFocused || issuesDockFocused
     SideEffect {
         // The timeline's focus recovery must never yank focus off Studio chrome back to the stage.
         if (workspace.chromeHasFocus != chromeFocused) workspace.chromeHasFocus = chromeFocused
@@ -194,10 +206,11 @@ internal fun StudioShell(
                         return@onPreviewKeyEvent true
                     }
                     if (ev.type == KeyEventType.KeyDown &&
-                        workspace.themeSheetOpen &&
+                        (workspace.themeSheetOpen || workspace.insightsSettingsOpen) &&
                         !workspace.isTextInputActiveProvider()
                     ) {
                         workspace.themeSheetOpen = false
+                        workspace.insightsSettingsOpen = false
                         swallowEscapeKeyUp = true
                         return@onPreviewKeyEvent true
                     }
@@ -221,6 +234,11 @@ internal fun StudioShell(
                     if (chromeVisible && workspace.themeSheetOpen) {
                         Box(modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { themeSheetFocused = it.hasFocus }) {
                             themeSheet()
+                        }
+                    }
+                    if (chromeVisible && workspace.insightsSettingsOpen && insightsSheet != null) {
+                        Box(modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { insightsSheetFocused = it.hasFocus }) {
+                            insightsSheet()
                         }
                     }
                 }
@@ -281,9 +299,11 @@ fun StudioAppBarHost(
     onExportVideo: (() -> Unit)? = null,
     onToggleReducedMotion: (() -> Unit)? = null,
     onToggleAmbientLoopsPaused: (() -> Unit)? = null,
+    insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     deckSwitcher: @Composable () -> Unit,
 ) {
     val store = workspace.store
+    val insights = workspace.insightsController
     val hasActiveGesture = workspace.timelineController.hasActiveGesture ||
         workspace.elementController.hasActiveTransaction ||
         workspace.themeController.hasActiveTransaction ||
@@ -305,9 +325,20 @@ fun StudioAppBarHost(
         ambientLoopsPaused = ambientLoopsPaused,
         isExporting = isExporting,
         issuesAudited = workspace.lintController.auditScope != LintAuditScope.None,
+        insightsLevel = insights?.level ?: if (workspace.lintController.includeStructuralInsights) {
+            InsightsLevel.Structure
+        } else {
+            InsightsLevel.Off
+        },
+        insightCount = workspace.lintController.insightCount,
+        insightsModelConfigured = insights?.isModelConfigured == true,
+        insightsSettingsOpen = workspace.insightsSettingsOpen,
+        isCheckingInsights = workspace.lintController.isAuditing || (insights?.isRunningCopyInsights == true),
     )
     val actions = remember(
         workspace,
+        insights,
+        insightsScope,
         onTogglePresenter,
         onExportPdf,
         onExportVideo,
@@ -328,6 +359,52 @@ fun StudioAppBarHost(
             onExportVideo = onExportVideo,
             onToggleReducedMotion = onToggleReducedMotion,
             onToggleAmbientLoopsPaused = onToggleAmbientLoopsPaused,
+            onSelectInsightsLevel = { nextLevel ->
+                val themeNames = workspace.store.document.themes.keys.toList()
+                val slideIndex = workspace.currentSlideIndexProvider()
+                val activeInsights = insights
+                if (activeInsights != null) {
+                    activeInsights.selectLevel(
+                        nextLevel = nextLevel,
+                        scope = insightsScope,
+                        currentSlideIndex = slideIndex,
+                        themeNames = themeNames,
+                    )
+                } else {
+                    workspace.lintController.updateIncludeStructuralInsights(nextLevel != InsightsLevel.Off)
+                }
+            },
+            onCheckDeckInsights = {
+                val themeNames = workspace.store.document.themes.keys.toList()
+                val activeInsights = insights
+                if (activeInsights != null) {
+                    activeInsights.checkDeck(scope = insightsScope, themeNames = themeNames)
+                } else {
+                    workspace.lintController.startFullDeckAudit(scope = insightsScope, themeNames = themeNames)
+                }
+            },
+            onCheckSlideInsights = {
+                val themeNames = workspace.store.document.themes.keys.toList()
+                val slideIndex = workspace.currentSlideIndexProvider()
+                val activeInsights = insights
+                if (activeInsights != null) {
+                    activeInsights.checkSlide(
+                        scope = insightsScope,
+                        slideIndex = slideIndex,
+                        themeNames = themeNames,
+                    )
+                } else {
+                    workspace.lintController.let { lc ->
+                        if (!lc.isPaused) {
+                            insightsScope.launch {
+                                lc.lintSlideNow(slideIndex = slideIndex, themeNames = themeNames)
+                            }
+                        }
+                    }
+                }
+            },
+            onShowInsightsInIssues = { workspace.showIssuesDock() },
+            onOpenInsightsSettings = { workspace.openInsightsSettings() },
         )
     }
     StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher)

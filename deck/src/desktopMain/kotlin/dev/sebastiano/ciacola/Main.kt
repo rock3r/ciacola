@@ -393,6 +393,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
         workspaceHolder = it
     }
+    val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)
     LaunchedEffect(timelineController, effectiveReducedMotion, resolvedThemeName, studioWorkspace.isTimelineBackgroundSyncPaused) {
         if (!studioWorkspace.isTimelineBackgroundSyncPaused) timelineController.refreshSnapshot()
     }
@@ -740,7 +741,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
     studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
     studioWorkspace.inlineEditBlockedProvider = {
-        studioWorkspace.themeSheetOpen || reviewStageCoordinator.inspectModeEnabled ||
+        studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
             reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
     }
     studioWorkspace.onTogglePresenter = {
@@ -1009,6 +1010,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                     onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced)
                 },
                 onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
+                insightsScope = appScope,
                 deckSwitcher = {
                     DeckSwitcherDropdown(
                         activeDeck = activeDeck,
@@ -1022,16 +1024,13 @@ private fun ApplicationScope.CiacolaStudioApplication(
             )
         },
         themeSheet = {
-            StudioThemeSheet(
-                workspace = studioWorkspace,
-                onPickDeckFileToCopyThemes = ::pickDeckFileForCopyThemes,
-                onPickCodeSchemeFile = ::pickCodeSchemeFile,
-            )
+            StudioThemeSheet(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
         },
-        issuesDock = if (timelineWindow.dockedInStoryWindow) {
-            null
-        } else {
-            { StudioIssuesDock(workspace = studioWorkspace, animatic = animatic, scope = appScope) }
+        insightsSheet = {
+            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(insightsController, appScope, { studioWorkspace.closeInsightsSettings() })
+        },
+        issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
+            { StudioIssuesDock(studioWorkspace, animatic, appScope) }
         },
     )
 

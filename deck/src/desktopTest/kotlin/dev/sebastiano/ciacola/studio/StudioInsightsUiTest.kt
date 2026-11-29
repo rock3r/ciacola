@@ -1,0 +1,652 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.LocalOverviewOpen
+import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.insights.AveragedAnswer
+import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
+import dev.sebastiano.ciacola.inspector.insights.InsightsConfigStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.inspector.insights.InsightsLogger
+import dev.sebastiano.ciacola.inspector.insights.InsightsVerdictCache
+import dev.sebastiano.ciacola.inspector.insights.SlideInsightCheckIds
+import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.insights.SystemOneDecisionClient
+import dev.sebastiano.ciacola.inspector.insights.SystemOneInsightsEvaluator
+import dev.sebastiano.ciacola.inspector.insights.SystemOneQuestion
+import dev.sebastiano.ciacola.inspector.insights.SystemOneRequest
+import dev.sebastiano.ciacola.inspector.insights.SystemOneResponse
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonElement
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
+
+@OptIn(ExperimentalTestApi::class, ExperimentalPathApi::class)
+class StudioInsightsUiTest {
+
+    private fun testPaths(root: Path): CiacolaAppPaths = CiacolaAppPaths(
+        configDir = root.resolve("config"),
+        cacheDir = root.resolve("cache"),
+        logDir = root.resolve("logs"),
+        dataDir = root.resolve("data"),
+    )
+
+    private fun sampleDeck(): DeckDocument = DeckDocument(
+        id = "insights-ui-test",
+        title = "Insights UI Test",
+        slides = listOf(
+            SlideSpec(
+                id = "s1",
+                title = "Slide 1",
+                beats = listOf(BeatSpec()),
+                nodes = listOf(
+                    NodeSpec(
+                        id = "n-eyebrow",
+                        frame = FrameSpec(x = 80.0, y = 40.0, w = 420.0, h = 44.0),
+                        text = TextPayload(value = RichTextValue.Plain("01 / STEP 1"), style = "eyebrow"),
+                    ),
+                    NodeSpec(
+                        id = "n-body",
+                        frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                        text = TextPayload(value = RichTextValue.Plain("Concrete technical point"), style = "body"),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private class ScriptedDecisionClient(
+        private val passCalibration: Boolean = true,
+        private val throwError: Throwable? = null,
+        private val gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
+        private val failCheckIds: Set<String> = emptySet(),
+    ) : SystemOneDecisionClient {
+        private val battery = dev.sebastiano.ciacola.inspector.insights.SlideCalibrationBatteryLoader.loadBundled()
+
+        override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse =
+            error("Unused")
+
+        override suspend fun askAveraged(
+            config: InsightsConfig,
+            state: JsonElement,
+            questionId: String,
+            question: SystemOneQuestion,
+            samples: Int,
+        ): AveragedAnswer {
+            gate?.await()
+            throwError?.let { throw it }
+            val check = battery.checkById(questionId)
+            val matchedCalItem = if (check != null) {
+                battery.items.firstOrNull { item ->
+                    item.checkId == questionId && item.toInput().toStateJson(check.inputKind) == state
+                }
+            } else {
+                null
+            }
+            val prob = when {
+                check != null && matchedCalItem != null -> {
+                    val wantProblem = (matchedCalItem.expected == dev.sebastiano.ciacola.inspector.insights.Verdict.Fail) == passCalibration
+                    val rawTrue = wantProblem == check.problemWhenTrue
+                    if (rawTrue) 0.92 else 0.08
+                }
+                questionId in failCheckIds -> {
+                    val problemWhenTrue = check?.problemWhenTrue ?: true
+                    if (problemWhenTrue) 0.92 else 0.08
+                }
+                else -> 0.10
+            }
+            return AveragedAnswer.Noul(questionId, prob, List(samples) { prob }, listOf(config.model.ifBlank { "clef-flash" }))
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun hectorIconMappingAndHiddenBadgeCountRespectInsightsState() = runComposeUiTest {
+        assertEquals(AllIconsKeys.Ide.HectorOff, hectorIconFor(InsightsLevel.Off))
+        assertEquals(AllIconsKeys.Ide.HectorSyntax, hectorIconFor(InsightsLevel.Structure))
+        assertEquals(AllIconsKeys.Ide.HectorOn, hectorIconFor(InsightsLevel.All))
+        assertEquals("5 · 2", formatIssuesBadge(5, 2))
+        assertEquals("5 · 2 · 4", formatIssuesBadge(5, 2, insightCount = 4))
+
+        var level by mutableStateOf(InsightsLevel.Off)
+        var audited by mutableStateOf(true)
+        var insightCount by mutableStateOf(4)
+
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1200.dp, 60.dp)) {
+                    StudioAppBar(
+                        model = StudioAppBarModel(
+                            breadcrumb = "Slide 1 of 10",
+                            mode = StudioMode.Edit,
+                            canUndo = false,
+                            canRedo = false,
+                            saveState = StudioSaveState.Saved,
+                            themeOpen = false,
+                            issuesOpen = false,
+                            timelineOpen = false,
+                            presenterOpen = false,
+                            errorCount = 2,
+                            warningCount = 3,
+                            issuesAudited = audited,
+                            insightsLevel = level,
+                            insightCount = insightCount,
+                        ),
+                        actions = StudioAppBarActions(
+                            onSelectMode = {},
+                            onUndo = {},
+                            onRedo = {},
+                            onToggleTheme = {},
+                            onToggleIssues = {},
+                            onToggleTimeline = {},
+                            onTogglePresenter = {},
+                        ),
+                        deckSwitcher = { Text("Foundation", Modifier.testTag("fake-deck")) },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+
+        // HectorOff -> Insights segment hidden in Issues badge even when insightCount > 0 and audited.
+        onNodeWithTag("ciacola-app-bar-hector").assertIsDisplayed()
+        onNodeWithTag("ciacola-app-bar-issues-errors", useUnmergedTree = true).assertTextEquals("2")
+        onNodeWithTag("ciacola-app-bar-issues-warnings", useUnmergedTree = true).assertTextEquals("3")
+        onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
+
+        // Unchecked -> Issues shows Check and hides Insights even when Structure is selected.
+        runOnIdle {
+            level = InsightsLevel.Structure
+            audited = false
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertTextEquals("Check")
+        onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
+
+        // Active + checked -> shows `· ⓘ 4` cleanly; stays inside 1200dp and 640dp narrow widths.
+        runOnIdle { audited = true }
+        waitForIdle()
+        onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertTextEquals("4")
+        val bar = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
+        val hector = onNodeWithTag("ciacola-app-bar-hector").getBoundsInRoot()
+        val issues = onNodeWithTag("ciacola-app-bar-issues").getBoundsInRoot()
+        assertTrue(hector.right <= issues.left + 1.dp, "Hector sits directly before Issues ($hector vs $issues)")
+        assertTrue(issues.right <= bar.right)
+    }
+
+    @Test
+    fun appBar640dpKeepsHectorAndInsightsBadgeInsideBounds() = runComposeUiTest {
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.size(640.dp, 60.dp)) {
+                    StudioAppBar(
+                        model = StudioAppBarModel(
+                            breadcrumb = "Slide 3 of 45 · \u201CLive SkSL Shaders\u201D",
+                            mode = StudioMode.Edit,
+                            canUndo = false,
+                            canRedo = false,
+                            saveState = StudioSaveState.Saved,
+                            themeOpen = false,
+                            issuesOpen = false,
+                            timelineOpen = true,
+                            presenterOpen = false,
+                            errorCount = 2,
+                            warningCount = 7,
+                            issuesAudited = true,
+                            insightsLevel = InsightsLevel.All,
+                            insightCount = 4,
+                        ),
+                        actions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {}),
+                        deckSwitcher = { Text("Shaders Quickie") },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        val bar = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
+        val mode = onNodeWithTag("ciacola-app-bar-mode").getBoundsInRoot()
+        val hector = onNodeWithTag("ciacola-app-bar-hector").getBoundsInRoot()
+        val issues = onNodeWithTag("ciacola-app-bar-issues").getBoundsInRoot()
+        val timeline = onNodeWithTag("ciacola-app-bar-timeline").getBoundsInRoot()
+        val overflow = onNodeWithTag("ciacola-app-bar-overflow").getBoundsInRoot()
+        assertTrue(hector.left >= mode.right, "Hector must not collide with mode control ($hector vs $mode)")
+        assertTrue(issues.left >= hector.right - 1.dp, "Issues badge must sit to the right of Hector")
+        assertTrue(timeline.left >= issues.right - 1.dp)
+        assertTrue(overflow.right <= bar.right, "Overflow must remain unclipped at 640dp ($overflow vs $bar)")
+        onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertTextEquals("4")
+    }
+
+    @Test
+    fun appBar1280dpAnd1380dpKeepPresenterAndInsightsBadgeUnclipped() = runComposeUiTest {
+        var widthDp by mutableStateOf(1280)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(widthDp.dp, 60.dp)) {
+                    StudioAppBar(
+                        model = StudioAppBarModel(
+                            breadcrumb = "Slide 3 of 45 · \u201CLive SkSL Shaders\u201D · Build 1 of 2",
+                            mode = StudioMode.Edit,
+                            canUndo = true,
+                            canRedo = false,
+                            saveState = StudioSaveState.Saved,
+                            themeOpen = false,
+                            issuesOpen = false,
+                            timelineOpen = true,
+                            presenterOpen = false,
+                            errorCount = 2,
+                            warningCount = 7,
+                            issuesAudited = true,
+                            insightsLevel = InsightsLevel.All,
+                            insightCount = 4,
+                        ),
+                        actions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {}),
+                        deckSwitcher = { Text("Shaders Quickie") },
+                    )
+                }
+            }
+        }
+        for (w in listOf(1280, 1380)) {
+            runOnIdle { widthDp = w }
+            waitForIdle()
+            val bar = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
+            val mode = onNodeWithTag("ciacola-app-bar-mode").getBoundsInRoot()
+            val hector = onNodeWithTag("ciacola-app-bar-hector").getBoundsInRoot()
+            val presenter = onNodeWithTag("ciacola-app-bar-presenter").getBoundsInRoot()
+            assertTrue(hector.left >= mode.right, "Hector overlaps mode at ${w}dp ($hector vs $mode)")
+            assertTrue(presenter.right <= bar.right, "Presenter clipped at ${w}dp ($presenter vs $bar)")
+        }
+    }
+
+    @Test
+    fun hectorPopupInteractionsLevelSelectionAndEscapeRestoreStageFocus() = runComposeUiTest {
+        val temp = Files.createTempDirectory("ciacola-hector-popup-")
+        try {
+            val paths = testPaths(temp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(lintController = lint, appPaths = paths)
+            lateinit var workspace: StudioWorkspaceController
+            val stageFocus = FocusRequester()
+
+            setContent {
+                val scope = rememberCoroutineScope()
+                val timeline = remember { DocumentTimelineController(store) }
+                val element = remember { DocumentElementInspectorController(store) }
+                val theme = remember { DocumentThemeInspectorController(store) }
+                workspace = remember {
+                    StudioWorkspaceController(store, timeline, element, theme, lint).apply {
+                        insightsController = controller
+                        onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } }
+                    }
+                }
+                val shell = rememberStudioShellWindow(
+                    workspace = workspace,
+                    appBar = {
+                        StudioAppBarHost(
+                            workspace = workspace,
+                            breadcrumb = "Slide 1 of 1",
+                            presenterOpen = false,
+                            onTogglePresenter = {},
+                            insightsScope = scope,
+                            deckSwitcher = {},
+                        )
+                    },
+                    themeSheet = {},
+                    insightsSheet = {
+                        StudioInsightsSettingsSheet(
+                            controller = controller,
+                            scope = scope,
+                            onClose = { workspace.closeInsightsSettings() },
+                        )
+                    },
+                )
+                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                    CiacolaJewelTheme(isDark = true) {
+                        Box(Modifier.size(1200.dp, 720.dp)) {
+                            shell.decorator.decorate {
+                                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            runOnIdle { stageFocus.requestFocus() }
+            waitForIdle()
+
+            // Open Hector popup from keyboard and switch Off -> Structure -> All.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
+            onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
+
+            onNodeWithTag("ciacola-hector-level-structure").performClick()
+            waitForIdle()
+            assertEquals(InsightsLevel.Structure, controller.level)
+            onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
+
+            onNodeWithTag("ciacola-hector-level-all").performClick()
+            waitForIdle()
+            assertEquals(InsightsLevel.All, controller.level)
+            onNodeWithTag("ciacola-hector-no-model-row").assertIsDisplayed()
+            onNodeWithTag("ciacola-hector-inline-configure").assertIsDisplayed()
+
+            // Esc closes the popup and restores focus to stage without closing the shell.
+            onNodeWithTag("ciacola-hector-popup").performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
+            onNodeWithTag("stage").assertIsFocused()
+
+            // Reopen and click Show in Issues.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-show-issues").performClick()
+            waitForIdle()
+            assertTrue(workspace.issuesDockOpen)
+            onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
+
+            // Keyboard activation on level stop + Esc returns focus to stage cleanly.
+            onNodeWithTag("ciacola-app-bar-hector").requestFocus()
+            waitForIdle()
+            onNodeWithTag("ciacola-app-bar-hector").performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
+            onNodeWithTag("ciacola-hector-level-off").requestFocus()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-level-off").performKeyInput { pressKey(Key.Spacebar) }
+            waitForIdle()
+            assertEquals(InsightsLevel.Off, controller.level)
+            onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("ciacola-hector-popup").performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
+            onNodeWithTag("stage").assertIsFocused()
+
+            // Verify Check this slide via split button dropdown triggers check action.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-check-menu").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-check-slide", useUnmergedTree = true).assertIsDisplayed().performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
+            onNodeWithTag("stage").assertIsFocused()
+
+            // Reopen and click inline Configure… -> opens Insights Settings sheet.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-level-all").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-inline-configure").performClick()
+            waitForIdle()
+            assertTrue(workspace.insightsSettingsOpen)
+            onNodeWithTag("ciacola-insights-settings-sheet").assertIsDisplayed()
+            onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
+
+            // Pressing Esc outside a focused text field closes Insights Settings sheet cleanly.
+            onNodeWithTag("stage").requestFocus()
+            waitForIdle()
+            onNodeWithTag("stage").performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            assertFalse(workspace.insightsSettingsOpen)
+            onNodeWithTag("ciacola-insights-settings-sheet").assertDoesNotExist()
+
+            controller.close()
+            lint.close()
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun settingsPagePersistsFieldsToInsightsJsonAndDisplaysTestConnectionResults() = runComposeUiTest {
+        val temp = Files.createTempDirectory("ciacola-settings-ui-")
+        try {
+            val paths = testPaths(temp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val tracker = AuthoringTextInputFocusTracker()
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = ScriptedDecisionClient(passCalibration = true),
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+
+            setContent {
+                val scope = rememberCoroutineScope()
+                CompositionLocalProvider(LocalAuthoringTextInputTracker provides tracker) {
+                    CiacolaJewelTheme(isDark = false) {
+                        Box(Modifier.size(440.dp, 680.dp)) {
+                            InsightsSettingsPage(controller = controller, scope = scope)
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+
+            // Update fields and verify AuthoringTextInputFocusTracker tracks focus on text inputs.
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            waitForIdle()
+            assertTrue(tracker.hasFocusedTextInput)
+            onNodeWithTag("ciacola-insights-endpoint-field")
+                .performTextReplacement("http://127.0.0.1:8080/v1/systemone")
+            onNodeWithTag("ciacola-insights-model-field").performClick()
+            onNodeWithTag("ciacola-insights-model-field").performTextReplacement("clef-test")
+            onNodeWithTag("ciacola-insights-apikey-field").performClick()
+            onNodeWithTag("ciacola-insights-apikey-field").performTextReplacement("op://Dev/SystemOne/token")
+
+            // Test connection commits fields, writes insights.json, and renders inline success.
+            onNodeWithTag("ciacola-insights-test-connection").performClick()
+            waitForIdle()
+
+            onNodeWithTag("ciacola-insights-test-status")
+                .assertTextEquals("Connected — checks are working")
+            val reloaded = InsightsConfigStore(paths).load()
+            assertEquals("http://127.0.0.1:8080/v1/systemone", reloaded.endpoint)
+            assertEquals("clef-test", reloaded.model)
+            assertEquals("op://Dev/SystemOne/token", reloaded.apiKey)
+
+            // Expand Advanced -> reveals Samples, Clear verdict cache, and Show logs button.
+            onNodeWithTag("ciacola-insights-advanced-body").assertDoesNotExist()
+            onNodeWithTag("ciacola-insights-advanced-toggle").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-advanced-body").assertIsDisplayed()
+            onNodeWithTag("ciacola-insights-samples-field").assertIsDisplayed()
+            onNodeWithTag("ciacola-insights-clear-cache").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-cache-feedback")
+                .assertTextEquals("Verdict cache is already empty.")
+            onNodeWithTag("ciacola-insights-show-logs").assertIsDisplayed()
+
+            controller.close()
+            lint.close()
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun presentModeSilentlyPausesAndResumesInsightsWorkWithoutBannerChrome() = runComposeUiTest {
+        val temp = Files.createTempDirectory("ciacola-present-ui-")
+        try {
+            val paths = testPaths(temp)
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val client = ScriptedDecisionClient(
+                passCalibration = true,
+                gate = gate,
+                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+            )
+            val store = DeckDocumentStore(
+                sampleDeck().copy(
+                    slides = listOf(
+                        sampleDeck().slides.first().copy(
+                            nodes = listOf(
+                                NodeSpec(
+                                    id = "n-filler",
+                                    frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                                    text = TextPayload(
+                                        value = RichTextValue.Plain("Certainly! Here is filler."),
+                                        style = "body",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind.Local,
+                endpoint = dev.sebastiano.ciacola.inspector.insights.DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            lateinit var workspace: StudioWorkspaceController
+
+            setContent {
+                val appScope = rememberCoroutineScope()
+                val timeline = remember { DocumentTimelineController(store) }
+                val element = remember { DocumentElementInspectorController(store) }
+                val theme = remember { DocumentThemeInspectorController(store) }
+                workspace = remember {
+                    StudioWorkspaceController(store, timeline, element, theme, lint).apply {
+                        insightsController = controller
+                    }
+                }
+                StudioWorkspaceSyncEffects(
+                    workspace = workspace,
+                    activeSlideId = "s1",
+                    activeBeatIndex = 0,
+                    activeSceneIndex = 0,
+                    lintResumeScope = appScope,
+                )
+                val shell = rememberStudioShellWindow(
+                    workspace = workspace,
+                    appBar = {
+                        StudioAppBarHost(
+                            workspace = workspace,
+                            breadcrumb = "Slide 1 of 1",
+                            presenterOpen = false,
+                            onTogglePresenter = {},
+                            insightsScope = appScope,
+                            deckSwitcher = { Text("Foundation") },
+                        )
+                    },
+                    themeSheet = {},
+                    insightsSheet = {
+                        StudioInsightsSettingsSheet(controller, appScope, onClose = { workspace.closeInsightsSettings() })
+                    },
+                )
+                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                    CiacolaJewelTheme(isDark = true) {
+                        Box(Modifier.size(1100.dp, 680.dp)) {
+                            shell.decorator.decorate {
+                                Box(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+
+            // Start Check deck from Hector popup -> copy check waits on gate.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-check-deck").performClick()
+            waitForIdle()
+            assertTrue(controller.isRunningCopyInsights)
+
+            // Entering Present mode pauses Insights silently with zero error/status banner chrome.
+            runOnIdle { workspace.switchMode(StudioMode.Present) }
+            waitForIdle()
+            assertTrue(controller.isPaused)
+            assertFalse(controller.isRunningCopyInsights)
+            assertEquals(null, controller.copyInsightsError)
+
+            // Exiting Present mode after gate opens resumes cleanly and surfaces the insight count.
+            gate.complete(Unit)
+            runOnIdle { workspace.switchMode(StudioMode.Edit) }
+            waitUntil(timeoutMillis = 5_000L) {
+                !controller.isPaused && !controller.isRunningCopyInsights &&
+                    lint.issues.any { it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER }
+            }
+            onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertIsDisplayed()
+
+            controller.close()
+            lint.close()
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+}

@@ -1,0 +1,302 @@
+package dev.sebastiano.ciacola.inspector.insights
+
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonElement
+
+@OptIn(ExperimentalPathApi::class)
+class StudioInsightsControllerTest {
+
+    private fun testPaths(root: java.nio.file.Path) = CiacolaAppPaths(
+        configDir = root.resolve("config"),
+        cacheDir = root.resolve("cache"),
+        logDir = root.resolve("logs"),
+        dataDir = root.resolve("data"),
+    )
+
+    private fun sampleDeck(
+        slideText: String = "Direct concrete technical point",
+        notes: String? = null,
+    ): DeckDocument = DeckDocument(
+        id = "insights-controller-test",
+        title = "Insights Controller Test",
+        slides = listOf(
+            SlideSpec(
+                id = "s1",
+                title = "Slide 1",
+                beats = listOf(BeatSpec(notes = notes)),
+                nodes = listOf(
+                    NodeSpec(
+                        id = "n-eyebrow",
+                        frame = FrameSpec(x = 80.0, y = 40.0, w = 400.0, h = 40.0),
+                        text = TextPayload(
+                            value = RichTextValue.Plain("01 / STEP 1"),
+                            style = "eyebrow",
+                        ),
+                    ),
+                    NodeSpec(
+                        id = "n-body",
+                        frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                        text = TextPayload(
+                            value = RichTextValue.Plain(slideText),
+                            style = "body",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private class FakeDecisionClient(
+        private val failCalibration: Boolean = false,
+        private val errorToThrow: Throwable? = null,
+        private val gateDeferred: CompletableDeferred<Unit>? = null,
+        private val failCheckIds: Set<String> = emptySet(),
+    ) : SystemOneDecisionClient {
+        val calls = AtomicInteger(0)
+        private val battery = SlideCalibrationBatteryLoader.loadBundled()
+
+        override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse {
+            error("Not called directly by evaluator")
+        }
+
+        override suspend fun askAveraged(
+            config: InsightsConfig,
+            state: JsonElement,
+            questionId: String,
+            question: SystemOneQuestion,
+            samples: Int,
+        ): AveragedAnswer {
+            calls.incrementAndGet()
+            gateDeferred?.await()
+            errorToThrow?.let { throw it }
+
+            val check = battery.checkById(questionId)
+            val matchedCalItem = check?.let { c ->
+                battery.items.firstOrNull { item ->
+                    item.checkId == questionId && item.toInput().toStateJson(c.inputKind) == state
+                }
+            }
+            val prob = when {
+                matchedCalItem != null && check != null -> {
+                    val wantProblem = (matchedCalItem.expected == Verdict.Fail) != failCalibration
+                    val rawTrue = wantProblem == check.problemWhenTrue
+                    if (rawTrue) 0.92 else 0.08
+                }
+                questionId in failCheckIds -> {
+                    val problemWhenTrue = check?.problemWhenTrue ?: true
+                    if (problemWhenTrue) 0.92 else 0.08
+                }
+                else -> 0.10
+            }
+            return AveragedAnswer.Noul(
+                questionId = questionId,
+                probability = prob,
+                samples = List(samples) { prob },
+                reportedModels = listOf(config.model.ifBlank { "clef-flash" }),
+            )
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `level switches update lintController structural flag and persist to insights_json`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-level-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+            )
+
+            assertEquals(InsightsLevel.Off, controller.level)
+            assertFalse(lint.includeStructuralInsights)
+            assertFalse(controller.showAppBarInsightsCount)
+            assertFalse(controller.isModelConfigured)
+
+            // Switch to Structure -> lint immediately includes structural insights when audited.
+            controller.selectLevel(InsightsLevel.Structure)
+            assertEquals(InsightsLevel.Structure, controller.level)
+            assertTrue(lint.includeStructuralInsights)
+            assertTrue(Files.isRegularFile(controller.configStore.configFile))
+            assertEquals(InsightsLevel.Structure, controller.configStore.load().level)
+
+            // Check deck populates structural insights and enables App Bar count visibility.
+            lint.startFullDeckAudit(this).join()
+            assertEquals(LintAuditScope.Deck, lint.auditScope)
+            assertTrue(controller.showAppBarInsightsCount)
+
+            // Switch back to Off -> hides Insights count and clears Insight issues while keeping errors/warnings.
+            controller.selectLevel(InsightsLevel.Off)
+            assertFalse(lint.includeStructuralInsights)
+            assertFalse(controller.showAppBarInsightsCount)
+            assertEquals(0, lint.insightCount)
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `testConnection returns clean success or plain error and supports verdict cache clear`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-testconn-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+
+            val okClient = FakeDecisionClient()
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = okClient,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+
+            controller.selectProvider(InsightsProviderKind.Local)
+            controller.testConnection(this).join()
+            val success = assertIs<InsightsTestConnectionState.Success>(controller.testConnectionState)
+            assertEquals("Connected — checks are working", success.message)
+            assertTrue(Files.isRegularFile(paths.logDir.resolve(INSIGHTS_LOG_FILE_NAME)))
+
+            // Populate one cached verdict and verify clearVerdictCache resets it cleanly.
+            val evaluator = SystemOneInsightsEvaluator(
+                client = okClient,
+                verdictCache = InsightsVerdictCache(paths),
+                logger = InsightsLogger(paths),
+            )
+            evaluator.verdict(
+                config = controller.config,
+                checkId = SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER,
+                input = SlideInsightsInput(slideText = "Zero per-token composables"),
+                slideId = "s1",
+            )
+            controller.refreshCacheCount()
+            assertTrue(controller.cacheEntryCount >= 1)
+            controller.clearVerdictCache()
+            assertEquals(0, controller.cacheEntryCount)
+            assertNotNull(controller.cacheClearFeedback)
+
+            // Failing transport surfaces plain-English error without percentages/scores.
+            val errController = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = FakeDecisionClient(errorToThrow = SystemOneHttpException(401, "Unauthorized")),
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            errController.testConnection(this).join()
+            val err = assertIs<InsightsTestConnectionState.Error>(errController.testConnectionState)
+            assertTrue(err.message.contains("Authentication failed", ignoreCase = true))
+            assertTrue(err.message.contains("insights.log"))
+
+            controller.close()
+            errController.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `present mode pause cancels active copy check and resumes silently after exit`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-pause-")
+        try {
+            val paths = testPaths(tmp)
+            val gate = CompletableDeferred<Unit>()
+            val client = FakeDecisionClient(
+                gateDeferred = gate,
+                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+            )
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Here is filler copy."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            assertTrue(controller.isModelConfigured)
+
+            // Pause before any copy work finishes, trigger checkDeck while paused -> queued for resume.
+            controller.setPaused(true, this)
+            lint.setPaused(true, this)
+            controller.checkDeck(this)
+            assertFalse(controller.isRunningCopyInsights)
+
+            // Release gate, resume after presenting -> queued check resumes cleanly and adds CopyInsight issue.
+            gate.complete(Unit)
+            lint.setPaused(false, this)
+            controller.setPaused(false, this)
+            assertFalse(controller.isPaused)
+            controller.awaitCopyCheckForTest()
+            assertTrue(
+                lint.issues.any { it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER },
+                "Resumed checkDeck should populate copy insight issues once Present mode exits",
+            )
+            val engineCallsAfter = client.calls.get()
+            assertTrue(engineCallsAfter > 0)
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `showLogsButtonLabel matches platform conventions`() {
+        assertEquals("Show logs in Finder", showLogsButtonLabel("Mac OS X"))
+        assertEquals("Show logs in Explorer", showLogsButtonLabel("Windows 11"))
+        assertEquals("Show logs in file manager", showLogsButtonLabel("Linux"))
+    }
+}

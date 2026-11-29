@@ -346,7 +346,7 @@ private fun IssuesDockSplitter(onDrag: (Float) -> Unit) {
 }
 
 @Composable
-private fun PanelHeader(
+internal fun PanelHeader(
     title: String,
     closeTooltip: String,
     subtitle: String? = null,
