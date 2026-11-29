@@ -604,6 +604,7 @@
                 ]
               }
             ],
+            "stillMs": 1800,
             "physics": {
               "ground": "edges",
               "groundFriction": 0.7,

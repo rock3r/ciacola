@@ -25,10 +25,10 @@ internal class PhysicsTextPieces(val boxes: FloatArray, val outlines: List<Any>,
 
 /**
  * A body's resolved collision look: [colors] (one per collision number, in turn, or `null` to keep
- * the colour), the colour it fades to ([thenColor], or 0 for the body's own), [opacity] (NaN to keep
- * it) and [fadeSteps] (simulation steps to fade back, 0 to keep the change).
+ * the colour), the colour it fades to ([thenColor], or `null` for the body's own, so transparent is a valid
+ * target), [opacity] (NaN to keep it) and [fadeSteps] (simulation steps to fade back, 0 to keep the change).
  */
-internal class HitLook(val colors: IntArray?, val thenColor: Int, val opacity: Float, val fadeSteps: Float)
+internal class HitLook(val colors: IntArray?, val thenColor: Int?, val opacity: Float, val fadeSteps: Float)
 
 /**
  * How each rigid body is drawn: [colors] is the ARGB fill (0 for an invisible collider), [outlines]
@@ -51,7 +51,7 @@ internal class PhysicsVisuals(
         if (at < 0) return base
         val fade = if (look.fadeSteps > 0f) ((state.steps - at) / look.fadeSteps).coerceIn(0f, 1f) else 0f
         var hit = look.colors?.let { it[state.eventIndex[i] % it.size] } ?: base
-        if (fade > 0f) hit = lerpArgb(hit, if (look.thenColor != 0) look.thenColor else base, fade)
+        if (fade > 0f) hit = lerpArgb(hit, look.thenColor ?: base, fade)
         if (!look.opacity.isNaN()) {
             val target = if (fade > 0f) look.opacity + (1f - look.opacity) * fade else look.opacity
             val a = ((hit ushr 24) * target).toInt().coerceIn(0, 255)
@@ -125,7 +125,7 @@ internal fun resolvePhysics(
             val palette = e.colors?.mapNotNull { argb(it) }?.takeIf { it.isNotEmpty() } ?: argb(e.color)?.let { listOf(it) }
             hitLooks[i] = HitLook(
                 colors = palette?.toIntArray(),
-                thenColor = argb(e.thenColor) ?: 0,
+                thenColor = argb(e.thenColor),
                 opacity = e.opacity?.toFloat()?.coerceIn(0f, 1f) ?: Float.NaN,
                 fadeSteps = (e.fadeMs ?: 0).coerceAtLeast(0) * SimTime.STEP_HZ / 1000f,
             )

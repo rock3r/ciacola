@@ -232,6 +232,8 @@ class ParticlePhysicsValidationTest {
         assertTrue("SIM_OUTLASTS_STILL" in slow, "$slow")
         val fast = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 150 } ]""")
         assertTrue("SIM_OUTLASTS_STILL" !in fast, "$fast")
+        val late = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "ball", "delayMs": 1500 } ]""")
+        assertTrue("SIM_OUTLASTS_STILL" in late, "a release after the still point leaves the body held in stills: $late")
     }
 
     @Test

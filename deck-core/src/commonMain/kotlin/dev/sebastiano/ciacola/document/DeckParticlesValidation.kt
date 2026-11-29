@@ -295,7 +295,7 @@ internal object DeckParticlesValidation {
 
     /**
      * Warns when a build's tween or staggered release is still running at the canonical still point
-     * of its beat, so stills, PDF and jumps show it half done.
+     * of its beat, or a delayed build has not happened by then, so stills, PDF and jumps miss it.
      */
     private fun checkOutlastsStill(particles: ParticlesPayload, build: Build.Sim, slide: SlideSpec?, addr: String, issues: MutableList<DocumentIssue>) {
         val stillMs = particles.stillMs ?: SimClock.DEFAULT_STILL_MS.toInt()
@@ -308,12 +308,13 @@ internal object DeckParticlesValidation {
             }
             else -> 0
         }
-        if (runMs > 0 && delay + runMs > stillMs) {
-            issues += lintWarning(
-                "SIM_OUTLASTS_STILL",
-                addr,
-                "This build runs until ${delay + runMs} ms into its beat, past the still point (stillMs $stillMs), so stills show it half done.",
-            )
+        if (delay + runMs > stillMs) {
+            val message = if (runMs > 0) {
+                "This build runs until ${delay + runMs} ms into its beat, past the still point (stillMs $stillMs), so stills show it half done."
+            } else {
+                "This build happens ${delay} ms into its beat, after the still point (stillMs $stillMs), so stills show the beat before it."
+            }
+            issues += lintWarning("SIM_OUTLASTS_STILL", addr, message)
         }
     }
 

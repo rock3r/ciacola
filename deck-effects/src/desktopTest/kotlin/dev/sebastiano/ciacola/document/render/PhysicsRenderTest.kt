@@ -32,7 +32,7 @@ class PhysicsRenderTest {
     private val red = 0xFFFF0000.toInt()
     private val green = 0xFF00FF00.toInt()
 
-    private fun visuals(fadeMs: Int?): Pair<RigidWorld, PhysicsVisuals> {
+    private fun visuals(fadeMs: Int?, thenColor: Int? = null): Pair<RigidWorld, PhysicsVisuals> {
         val physics = ParticlePhysics(
             ground = "bottom",
             groundBounce = 0.0,
@@ -48,7 +48,7 @@ class PhysicsRenderTest {
             ),
         )
         val mapping = ParticlesPhysicsMapping.map(physics, 1, 200f, 100f)
-        val look = HitLook(intArrayOf(green), thenColor = 0, opacity = Float.NaN, fadeSteps = (fadeMs ?: 0) * SimTime.STEP_HZ / 1000f)
+        val look = HitLook(intArrayOf(green), thenColor = thenColor, opacity = Float.NaN, fadeSteps = (fadeMs ?: 0) * SimTime.STEP_HZ / 1000f)
         val visuals = PhysicsVisuals(mapping, intArrayOf(red), arrayOfNulls(1), arrayOf(look))
         return RigidWorld(mapping.world) to visuals
     }
@@ -66,6 +66,8 @@ class PhysicsRenderTest {
         assertEquals(green, kept.colorOf(0, run(world, 2f)))
         val (fadingWorld, fading) = visuals(fadeMs = 200)
         assertEquals(red, fading.colorOf(0, run(fadingWorld, 2f)), "faded back long after landing")
+        val (vanishingWorld, vanishing) = visuals(fadeMs = 200, thenColor = 0)
+        assertEquals(0, vanishing.colorOf(0, run(vanishingWorld, 2f)), "a transparent thenColor fades the body out")
     }
 
     @Test
