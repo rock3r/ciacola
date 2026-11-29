@@ -22,8 +22,10 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -421,7 +423,9 @@ class StudioInsightsUiTest {
             // Verify Check this slide via split button dropdown triggers check action.
             onNodeWithTag("ciacola-app-bar-hector").performClick()
             waitForIdle()
-            onNodeWithTag("ciacola-hector-check-menu").performClick()
+            onNodeWithTag("ciacola-hector-check-deck").performMouseInput {
+                click(androidx.compose.ui.geometry.Offset(width * 0.72f, centerY))
+            }
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-slide", useUnmergedTree = true).assertIsDisplayed().performClick()
             waitForIdle()

@@ -80,6 +80,7 @@ import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.OutlinedSplitButton
 import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
@@ -354,24 +355,30 @@ private fun HectorLevelSegmentedControl(
     val globalColors = JewelTheme.globalColors
     val isDark = JewelTheme.isDark
     val focusRingColor = rememberAccessibleFocusRingColor()
-    val shape = RoundedCornerShape(4.dp)
+    val outerShape = RoundedCornerShape(6.dp)
+    val segmentShape = RoundedCornerShape(4.dp)
+    // Match StudioModeSegmentedControl: 2 dp outer padding gives focus halos breathing room,
+    // and 2 dp inner inset prevents the outer border from clipping the selected segment's stroke.
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(26.dp)
-            .clip(shape)
-            .border(1.dp, globalColors.borders.normal, shape)
+            .padding(vertical = 2.dp)
+            .height(28.dp)
+            .border(1.dp, globalColors.borders.normal, outerShape)
+            .padding(2.dp)
             .selectableGroup()
             .testTag("ciacola-hector-level-control"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        InsightsLevel.entries.forEachIndexed { index, option ->
+        InsightsLevel.entries.forEach { option ->
             val isSelected = option == selected
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
             val hovered by interaction.collectIsHoveredAsState()
             val label = insightsLevelLabel(option)
             val bg = when {
-                isSelected -> globalColors.outlines.focused.copy(alpha = 0.16f)
+                isSelected -> globalColors.outlines.focused.copy(alpha = 0.18f)
                 hovered -> globalColors.borders.normal.copy(alpha = 0.30f)
                 else -> Color.Transparent
             }
@@ -379,8 +386,14 @@ private fun HectorLevelSegmentedControl(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .background(bg)
-                    .then(if (isSelected) Modifier.border(1.dp, globalColors.outlines.focused, shape) else Modifier)
+                    .background(bg, segmentShape)
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(1.dp, globalColors.outlines.focused.copy(alpha = 0.7f), segmentShape)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(
@@ -406,14 +419,10 @@ private fun HectorLevelSegmentedControl(
                     softWrap = false,
                 )
             }
-            if (index < InsightsLevel.entries.lastIndex) {
-                Box(Modifier.fillMaxHeight().width(1.dp).background(globalColors.borders.normal))
-            }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HectorCheckSplitButton(
     label: String,
@@ -422,159 +431,40 @@ private fun HectorCheckSplitButton(
     onCheckSlide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val splitStyle = JewelTheme.outlinedSplitButtonStyle
-    val buttonColors = splitStyle.button.colors
-    val buttonMetrics = splitStyle.button.metrics
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val cornerSize = buttonMetrics.cornerSize
-    val fullShape = RoundedCornerShape(cornerSize)
-    val leftShape = RoundedCornerShape(
-        topStart = cornerSize,
-        bottomStart = cornerSize,
-        topEnd = ZeroCornerSize,
-        bottomEnd = ZeroCornerSize,
-    )
-    val rightShape = RoundedCornerShape(
-        topStart = ZeroCornerSize,
-        bottomStart = ZeroCornerSize,
-        topEnd = cornerSize,
-        bottomEnd = cornerSize,
-    )
-
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    val primaryInteraction = remember { MutableInteractionSource() }
-    val primaryFocused by primaryInteraction.collectIsFocusedAsState()
-    val primaryHovered by primaryInteraction.collectIsHoveredAsState()
-    val primaryPressed by primaryInteraction.collectIsPressedAsState()
-    val primaryState = ButtonState.of(
-        enabled = enabled,
-        focused = primaryFocused,
-        hovered = primaryHovered,
-        pressed = primaryPressed,
-    )
-
-    val menuInteraction = remember { MutableInteractionSource() }
-    val menuFocused by menuInteraction.collectIsFocusedAsState()
-    val menuHovered by menuInteraction.collectIsHoveredAsState()
-    val menuPressed by menuInteraction.collectIsPressedAsState()
-    val menuState = ButtonState.of(
-        enabled = enabled,
-        focused = menuFocused,
-        hovered = menuHovered || menuExpanded,
-        pressed = menuPressed || menuExpanded,
-    )
-
-    val containerState = ButtonState.of(
-        enabled = enabled,
-        focused = false,
-        hovered = primaryHovered || menuHovered || menuExpanded,
-        pressed = primaryPressed || menuPressed || menuExpanded,
-    )
-    val outerBorder by buttonColors.borderFor(containerState)
-    val primaryBg by buttonColors.backgroundFor(primaryState)
-    val primaryTextColor by buttonColors.contentFor(primaryState)
-    val menuBg by buttonColors.backgroundFor(menuState)
-    val dividerColor = if (enabled) splitStyle.colors.dividerColor else splitStyle.colors.dividerDisabledColor
-
-    Box(modifier = modifier.fillMaxWidth()) {
-        Row(
+    // Use Jewel's real OutlinedSplitButton with vertical breathing room so its native focus halo
+    // and split divider render completely unclipped.
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        OutlinedSplitButton(
+            onClick = onCheckDeck,
+            secondaryOnClick = {},
+            enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(buttonMetrics.minSize.height.coerceAtLeast(28.dp))
-                .border(buttonMetrics.borderWidth, outerBorder, fullShape)
-                .clip(fullShape),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(leftShape)
-                    .background(primaryBg)
-                    .accessibleFocusRing(primaryFocused, focusRingColor, cornerRadius = 4.dp)
-                    .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                    .clickable(
-                        interactionSource = primaryInteraction,
-                        indication = null,
-                        enabled = enabled,
-                        role = Role.Button,
-                        onClick = onCheckDeck,
-                    )
-                    .padding(horizontal = 10.dp)
-                    .testTag("ciacola-hector-check-deck"),
-                contentAlignment = Alignment.Center,
-            ) {
+                .testTag("ciacola-hector-check-deck"),
+            content = {
                 Text(
                     text = label,
-                    style = JewelTheme.typography.regular,
-                    color = primaryTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(splitStyle.metrics.dividerMetrics.thickness)
-                    .fillMaxHeight()
-                    .padding(vertical = splitStyle.metrics.dividerPadding)
-                    .background(dividerColor),
-            )
-
-            Box(
-                modifier = Modifier
-                    .width(30.dp)
-                    .fillMaxHeight()
-                    .clip(rightShape)
-                    .background(menuBg)
-                    .accessibleFocusRing(menuFocused, focusRingColor, cornerRadius = 4.dp)
-                    .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                    .clickable(
-                        interactionSource = menuInteraction,
-                        indication = null,
-                        enabled = enabled,
-                        role = Role.DropdownList,
-                        onClick = { menuExpanded = !menuExpanded },
-                    )
-                    .semantics { contentDescription = "More check actions" }
-                    .testTag("ciacola-hector-check-menu"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    key = AllIconsKeys.General.ChevronDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = if (enabled) splitStyle.colors.chevronColor else buttonColors.contentDisabled,
-                )
-            }
-        }
-
-        if (menuExpanded) {
-            PopupMenu(
-                onDismissRequest = {
-                    menuExpanded = false
-                    true
-                },
-                horizontalAlignment = Alignment.End,
-                popupProperties = PopupProperties(focusable = true),
-            ) {
+            },
+            menuContent = {
                 selectableItem(
                     selected = false,
                     enabled = enabled,
-                    onClick = {
-                        menuExpanded = false
-                        onCheckSlide()
-                    },
+                    onClick = onCheckSlide,
                 ) {
                     Text(
                         text = "Check this slide",
-                        style = JewelTheme.typography.regular,
                         modifier = Modifier.testTag("ciacola-hector-check-slide"),
                     )
                 }
-            }
-        }
+            },
+        )
     }
 }
 
