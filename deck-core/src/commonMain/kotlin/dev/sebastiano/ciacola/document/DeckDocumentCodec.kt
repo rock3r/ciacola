@@ -299,15 +299,7 @@ object DeckDocumentCodec {
                 "defaultTheme '${document.defaultTheme}' is not defined in 'themes'.",
             )
         }
-        for ((loopId, period) in document.loopPeriodsMs) {
-            if (period <= 0L) {
-                issues += loadError(
-                    "INVALID_LOOP_PERIOD",
-                    "<root>/loopPeriodsMs/$loopId",
-                    "Loop period for '$loopId' must be > 0, got $period.",
-                )
-            }
-        }
+        DeckValidationHelpers.validateLoopSettings(document, issues)
 
         // Validate fonts
         for (fontIssue in validateFontDeclarations(document.fonts)) {

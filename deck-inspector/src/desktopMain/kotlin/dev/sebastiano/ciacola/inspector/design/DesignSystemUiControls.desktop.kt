@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -625,56 +627,97 @@ internal fun <T> InspectorSegmented(
 ) {
     val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
-    val shape = RoundedCornerShape(InspectorTokens.Corner)
-    Row(
+    val corner = InspectorTokens.Corner
+    val shape = RoundedCornerShape(corner)
+    val selectedIndex = options.indexOf(selected)
+    Box(
         modifier = modifier
             .height(InspectorTokens.RowHeight)
-            .clip(shape)
-            .border(1.dp, colors.borders.normal, shape),
+            .clip(shape),
     ) {
-        options.forEachIndexed { index, option ->
-            val isSelected = option == selected
-            val cell: @Composable () -> Unit = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .then(if (equalWidths) Modifier.fillMaxWidth() else Modifier)
-                        .then(if (isSelected) Modifier.background(accent.copy(alpha = 0.18f)).border(1.dp, accent, shape) else Modifier)
-                        .clickable { onSelect(option) }
-                        .semantics {
-                            this.selected = isSelected
-                            role = Role.RadioButton
-                            contentDescription = tooltip?.invoke(option) ?: label(option)
+        // Draw outer grey border behind segments so it never clips or overpaints the selected accent border.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(1.dp, colors.borders.normal, shape),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .then(if (equalWidths) Modifier.fillMaxWidth() else Modifier),
+        ) {
+            options.forEachIndexed { index, option ->
+                val isSelected = option == selected
+                val drawLeftDivider = index > 0 && !isSelected && (index - 1) != selectedIndex
+                val segmentShape = RoundedCornerShape(
+                    topStart = if (index == 0) corner else 0.dp,
+                    bottomStart = if (index == 0) corner else 0.dp,
+                    topEnd = if (index == options.lastIndex) corner else 0.dp,
+                    bottomEnd = if (index == options.lastIndex) corner else 0.dp,
+                )
+                val cell: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .then(if (equalWidths) Modifier.fillMaxWidth() else Modifier)
+                            .then(
+                                if (drawLeftDivider) {
+                                    Modifier.drawBehind {
+                                        val stroke = 1.dp.toPx()
+                                        drawLine(
+                                            color = colors.borders.normal,
+                                            start = Offset(stroke / 2f, stroke),
+                                            end = Offset(stroke / 2f, size.height - stroke),
+                                            strokeWidth = stroke,
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (isSelected) {
+                                    Modifier
+                                        .clip(segmentShape)
+                                        .background(accent.copy(alpha = 0.18f))
+                                        .border(1.dp, accent, segmentShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable { onSelect(option) }
+                            .semantics {
+                                this.selected = isSelected
+                                role = Role.RadioButton
+                                contentDescription = tooltip?.invoke(option) ?: label(option)
+                            }
+                            .padding(horizontal = 8.dp)
+                            .testTag(testTag(option)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (content != null) {
+                            content(option, isSelected)
+                        } else {
+                            Text(
+                                text = label(option),
+                                style = inspectorBodyStyle(),
+                                color = if (isSelected) colors.text.normal else colors.text.info,
+                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
-                        .padding(horizontal = 8.dp)
-                        .testTag(testTag(option)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (content != null) {
-                        content(option, isSelected)
-                    } else {
-                        Text(
-                            text = label(option),
-                            style = inspectorBodyStyle(),
-                            color = if (isSelected) colors.text.normal else colors.text.info,
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
-            }
-            val weighted = if (equalWidths) Modifier.weight(1f) else Modifier
-            Box(weighted.fillMaxHeight()) {
-                val tip = tooltip?.invoke(option)
-                if (tip != null) {
-                    InspectorTooltip(tip) { cell() }
-                } else {
-                    cell()
+                val weighted = if (equalWidths) Modifier.weight(1f) else Modifier
+                Box(weighted.fillMaxHeight()) {
+                    val tip = tooltip?.invoke(option)
+                    if (tip != null) {
+                        InspectorTooltip(tip) { cell() }
+                    } else {
+                        cell()
+                    }
                 }
-            }
-            if (index < options.lastIndex) {
-                Box(Modifier.fillMaxHeight().width(1.dp).background(colors.borders.normal))
             }
         }
     }

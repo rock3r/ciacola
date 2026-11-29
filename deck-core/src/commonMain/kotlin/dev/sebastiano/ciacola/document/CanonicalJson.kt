@@ -40,6 +40,7 @@ object CanonicalJson {
         "params",
         "args",
         "loopPeriodsMs",
+        "loopConfigs",
         "tracks",
         "manual",
         "colors",

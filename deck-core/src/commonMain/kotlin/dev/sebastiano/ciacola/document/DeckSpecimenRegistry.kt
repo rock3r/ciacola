@@ -34,6 +34,11 @@ data class TrackHandle(
 
 /**
  * Static declaration and handle for a specimen-owned loop clock.
+ *
+ * @param periodMs Total duration of one loop cycle in milliseconds (active phase + [pauseMs]).
+ * @param perNode When `true`, each slide/node instance owns an independent clock key.
+ * @param pauseMs Optional trailing hold/pause inside each cycle before the next repetition (`0..periodMs - 1`).
+ * @param iterations Optional finite loop count (`null` = infinite while on screen).
  */
 @Immutable
 data class LoopHandle(
@@ -41,6 +46,8 @@ data class LoopHandle(
     val label: String,
     val periodMs: Long,
     val perNode: Boolean = false,
+    val pauseMs: Long = 0L,
+    val iterations: Int? = null,
 ) {
     /** Computes the canonical `loopPeriodsMs` key for this loop. */
     fun loopId(specimenRef: String, slideId: String, nodeId: String): String =
@@ -79,6 +86,24 @@ interface SpecimenScope {
     operator fun TrackHandle.invoke(): Float
     operator fun LoopHandle.invoke(): Long
     fun LoopHandle.phaseRadians(): Float
+    fun LoopHandle.effectivePeriodMs(): Long = periodMs
+    fun LoopHandle.effectivePauseMs(): Long = pauseMs.coerceIn(0L, (effectivePeriodMs() - 1L).coerceAtLeast(0L))
+    fun LoopHandle.effectiveActiveMs(): Long = (effectivePeriodMs() - effectivePauseMs()).coerceAtLeast(1L)
+    fun LoopHandle.effectiveIterations(): Int? = iterations
+    fun LoopHandle.activeProgress(): Float = (this().toFloat() / effectivePeriodMs().toFloat()).coerceIn(0f, 1f)
+
+    /**
+     * Loop clock normalized onto `[0, periodMs - 1]` across the active phase so specimens dividing
+     * raw milliseconds by their declared [LoopHandle.periodMs] complete a full cycle before holding
+     * across any trailing pause band (and scale cleanly when period is overridden).
+     */
+    fun LoopHandle.declaredLoopMillis(): Long {
+        val effPeriod = effectivePeriodMs()
+        val effPause = effectivePauseMs()
+        if (effPause == 0L && effPeriod == periodMs) return this()
+        val maxMs = (periodMs - 1L).coerceAtLeast(0L)
+        return (activeProgress().toDouble() * periodMs.toDouble()).toLong().coerceIn(0L, maxMs)
+    }
 
     // Context
     val theme: DeckTheme
@@ -288,10 +313,14 @@ class SpecimenBuilder internal constructor(
         label: String = name,
         periodMs: Long,
         perNode: Boolean = false,
+        pauseMs: Long = 0L,
+        iterations: Int? = null,
     ): LoopHandle {
         claimName(name, "loop")
         require(periodMs > 0L) { "Loop '$name' periodMs must be > 0, got $periodMs." }
-        val handle = LoopHandle(name, label, periodMs, perNode)
+        require(pauseMs in 0L until periodMs) { "Loop '$name' pauseMs must be in 0..${periodMs - 1}, got $pauseMs." }
+        require(iterations == null || iterations > 0) { "Loop '$name' iterations must be null or > 0, got $iterations." }
+        val handle = LoopHandle(name, label, periodMs, perNode, pauseMs, iterations)
         loops += handle
         return handle
     }

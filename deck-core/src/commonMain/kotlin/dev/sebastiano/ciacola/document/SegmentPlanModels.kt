@@ -164,6 +164,16 @@ internal object SlidePlanCacheKeys {
                     }
                 },
             )
+            if (document.loopConfigs.isNotEmpty()) {
+                put(
+                    "loopConfigs",
+                    buildJsonObject {
+                        for ((k, v) in document.loopConfigs.toSortedMap()) {
+                            put(k, JsonMergePatch.strictJson.encodeToJsonElement(LoopConfigSpec.serializer(), v))
+                        }
+                    },
+                )
+            }
             put(
                 "specimenDecls",
                 buildJsonObject {

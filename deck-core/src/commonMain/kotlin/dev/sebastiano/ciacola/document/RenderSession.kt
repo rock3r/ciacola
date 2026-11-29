@@ -43,6 +43,7 @@ class RenderSession private constructor(
     private val freeClockMillis: () -> Long,
     private val masterPlayheadMillis: () -> Long?,
     private val subCompositionScrubMillis: () -> Long?,
+    private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
 ) {
     /** Current document rendered by this session (live for [RenderPurpose.Present], frozen otherwise). */
     val document: DeckDocument
@@ -50,6 +51,8 @@ class RenderSession private constructor(
 
     private val retainedStore = mutableMapOf<String, Any>()
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()
+    private val mountedLoopCounts = HashMap<String, Int>()
+    private val mountedLoopOrigins = HashMap<String, Long>()
 
     @Volatile
     private var boundRootTransition: Transition<out Animatic.State<*>>? = null
@@ -201,53 +204,198 @@ class RenderSession private constructor(
         return (override ?: declaredPeriodMs).coerceAtLeast(1L)
     }
 
+    /** Effective trailing pause in ms, honouring `document.loopConfigs[loopId].pauseMs` overrides. */
+    fun effectiveLoopPauseMs(
+        loopId: String,
+        declaredPauseMs: Long,
+        effectivePeriodMs: Long,
+    ): Long {
+        val raw = document.loopConfigs[loopId]?.pauseMs ?: declaredPauseMs
+        return raw.coerceIn(0L, (effectivePeriodMs - 1L).coerceAtLeast(0L))
+    }
+
+    /** Effective loop repetition count (`null` = infinite), honouring `document.loopConfigs[loopId].iterations`. */
+    fun effectiveLoopIterations(loopId: String, declaredIterations: Int?): Int? =
+        LoopConfigSpec.resolveIterations(document.loopConfigs[loopId], declaredIterations)
+
+    /** Records a live specimen mount declaring [loopId] (ref-counted across cross-slide transitions). */
+    fun onLoopMounted(loopId: String) {
+        mountedLoopCounts[loopId] = (mountedLoopCounts[loopId] ?: 0) + 1
+    }
+
+    /** Releases a live specimen mount declaring [loopId], resetting its activation origin once unmounted everywhere. */
+    fun onLoopUnmounted(loopId: String) {
+        val next = (mountedLoopCounts[loopId] ?: 0) - 1
+        if (next <= 0) {
+            mountedLoopCounts.remove(loopId)
+            mountedLoopOrigins.remove(loopId)
+        } else {
+            mountedLoopCounts[loopId] = next
+        }
+    }
+
+    private fun elapsedLoopSinceActivation(loopId: String, rawMs: Long): Long {
+        val explicitOrigin = loopActivationOriginMillis(loopId, rawMs)
+        if (explicitOrigin != null) {
+            return (rawMs - explicitOrigin).coerceAtLeast(0L)
+        }
+        if ((mountedLoopCounts[loopId] ?: 0) > 0) {
+            val existing = mountedLoopOrigins[loopId]
+            val origin = if (existing == null || rawMs < existing) {
+                mountedLoopOrigins[loopId] = rawMs
+                rawMs
+            } else {
+                existing
+            }
+            return (rawMs - origin).coerceAtLeast(0L)
+        }
+        return rawMs
+    }
+
     /**
-     * Single loop-time producer. Pure calculation: reading never launches a frame loop or
-     * mutates shared state.
+     * Normalized active loop progress in `[0.0, 1.0]`: sweeps cleanly from `0.0` to `1.0` across
+     * the active band `[0, period - pause)` and holds at `1.0` across any trailing pause band or
+     * settled finite repetition end (`0.25` for [RenderPurpose.Still], `0.0` during Video
+     * measurement passes).
+     */
+    fun loopActiveFraction(
+        loopId: String,
+        declaredPeriodMs: Long,
+        emittedFrameIndex: Long? = null,
+        exportFps: Int? = null,
+        declaredPauseMs: Long = 0L,
+        declaredIterations: Int? = null,
+    ): Double {
+        val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
+        val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
+        val activeMs = (period - pause).coerceAtLeast(1L)
+        val iterations = effectiveLoopIterations(loopId, declaredIterations)
+
+        fun fractionForCycleMs(msInCycle: Long): Double =
+            if (pause > 0L && msInCycle >= activeMs) 1.0 else (msInCycle.toDouble() / activeMs.toDouble()).coerceIn(0.0, 1.0)
+
+        fun resolveFraction(rawMs: Long): Double {
+            val elapsedMs = if (iterations != null && iterations > 0) {
+                elapsedLoopSinceActivation(loopId, rawMs)
+            } else {
+                rawMs
+            }
+            if (iterations != null && iterations > 0 && elapsedMs >= 0L) {
+                val maxTotalMs = period * iterations.toLong()
+                if (elapsedMs >= maxTotalMs) return 1.0
+            }
+            return fractionForCycleMs(positiveMod(elapsedMs, period))
+        }
+
+        return when (purpose) {
+            RenderPurpose.Still -> 0.25
+            RenderPurpose.Video -> {
+                if (emittedFrameIndex == null || exportFps == null || exportFps <= 0) {
+                    0.0
+                } else {
+                    resolveFraction((emittedFrameIndex * 1000L) / exportFps.toLong())
+                }
+            }
+
+            RenderPurpose.Present -> {
+                val subScrub = subCompositionScrubMillis()
+                if (subScrub != null) {
+                    val clamped = subScrub.coerceIn(0L, period)
+                    if (clamped >= activeMs) 1.0 else (clamped.toDouble() / activeMs.toDouble()).coerceIn(0.0, 1.0)
+                } else {
+                    resolveFraction(masterPlayheadMillis() ?: freeClockMillis())
+                }
+            }
+        }
+    }
+
+    /**
+     * Single loop-time producer in `[0, effectivePeriod - 1]`.
      *
-     * - [RenderPurpose.Present]: `subCompositionScrubMillis ?: masterPlayheadMillis ?: freeClockMillis`,
-     *   modulo effective period.
-     * - [RenderPurpose.Still]: fixed at `effectivePeriod / 4` (25 % of period).
-     * - [RenderPurpose.Video]: `emittedFrameIndex * 1000 / exportFps` modulo effective period
-     *   (returns `0L` during measurement passes where `emittedFrameIndex == null`).
+     * - When `pause == 0`: exact cycle milliseconds modulo effective period (clamped to `period - 1`
+     *   after finite [declaredIterations] cycles counted from activation origin; `period / 4` in
+     *   [RenderPurpose.Still]; `0L` during Video measurement passes).
+     * - When `pause > 0`: normalizes the active band `[0, period - pause)` linearly across
+     *   `[0, period - 1]` and holds at `period - 1` across the trailing pause band so raw-millisecond
+     *   consumers complete a full cycle before pausing with no wrap discontinuity.
      */
     fun loopMillis(
         loopId: String,
         declaredPeriodMs: Long,
         emittedFrameIndex: Long? = null,
         exportFps: Int? = null,
+        declaredPauseMs: Long = 0L,
+        declaredIterations: Int? = null,
     ): Long {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
+        val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
+        if (pause > 0L) {
+            val frac = loopActiveFraction(
+                loopId = loopId,
+                declaredPeriodMs = declaredPeriodMs,
+                emittedFrameIndex = emittedFrameIndex,
+                exportFps = exportFps,
+                declaredPauseMs = declaredPauseMs,
+                declaredIterations = declaredIterations,
+            )
+            val maxMs = (period - 1L).coerceAtLeast(0L)
+            return if (frac >= 1.0) maxMs else (frac * period.toDouble()).toLong().coerceIn(0L, maxMs)
+        }
+
+        val iterations = effectiveLoopIterations(loopId, declaredIterations)
+
+        fun resolveUnpausedMs(rawMs: Long): Long {
+            val elapsedMs = if (iterations != null && iterations > 0) {
+                elapsedLoopSinceActivation(loopId, rawMs)
+            } else {
+                rawMs
+            }
+            if (iterations != null && iterations > 0 && elapsedMs >= 0L) {
+                val maxTotalMs = period * iterations.toLong()
+                if (elapsedMs >= maxTotalMs) return (period - 1L).coerceAtLeast(0L)
+            }
+            return positiveMod(elapsedMs, period)
+        }
+
         return when (purpose) {
             RenderPurpose.Still -> period / 4L
             RenderPurpose.Video -> {
                 if (emittedFrameIndex == null || exportFps == null || exportFps <= 0) {
                     0L
                 } else {
-                    val rawMs = (emittedFrameIndex * 1000L) / exportFps.toLong()
-                    positiveMod(rawMs, period)
+                    resolveUnpausedMs((emittedFrameIndex * 1000L) / exportFps.toLong())
                 }
             }
 
             RenderPurpose.Present -> {
-                val rawMs = subCompositionScrubMillis()
-                    ?: masterPlayheadMillis()
-                    ?: freeClockMillis()
-                positiveMod(rawMs, period)
+                val subScrub = subCompositionScrubMillis()
+                if (subScrub != null) {
+                    subScrub.coerceIn(0L, period)
+                } else {
+                    resolveUnpausedMs(masterPlayheadMillis() ?: freeClockMillis())
+                }
             }
         }
     }
 
-    /** Loop phase in radians (`[0f, 2π)`), derived directly from [loopMillis]. */
+    /** Loop phase in radians (`[0f, 2π]`), advancing across the active phase and holding flat during any pause. */
     fun loopPhaseRadians(
         loopId: String,
         declaredPeriodMs: Long,
         emittedFrameIndex: Long? = null,
         exportFps: Int? = null,
+        declaredPauseMs: Long = 0L,
+        declaredIterations: Int? = null,
     ): Float {
-        val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
-        val ms = loopMillis(loopId, declaredPeriodMs, emittedFrameIndex, exportFps)
-        return ((ms.toDouble() / period.toDouble()) * 2.0 * PI).toFloat()
+        val frac = loopActiveFraction(
+            loopId = loopId,
+            declaredPeriodMs = declaredPeriodMs,
+            emittedFrameIndex = emittedFrameIndex,
+            exportFps = exportFps,
+            declaredPauseMs = declaredPauseMs,
+            declaredIterations = declaredIterations,
+        )
+        return (frac * 2.0 * PI).toFloat()
     }
 
     /**
@@ -268,12 +416,14 @@ class RenderSession private constructor(
             freeClockMillis: () -> Long = { 0L },
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
+            loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = { store.document },
             freeClockMillis = freeClockMillis,
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
+            loopActivationOriginMillis = loopActivationOriginMillis,
         )
 
         /** Creates a live presentation session backed by an arbitrary [documentProvider]. */
@@ -282,12 +432,14 @@ class RenderSession private constructor(
             freeClockMillis: () -> Long = { 0L },
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
+            loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = documentProvider,
             freeClockMillis = freeClockMillis,
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
+            loopActivationOriginMillis = loopActivationOriginMillis,
         )
 
         /** Creates an isolated still-frame session (Overview, lint, PDF) with a frozen document snapshot. */
@@ -297,6 +449,7 @@ class RenderSession private constructor(
             freeClockMillis = { 0L },
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
+            loopActivationOriginMillis = { _, _ -> null },
         )
 
         /** Creates an isolated video-export session with a frozen document snapshot. */
@@ -306,6 +459,7 @@ class RenderSession private constructor(
             freeClockMillis = { 0L },
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
+            loopActivationOriginMillis = { _, _ -> null },
         )
     }
 }
@@ -393,6 +547,8 @@ class DocumentSpecimenScope(
             declaredPeriodMs = periodMs,
             emittedFrameIndex = emittedFrameIndex,
             exportFps = exportFps,
+            declaredPauseMs = pauseMs,
+            declaredIterations = iterations,
         )
     }
 
@@ -403,7 +559,36 @@ class DocumentSpecimenScope(
             declaredPeriodMs = periodMs,
             emittedFrameIndex = emittedFrameIndex,
             exportFps = exportFps,
+            declaredPauseMs = pauseMs,
+            declaredIterations = iterations,
         )
+    }
+
+    override fun LoopHandle.effectivePeriodMs(): Long {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.effectiveLoopPeriodMs(id, periodMs)
+    }
+
+    override fun LoopHandle.effectivePauseMs(): Long {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.effectiveLoopPauseMs(id, pauseMs, session.effectiveLoopPeriodMs(id, periodMs))
+    }
+
+    override fun LoopHandle.effectiveIterations(): Int? {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.effectiveLoopIterations(id, iterations)
+    }
+
+    override fun LoopHandle.activeProgress(): Float {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.loopActiveFraction(
+            loopId = id,
+            declaredPeriodMs = periodMs,
+            emittedFrameIndex = emittedFrameIndex,
+            exportFps = exportFps,
+            declaredPauseMs = pauseMs,
+            declaredIterations = iterations,
+        ).toFloat()
     }
 
     @Composable

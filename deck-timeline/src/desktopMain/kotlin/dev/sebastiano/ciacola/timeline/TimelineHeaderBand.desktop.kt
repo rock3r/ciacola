@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
@@ -19,10 +22,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -30,8 +37,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -45,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
@@ -54,6 +69,10 @@ internal val HEADER_BAND_HEIGHT = 22.dp
 private val SCRUBBER_HEIGHT = 5.dp
 private val BEAT_TICK_HIT_WIDTH = 10.dp
 private val ADD_BEAT_SIZE = 16.dp
+internal val TRANSITION_MIN_HIT_WIDTH = 12.dp
+private val TRANSITION_ADD_SQUIRCLE_SIZE = 18.dp
+private val TRANSITION_SEAM_HALF_SQUEEZE = 10.dp
+private val TRANSITION_LEFT_TITLE_BUMP = 3.dp
 
 /**
  * One crisp 22dp time-aligned header band drawn in the same time coordinates as the tracks:
@@ -63,7 +82,7 @@ private val ADD_BEAT_SIZE = 16.dp
  *
  * Replaces both the old scrolling beat pill strip and the unlabelled minimap stripe.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 internal fun TimelineHeaderBand(
     controller: DocumentTimelineController,
@@ -84,10 +103,14 @@ internal fun TimelineHeaderBand(
     val slides = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Slide>() }
     val beats = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Beat>() }
     val transitions = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Transition>() }
+    val transitionsByFromScene = remember(transitions) { transitions.associateBy { it.info.fromSceneIndex } }
+    val transitionsByToScene = remember(transitions) { transitions.associateBy { it.info.toSceneIndex } }
 
     val colors = JewelTheme.globalColors
     val accent = studioAccentColor()
     val isDark = JewelTheme.isDark
+    val transitionAccent = if (isDark) Color(0xFFA77BFF) else Color(0xFF7A4CE0)
+    val reducedMotion = LocalReducedMotion.current || controller.isReducedMotion
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache(maxEntries = 512) }
@@ -103,6 +126,61 @@ internal fun TimelineHeaderBand(
     val latestSlides by rememberUpdatedState(slides)
     val latestBeats by rememberUpdatedState(beats)
 
+    val selectedBeat = selection as? DocumentTimelineSelection.BeatHeader
+    val selectedTrans = selection as? DocumentTimelineSelection.TransitionHeader
+    var hoveredTransitionKey by remember { mutableStateOf<String?>(null) }
+
+    fun HeaderBandEntry.Transition.hasActiveTransition(): Boolean =
+        info.transitionSpec.type != TransitionType.None && info.segmentMs > 0
+
+    val hoveredEntry = hoveredTransitionKey?.let { key -> transitions.firstOrNull { it.key == key } }
+    val hoveredEmptyKey = hoveredEntry?.takeIf { !it.hasActiveTransition() }?.key
+    val hoveredExistingKey = hoveredEntry?.takeIf { it.hasActiveTransition() }?.key
+    val selectedEmptyKey = selectedTrans?.let { sel ->
+        transitions.firstOrNull {
+            it.info.fromSlideId == sel.fromSlideId && it.info.toSlideId == sel.toSlideId && !it.hasActiveTransition()
+        }?.key
+    }
+
+    var lastHoveredEmptyKey by remember { mutableStateOf<String?>(null) }
+    if (hoveredEmptyKey != null) lastHoveredEmptyKey = hoveredEmptyKey
+    var lastSelectedEmptyKey by remember { mutableStateOf<String?>(null) }
+    if (selectedEmptyKey != null) lastSelectedEmptyKey = selectedEmptyKey
+    var lastHoveredExistingKey by remember { mutableStateOf<String?>(null) }
+    if (hoveredExistingKey != null) lastHoveredExistingKey = hoveredExistingKey
+
+    val expressiveSpec = remember(reducedMotion) {
+        if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.56f, stiffness = 420f)
+    }
+    val subtleHoverSpec = remember(reducedMotion) {
+        if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.85f, stiffness = 500f)
+    }
+    val hoveredEmptySpring by animateFloatAsState(
+        targetValue = if (hoveredEmptyKey != null) 1f else 0f,
+        animationSpec = expressiveSpec,
+        label = "EmptyTransitionHoverSpring",
+    )
+    val selectedEmptySpring by animateFloatAsState(
+        targetValue = if (selectedEmptyKey != null) 1f else 0f,
+        animationSpec = expressiveSpec,
+        label = "EmptyTransitionSelectSpring",
+    )
+    val hoveredExistingSpring by animateFloatAsState(
+        targetValue = if (hoveredExistingKey != null) 1f else 0f,
+        animationSpec = subtleHoverSpec,
+        label = "ExistingTransitionHoverSpring",
+    )
+
+    fun emptyPopProgress(key: String?): Float {
+        if (key == null) return 0f
+        val hoverVal = if (key == lastHoveredEmptyKey) hoveredEmptySpring else 0f
+        val selVal = if (key == lastSelectedEmptyKey) selectedEmptySpring else 0f
+        return maxOf(hoverVal, selVal).coerceAtLeast(0f)
+    }
+
+    fun existingHoverProgress(key: String): Float =
+        if (key == lastHoveredExistingKey) hoveredExistingSpring.coerceIn(0f, 1f) else 0f
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -114,14 +192,34 @@ internal fun TimelineHeaderBand(
     ) {
         val widthPx = with(density) { maxWidth.toPx() }
         val segPx = with(density) { segmentsHeight.toPx() }
+        val halfSqueezePx = with(density) { TRANSITION_SEAM_HALF_SQUEEZE.toPx() }
+        val leftTitleBumpPx = with(density) { TRANSITION_LEFT_TITLE_BUMP.toPx() }
+        val minHitPx = with(density) { TRANSITION_MIN_HIT_WIDTH.toPx() }
+        val addSquirclePx = with(density) { TRANSITION_ADD_SQUIRCLE_SIZE.toPx() }
         val segmentInk = colors.text.normal
         val mutedFill = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
         val altFill = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)
-        val hatchInk = colors.text.info.copy(alpha = 0.55f)
-        val selectedBeat = selection as? DocumentTimelineSelection.BeatHeader
-        val selectedTrans = selection as? DocumentTimelineSelection.TransitionHeader
+        val hasSelectedTransition = selectedTrans != null
 
-        // 1. Segments + hatched joins + playhead (one canvas, visible range only).
+        fun slideVisualSpan(slide: HeaderBandEntry.Slide): SlideHeaderVisualSpan {
+            val inTr = transitionsByToScene[slide.sceneIndex]
+            val outTr = transitionsByFromScene[slide.sceneIndex]
+            // Neighboring slide clips meet cleanly at each transition midpoint (Premiere Pro style).
+            val baseLeftMs = inTr?.let { (it.startMs + it.endMs) / 2f } ?: slide.startMs.toFloat()
+            val baseRightMs = outTr?.let { (it.startMs + it.endMs) / 2f } ?: slide.endMs.toFloat()
+            val baseLeftX = viewport.xForTime(baseLeftMs, surface)
+            val baseRightX = viewport.xForTime(baseRightMs, surface).coerceAtLeast(baseLeftX + 2f)
+            return computeSlideHeaderVisualSpan(
+                baseLeftX = baseLeftX,
+                baseRightX = baseRightX,
+                leftSeamPop = emptyPopProgress(inTr?.key),
+                rightSeamPop = emptyPopProgress(outTr?.key),
+                halfGapPx = halfSqueezePx,
+                leftNeighborTitleBumpPx = leftTitleBumpPx,
+            )
+        }
+
+        // 1. Slide clips (meeting at transition midpoints) + Premiere-style straddling transitions + playhead.
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -134,7 +232,7 @@ internal fun TimelineHeaderBand(
                         val slide = latestSlides.lastOrNull { ms >= it.startMs } ?: latestSlides.firstOrNull()
                             ?: return@detectTapGestures
                         val base = latestBeats.firstOrNull { it.info.sceneIndex == slide.sceneIndex && it.info.beatIndex == 0 }
-                        controller.seekToMs(slide.startMs)
+                        controller.seekToMs(slide.startMs, allowCrossSlide = true)
                         if (base != null) controller.selectBeatHeader(base.info.slideId, 0)
                         latestOnFocusRange(slide.startMs, (slide.endMs - slide.startMs).coerceAtLeast(400))
                     }
@@ -144,12 +242,17 @@ internal fun TimelineHeaderBand(
             val labelStyle = TextStyle(fontSize = 11.sp, color = segmentInk, fontWeight = FontWeight.Medium)
             val activeLabelStyle = labelStyle.copy(fontWeight = FontWeight.SemiBold)
             for (slide in slides) {
-                val x0 = viewport.xForTime(slide.startMs.toFloat(), surface)
-                val x1 = viewport.xForTime(slide.endMs.toFloat(), surface).coerceAtLeast(x0 + 2f)
+                val span = slideVisualSpan(slide)
+                val x0 = span.leftX
+                val x1 = span.rightX
                 if (x1 < -2f || x0 > size.width + 2f) continue
                 val isActive = slide.sceneIndex == activeScene
+                // When a transition seam is selected, demote the active slide so neither flanking
+                // slide looks selected instead of the transition join.
+                val isSlideSelected = isActive && !hasSelectedTransition
                 val fill = when {
-                    isActive -> accent.copy(alpha = 0.18f)
+                    isSlideSelected -> accent.copy(alpha = 0.18f)
+                    isActive -> accent.copy(alpha = 0.06f)
                     slide.sceneIndex % 2 == 0 -> mutedFill
                     else -> altFill
                 }
@@ -159,7 +262,7 @@ internal fun TimelineHeaderBand(
                     size = Size((x1 - x0 - 1f).coerceAtLeast(1f), segPx - 2f),
                     cornerRadius = CornerRadius(3f, 3f),
                 )
-                if (isActive) {
+                if (isSlideSelected) {
                     drawRoundRect(
                         color = accent,
                         topLeft = Offset(x0 + 0.5f, 1f),
@@ -167,41 +270,167 @@ internal fun TimelineHeaderBand(
                         cornerRadius = CornerRadius(3f, 3f),
                         style = Stroke(width = 1f * density.density),
                     )
+                } else if (isActive) {
+                    drawRoundRect(
+                        color = colors.borders.normal,
+                        topLeft = Offset(x0 + 0.5f, 1f),
+                        size = Size((x1 - x0 - 1f).coerceAtLeast(1f), segPx - 2f),
+                        cornerRadius = CornerRadius(3f, 3f),
+                        style = Stroke(width = 1f * density.density),
+                    )
                 }
-                val labelLeft = x0.coerceAtLeast(0f) + 6f * density.density
-                val reservedRight = if (isActive) with(density) { (ADD_BEAT_SIZE + 4.dp).toPx() } else 4f
-                val labelMax = (x1.coerceAtMost(size.width) - labelLeft - reservedRight).toInt()
+                val baseLabelLeft = (x0.coerceAtLeast(0f) + 6f * density.density + span.leftTitleNudgePx)
+                    .coerceAtLeast(x0 + 3f * density.density)
+                val reservedRight = if (isSlideSelected) with(density) { (ADD_BEAT_SIZE + 4.dp).toPx() } else 4f * density.density
+                val labelMax = (x1.coerceAtMost(size.width) - baseLabelLeft - reservedRight).toInt()
                 if (labelMax > 18 * density.density) {
                     val measured = textCache.measure(
                         textMeasurer = textMeasurer,
                         text = slide.label,
-                        style = if (isActive) activeLabelStyle else labelStyle,
+                        style = if (isSlideSelected) activeLabelStyle else labelStyle,
                         density = density.density,
                         maxWidthPx = labelMax,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    drawText(measured, topLeft = Offset(labelLeft, ((segPx - measured.size.height) / 2f).coerceAtLeast(0f)))
+                    drawText(measured, topLeft = Offset(baseLabelLeft, ((segPx - measured.size.height) / 2f).coerceAtLeast(0f)))
                 }
             }
+
+            // Draw Premiere Pro-style straddling transition pills and expressive hover `+` squircles.
             for (t in transitions) {
-                val x0 = viewport.xForTime(t.startMs.toFloat(), surface)
-                val x1 = viewport.xForTime(t.endMs.toFloat(), surface).coerceAtLeast(x0 + 4f * density.density)
-                if (x1 < -2f || x0 > size.width + 2f) continue
+                val hasTr = t.hasActiveTransition()
+                val midMs = (t.startMs + t.endMs) / 2f
+                val midX = viewport.xForTime(midMs, surface)
                 val isSel = selectedTrans?.fromSlideId == t.info.fromSlideId && selectedTrans.toSlideId == t.info.toSlideId
-                clipRect(left = x0, top = 1f, right = x1, bottom = segPx - 1f) {
-                    val gap = 4f * density.density
-                    var hx = x0 - segPx
-                    while (hx < x1) {
+
+                if (hasTr) {
+                    val x0 = viewport.xForTime(t.startMs.toFloat(), surface)
+                    val x1 = viewport.xForTime(t.endMs.toFloat(), surface)
+                    val pillW = (x1 - x0).coerceAtLeast(minHitPx)
+                    val pillLeft = midX - pillW / 2f
+                    if (pillLeft + pillW < -2f || pillLeft > size.width + 2f) continue
+                    val hoverBoost = existingHoverProgress(t.key)
+                    val pillTop = 1.5f * density.density
+                    val pillH = (segPx - 3f * density.density).coerceAtLeast(6f)
+                    val pillFill = when {
+                        isSel -> transitionAccent.copy(alpha = 0.88f)
+                        else -> transitionAccent.copy(alpha = 0.30f + 0.22f * hoverBoost)
+                    }
+                    val radius = CornerRadius(4f * density.density, 4f * density.density)
+                    drawRoundRect(
+                        color = pillFill,
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pillW, pillH),
+                        cornerRadius = radius,
+                    )
+                    // Subtle Premiere-style diagonal hatch inside the straddling pill.
+                    clipRect(left = pillLeft + 1f, top = pillTop + 1f, right = pillLeft + pillW - 1f, bottom = pillTop + pillH - 1f) {
+                        val gap = 5f * density.density
+                        val hatchAlpha = if (isSel) 0.22f else 0.20f + 0.10f * hoverBoost
+                        var hx = pillLeft - pillH
+                        while (hx < pillLeft + pillW) {
+                            drawLine(
+                                color = (if (isSel) Color.White else transitionAccent).copy(alpha = hatchAlpha),
+                                start = Offset(hx, pillTop + pillH),
+                                end = Offset(hx + pillH, pillTop),
+                                strokeWidth = 1f * density.density,
+                            )
+                            hx += gap
+                        }
+                    }
+                    val borderCol = when {
+                        isSel -> if (isDark) Color.White else Color(0xFF2B145C)
+                        else -> transitionAccent.copy(alpha = 0.72f + 0.28f * hoverBoost)
+                    }
+                    drawRoundRect(
+                        color = borderCol,
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pillW, pillH),
+                        cornerRadius = radius,
+                        style = Stroke(width = (if (isSel) 1.5f else 1f + 0.25f * hoverBoost) * density.density),
+                    )
+
+                    val inkColor = if (isSel) Color.White else segmentInk
+                    if (pillW >= 42f * density.density) {
+                        val pillLabel = TimelineDisplayNames.transitionTypeName(t.info.transitionSpec.type)
+                        val measured = textCache.measure(
+                            textMeasurer = textMeasurer,
+                            text = pillLabel,
+                            style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = inkColor),
+                            density = density.density,
+                            maxWidthPx = (pillW - 8f * density.density).toInt().coerceAtLeast(10),
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        drawText(
+                            measured,
+                            topLeft = Offset(
+                                midX - measured.size.width / 2f,
+                                (pillTop + (pillH - measured.size.height) / 2f).coerceAtLeast(0f),
+                            ),
+                        )
+                    } else {
+                        // Compact Premiere-style bowtie glyph centered on the cut seam.
+                        val cy = pillTop + pillH / 2f
+                        val halfBowW = (3.5f * density.density).coerceAtMost(pillW * 0.34f)
+                        val halfBowH = (3.2f * density.density).coerceAtMost(pillH * 0.32f)
+                        val bowtie = Path().apply {
+                            moveTo(midX - halfBowW, cy - halfBowH)
+                            lineTo(midX - halfBowW, cy + halfBowH)
+                            lineTo(midX + halfBowW, cy - halfBowH)
+                            lineTo(midX + halfBowW, cy + halfBowH)
+                            close()
+                        }
+                        drawPath(bowtie, color = inkColor.copy(alpha = if (isSel) 0.96f else 0.82f))
+                    }
+                } else {
+                    if (midX < -addSquirclePx || midX > size.width + addSquirclePx) continue
+                    val pop = emptyPopProgress(t.key)
+                    if (pop <= 0.02f) {
+                        // Clean subtle seam notch at rest.
                         drawLine(
-                            color = if (isSel) accent else hatchInk,
-                            start = Offset(hx, segPx),
-                            end = Offset(hx + segPx, 0f),
+                            color = colors.borders.normal.copy(alpha = 0.85f),
+                            start = Offset(midX, 3f * density.density),
+                            end = Offset(midX, segPx - 3f * density.density),
                             strokeWidth = 1f * density.density,
                         )
-                        hx += gap
+                    } else {
+                        val clampedPop = pop.coerceIn(0f, 1.15f)
+                        val sqW = (4f * density.density + (addSquirclePx - 4f * density.density) * clampedPop)
+                            .coerceAtLeast(4f * density.density)
+                        val sqH = ((segPx - 2f * density.density) * (0.65f + 0.35f * clampedPop.coerceAtMost(1.06f)))
+                            .coerceIn(4f, segPx)
+                        val sqLeft = midX - sqW / 2f
+                        val sqTop = (segPx - sqH) / 2f
+                        val sqRadius = CornerRadius(5f * density.density, 5f * density.density)
+                        val sqFill = if (isSel) {
+                            transitionAccent.copy(alpha = 0.92f)
+                        } else {
+                            transitionAccent.copy(alpha = (0.20f + 0.16f * pop.coerceIn(0f, 1f)))
+                        }
+                        drawRoundRect(
+                            color = sqFill,
+                            topLeft = Offset(sqLeft, sqTop),
+                            size = Size(sqW, sqH),
+                            cornerRadius = sqRadius,
+                        )
+                        drawRoundRect(
+                            color = if (isSel && isDark) Color.White else transitionAccent,
+                            topLeft = Offset(sqLeft, sqTop),
+                            size = Size(sqW, sqH),
+                            cornerRadius = sqRadius,
+                            style = Stroke(width = (if (isSel) 1.5f else 1.25f) * density.density),
+                        )
+                        val plusAlpha = pop.coerceIn(0f, 1f)
+                        val arm = 3.5f * density.density * clampedPop.coerceAtMost(1.08f)
+                        val cy = segPx / 2f
+                        val plusColor = (if (isSel) Color.White else transitionAccent).copy(alpha = plusAlpha)
+                        val strokeW = 1.5f * density.density
+                        drawLine(plusColor, Offset(midX - arm, cy), Offset(midX + arm, cy), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        drawLine(plusColor, Offset(midX, cy - arm), Offset(midX, cy + arm), strokeWidth = strokeW, cap = StrokeCap.Round)
                     }
                 }
             }
+
             val playX = viewport.xForTime(controller.playheadMs.toFloat(), surface)
             if (playX in -2f..(size.width + 2f)) {
                 drawLine(Color(0xFFFF6B57), Offset(playX, 0f), Offset(playX, segPx), strokeWidth = 1.5f * density.density)
@@ -255,41 +484,64 @@ internal fun TimelineHeaderBand(
             }
         }
 
-        // 3. Transition joins: clickable hit areas over the hatching.
+        // 3. Transition joins: centered >=12.dp hit areas with Hand cursor, hover spring, and contextual tooltips.
         for (t in transitions) {
+            val hasTr = t.hasActiveTransition()
+            val midMs = (t.startMs + t.endMs) / 2f
+            val midX = viewport.xForTime(midMs, surface)
             val x0 = viewport.xForTime(t.startMs.toFloat(), surface)
             val x1 = viewport.xForTime(t.endMs.toFloat(), surface)
-            val minW = with(density) { 8.dp.toPx() }
-            val w = (x1 - x0).coerceAtLeast(minW)
-            val left = if (x1 - x0 < minW) x0 - minW / 2f else x0
+            val poppedW = if (!hasTr && emptyPopProgress(t.key) > 0.05f) addSquirclePx else minHitPx
+            val w = (x1 - x0).coerceAtLeast(maxOf(minHitPx, poppedW))
+            val left = midX - w / 2f
             if (left + w < 0f || left > widthPx) continue
+            val tooltipText = if (hasTr) {
+                "Edit transition · ${TimelineDisplayNames.transitionTypeName(t.info.transitionSpec.type)} (${t.info.segmentMs}ms)"
+            } else {
+                "Add transition (Slide ${t.info.fromSceneIndex + 1} → ${t.info.toSceneIndex + 1})"
+            }
+            DisposableEffect(t.key) {
+                onDispose {
+                    if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
+                }
+            }
             Tooltip(
-                tooltip = { Text(t.label) },
-                modifier = Modifier.offset { IntOffset(left.roundToInt(), 0) }.width(with(density) { w.toDp() }).height(segmentsHeight),
+                tooltip = { Text(tooltipText) },
+                modifier = Modifier
+                    .offset { IntOffset(left.roundToInt(), 0) }
+                    .width(with(density) { w.toDp() })
+                    .height(segmentsHeight),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .onPointerEvent(PointerEventType.Enter) { hoveredTransitionKey = t.key }
+                        .onPointerEvent(PointerEventType.Exit) {
+                            if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
+                        }
                         .clickable {
-                            controller.seekToMs(t.info.startMs)
+                            // Keep 0 ms seams anchored to the outgoing slide so selecting a cut
+                            // transition never accidentally highlights the next slide.
+                            val seekMs = if (t.info.segmentMs > 0) t.info.startMs else (t.info.startMs - 1).coerceAtLeast(0)
+                            controller.seekToMs(seekMs, allowCrossSlide = true)
                             controller.selectTransitionHeader(t.info.fromSlideId, t.info.toSlideId)
                             onFocusRange(t.info.startMs, t.info.segmentMs)
                         }
-                        .semantics { contentDescription = "Transition ${t.label}" }
+                        .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
                 )
             }
         }
 
-        // 4. `+` at the end of the active slide segment appends a beat.
+        // 4. `+` at the end of the active slide segment appends a beat (hidden while a transition seam is selected).
         val activeSlide = slides.firstOrNull { it.sceneIndex == activeScene }
-        if (activeSlide != null && !controller.store.isReadOnly && controller.activeSubCompLoopId == null) {
-            val endX = viewport.xForTime(activeSlide.endMs.toFloat(), surface)
+        if (activeSlide != null && !hasSelectedTransition && !controller.store.isReadOnly && controller.activeSubCompLoopId == null) {
+            val activeSpan = slideVisualSpan(activeSlide)
             val btnPx = with(density) { ADD_BEAT_SIZE.toPx() }
-            val startX = viewport.xForTime(activeSlide.startMs.toFloat(), surface)
             // Only inside the active segment, and only when it is wide enough: never spill over
             // earlier slides' labels or transitions in narrow (`All` scope / collapsed) segments.
-            val left = addBeatButtonLeft(startX, endX, widthPx, btnPx, minSlackPx = 8f * density.density)
+            val left = addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, btnPx, minSlackPx = 8f * density.density)
             if (left != null) {
                 Tooltip(
                     tooltip = { Text("Add a build to ${activeSlide.title}") },
@@ -389,6 +641,46 @@ private fun ViewportScrubber(
         drawRect(accent.copy(alpha = 0.35f), Offset(wx0, 0f), Size(wx1 - wx0, size.height))
         drawRect(accent, Offset(wx0, 0f), Size(wx1 - wx0, size.height), style = Stroke(1f))
     }
+}
+
+/**
+ * Visual horizontal bounds and title shift for one slide clip in [TimelineHeaderBand],
+ * accounting for adjacent empty-seam hover springs that squeeze neighbors apart to make room
+ * for the `+` squircle.
+ */
+internal data class SlideHeaderVisualSpan(
+    val leftX: Float,
+    val rightX: Float,
+    /** Additional title nudge relative to `leftX` (negative nudges left neighbor's title away from a popping right seam). */
+    val leftTitleNudgePx: Float,
+)
+
+internal fun computeSlideHeaderVisualSpan(
+    baseLeftX: Float,
+    baseRightX: Float,
+    leftSeamPop: Float,
+    rightSeamPop: Float,
+    halfGapPx: Float,
+    leftNeighborTitleBumpPx: Float,
+): SlideHeaderVisualSpan {
+    val leftSqueeze = (halfGapPx * leftSeamPop).coerceAtLeast(0f)
+    val rightSqueeze = (halfGapPx * rightSeamPop).coerceAtLeast(0f)
+    val rawWidth = (baseRightX - baseLeftX).coerceAtLeast(2f)
+    val maxSqueezeTotal = (rawWidth - 4f).coerceAtLeast(0f)
+    val totalRequested = leftSqueeze + rightSqueeze
+    val scale = if (totalRequested > maxSqueezeTotal && totalRequested > 0f) {
+        maxSqueezeTotal / totalRequested
+    } else {
+        1f
+    }
+    val effLeft = leftSqueeze * scale
+    val effRight = rightSqueeze * scale
+    val leftTitleNudge = if (rightSeamPop <= 0f || scale <= 0f) 0f else -(leftNeighborTitleBumpPx * rightSeamPop * scale)
+    return SlideHeaderVisualSpan(
+        leftX = baseLeftX + effLeft,
+        rightX = (baseRightX - effRight).coerceAtLeast(baseLeftX + effLeft + 2f),
+        leftTitleNudgePx = leftTitleNudge,
+    )
 }
 
 /**

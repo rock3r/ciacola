@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -36,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -227,8 +230,44 @@ internal fun DocumentLoopSubCompTimelineView(
     }
 
     val periodMs = ref.effectivePeriodMs.coerceAtLeast(100L)
+    val pauseMs = ref.effectivePauseMs.coerceIn(0L, (periodMs - 1L).coerceAtLeast(0L))
+    val activeMs = (periodMs - pauseMs).coerceAtLeast(1L)
+    val iterations = ref.effectiveIterations
     val latestPeriodMs by rememberUpdatedState(periodMs)
     val scrubMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, periodMs)
+
+    // Live 60 fps playback when Play is pressed inside the Loop Sub-Comp.
+    LaunchedEffect(controller.isPlaying, ref.loopId, periodMs, pauseMs, iterations) {
+        if (!controller.isPlaying) return@LaunchedEffect
+        var prevNanos = -1L
+        var completedCycles = 0
+        var curMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, periodMs)
+        if (iterations != null && curMs >= activeMs) {
+            curMs = 0L
+            controller.scrubLoopSubComp(0L)
+        }
+        while (controller.isPlaying) {
+            withFrameNanos { nanos ->
+                if (prevNanos >= 0L) {
+                    val deltaMs = ((nanos - prevNanos) / 1_000_000L).coerceIn(0L, 100L)
+                    curMs += deltaMs
+                    if (curMs >= periodMs) {
+                        completedCycles += 1
+                        if (iterations != null && completedCycles >= iterations) {
+                            curMs = activeMs.coerceAtMost(periodMs)
+                            controller.scrubLoopSubComp(curMs)
+                            controller.isPlaying = false
+                            return@withFrameNanos
+                        }
+                        curMs %= periodMs
+                    }
+                    controller.scrubLoopSubComp(curMs)
+                }
+                prevNanos = nanos
+            }
+        }
+    }
+
     val channels = remember(ref.loopId) {
         listOf(
             "Phase sin(2πt)",
@@ -257,8 +296,14 @@ internal fun DocumentLoopSubCompTimelineView(
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                val loopMeta = buildString {
+                    append("LOOP (${periodMs}ms")
+                    if (pauseMs > 0L) append(" · ${pauseMs}ms pause")
+                    append(iterations?.let { " · ${it}×" } ?: " · ∞")
+                    append(')')
+                }
                 Text(
-                    text = "LOOP SUB-COMP (${periodMs}ms)",
+                    text = loopMeta,
                     style = JewelTheme.typography.small.copy(fontWeight = FontWeight.Bold),
                     color = globalColors.text.normal,
                     maxLines = 1,
@@ -299,13 +344,17 @@ internal fun DocumentLoopSubCompTimelineView(
                     .testTag("ciacola-subcomp-canvas")
                     .semantics {
                         contentDescription = "Loop sub-composition scrub bar for ${ref.label}"
-                        stateDescription = "Scrub at ${formatMillisForAccessibility(scrubMs.toInt())} of ${formatMillisForAccessibility(periodMs.toInt())}"
+                        stateDescription = buildString {
+                            append("Scrub at ${formatMillisForAccessibility(scrubMs.toInt())} of ${formatMillisForAccessibility(periodMs.toInt())}")
+                            if (pauseMs > 0L) append(" (pause ${pauseMs}ms)")
+                        }
                     }
                     // Keyed ONLY on stable loopId (never periodMs) so dragging never self-cancels.
                     .pointerInput(ref.loopId) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
+                            controller.isPlaying = false
                             val usableW = (size.width - 32f).coerceAtLeast(1f)
                             fun msAt(x: Float): Long =
                                 (((x - 16f) / usableW).coerceIn(0f, 1f) * latestPeriodMs).roundToLong()
@@ -324,6 +373,12 @@ internal fun DocumentLoopSubCompTimelineView(
                 val usableW = (size.width - 32f).coerceAtLeast(1f)
                 val teal = colors.loopBar
                 val scrollY = verticalScroll.value.toFloat()
+                val activeFrac = (activeMs.toFloat() / periodMs.toFloat()).coerceIn(0.02f, 1f)
+                val activeW = usableW * activeFrac
+                val pauseX = leftPad + activeW
+                val pauseW = (usableW - activeW).coerceAtLeast(0f)
+                val pauseBandFill = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+                val pauseHatchInk = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.13f)
 
                 drawRect(color = colors.bg)
 
@@ -341,7 +396,7 @@ internal fun DocumentLoopSubCompTimelineView(
                         drawRoundRect(
                             color = teal.copy(alpha = 0.22f),
                             topLeft = Offset(leftPad, yTop),
-                            size = Size(usableW, barH),
+                            size = Size(activeW, barH),
                             cornerRadius = CornerRadius(5f, 5f),
                         )
                         val wave = Path()
@@ -350,34 +405,96 @@ internal fun DocumentLoopSubCompTimelineView(
                         val phaseOffset = if (idx == 1) (PI / 2.0).toFloat() else 0f
                         for (k in 0..samples) {
                             val f = k.toFloat() / samples.toFloat()
-                            val wx = leftPad + f * usableW
+                            val wx = leftPad + f * activeW
                             val phase = f * 2f * PI.toFloat() * freqMult + phaseOffset
                             val wy = yTop + barH * 0.5f - sin(phase) * (barH * 0.34f)
                             if (k == 0) wave.moveTo(wx, wy) else wave.lineTo(wx, wy)
                         }
+                        if (pauseMs > 0L && pauseW > 1f) {
+                            // Flat hold line across the pause band.
+                            val endPhase = 2f * PI.toFloat() * freqMult + phaseOffset
+                            val holdY = yTop + barH * 0.5f - sin(endPhase) * (barH * 0.34f)
+                            wave.lineTo(leftPad + usableW, holdY)
+                        }
                         drawPath(wave, color = teal, style = Stroke(width = 2f))
+                    }
+
+                    // Shaded diagonal-hatched pause band across all waveform rows.
+                    if (pauseMs > 0L && pauseW > 1f) {
+                        drawRect(
+                            color = pauseBandFill,
+                            topLeft = Offset(pauseX, rulerPx),
+                            size = Size(pauseW, (size.height - rulerPx).coerceAtLeast(0f)),
+                        )
+                        clipRect(left = pauseX, top = rulerPx, right = leftPad + usableW, bottom = size.height) {
+                            val step = 10f
+                            val spanH = (size.height - rulerPx).coerceAtLeast(0f)
+                            var hx = pauseX - spanH
+                            while (hx < leftPad + usableW + spanH) {
+                                drawLine(
+                                    color = pauseHatchInk,
+                                    start = Offset(hx, size.height),
+                                    end = Offset(hx + spanH, rulerPx),
+                                    strokeWidth = 1f,
+                                )
+                                hx += step
+                            }
+                        }
+                        drawLine(
+                            color = teal.copy(alpha = 0.75f),
+                            start = Offset(pauseX, rulerPx),
+                            end = Offset(pauseX, size.height),
+                            strokeWidth = 1.5f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
+                        )
                     }
                 }
 
-                // Header ribbon + tick marks
+                // Header ribbon + shaded pause segment + tick marks
                 drawRect(color = colors.headerBg, topLeft = Offset.Zero, size = Size(size.width, rulerPx))
                 val ribbonFill = teal.copy(alpha = 0.85f)
                 val ribbonInk = barLabelInkForFill(compositeColorOver(ribbonFill, colors.headerBg))
                 drawRoundRect(
                     color = ribbonFill,
                     topLeft = Offset(leftPad, 2f),
-                    size = Size(usableW, ribbonPx - 4f),
+                    size = Size(activeW, ribbonPx - 4f),
                     cornerRadius = CornerRadius(4f, 4f),
                 )
+                val cycleSummary = if (pauseMs > 0L) {
+                    "⟳ ${ref.label} (${activeMs}ms active)"
+                } else {
+                    "⟳ ${ref.label} (${periodMs}ms cycle)"
+                }
                 val headerLabel = textCache.measure(
                     textMeasurer = textMeasurer,
-                    text = "⟳ ${ref.label} (${periodMs}ms cycle)",
+                    text = cycleSummary,
                     style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = ribbonInk),
                     density = this.density,
-                    maxWidthPx = (usableW - 12f).toInt().coerceAtLeast(16),
+                    maxWidthPx = (activeW - 12f).toInt().coerceAtLeast(16),
                     overflow = TextOverflow.Ellipsis,
                 )
                 drawText(headerLabel, topLeft = Offset(leftPad + 6f, 4f))
+
+                if (pauseMs > 0L && pauseW > 2f) {
+                    val pauseRibbonFill = teal.copy(alpha = 0.28f)
+                    drawRoundRect(
+                        color = pauseRibbonFill,
+                        topLeft = Offset(pauseX + 1f, 2f),
+                        size = Size((pauseW - 1f).coerceAtLeast(1f), ribbonPx - 4f),
+                        cornerRadius = CornerRadius(4f, 4f),
+                    )
+                    if (pauseW >= 46f) {
+                        val pauseLabel = textCache.measure(
+                            textMeasurer = textMeasurer,
+                            text = "Pause ${pauseMs}ms",
+                            style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary),
+                            density = this.density,
+                            maxWidthPx = (pauseW - 10f).toInt().coerceAtLeast(12),
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        drawText(pauseLabel, topLeft = Offset(pauseX + 6f, 4f))
+                    }
+                }
 
                 val steps = 6
                 val tickStyle = TextStyle(fontSize = 10.sp, color = colors.textSecondary, fontFamily = FontFamily.Monospace)

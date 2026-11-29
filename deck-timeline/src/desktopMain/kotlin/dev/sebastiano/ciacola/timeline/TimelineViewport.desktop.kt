@@ -220,7 +220,7 @@ class TimelineViewportState {
         startMs: Int,
         endMs: Int,
         paddingFraction: Float = 0.08f,
-        minSpanMs: Int = 1_000,
+        minSpanMs: Int = 200,
         surface: TimelineSurface? = activeSurface,
     ) {
         val s = surface ?: activeSurface

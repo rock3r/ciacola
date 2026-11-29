@@ -45,6 +45,7 @@ data class DeckDocument(
     val fonts: List<DeckFontDeclaration> = emptyList(),
     val palettes: Map<String, SlidePaletteSpec> = emptyMap(),
     val loopPeriodsMs: Map<String, Long> = emptyMap(),
+    val loopConfigs: Map<String, LoopConfigSpec> = emptyMap(),
     val slides: List<SlideSpec> = emptyList(),
 )
 

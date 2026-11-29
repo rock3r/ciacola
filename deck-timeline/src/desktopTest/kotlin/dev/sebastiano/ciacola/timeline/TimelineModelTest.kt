@@ -1,11 +1,22 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.deckSpecimens
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -94,6 +105,141 @@ class TimelineModelTest {
         // Search matches plain labels and raw ids alike.
         assertTrue(filterTracksForScope(snapshot, TimelineTrackFilterMode.AllSlides, 0, "scene begins").isNotEmpty())
         assertTrue(filterTracksForScope(snapshot, TimelineTrackFilterMode.AllSlides, 0, "s1:prose").isNotEmpty())
+    }
+
+    @Test
+    fun loopTrackBarsAreConfinedToEachDeclaringSlideAndDoNotSpillAcrossNeighbors() {
+        val controller = TimelineFixtures.controller()
+        val snap = controller.snapshot
+        val slidesByScene = snap.snapshot.slides.associateBy { it.sceneIndex }
+        val pulseRef = snap.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+            .single { it.specimenRef == "demo.pulse" }
+        val waveRef = snap.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+            .single { it.specimenRef == "demo.wave" }
+
+        val pulseRow = snap.snapshot.tracks.single { it.trackId == pulseRef.trackId }
+        val waveRow = snap.snapshot.tracks.single { it.trackId == waveRef.trackId }
+
+        // Shared pulse loop appears on slides 0 and 2 (never spilling onto slide 1).
+        assertEquals(listOf(0, 2), pulseRow.blocks.map { it.sceneIndex })
+        for (block in pulseRow.blocks) {
+            val slide = slidesByScene.getValue(block.sceneIndex)
+            assertTrue(block.startMs >= slide.startMs, "Loop block start ${block.startMs} precedes slide ${slide.startMs}")
+            assertTrue(
+                block.startMs + block.durationMs <= slide.endMs,
+                "Loop block end ${block.startMs + block.durationMs} spilled past slide end ${slide.endMs}",
+            )
+            assertEquals(4_000L, block.loopPeriodMs, "True loop period must remain intact for Loop sub-comp & inspector")
+            assertEquals(pulseRef, snap.blockRefsByBlockId[block.id])
+        }
+
+        // Single-slide wave loop (6000 ms period on a 350 ms slide) stays strictly inside slide 1.
+        assertEquals(listOf(1), waveRow.blocks.map { it.sceneIndex })
+        val waveBlock = waveRow.blocks.single()
+        val slide1 = slidesByScene.getValue(1)
+        assertTrue(waveBlock.startMs >= slide1.startMs)
+        assertTrue(
+            waveBlock.startMs + waveBlock.durationMs <= slide1.endMs,
+            "6000ms loop spilled past 350ms slide: block=[${waveBlock.startMs}..${waveBlock.startMs + waveBlock.durationMs}] vs slide=[${slide1.startMs}..${slide1.endMs}]",
+        )
+        assertEquals(6_000L, waveBlock.loopPeriodMs)
+    }
+
+    @Test
+    fun loopsPlayThroughTransitionsAndMergeWhenSharedWhileNonLoopBuildsNeverOverlapTransitions() {
+        val specimens = deckSpecimens {
+            specimen("demo.shared", "Shared Loop") {
+                loop("time", label = "Shared", periodMs = 4_000L)
+                content {}
+            }
+            specimen("demo.only1", "Only Slide 1") {
+                loop("time", label = "Only 1", periodMs = 5_000L)
+                content {}
+            }
+            specimen("demo.only3", "Only Slide 3") {
+                loop("time", label = "Only 3", periodMs = 5_000L)
+                content {}
+            }
+        }
+        val doc = DeckDocument(
+            id = "transition-loop-rules",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "One",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(id = "n1:shared", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload("demo.shared")),
+                        NodeSpec(id = "n1:only1", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload("demo.only1")),
+                        NodeSpec(
+                            id = "n1:title",
+                            frame = FrameSpec(0.0, 0.0, 400.0, 80.0),
+                            text = TextPayload(value = RichTextValue.Plain("Title")),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.Dissolve, durationMs = 400),
+                ),
+                SlideSpec(
+                    id = "s2",
+                    title = "Two",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(id = "n2:shared", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload("demo.shared")),
+                        NodeSpec(
+                            id = "n2:body",
+                            frame = FrameSpec(0.0, 0.0, 400.0, 80.0),
+                            text = TextPayload(value = RichTextValue.Plain("Body")),
+                            builds = listOf(Build.Enter(beat = 0, effect = "dissolve", durationMs = 250)),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.Push, direction = "left", durationMs = 400),
+                ),
+                SlideSpec(
+                    id = "s3",
+                    title = "Three",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(id = "n3:only3", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload("demo.only3")),
+                    ),
+                ),
+            ),
+        )
+        val controller = DocumentTimelineController(
+            store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded),
+            specimens = specimens,
+        )
+        val snap = controller.snapshot
+        val tr12 = snap.transitionHeader("s1", "s2")!!
+        val tr23 = snap.transitionHeader("s2", "s3")!!
+        assertEquals(400, tr12.segmentMs)
+        assertEquals(400, tr23.segmentMs)
+
+        // 1. Non-looping builds NEVER overlap cross-slide transitions.
+        val s1Build = snap.snapshot.tracks.single { it.trackId.contains("n1:title") }.blocks.single()
+        val s2Build = snap.snapshot.tracks.single { it.trackId.contains("n2:body") }.blocks.single()
+        assertTrue(s1Build.startMs + s1Build.durationMs <= tr12.startMs, "s1 build must finish before s1->s2 transition")
+        assertTrue(s2Build.startMs >= tr12.startMs + tr12.segmentMs, "s2 beat-0 enter must start after s1->s2 transition")
+
+        // 2. Slide-1-only loop keeps playing through s1->s2 transition and disappears at its end.
+        val only1Block = snap.snapshot.tracks.single { it.trackId == "doc:loop:demo.only1/time" }.blocks.single()
+        assertEquals(0, only1Block.startMs)
+        assertEquals(tr12.startMs + tr12.segmentMs, only1Block.startMs + only1Block.durationMs)
+
+        // 3. Shared loop on s1 AND s2 merges into one uninterrupted bar through s1->s2 and s2->s3.
+        val sharedRow = snap.snapshot.tracks.single { it.trackId == "doc:loop:demo.shared/time" }
+        assertEquals(1, sharedRow.blocks.size, "Adjacent shared loop must merge across the transition")
+        val sharedBlock = sharedRow.blocks.single()
+        assertEquals(0, sharedBlock.startMs)
+        assertEquals(tr23.startMs + tr23.segmentMs, sharedBlock.startMs + sharedBlock.durationMs)
+        assertEquals(1, sharedBlock.endSceneIndex)
+
+        // 4. Slide-3-only loop enters at the start of s2->s3 transition and spans through s3.
+        val only3Block = snap.snapshot.tracks.single { it.trackId == "doc:loop:demo.only3/time" }.blocks.single()
+        assertEquals(tr23.startMs, only3Block.startMs)
+        assertEquals(snap.snapshot.slides[2].endMs, only3Block.startMs + only3Block.durationMs)
     }
 
     @Test

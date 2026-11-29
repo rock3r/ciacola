@@ -28,7 +28,7 @@ val notJustPlainTextSpecimens: DeckSpecimenRegistry = deckSpecimens {
             }
             content {
                 val isPresent = purpose == RenderPurpose.Present
-                val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop()
+                val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop.declaredLoopMillis()
                 ProvideSurfaceBackground(if (desc.isDark) NJPT_DARK_SURFACE else NJPT_LIGHT_SURFACE) {
                     RenderJewelOrNjptSpecimen(
                         ref = desc.ref,

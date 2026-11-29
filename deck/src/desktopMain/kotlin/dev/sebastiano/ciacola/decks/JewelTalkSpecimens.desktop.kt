@@ -39,7 +39,7 @@ val jewelTalkSpecimens: DeckSpecimenRegistry = deckSpecimens {
                     )
                     content {
                         val isPresent = purpose == RenderPurpose.Present
-                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop()
+                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop.declaredLoopMillis()
                         ProvideSurfaceBackground(if (desc.isDark) JEWEL_DARK_SURFACE else JEWEL_LIGHT_SURFACE) {
                             RenderJewelOrNjptSpecimen(
                                 ref = desc.ref,
@@ -62,7 +62,7 @@ val jewelTalkSpecimens: DeckSpecimenRegistry = deckSpecimens {
                     )
                     content {
                         val isPresent = purpose == RenderPurpose.Present
-                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop()
+                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop.declaredLoopMillis()
                         ProvideSurfaceBackground(if (desc.isDark) JEWEL_DARK_SURFACE else JEWEL_LIGHT_SURFACE) {
                             RenderJewelOrNjptSpecimen(
                                 ref = desc.ref,
@@ -84,7 +84,7 @@ val jewelTalkSpecimens: DeckSpecimenRegistry = deckSpecimens {
                     )
                     content {
                         val isPresent = purpose == RenderPurpose.Present
-                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop()
+                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop.declaredLoopMillis()
                         ProvideSurfaceBackground(if (desc.isDark) JEWEL_DARK_SURFACE else JEWEL_LIGHT_SURFACE) {
                             RenderJewelOrNjptSpecimen(
                                 ref = desc.ref,
@@ -100,7 +100,7 @@ val jewelTalkSpecimens: DeckSpecimenRegistry = deckSpecimens {
                 else -> {
                     content {
                         val isPresent = purpose == RenderPurpose.Present
-                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop()
+                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop.declaredLoopMillis()
                         ProvideSurfaceBackground(if (desc.isDark) JEWEL_DARK_SURFACE else JEWEL_LIGHT_SURFACE) {
                             RenderJewelOrNjptSpecimen(
                                 ref = desc.ref,

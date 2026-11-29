@@ -45,6 +45,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -157,11 +159,16 @@ fun DocumentTimelineStudioPanel(
     }
 
     val openLoopRef = controller.activeSubCompLoopRef()
+    var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(globalColors.panelBackground)
+            .pointerHoverIcon(
+                icon = activeDragCursor ?: PointerIcon.Default,
+                overrideDescendants = activeDragCursor != null,
+            )
             .onPreviewKeyEvent { ev -> controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
             .testTag("ciacola-doc-timeline-panel"),
     ) {
@@ -281,15 +288,20 @@ fun DocumentTimelineStudioPanel(
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     down.consume()
-                                    controller.seekToMs(controller.viewport.timeForX(down.position.x, surface).roundToInt())
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                            ?: event.changes.firstOrNull()
-                                            ?: break
-                                        if (!change.pressed) break
-                                        change.consume()
-                                        controller.seekToMs(controller.viewport.timeForX(change.position.x, surface).roundToInt())
+                                    controller.isScrubbingRuler = true
+                                    try {
+                                        controller.seekToMs(controller.viewport.timeForX(down.position.x, surface).roundToInt())
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                                ?: break
+                                            if (!change.pressed) break
+                                            change.consume()
+                                            controller.seekToMs(controller.viewport.timeForX(change.position.x, surface).roundToInt())
+                                        }
+                                    } finally {
+                                        controller.isScrubbingRuler = false
                                     }
                                 }
                             }
@@ -298,7 +310,21 @@ fun DocumentTimelineStudioPanel(
                         val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
                         val borderCol = globalColors.borders.normal
                         val tickTextColor = studioSecondaryTextColor(isDark)
+                        val lockedRange = if (controller.playCurrentSlideOnly) controller.activeSlideOwnTimeRange() else null
+                        val lockAccent = studioAccentColor()
                         Canvas(Modifier.fillMaxSize()) {
+                            if (lockedRange != null) {
+                                val lx0 = controller.viewport.xForTime(lockedRange.first.toFloat(), surface).coerceIn(0f, size.width)
+                                val lx1 = controller.viewport.xForTime((lockedRange.second + 1).toFloat(), surface).coerceIn(lx0, size.width)
+                                if (lx1 > lx0) {
+                                    drawRect(
+                                        color = lockAccent.copy(alpha = 0.12f),
+                                        topLeft = Offset(lx0, 0f),
+                                        size = androidx.compose.ui.geometry.Size(lx1 - lx0, size.height),
+                                    )
+                                    drawLine(lockAccent.copy(alpha = 0.75f), Offset(lx0, 1f), Offset(lx1, 1f), strokeWidth = 2f)
+                                }
+                            }
                             val stepMs = chooseMasterRulerTickStepMs(controller.viewport.dpPerMs)
                             val maxMs = timelineSnapshot.totalDurationMs.coerceAtLeast(stepMs)
                             val visStartMs = (floor(controller.viewport.timeForX(0f, surface) / stepMs).toInt() * stepMs)
@@ -390,9 +416,16 @@ fun DocumentTimelineStudioPanel(
                                     document = currentDoc,
                                     surface = surface,
                                     isExpandedText = isExpandedText,
+                                    onActiveDragCursorChange = { activeDragCursor = it },
                                 )
                                 if (isExpandedText && ref != null) {
-                                    InlineExpandedTextTrackSubRows(controller = controller, row = row, ref = ref, surface = surface)
+                                    InlineExpandedTextTrackSubRows(
+                                        controller = controller,
+                                        row = row,
+                                        ref = ref,
+                                        surface = surface,
+                                        onActiveDragCursorChange = { activeDragCursor = it },
+                                    )
                                 }
                             }
                         }

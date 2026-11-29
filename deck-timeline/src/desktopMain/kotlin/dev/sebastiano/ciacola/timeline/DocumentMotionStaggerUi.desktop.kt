@@ -159,16 +159,27 @@ fun DocumentMotionStaggerInspector(
             val stagger = transition.stagger ?: Stagger()
             val resolvedPhases = controller.resolvedTransitionPhases(selection.fromSlideId)
             val activeSlides = doc.slides.filter { !it.skipped }
-            val toIdx = activeSlides.indexOfFirst { it.id == selection.toSlideId }
+            val fromIdx = activeSlides.indexOfFirst { it.id == selection.fromSlideId }.coerceAtLeast(0)
+            val toIdx = activeSlides.indexOfFirst { it.id == selection.toSlideId }.coerceAtLeast(0)
+            val fromTitle = TimelineDisplayNames.slideTitle(activeSlides.getOrNull(fromIdx), fromIdx)
             val toTitle = TimelineDisplayNames.slideTitle(activeSlides.getOrNull(toIdx), toIdx)
+            val directionOptions = when (transition.type) {
+                TransitionType.Push,
+                TransitionType.Slide,
+                TransitionType.Reveal,
+                TransitionType.Wipe,
+                -> listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
+                TransitionType.Iris -> listOf("in" to "In", "out" to "Out")
+                else -> emptyList()
+            }
 
             Column(
                 modifier = modifier.fillMaxWidth().testTag("ciacola-motion-stagger-inspector"),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 AnimateInspectorHeader(
-                    title = "Transition → $toTitle",
-                    caption = TimelineDisplayNames.transitionTypeName(transition.type),
+                    title = "Slide ${fromIdx + 1} → Slide ${toIdx + 1} Transition",
+                    caption = "$fromTitle → $toTitle · ${TimelineDisplayNames.transitionTypeName(transition.type)}",
                     rawId = "${selection.fromSlideId} → ${selection.toSlideId}",
                     tag = "ciacola-animate-transition-header",
                 )
@@ -193,6 +204,46 @@ fun DocumentMotionStaggerInspector(
                                 }
                             },
                         ) { Text(TimelineDisplayNames.transitionTypeName(transition.type), style = studioLabelStyle()) }
+                    }
+                    if (directionOptions.isNotEmpty()) {
+                        val (currentDir, currentDirLabel) = resolveTransitionDirection(transition.type, transition.direction)
+                            ?: directionOptions.first()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Direction", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+                            Dropdown(
+                                modifier = Modifier
+                                    .width(160.dp)
+                                    .studioActivatableFocus(focusRingColor)
+                                    .testTag("ciacola-transition-direction-dropdown"),
+                                menuContent = {
+                                    for ((value, label) in directionOptions) {
+                                        selectableItem(
+                                            selected = currentDir == value,
+                                            onClick = { controller.updateTransitionDirection(selection.fromSlideId, value) },
+                                        ) { Text(label, style = studioLabelStyle()) }
+                                    }
+                                },
+                            ) { Text(currentDirLabel, style = studioLabelStyle()) }
+                        }
+                    }
+                    if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
+                        val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
+                        ScrubbableMsField(
+                            label = "Duration",
+                            value = effectiveDurationMs,
+                            step = 50,
+                            range = 50..5_000,
+                            tag = "transition-duration",
+                            onValueChange = { v, inGesture ->
+                                controller.updateTransitionDuration(selection.fromSlideId, v, useActiveGesture = inGesture)
+                            },
+                            onBeginGesture = { controller.beginGesture("Adjust transition duration") },
+                            onCommitGesture = { controller.commitActiveGesture() },
+                        )
                     }
                     if (transition.type != TransitionType.MagicMove) {
                         // Never silently clobber a Dissolve/Push/None transition into Magic Move.
@@ -469,5 +520,37 @@ fun IntraTextFragmentStaggerEditor(
                 )
             }
         }
+    }
+}
+
+/**
+ * Resolves persisted transition direction aliases and transition-specific defaults consistently
+ * with `DocumentThemeAndColorResolver.toSlideTransitionV2`, returning `(canonicalOptionValue, label)`.
+ */
+internal fun resolveTransitionDirection(type: TransitionType, rawDirection: String?): Pair<String, String>? {
+    val normalized = rawDirection?.trim()?.lowercase()?.replace("-", "")?.replace("_", "")?.replace(" ", "")
+    return when (type) {
+        TransitionType.Iris -> when (normalized) {
+            "out", "close", "shrink", "tocenter" -> "out" to "Out"
+            else -> "in" to "In"
+        }
+
+        TransitionType.Push,
+        TransitionType.Slide,
+        TransitionType.Reveal,
+        TransitionType.Wipe,
+        -> when (normalized) {
+            "lefttoright", "right", "fromleft", "starttoend", "11" -> "right" to "Right"
+            "righttoleft", "left", "fromright", "endtostart", "12" -> "left" to "Left"
+            "bottomtotop", "up", "frombottom", "13" -> "up" to "Up"
+            "toptobottom", "down", "fromtop", "14" -> "down" to "Down"
+            "bottomlefttotopright", "frombottomleft", "upright", "21" -> "bottomLeftToTopRight" to "Up-Right"
+            "toplefttobottomright", "fromtopleft", "downright", "22" -> "topLeftToBottomRight" to "Down-Right"
+            "bottomrighttotopleft", "frombottomright", "upleft", "23" -> "bottomRightToTopLeft" to "Up-Left"
+            "toprighttobottomleft", "fromtopright", "downleft", "24" -> "topRightToBottomLeft" to "Down-Left"
+            else -> if (type == TransitionType.Wipe) "right" to "Right" else "left" to "Left"
+        }
+
+        else -> null
     }
 }
