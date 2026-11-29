@@ -37,6 +37,24 @@ data class BodyDef(
     val category: Int = 1,
     val mask: Int = -1,
     val held: Boolean = false,
+    /** What happens when this body starts touching another body or the ground, or `null` for nothing. */
+    val onHit: HitEvent? = null,
+)
+
+/**
+ * A body's collision event (Cavalry's Impulse Collision Event): when the body starts touching another
+ * body or the ground, its velocity gains ([impulseX], [impulseY]) units/s plus [bounceFactor] times
+ * its velocity after the bounce, and its spin gains [spinDegPerSec]. [collisions] picks which of the
+ * body's collisions (0 = the first) trigger the event; `null` means every one. Every collision is
+ * counted in [RigidState.hits]; triggering ones also set [RigidState.eventStep] and
+ * [RigidState.eventIndex], which renderers use for colour and opacity changes.
+ */
+data class HitEvent(
+    val collisions: Set<Int>? = null,
+    val impulseX: Float = 0f,
+    val impulseY: Float = 0f,
+    val bounceFactor: Float = 0f,
+    val spinDegPerSec: Float = 0f,
 )
 
 /** A constraint between bodies (Forge's Pin and Distance constraints). */
@@ -89,11 +107,26 @@ class RigidState internal constructor(val count: Int) {
     /** Angular velocity in radians per second. */
     val w = FloatArray(count)
     val held = BooleanArray(count)
+
+    /** How many collisions each body has started. */
+    val hits = IntArray(count)
+
+    /** The [steps] count at each body's last triggering collision event, or -1. */
+    val eventStep = IntArray(count) { -1 }
+
+    /** The collision number (0 = first) of each body's last triggering collision event. */
+    val eventIndex = IntArray(count)
+
+    /** Steps taken since the initial state. */
+    var steps: Int = 0
+        internal set
     internal val arbiters = ArrayList<Arbiter>()
 
     internal fun copyFrom(o: RigidState) {
         o.x.copyInto(x); o.y.copyInto(y); o.angle.copyInto(angle)
         o.vx.copyInto(vx); o.vy.copyInto(vy); o.w.copyInto(w); o.held.copyInto(held)
+        o.hits.copyInto(hits); o.eventStep.copyInto(eventStep); o.eventIndex.copyInto(eventIndex)
+        steps = o.steps
         arbiters.clear()
         for (a in o.arbiters) arbiters += a.copy()
     }
@@ -107,7 +140,9 @@ class RigidState internal constructor(val count: Int) {
         for (i in 0 until count) {
             mix(x[i]); mix(y[i]); mix(angle[i]); mix(vx[i]); mix(vy[i]); mix(w[i])
             h = h * 31 + if (held[i]) 1 else 0
+            h = (h * 31 + hits[i]) * 31 + eventStep[i]
         }
+        h = h * 31 + steps
         for (a in arbiters) {
             h = h * 31 + a.key
             for (k in 0 until a.count) {
@@ -125,6 +160,9 @@ internal class Arbiter(val key: Long, val a: Int, val b: Int) {
     var ny = 0f
     var friction = 0f
     var restitution = 0f
+
+    /** Whether this contact has already counted as a collision (it stays counted while it persists). */
+    var hit = false
     val px = FloatArray(2)
     val py = FloatArray(2)
     val sep = FloatArray(2)
@@ -142,7 +180,7 @@ internal class Arbiter(val key: Long, val a: Int, val b: Int) {
     val r2y = FloatArray(2)
 
     fun copy(): Arbiter = Arbiter(key, a, b).also { c ->
-        c.count = count; c.nx = nx; c.ny = ny; c.friction = friction; c.restitution = restitution
+        c.count = count; c.nx = nx; c.ny = ny; c.friction = friction; c.restitution = restitution; c.hit = hit
         px.copyInto(c.px); py.copyInto(c.py); sep.copyInto(c.sep); feature.copyInto(c.feature)
         pn.copyInto(c.pn); pt.copyInto(c.pt)
     }
@@ -244,6 +282,17 @@ class RigidWorld(val config: RigidWorldConfig) {
             for (j in joints) j.apply(state)
             for (arb in state.arbiters) applyImpulse(state, arb)
         }
+        state.steps++
+        // A contact that pushes for the first time is a new collision, in body-pair order.
+        for (arb in state.arbiters) {
+            if (arb.hit) continue
+            var pn = 0f
+            for (k in 0 until arb.count) pn += arb.pn[k]
+            if (pn <= 0f) continue
+            arb.hit = true
+            onHit(state, arb.a)
+            onHit(state, arb.b)
+        }
         for (i in 0 until count) {
             if (!moving(state, i)) continue
             val limit = bodies[i].maxSpeed
@@ -258,6 +307,20 @@ class RigidWorld(val config: RigidWorldConfig) {
             state.y[i] += state.vy[i] * dt
             state.angle[i] += state.w[i] * dt
         }
+    }
+
+    private fun onHit(state: RigidState, i: Int) {
+        // Ground walls do not count their own collisions.
+        if (i >= config.bodies.size) return
+        val index = state.hits[i]++
+        val event = bodies[i].onHit ?: return
+        if (event.collisions != null && index !in event.collisions) return
+        state.eventStep[i] = state.steps
+        state.eventIndex[i] = index
+        if (!moving(state, i)) return
+        state.vx[i] += event.impulseX + state.vx[i] * event.bounceFactor
+        state.vy[i] += event.impulseY + state.vy[i] * event.bounceFactor
+        state.w[i] += event.spinDegPerSec * DEG
     }
 
     private fun findContacts(state: RigidState) {

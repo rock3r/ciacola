@@ -947,6 +947,7 @@ class CanonicalJsonAndValidationTest {
             "ParticleFalloff" to ParticleFalloff.serializer().descriptor,
             "ParticlePhysics" to ParticlePhysics.serializer().descriptor,
             "PhysicsBodySpec" to PhysicsBodySpec.serializer().descriptor,
+            "PhysicsCollisionEvent" to PhysicsCollisionEvent.serializer().descriptor,
             "PhysicsConstraintSpec" to PhysicsConstraintSpec.serializer().descriptor,
             "ParticleLook" to ParticleLook.serializer().descriptor,
             "NodeSpec" to NodeSpec.serializer().descriptor,

@@ -225,6 +225,35 @@ data class PhysicsBodySpec(
     val collidesWith: List<Int>? = null,
     /** Colour the body is drawn in; without one, a non-text body is an invisible collider. */
     val fill: String? = null,
+    /** What happens when the body starts touching another body or the ground. */
+    val onCollision: PhysicsCollisionEvent? = null,
+)
+
+/**
+ * A body's collision event (Cavalry's Color, Visibility and Impulse Collision Events). Events come
+ * from the simulation, so they replay identically with the same seed and settings.
+ */
+@Immutable
+@Serializable
+data class PhysicsCollisionEvent(
+    /** Which of the body's collisions trigger the event (0 = the first); default every one. */
+    val collisions: List<Int>? = null,
+    /** Colour the body changes to. */
+    val color: String? = null,
+    /** Colours used in turn, one per collision number (overrides [color]). */
+    val colors: List<String>? = null,
+    /** Colour the change fades to instead of the body's own colour. */
+    val thenColor: String? = null,
+    /** Opacity the body changes to. */
+    val opacity: Double? = null,
+    /** Time for the change to fade back; without it the change stays. */
+    val fadeMs: Int? = null,
+    /** Velocity added on collision, units/s (y down). */
+    val impulse: Vec2? = null,
+    /** Extra velocity along the bounce, as a multiple of the velocity after the bounce. */
+    val bounceFactor: Double = 0.0,
+    /** Spin added on collision, degrees/s. */
+    val spin: Double = 0.0,
 )
 
 /** A `pin` (holds a body's anchor where it starts) or a `distance` link to another body or point. */

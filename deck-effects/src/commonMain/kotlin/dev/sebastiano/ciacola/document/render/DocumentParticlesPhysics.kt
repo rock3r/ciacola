@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.PhysicsMapping
 import dev.sebastiano.ciacola.sim.BodyDef
 import dev.sebastiano.ciacola.sim.RigidState
+import dev.sebastiano.ciacola.sim.SimTime
 
 /**
  * Pieces of a `text` physics body, in reading order. [boxes] holds `centreX, centreY, w, h`
@@ -23,11 +24,50 @@ internal class PhysicsTextPieces(val boxes: FloatArray, val outlines: List<Any>,
 }
 
 /**
- * How each rigid body is drawn: [colors] is the ARGB fill (0 for an invisible collider), and
- * [outlines] the platform path to fill, set for text pieces up front and for polygons on first draw.
+ * A body's resolved collision look: [colors] (one per collision number, in turn, or `null` to keep
+ * the colour), the colour it fades to ([thenColor], or 0 for the body's own), [opacity] (NaN to keep
+ * it) and [fadeSteps] (simulation steps to fade back, 0 to keep the change).
  */
-internal class PhysicsVisuals(val mapping: PhysicsMapping, val colors: IntArray, val outlines: Array<Any?>) {
+internal class HitLook(val colors: IntArray?, val thenColor: Int, val opacity: Float, val fadeSteps: Float)
+
+/**
+ * How each rigid body is drawn: [colors] is the ARGB fill (0 for an invisible collider), [outlines]
+ * the platform path to fill (set for text pieces up front and for polygons on first draw), and
+ * [hitLooks] each body's collision look.
+ */
+internal class PhysicsVisuals(
+    val mapping: PhysicsMapping,
+    val colors: IntArray,
+    val outlines: Array<Any?>,
+    val hitLooks: Array<HitLook?> = arrayOfNulls(colors.size),
+) {
     val bodies: List<BodyDef> get() = mapping.world.bodies
+
+    /** Body [i]'s ARGB colour in [state], after its collision look. */
+    fun colorOf(i: Int, state: RigidState): Int {
+        val base = colors[i]
+        val look = hitLooks[i] ?: return base
+        val at = state.eventStep[i]
+        if (at < 0) return base
+        val fade = if (look.fadeSteps > 0f) ((state.steps - at) / look.fadeSteps).coerceIn(0f, 1f) else 0f
+        var hit = look.colors?.let { it[state.eventIndex[i] % it.size] } ?: base
+        if (fade > 0f) hit = lerpArgb(hit, if (look.thenColor != 0) look.thenColor else base, fade)
+        if (!look.opacity.isNaN()) {
+            val target = if (fade > 0f) look.opacity + (1f - look.opacity) * fade else look.opacity
+            val a = ((hit ushr 24) * target).toInt().coerceIn(0, 255)
+            hit = (hit and 0x00FFFFFF) or (a shl 24)
+        }
+        return hit
+    }
+}
+
+internal fun lerpArgb(from: Int, to: Int, t: Float): Int {
+    fun ch(shift: Int): Int {
+        val a = (from ushr shift) and 0xFF
+        val b = (to ushr shift) and 0xFF
+        return (a + (b - a) * t + 0.5f).toInt().coerceIn(0, 255) shl shift
+    }
+    return ch(24) or ch(16) or ch(8) or ch(0)
 }
 
 /**
@@ -76,9 +116,20 @@ internal fun resolvePhysics(
     val n = mapping.specOf.size
     val colors = IntArray(n)
     val outlines = arrayOfNulls<Any>(n)
+    val hitLooks = arrayOfNulls<HitLook>(n)
+    fun argb(token: String?) = token?.let { colorResolver.resolveOrNull(it)?.toArgb() }
     for (i in 0 until n) {
         val spec = physics.bodies[mapping.specOf[i]]
         val piece = mapping.pieceOf[i]
+        spec.onCollision?.let { e ->
+            val palette = e.colors?.mapNotNull { argb(it) }?.takeIf { it.isNotEmpty() } ?: argb(e.color)?.let { listOf(it) }
+            hitLooks[i] = HitLook(
+                colors = palette?.toIntArray(),
+                thenColor = argb(e.thenColor) ?: 0,
+                opacity = e.opacity?.toFloat()?.coerceIn(0f, 1f) ?: Float.NaN,
+                fadeSteps = (e.fadeMs ?: 0).coerceAtLeast(0) * SimTime.STEP_HZ / 1000f,
+            )
+        }
         if (spec.shape == PhysicsBodyShapes.TEXT) {
             val text = piecesOf(spec) ?: continue
             if (piece !in text.outlines.indices) continue
@@ -88,5 +139,5 @@ internal fun resolvePhysics(
             colors[i] = spec.fill?.let { colorResolver.resolveOrNull(it)?.toArgb() } ?: 0
         }
     }
-    return PhysicsVisuals(mapping, colors, outlines)
+    return PhysicsVisuals(mapping, colors, outlines, hitLooks)
 }

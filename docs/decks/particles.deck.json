@@ -534,7 +534,7 @@
           "notes": "The title holds."
         },
         {
-          "notes": "It falls apart letter by letter onto the floor."
+          "notes": "It falls apart letter by letter; each letter flashes as it first lands."
         },
         {
           "notes": "A shower of sparks bounces off the pile."
@@ -620,7 +620,14 @@
                     "y": -150
                   },
                   "velocityVariance": 0.6,
-                  "spinVariance": 120
+                  "spinVariance": 120,
+                  "onCollision": {
+                    "collisions": [
+                      0
+                    ],
+                    "color": "accent",
+                    "fadeMs": 700
+                  }
                 },
                 {
                   "id": "ramp",

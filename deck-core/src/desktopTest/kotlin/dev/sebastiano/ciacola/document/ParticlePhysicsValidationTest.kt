@@ -160,6 +160,30 @@ class ParticlePhysicsValidationTest {
     }
 
     @Test
+    fun `collision events validate and map onto the body`() {
+        val physics = """{ "ground": "bottom", "bodies": [ { "id": "b", "w": 20, "h": 20,
+            "onCollision": { "collisions": [0, 2], "colors": ["accent", "#FF0000"], "opacity": 0.5, "fadeMs": 300,
+                             "impulse": { "x": 0, "y": -200 }, "bounceFactor": 0.5, "spin": 45 } } ] }"""
+        assertEquals(emptyList(), codes(physics))
+        val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck(physics))).document
+        val spec = assertNotNull(doc.slides[0].nodes[1].particles?.physics)
+        val hit = assertNotNull(ParticlesPhysicsMapping.map(spec, 1, 800f, 600f).world.bodies.single().onHit)
+        assertEquals(setOf(0, 2), hit.collisions)
+        assertEquals(-200f, hit.impulseY)
+        assertEquals(0.5f, hit.bounceFactor)
+        assertEquals(45f, hit.spinDegPerSec)
+        val bad = issues(
+            """{ "bodies": [ { "id": "b", "w": 20, "h": 20,
+                "onCollision": { "collisions": [-1], "opacity": 2, "fadeMs": -5, "colors": [], "thenColor": "accent" } } ] }""",
+        )
+        val badCodes = bad.map { it.code }
+        assertTrue("PHYSICS_BAD_RANGE" in badCodes && "PARTICLES_BAD_COLOR" in badCodes, "$badCodes")
+        assertTrue(bad.none { it.code == "PHYSICS_THEN_COLOR_IGNORED" }, "fadeMs is set, even if negative")
+        val ignored = codes("""{ "bodies": [ { "id": "b", "w": 20, "h": 20, "onCollision": { "thenColor": "accent" } } ] }""")
+        assertTrue("PHYSICS_THEN_COLOR_IGNORED" in ignored, "$ignored")
+    }
+
+    @Test
     fun `a visible text node split into bodies is warned about`() {
         val physics = """{ "bodies": [ { "id": "l", "shape": "text", "text": "title" } ] }"""
         assertEquals(emptyList(), codes(physics))
