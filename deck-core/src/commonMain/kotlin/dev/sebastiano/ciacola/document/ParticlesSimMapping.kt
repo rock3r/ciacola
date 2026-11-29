@@ -36,6 +36,7 @@ object ParticlesSimMapping {
         colorOf: (String) -> Int?,
         defaultColor: Int,
         textTargets: (ParticleFieldSpec) -> FloatArray? = { null },
+        physics: PhysicsMapping? = null,
     ): SimConfig {
         val emitterIndex = payload.emitters.withIndex().associate { (i, e) -> e.id to i }
         val fields = payload.fields.map { field(it, frameW, frameH, emitterIndex, payload.emitters.size, textTargets) }
@@ -53,6 +54,10 @@ object ParticlesSimMapping {
             emitters = payload.emitters.map { emitter(it, frameW, frameH, colorOf, defaultColor) },
             forces = fields,
             initialForceStrengths = payload.fields.map { it.strength.toFloat() },
+            rigid = physics?.world,
+            particlesCollide = payload.physics?.particlesCollide == true && physics != null,
+            particleBounce = (payload.physics?.particleBounce ?: 0.3).toFloat().coerceIn(0f, 1f),
+            particleFriction = (payload.physics?.particleFriction ?: 0.1).toFloat().coerceIn(0f, 1f),
         )
     }
 
@@ -63,10 +68,16 @@ object ParticlesSimMapping {
     )
 
     /** The beat-scheduled events of [builds] for [payload]; builds with unknown targets are skipped. */
-    fun beatEvents(payload: ParticlesPayload, builds: List<Build>): List<BeatSimEvent> {
+    fun beatEvents(
+        payload: ParticlesPayload,
+        builds: List<Build>,
+        bodyRanges: Map<String, IntRange> = emptyMap(),
+    ): List<BeatSimEvent> {
         val indexById = payload.emitters.withIndex().associate { (i, e) -> e.id to i }
         val fieldById = payload.fields.withIndex().associate { (i, f) -> f.id to i }
-        return builds.filterIsInstance<Build.Sim>().sortedBy { it.beat }.mapNotNull { build ->
+        val sims = builds.filterIsInstance<Build.Sim>().sortedBy { it.beat }
+        val releases = sims.filter { it.action == SimAction.Release }.flatMap { releaseEvents(it, bodyRanges) }
+        return releases + sims.mapNotNull { build ->
             val delay = (build.delayMs ?: 0).coerceAtLeast(0)
             when (build.action) {
                 SimAction.Start, SimAction.Stop -> {
@@ -81,6 +92,7 @@ object ParticlesSimMapping {
                 }
                 SimAction.Freeze -> BeatSimEvent(build.beat, delay) { tick -> SimEvent.Freeze(tick, true) }
                 SimAction.Resume -> BeatSimEvent(build.beat, delay) { tick -> SimEvent.Freeze(tick, false) }
+                SimAction.Release -> null
                 SimAction.Strength -> {
                     val index = build.target?.let { fieldById[it] } ?: return@mapNotNull null
                     val to = build.value?.toFloat() ?: return@mapNotNull null
@@ -134,6 +146,21 @@ object ParticlesSimMapping {
             spinDegPerSec = spec.spin.toFloat(),
             spinVarianceDegPerSec = spec.spinVariance.toFloat(),
         )
+    }
+
+    /**
+     * One event per released piece: the target's bodies (every body without a target) go
+     * [Build.Sim.staggerMs] apart, in declaration and reading order.
+     */
+    private fun releaseEvents(build: Build.Sim, bodyRanges: Map<String, IntRange>): List<BeatSimEvent> {
+        val delay = (build.delayMs ?: 0).coerceAtLeast(0)
+        val target = build.target
+        val bodies = if (target == null) bodyRanges.values.flatten().sorted() else bodyRanges[target]?.toList() ?: return emptyList()
+        val stagger = (build.staggerMs ?: 0).coerceAtLeast(0)
+        if (stagger == 0) return listOf(BeatSimEvent(build.beat, delay) { tick -> SimEvent.Release(tick, bodies) })
+        return bodies.mapIndexed { k, body ->
+            BeatSimEvent(build.beat, delay + k * stagger) { tick -> SimEvent.Release(tick, listOf(body)) }
+        }
     }
 
     private fun field(

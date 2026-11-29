@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.sim
 
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -339,6 +340,155 @@ class RigidWorld(val config: RigidWorldConfig) {
         next.clear()
     }
 
+    private var gridStart = IntArray(0)
+    private var gridItems = IntArray(0)
+    private val bigBodies = IntArray(count)
+    private val xfP = Xf()
+    private val push = FloatArray(3)
+
+    /**
+     * Pushes particles out of the simulated bodies and ground walls and bounces them: the normal
+     * speed relative to the body is reflected with [bounce] and the sliding speed loses
+     * [friction]. Particles do not push bodies back. A particle's radius is half its size.
+     */
+    fun collideParticles(state: RigidState, store: ParticleStore, bounce: Float, friction: Float) {
+        if (count == 0 || store.count == 0) return
+        // Bucket ordinary bodies into a grid; huge ones (walls) are checked against every particle.
+        var big = 0
+        var gx0 = Float.POSITIVE_INFINITY
+        var gy0 = Float.POSITIVE_INFINITY
+        var gx1 = Float.NEGATIVE_INFINITY
+        var gy1 = Float.NEGATIVE_INFINITY
+        for (i in 0 until count) {
+            if (state.held[i]) continue
+            val r = bodies[i].shape.boundingRadius
+            if (r > BIG_BODY) {
+                bigBodies[big++] = i
+                continue
+            }
+            gx0 = min(gx0, state.x[i] - r); gx1 = max(gx1, state.x[i] + r)
+            gy0 = min(gy0, state.y[i] - r); gy1 = max(gy1, state.y[i] + r)
+        }
+        val hasGrid = gx0 <= gx1
+        val cols = if (hasGrid) ((gx1 - gx0) / PARTICLE_CELL).toInt() + 1 else 0
+        val rows = if (hasGrid) ((gy1 - gy0) / PARTICLE_CELL).toInt() + 1 else 0
+        if (hasGrid) {
+            if (gridStart.size < cols * rows + 1) gridStart = IntArray(cols * rows + 1)
+            gridStart.fill(0, 0, cols * rows + 1)
+            // Count, then fill, keeping body order inside each cell.
+            for (pass in 0..1) {
+                var total = 0
+                if (pass == 1) {
+                    for (c in 0 until cols * rows) {
+                        val n = gridStart[c]
+                        gridStart[c] = total
+                        total += n
+                    }
+                    gridStart[cols * rows] = total
+                    if (gridItems.size < total) gridItems = IntArray(total)
+                }
+                val fill = if (pass == 1) gridStart.copyOf(cols * rows) else null
+                for (i in 0 until count) {
+                    if (state.held[i]) continue
+                    val r = bodies[i].shape.boundingRadius
+                    if (r > BIG_BODY) continue
+                    val c0 = ((state.x[i] - r - gx0) / PARTICLE_CELL).toInt().coerceIn(0, cols - 1)
+                    val c1 = ((state.x[i] + r - gx0) / PARTICLE_CELL).toInt().coerceIn(0, cols - 1)
+                    val r0 = ((state.y[i] - r - gy0) / PARTICLE_CELL).toInt().coerceIn(0, rows - 1)
+                    val r1 = ((state.y[i] + r - gy0) / PARTICLE_CELL).toInt().coerceIn(0, rows - 1)
+                    for (rr in r0..r1) for (cc in c0..c1) {
+                        val cell = rr * cols + cc
+                        if (fill == null) gridStart[cell]++ else gridItems[fill[cell]++] = i
+                    }
+                }
+            }
+        }
+        for (p in 0 until store.count) {
+            val pr = store.size[p] * 0.5f
+            if (hasGrid) {
+                val c = floor((store.x[p] - gx0) / PARTICLE_CELL).toInt()
+                val r = floor((store.y[p] - gy0) / PARTICLE_CELL).toInt()
+                if (c in 0 until cols && r in 0 until rows) {
+                    val cell = r * cols + c
+                    for (k in gridStart[cell] until gridStart[cell + 1]) {
+                        bounceParticle(state, gridItems[k], store, p, pr, bounce, friction)
+                    }
+                }
+            }
+            // Walls last, so a particle squeezed under a body still ends up above the ground.
+            for (k in 0 until big) bounceParticle(state, bigBodies[k], store, p, pr, bounce, friction)
+        }
+    }
+
+    private fun bounceParticle(s: RigidState, b: Int, store: ParticleStore, p: Int, pr: Float, bounce: Float, friction: Float) {
+        val px = store.x[p]
+        val py = store.y[p]
+        val shape = bodies[b].shape
+        val reach = shape.boundingRadius + pr
+        val dx = px - s.x[b]
+        val dy = py - s.y[b]
+        if (dx * dx + dy * dy > reach * reach) return
+        if (!penetration(shape, s, b, px, py, pr)) return
+        val nx = push[0]
+        val ny = push[1]
+        store.x[p] = px + nx * push[2]
+        store.y[p] = py + ny * push[2]
+        // Velocity of the body's surface at the particle.
+        val bvx = s.vx[b] - s.w[b] * dy
+        val bvy = s.vy[b] + s.w[b] * dx
+        val rvx = store.vx[p] - bvx
+        val rvy = store.vy[p] - bvy
+        val vn = rvx * nx + rvy * ny
+        if (vn >= 0f) return
+        val tx = rvx - vn * nx
+        val ty = rvy - vn * ny
+        val keep = 1f - friction.coerceIn(0f, 1f)
+        store.vx[p] = bvx + tx * keep - vn * bounce * nx
+        store.vy[p] = bvy + ty * keep - vn * bounce * ny
+    }
+
+    /** Writes the outward normal and push depth into [push] when the particle overlaps body [b]. */
+    private fun penetration(shape: BodyShape, s: RigidState, b: Int, px: Float, py: Float, pr: Float): Boolean {
+        when (shape) {
+            is BodyShape.Circle -> {
+                val dx = px - s.x[b]
+                val dy = py - s.y[b]
+                val d = sqrt(dx * dx + dy * dy)
+                val depth = shape.radius + pr - d
+                if (depth <= 0f) return false
+                if (d > 1e-6f) {
+                    push[0] = dx / d; push[1] = dy / d
+                } else {
+                    push[0] = 0f; push[1] = -1f
+                }
+                push[2] = depth
+                return true
+            }
+            is BodyShape.Polygon -> {
+                if (shape.count < 3) return false
+                xfP.set(s.x[b], s.y[b], s.angle[b])
+                val dx = px - s.x[b]
+                val dy = py - s.y[b]
+                val lx = xfP.c * dx + xfP.s * dy
+                val ly = -xfP.s * dx + xfP.c * dy
+                var best = -Float.MAX_VALUE
+                var edge = 0
+                for (i in 0 until shape.count) {
+                    val sep = shape.nx[i] * (lx - shape.x[i]) + shape.ny[i] * (ly - shape.y[i])
+                    if (sep > best) {
+                        best = sep
+                        edge = i
+                    }
+                }
+                if (best >= pr) return false
+                push[0] = xfP.rx(shape.nx[edge], shape.ny[edge])
+                push[1] = xfP.ry(shape.nx[edge], shape.ny[edge])
+                push[2] = pr - best
+                return true
+            }
+        }
+    }
+
     private fun findArbiter(list: List<Arbiter>, key: Long): Arbiter? {
         var lo = 0
         var hi = list.size - 1
@@ -603,6 +753,12 @@ class RigidWorld(val config: RigidWorldConfig) {
         /** Approach speed (units/s) below which contacts do not bounce, so resting bodies settle. */
         const val BOUNCE_THRESHOLD: Float = 60f
 
+        /** Bodies wider than this (walls) skip the particle grid. */
+        private const val BIG_BODY: Float = 1000f
+
+        /** Cell size of the grid that pairs particles with nearby bodies. */
+        private const val PARTICLE_CELL: Float = 64f
+
         /** Thickness of ground walls, so fast bodies cannot pass through in one step. */
         const val WALL: Float = 400f
 
@@ -614,6 +770,8 @@ class RigidWorld(val config: RigidWorldConfig) {
                 y = cy,
                 friction = c.groundFriction,
                 restitution = c.groundRestitution,
+                // Walls belong to every group, so any body that collides with anything hits them.
+                category = -1,
             )
             val w = c.width
             val h = c.height

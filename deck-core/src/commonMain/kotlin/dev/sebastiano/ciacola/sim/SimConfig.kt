@@ -158,6 +158,9 @@ fun interface SimCollider {
  * @property mass divides field forces and drag ("a Particle with a higher mass will accelerate more
  *   slowly").
  * @property preRollMs simulation already run when the slide appears (Cavalry's Start Frame).
+ * @property rigid rigid bodies sharing the system's gravity and steps (Forge Dynamics).
+ * @property particlesCollide whether particles bounce off the rigid bodies and ground walls, with
+ *   [particleBounce] restitution and [particleFriction] (`0..1`, tangential speed lost per hit).
  */
 data class SimConfig(
     val seed: Int = 1,
@@ -173,6 +176,10 @@ data class SimConfig(
     val forces: List<SimForce> = emptyList(),
     val initialForceStrengths: List<Float> = forces.map { 1f },
     val colliders: List<SimCollider> = emptyList(),
+    val rigid: RigidWorldConfig? = null,
+    val particlesCollide: Boolean = false,
+    val particleBounce: Float = 0.3f,
+    val particleFriction: Float = 0.1f,
 ) {
     init {
         require(maxParticles >= 0) { "maxParticles must be >= 0" }

@@ -38,6 +38,7 @@ internal object DeckParticlesValidation {
             }
             validateEmitter(emitter, eAddr, issues)
         }
+        particles.physics?.let { DeckPhysicsValidation.validate(it, slide, "$addr/physics", issues) }
         val fieldIds = hashSetOf<String>()
         for ((i, field) in particles.fields.withIndex()) {
             val fAddr = "$addr/fields[$i]"
@@ -223,6 +224,17 @@ internal object DeckParticlesValidation {
         build.delayMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "delayMs must be >= 0, got $it.") }
         val needsEmitter = build.action == SimAction.Start || build.action == SimAction.Stop || build.action == SimAction.Burst
         val target = build.target
+        if (build.action == SimAction.Release) {
+            val bodies = particles.physics?.bodies.orEmpty()
+            if (target != null && bodies.none { it.id == target }) {
+                issues += loadError("SIM_UNKNOWN_TARGET", addr, "Sim build releases unknown body '$target'.")
+            } else if (bodies.none { it.held }) {
+                issues += lintWarning("SIM_NOTHING_HELD", addr, "'release' only lets go of held bodies, and this system has none.")
+            }
+            build.staggerMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "staggerMs must be >= 0, got $it.") }
+        } else if (build.staggerMs != null) {
+            issues += lintWarning("SIM_STAGGER_IGNORED", addr, "'staggerMs' only applies to 'release' sim builds.")
+        }
         if (build.action == SimAction.Strength) {
             if (target == null) {
                 issues += loadError("SIM_MISSING_TARGET", addr, "A 'strength' sim build needs a 'target' field.")
@@ -236,7 +248,7 @@ internal object DeckParticlesValidation {
         } else if (build.value != null || build.tweenMs != null || build.ease != null) {
             issues += lintWarning("SIM_TWEEN_IGNORED", addr, "'value', 'tweenMs' and 'ease' only apply to 'strength' sim builds.")
         }
-        if (build.action == SimAction.Strength) {
+        if (build.action == SimAction.Strength || build.action == SimAction.Release) {
             Unit
         } else if (needsEmitter) {
             if (target == null) {

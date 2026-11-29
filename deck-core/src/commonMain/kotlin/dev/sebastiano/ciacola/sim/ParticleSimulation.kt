@@ -22,6 +22,10 @@ class SimState(config: SimConfig, capacity: Int = config.maxParticles) {
     var tick: Long = 0L
         internal set
 
+    /** Rigid bodies of the system's world, or `null` without one. */
+    var bodies: RigidState? = null
+        internal set
+
     /** Simulation time of this state in milliseconds (including any pre-roll). */
     val timeMs: Double get() = SimTime.msAt(tick)
 
@@ -34,6 +38,13 @@ class SimState(config: SimConfig, capacity: Int = config.maxParticles) {
         other.emitterSerial.copyInto(emitterSerial)
         frozen = other.frozen
         tick = other.tick
+        val ob = other.bodies
+        if (ob == null) {
+            bodies = null
+        } else {
+            val b = bodies?.takeIf { it.count == ob.count } ?: RigidState(ob.count).also { bodies = it }
+            b.copyFrom(ob)
+        }
     }
 
     internal fun snapshot(config: SimConfig): SimState =
@@ -48,6 +59,7 @@ class SimState(config: SimConfig, capacity: Int = config.maxParticles) {
             h = 31 * h + emitterSerial[i]
         }
         h = 31 * h + (if (frozen) 1 else 0)
+        bodies?.let { h = 31 * h + it.contentHash() }
         return 31 * h + tick
     }
 }
@@ -68,7 +80,9 @@ class ParticleSimulation(
     private val initialCheckpointInterval: Long = DEFAULT_CHECKPOINT_INTERVAL,
     private val maxCheckpoints: Int = DEFAULT_MAX_CHECKPOINTS,
 ) {
-    private val working = SimState(config)
+    /** The rigid-body world, when the system has one. */
+    val world: RigidWorld? = config.rigid?.let { RigidWorld(it) }
+    private val working = freshState()
     private val checkpoints = ArrayList<SimState>()
     private var checkpointInterval = initialCheckpointInterval
     private val forceContexts = config.forces.indices.map { SimForceContext(config.seed, it) }
@@ -119,6 +133,8 @@ class ParticleSimulation(
      */
     fun stateAtMs(slideMs: Double): SimState = stateAt(SimTime.ticksAt(slideMs + config.preRollMs))
 
+    private fun freshState(): SimState = SimState(config).also { it.bodies = world?.initialState() }
+
     private fun addCheckpoint() {
         checkpoints += working.snapshot(config)
         if (checkpoints.size > maxCheckpoints) {
@@ -133,7 +149,7 @@ class ParticleSimulation(
     /** Drops cached states after [tick]; they are recomputed on demand. */
     private fun invalidateAfter(tick: Long) {
         checkpoints.removeAll { it.tick > tick }
-        if (checkpoints.isEmpty()) checkpoints += SimState(config).snapshot(config)
+        if (checkpoints.isEmpty()) checkpoints += freshState()
         if (working.tick > tick) working.copyFrom(checkpoints.last())
     }
 
@@ -158,6 +174,7 @@ class ParticleSimulation(
                 spawn(state, e, n)
             }
         }
+        state.bodies?.let { world?.step(it, dt, config.gravityX, config.gravityY) }
         val p = state.particles
         val count = p.count
         // Gravity is an acceleration; drag and fields are forces, scaled by 1 / mass.
@@ -191,6 +208,8 @@ class ParticleSimulation(
             p.age[i] += dt
         }
         for (collider in config.colliders) collider.collide(p, dt)
+        val bodies = state.bodies
+        if (config.particlesCollide && bodies != null) world?.collideParticles(bodies, p, config.particleBounce, config.particleFriction)
         p.compactDead()
         state.tick = tick + 1
     }
@@ -204,6 +223,11 @@ class ParticleSimulation(
                 spawn(state, event.emitter, event.count)
             }
             is SimEvent.Freeze -> state.frozen = event.frozen
+            is SimEvent.Release -> {
+                val w = world
+                val b = state.bodies
+                if (w != null && b != null) for (i in event.bodies) w.release(b, i)
+            }
             is SimEvent.ForceStrength -> Unit // Evaluated from the schedule every step.
         }
     }

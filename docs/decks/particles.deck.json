@@ -525,6 +525,137 @@
           ]
         }
       ]
+    },
+    {
+      "id": "fall",
+      "title": "Letters fall",
+      "beats": [
+        {
+          "notes": "The title holds."
+        },
+        {
+          "notes": "It falls apart letter by letter onto the floor."
+        },
+        {
+          "notes": "A shower of sparks bounces off the pile."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "fall:title",
+          "frame": {
+            "x": 160,
+            "y": 300,
+            "w": 1600,
+            "h": 320
+          },
+          "opacity": 0,
+          "text": {
+            "value": "Ciacola",
+            "size": 260,
+            "weight": 800,
+            "align": "center"
+          }
+        },
+        {
+          "id": "fall:world",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "particles": {
+            "seed": 11,
+            "maxParticles": 2500,
+            "lifespanMs": 3000,
+            "lifespanVariance": 0.3,
+            "gravity": {
+              "strength": 1400,
+              "direction": 90
+            },
+            "look": {
+              "kind": "dot",
+              "blend": "add"
+            },
+            "emitters": [
+              {
+                "id": "sparks",
+                "shape": "line",
+                "at": {
+                  "x": 360,
+                  "y": -20
+                },
+                "to": {
+                  "x": 1560,
+                  "y": -20
+                },
+                "active": false,
+                "rate": 900,
+                "speed": 60,
+                "direction": 90,
+                "spread": 20,
+                "size": 6,
+                "colors": [
+                  "accent",
+                  "#FFE08A"
+                ]
+              }
+            ],
+            "physics": {
+              "ground": "edges",
+              "groundFriction": 0.7,
+              "particlesCollide": true,
+              "particleBounce": 0.45,
+              "bodies": [
+                {
+                  "id": "letters",
+                  "shape": "text",
+                  "text": "fall:title",
+                  "held": true,
+                  "friction": 0.6,
+                  "bounce": 0.15,
+                  "velocity": {
+                    "x": 0,
+                    "y": -150
+                  },
+                  "velocityVariance": 0.6,
+                  "spinVariance": 120
+                },
+                {
+                  "id": "ramp",
+                  "shape": "path",
+                  "path": "M0 820 L520 1000",
+                  "dynamic": false,
+                  "fill": "text"
+                }
+              ]
+            }
+          },
+          "builds": [
+            {
+              "kind": "sim",
+              "beat": 1,
+              "action": "release",
+              "target": "letters",
+              "staggerMs": 90
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "start",
+              "target": "sparks"
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "stop",
+              "target": "sparks",
+              "delayMs": 1500
+            }
+          ]
+        }
+      ]
     }
   ]
 }

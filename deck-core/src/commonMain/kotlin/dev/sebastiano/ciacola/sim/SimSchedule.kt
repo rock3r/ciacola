@@ -35,6 +35,9 @@ sealed interface SimEvent {
 
     /** Freezes ([frozen] = true) or resumes the whole simulation. */
     data class Freeze(override val tick: Long, val frozen: Boolean) : SimEvent
+
+    /** Lets the held rigid [bodies] (indices into the world) go. */
+    data class Release(override val tick: Long, val bodies: List<Int>) : SimEvent
 }
 
 /** An ordered list of [SimEvent]s. Events on the same tick apply in list order. */

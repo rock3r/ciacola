@@ -1,0 +1,218 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asSkiaPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PhysicsBodySpec
+import dev.sebastiano.ciacola.sim.BodyShape
+import dev.sebastiano.ciacola.sim.RigidState
+import dev.sebastiano.ciacola.text.v2.SkiaTypefaceCache
+import kotlin.math.ceil
+import org.jetbrains.skia.Font
+import org.jetbrains.skia.FontHinting
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.Path
+import org.jetbrains.skia.TextLine
+
+internal actual fun physicsTextPieces(
+    spec: PhysicsBodySpec,
+    particlesNode: NodeSpec,
+    ctx: DocumentNodeRenderContext,
+    fontFamilyResolver: Any?,
+): PhysicsTextPieces? {
+    val targetId = spec.text ?: return null
+    val resolver = fontFamilyResolver as? FontFamily.Resolver ?: return null
+    val textNode = findSlideNode(ctx.slide.nodes, targetId) ?: return null
+    val payload = textNode.text ?: return null
+    val frame = textNode.frame
+    // Measure in slide units: one unit per pixel at density 1, as the goal-field targets do.
+    val density = Density(1f, 1f)
+    val padding = payload.surface?.padding
+    val maxWidth = textContentMaxWidth(textNode, ctx)
+    val layout = measureDocumentTextLayoutForAudit(
+        payload = payload,
+        document = ctx.document,
+        theme = ctx.theme,
+        colorResolver = ctx.colorResolver,
+        fontResolver = ctx.fontResolverHandle as? DeckFontResolver,
+        density = density,
+        measurer = TextMeasurer(resolver, density, LayoutDirection.Ltr, cacheSize = 0),
+        maxWidthPx = ceil(maxWidth).toInt(),
+        // An explicit width is also the layout's minimum on stage, which places aligned lines.
+        minWidthPx = if (frame?.w != null) ceil(maxWidth).toInt() else 0,
+    )
+    // Both positions in slide coordinates, as the goal-field targets do.
+    val (textX, textY) = slideOrigin(ctx.slide.nodes, targetId) ?: ((frame?.x ?: 0.0) to (frame?.y ?: 0.0))
+    val (systemX, systemY) = slideOrigin(ctx.slide.nodes, particlesNode.id)
+        ?: ((particlesNode.frame?.x ?: 0.0) to (particlesNode.frame?.y ?: 0.0))
+    val offsetX = (textX + (padding?.left ?: 0.0) - systemX).toFloat()
+    val offsetY = (textY + (padding?.top ?: 0.0) - systemY).toFloat()
+    val fallback = ctx.colorResolver.resolve("text", Color.White).toArgb()
+    val boxes = ArrayList<Float>()
+    val outlines = ArrayList<Any>()
+    val colors = ArrayList<Int>()
+    val fontResolver = ctx.fontResolverHandle as? DeckFontResolver
+    for (range in pieceRanges(layout, spec.by ?: "character")) {
+        val outline = glyphOutline(layout, range, fontResolver)
+            ?: layout.getPathForRange(range.first, range.last + 1).asSkiaPath()
+        val b = outline.bounds
+        // Pieces without ink (spaces, empty lines) would be zero-size bodies; skip them.
+        if (b.width <= 0f || b.height <= 0f) continue
+        val cx = (b.left + b.right) / 2f
+        val cy = (b.top + b.bottom) / 2f
+        outline.offset(-cx, -cy)
+        boxes += cx + offsetX
+        boxes += cy + offsetY
+        boxes += b.width
+        boxes += b.height
+        outlines += outline
+        colors += colorAt(layout, range.first) ?: fallback
+    }
+    return PhysicsTextPieces(boxes.toFloatArray(), outlines, colors.toIntArray())
+}
+
+/**
+ * The glyph outlines of [range] in [layout] coordinates, shaped with the font of its first
+ * character, or `null` when a glyph has no outline (a bitmap emoji) or the font cannot be resolved.
+ * The text's own selection region is a box around the line, so it cannot stand in for the letters.
+ */
+internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolver: DeckFontResolver?): Path? {
+    val text = layout.layoutInput.text
+    val base = layout.layoutInput.style
+    var span = base.toSpanStyle()
+    for (item in text.spanStyles) {
+        if (range.first >= item.start && range.first < item.end) span = span.merge(item.item)
+    }
+    val typeface = SkiaTypefaceCache.resolve(
+        fontFamily = span.fontFamily,
+        weight = span.fontWeight ?: FontWeight.Normal,
+        style = span.fontStyle ?: FontStyle.Normal,
+        fontResolver = fontResolver,
+        fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
+    ) ?: return null
+    val density = layout.layoutInput.density
+    val sizePx = if (span.fontSize.isSpecified) span.fontSize.value * density.density * density.fontScale else DEFAULT_TEXT_PX
+    val line = layout.getLineForOffset(range.first)
+    val originX = layout.getHorizontalPosition(range.first, usePrimaryDirection = true)
+    val baseline = layout.getLineBaseline(line)
+    val out = Path()
+    Font(typeface, sizePx).use { font ->
+        font.isSubpixel = true
+        font.hinting = FontHinting.NONE
+        TextLine.make(text.text.substring(range.first, range.last + 1), font).use { shaped ->
+            val glyphs = shaped.glyphs
+            val positions = shaped.positions
+            for (g in glyphs.indices) {
+                val path = font.getPath(glyphs[g]) ?: run {
+                    out.close()
+                    return null
+                }
+                out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
+                path.close()
+            }
+        }
+    }
+    return out
+}
+
+private const val DEFAULT_TEXT_PX = 16f
+
+/** Character ranges of each `character`, `word` or `line` piece of [layout]'s text, whitespace excluded. */
+internal fun pieceRanges(layout: TextLayoutResult, by: String): List<IntRange> {
+    val text = layout.layoutInput.text.text
+    val out = ArrayList<IntRange>()
+    when (by) {
+        "line" -> for (line in 0 until layout.lineCount) {
+            val start = layout.getLineStart(line)
+            val end = layout.getLineEnd(line, visibleEnd = true)
+            if (end > start) out += start until end
+        }
+        "word" -> {
+            var i = 0
+            while (i < text.length) {
+                if (text[i].isWhitespace()) {
+                    i++
+                    continue
+                }
+                val start = i
+                while (i < text.length && !text[i].isWhitespace()) i++
+                out += start until i
+            }
+        }
+        else -> {
+            var i = 0
+            while (i < text.length) {
+                val size = if (text[i].isHighSurrogate() && i + 1 < text.length) 2 else 1
+                if (!text[i].isWhitespace()) out += i until i + size
+                i += size
+            }
+        }
+    }
+    return out
+}
+
+private fun colorAt(layout: TextLayoutResult, offset: Int): Int? {
+    val spans = layout.layoutInput.text.spanStyles
+    for (k in spans.indices.reversed()) {
+        val span = spans[k]
+        if (offset >= span.start && offset < span.end && span.item.color.isSpecified) return span.item.color.toArgb()
+    }
+    return layout.layoutInput.style.color.takeIf { it.isSpecified }?.toArgb()
+}
+
+private val bodyPaint = ThreadLocal.withInitial { Paint().apply { isAntiAlias = true } }
+
+internal actual fun DrawScope.drawPhysicsBodies(bodies: RigidState, visuals: PhysicsVisuals, scale: Float) {
+    val defs = visuals.bodies
+    val paint = bodyPaint.get()
+    drawIntoCanvas { canvas ->
+        val c = canvas.nativeCanvas
+        for (i in 0 until bodies.count) {
+            val color = visuals.colors[i]
+            if (color == 0) continue
+            val shape = defs[i].shape
+            paint.color = color
+            paint.mode = PaintMode.FILL
+            c.save()
+            c.translate(bodies.x[i] * scale, bodies.y[i] * scale)
+            c.rotate(Math.toDegrees(bodies.angle[i].toDouble()).toFloat())
+            c.scale(scale, scale)
+            when {
+                visuals.outlines[i] != null -> c.drawPath(visuals.outlines[i] as Path, paint)
+                shape is BodyShape.Circle -> c.drawCircle(0f, 0f, shape.radius, paint)
+                shape is BodyShape.Polygon && shape.count == 2 -> {
+                    paint.mode = PaintMode.STROKE
+                    paint.strokeWidth = SEGMENT_STROKE
+                    c.drawLine(shape.x[0], shape.y[0], shape.x[1], shape.y[1], paint)
+                }
+                shape is BodyShape.Polygon -> {
+                    val path = Path()
+                    path.moveTo(shape.x[0], shape.y[0])
+                    for (k in 1 until shape.count) path.lineTo(shape.x[k], shape.y[k])
+                    path.closePath()
+                    visuals.outlines[i] = path
+                    c.drawPath(path, paint)
+                }
+            }
+            c.restore()
+        }
+    }
+}
+
+/** Stroke width, in node units, of a drawn `path` collider. */
+private const val SEGMENT_STROKE = 3f
