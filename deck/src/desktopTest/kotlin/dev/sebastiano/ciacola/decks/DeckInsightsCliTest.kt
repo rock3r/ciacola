@@ -41,8 +41,10 @@ class DeckInsightsCliTest {
     private class ScriptedDecisionClient(
         private val calibrationPass: Boolean = true,
         private val failCheckIds: Set<String> = emptySet(),
+        private val dynamicTextRule: ((checkId: String, stateJson: String) -> Boolean)? = null,
     ) : SystemOneDecisionClient {
         private val battery = SlideCalibrationBatteryLoader.loadBundled()
+        val evaluatedStates = mutableListOf<Pair<String, String>>()
 
         override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse {
             error("Not called directly by evaluator")
@@ -61,6 +63,9 @@ class DeckInsightsCliTest {
                     item.checkId == questionId && item.toInput().toStateJson(c.inputKind) == state
                 }
             }
+            if (matchedCalibration == null) {
+                evaluatedStates += questionId to state.toString()
+            }
             val prob = when {
                 matchedCalibration != null -> {
                     val wantProblem = (matchedCalibration.expected == Verdict.Fail) == calibrationPass
@@ -75,6 +80,11 @@ class DeckInsightsCliTest {
                         "ABSTAIN" in text -> 0.50
                         else -> 0.92
                     }
+                }
+                dynamicTextRule != null -> {
+                    val isProblem = dynamicTextRule.invoke(questionId, state.toString())
+                    val problemWhenTrue = check?.problemWhenTrue ?: true
+                    if (isProblem == problemWhenTrue) 0.91 else 0.06
                 }
                 questionId in failCheckIds -> {
                     val problemWhenTrue = check?.problemWhenTrue ?: true
@@ -540,6 +550,161 @@ class DeckInsightsCliTest {
             assertEquals("meaning_preserved", okObj["checkId"]?.jsonPrimitive?.content)
             assertEquals("local|http://127.0.0.1:18080/v1/systemone|clef-flash-env", okObj["model"]?.jsonPrimitive?.content)
             assertEquals("clef-flash-env", okObj["resolvedModel"]?.jsonPrimitive?.content)
+        } finally {
+            DeckInsightsCli.evaluatorFactory = prevFactory
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `cli insights=all evaluates resolved beat text states, respects visibility, and deduplicates unchanged text`() {
+        val tmp = Files.createTempDirectory("ciacola-cli-beats-copy-")
+        val prevFactory = DeckInsightsCli.evaluatorFactory
+        try {
+            val deckFile = tmp.resolve("beats.deck.json")
+            Files.writeString(
+                deckFile,
+                """
+                {
+                  "format": 1,
+                  "id": "beats-copy-deck",
+                  "title": "Beats Copy",
+                  "themes": {
+                    "dark": {
+                      "colors": { "background": "#0B0D12", "foreground": "#F4F1EA" },
+                      "typography": { "body": { "font": "Inter", "size": 36, "lineHeight": 48 } }
+                    }
+                  },
+                  "slides": [
+                    {
+                      "id": "s1",
+                      "title": "Changed Beats",
+                      "beats": [
+                        { "notes": "Lead with the clean opening state." },
+                        { "notes": "SECOND_BEAT_NOTES_COPY" }
+                      ],
+                      "nodes": [
+                        {
+                          "id": "prose",
+                          "frame": { "x": 120, "y": 180, "w": 1100, "h": 140 },
+                          "text": { "value": "CLEAN_INITIAL_COPY", "color": "foreground", "size": 36 },
+                          "builds": [
+                            {
+                              "kind": "change",
+                              "beat": 1,
+                              "set": { "text": { "value": "FILLER_REWRITE_ON_BEAT_1" } }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "entered-late",
+                          "frame": { "x": 120, "y": 340, "w": 900, "h": 90 },
+                          "text": { "value": "FILLER_ENTERED_BEAT_1", "color": "foreground", "size": 36 },
+                          "builds": [
+                            { "kind": "enter", "beat": 1, "effect": "dissolve" }
+                          ]
+                        },
+                        {
+                          "id": "exited-at-start",
+                          "frame": { "x": 120, "y": 400, "w": 900, "h": 90 },
+                          "text": { "value": "FILLER_EXITED_AT_BEAT_0", "color": "foreground", "size": 36 },
+                          "builds": [
+                            { "kind": "exit", "beat": 0, "effect": "dissolve" }
+                          ]
+                        },
+                        {
+                          "id": "transparent-hidden",
+                          "opacity": 0.0,
+                          "frame": { "x": 120, "y": 460, "w": 900, "h": 90 },
+                          "text": { "value": "FILLER_ZERO_OPACITY", "color": "foreground", "size": 36 }
+                        },
+                        {
+                          "id": "static-node",
+                          "frame": { "x": 120, "y": 580, "w": 900, "h": 90 },
+                          "text": { "value": "STATIC_ACROSS_BEATS", "color": "foreground", "size": 36 }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """.trimIndent(),
+                StandardCharsets.UTF_8,
+            )
+
+            val homeDir = tmp.resolve("ciacola-home")
+            withTempHome(homeDir) { paths ->
+                InsightsConfigStore(paths).save(
+                    InsightsConfig(
+                        provider = InsightsProviderKind.Local,
+                        endpoint = "http://127.0.0.1:11434/v1/systemone",
+                        model = "clef-flash-test",
+                        samples = 2,
+                    ),
+                )
+                val client = ScriptedDecisionClient(
+                    calibrationPass = true,
+                    dynamicTextRule = { checkId, stateJson ->
+                        when (checkId) {
+                            SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER -> "FILLER_" in stateJson
+                            SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY ->
+                                "FILLER_REWRITE_ON_BEAT_1" in stateJson &&
+                                    "FILLER_ENTERED_BEAT_1" in stateJson &&
+                                    "SECOND_BEAT_NOTES_COPY" in stateJson
+                            else -> false
+                        }
+                    },
+                )
+                DeckInsightsCli.evaluatorFactory = { p ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                }
+
+                val (exitCode, stdout) = captureStdout {
+                    DeckAgentCli.runCli(
+                        arrayOf("--lint", "--deck=${deckFile.toAbsolutePath()}", "--insights=all", "--json"),
+                    )
+                }
+                assertEquals(0, exitCode, stdout)
+                val issues = Json.parseToJsonElement(stdout).jsonObject["issues"]!!.jsonArray
+
+                // Beat 1 change-build copy is evaluated with beatIndex = 1.
+                val proseIssue = issues.firstOrNull {
+                    it.jsonObject["code"]?.jsonPrimitive?.content == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER &&
+                        it.jsonObject["nodeId"]?.jsonPrimitive?.content == "prose"
+                }?.jsonObject
+                assertTrue(proseIssue != null, "Expected beat-1 changed copy to trigger insight:\n$stdout")
+                assertEquals(1, proseIssue["beatIndex"]?.jsonPrimitive?.int)
+
+                // Beat 1 enter-build copy is evaluated with beatIndex = 1.
+                val enterIssue = issues.firstOrNull {
+                    it.jsonObject["code"]?.jsonPrimitive?.content == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER &&
+                        it.jsonObject["nodeId"]?.jsonPrimitive?.content == "entered-late"
+                }?.jsonObject
+                assertTrue(enterIssue != null, "Expected beat-1 entered copy to trigger insight:\n$stdout")
+                assertEquals(1, enterIssue["beatIndex"]?.jsonPrimitive?.int)
+
+                // Notes on beat 1 matched beat 1 visible slide copy (not stale beat 0 copy).
+                val notesIssue = issues.firstOrNull {
+                    it.jsonObject["code"]?.jsonPrimitive?.content == SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY
+                }?.jsonObject
+                assertTrue(notesIssue != null, "Expected beat-1 notes to compare against beat-1 visible text:\n$stdout")
+                assertEquals(1, notesIssue["beatIndex"]?.jsonPrimitive?.int)
+
+                // Nodes exited before beat 0 or opacity=0 are skipped completely.
+                assertTrue(
+                    client.evaluatedStates.none { (_, s) -> "FILLER_EXITED_AT_BEAT_0" in s || "FILLER_ZERO_OPACITY" in s },
+                    "Hidden/exited nodes should not be evaluated: ${client.evaluatedStates}",
+                )
+
+                // Unchanged text across beats (STATIC_ACROSS_BEATS) is evaluated only once per check.
+                val staticFillerCount = client.evaluatedStates.count { (id, s) ->
+                    id == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER && "STATIC_ACROSS_BEATS" in s
+                }
+                assertEquals(1, staticFillerCount, "Unchanged text across beats must be deduplicated")
+            }
         } finally {
             DeckInsightsCli.evaluatorFactory = prevFactory
             tmp.deleteRecursively()
