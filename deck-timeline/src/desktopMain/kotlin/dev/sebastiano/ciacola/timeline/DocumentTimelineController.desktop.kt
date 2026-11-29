@@ -994,9 +994,15 @@ class DocumentTimelineController(
 
     fun setLoopIterations(loopId: String, iterations: Int?, useActiveGesture: Boolean = false): Boolean =
         applyDocumentMutation("Update loop repeat $loopId", useActiveGesture) { doc ->
-            val clamped = iterations?.coerceIn(1, 99)
+            val ref = snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
+            val defaultIterations = ref?.defaultIterations
+            val stored = when {
+                iterations == null || iterations == LoopConfigSpec.INFINITE_ITERATIONS ->
+                    if (defaultIterations != null) LoopConfigSpec.INFINITE_ITERATIONS else null
+                else -> iterations.coerceIn(1, 99)
+            }
             val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
-            val next = prev.copy(iterations = clamped)
+            val next = prev.copy(iterations = stored)
             val updated = LinkedHashMap(doc.loopConfigs)
             if (next.pauseMs == null && next.iterations == null) {
                 updated.remove(loopId)

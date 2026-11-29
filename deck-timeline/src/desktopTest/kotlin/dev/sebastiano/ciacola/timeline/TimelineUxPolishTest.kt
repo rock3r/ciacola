@@ -284,6 +284,53 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun finiteDeclaredLoopCanBeOverriddenToInfiniteAndReset() {
+        val registry = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("demo.finitePulse", label = "Finite Pulse") {
+                loop(name = "pulse", label = "Pulse", periodMs = 2_000L, iterations = 2)
+                content {}
+            }
+        }
+        val doc = DeckDocument(
+            id = "finite-loop-deck",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "spec1",
+                            frame = FrameSpec(100.0, 100.0, 400.0, 300.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload(ref = "demo.finitePulse"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store, specimens = registry)
+        val initialRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+            .single()
+        assertEquals(2, initialRef.defaultIterations)
+        assertEquals(2, initialRef.effectiveIterations)
+
+        // Switching to ∞ persists LoopConfigSpec.INFINITE_ITERATIONS (0) so it does not fall back to default 2.
+        assertTrue(controller.setLoopIterations(initialRef.loopId, null))
+        assertEquals(
+            dev.sebastiano.ciacola.document.LoopConfigSpec.INFINITE_ITERATIONS,
+            controller.store.document.loopConfigs[initialRef.loopId]?.iterations,
+        )
+        val infiniteRef = controller.snapshot.trackRefsByTrackId[initialRef.trackId] as DocumentTimelineTrackRef.LoopTrackBar
+        assertEquals(null, infiniteRef.effectiveIterations)
+
+        // Reset restores the specimen's declared 2× count.
+        assertTrue(controller.resetLoopConfig(initialRef.loopId))
+        val resetRef = controller.snapshot.trackRefsByTrackId[initialRef.trackId] as DocumentTimelineTrackRef.LoopTrackBar
+        assertEquals(2, resetRef.effectiveIterations)
+    }
+
+    @Test
     fun animateTabShowsOutgoingSlideTransitionWhenNothingIsSelectedAndUpdatesDirectionAndDuration() = runComposeUiTest {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)

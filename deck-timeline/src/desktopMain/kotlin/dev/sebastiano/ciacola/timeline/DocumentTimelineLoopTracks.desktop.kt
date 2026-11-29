@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 
@@ -98,7 +99,7 @@ internal fun appendSlideLoopTracks(
         }
         val cfg = document.loopConfigs[loop.loopId]
         val effectivePause = (cfg?.pauseMs ?: loop.pauseMs).coerceIn(0L, (effectivePeriod - 1L).coerceAtLeast(0L))
-        val effectiveIterations = cfg?.iterations ?: loop.iterations
+        val effectiveIterations = LoopConfigSpec.resolveIterations(cfg, loop.iterations)
         val ref = DocumentTimelineTrackRef.LoopTrackBar(
             trackId = trackId,
             loopId = loop.loopId,

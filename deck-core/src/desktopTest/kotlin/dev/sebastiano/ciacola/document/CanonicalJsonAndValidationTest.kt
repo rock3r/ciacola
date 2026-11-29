@@ -1267,16 +1267,19 @@ class CanonicalJsonAndValidationTest {
         assertEquals(doc.loopConfigs, decoded.document.loopConfigs)
         assertEquals(printed, CanonicalJson.print(decoded.document))
 
-        // Invalid pauseMs (negative or >= period) and invalid iterations (<= 0) report load errors.
+        // Invalid pauseMs (negative or >= period) and invalid iterations (< 0) report load errors; 0 = explicit infinite.
         val badPause = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(pauseMs = 5_000L)))
         assertTrue(DeckDocumentCodec.validate(badPause).any { it.code == "INVALID_LOOP_PAUSE" })
         val negPause = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(pauseMs = -1L)))
         assertTrue(DeckDocumentCodec.validate(negPause).any { it.code == "INVALID_LOOP_PAUSE" })
-        val badIter = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(iterations = 0)))
-        assertTrue(DeckDocumentCodec.validate(badIter).any { it.code == "INVALID_LOOP_ITERATIONS" })
+        val negIter = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(iterations = -1)))
+        assertTrue(DeckDocumentCodec.validate(negIter).any { it.code == "INVALID_LOOP_ITERATIONS" })
+        val explicitInfinite = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(iterations = LoopConfigSpec.INFINITE_ITERATIONS)))
+        assertTrue(DeckDocumentCodec.validate(explicitInfinite).none { it.code == "INVALID_LOOP_ITERATIONS" })
 
-        // RenderSession honors pauseMs (holds flat at activeMs = 3500ms during [3500..5000)) and finite iterations.
-        var clockMs = 1_200L
+        // RenderSession normalizes the active band [0..3500) onto [0..4999] when pauseMs = 1500, holds at
+        // 4999ms / 2pi during the pause band [3500..5000), and enforces finite iterations.
+        var clockMs = 1_750L
         var scrubMs: Long? = null
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val session = RenderSession.forPresent(
@@ -1284,24 +1287,27 @@ class CanonicalJsonAndValidationTest {
             freeClockMillis = { clockMs },
             subCompositionScrubMillis = { scrubMs },
         )
-        assertEquals(1_200L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
-        // Inside the pause band of cycle 0 (4200ms in [3500..5000)), both loopMillis and loopPhaseRadians hold flat.
+        // Halfway through active band (1750 / 3500 = 0.5) -> normalized half-period (2500ms) and pi radians.
+        assertEquals(2_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(kotlin.math.PI.toFloat(), session.loopPhaseRadians("demo/time", declaredPeriodMs = 8_000L), 1e-4f)
+        // Inside the pause band of cycle 0 (4200ms in [3500..5000)), loopMillis holds at period-1 (4999ms) and phase at 2pi.
         clockMs = 4_200L
-        assertEquals(3_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(4_999L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         val phaseInPause = session.loopPhaseRadians("demo/time", declaredPeriodMs = 8_000L)
+        assertEquals((2.0 * kotlin.math.PI).toFloat(), phaseInPause, 1e-4f)
         clockMs = 4_900L
-        assertEquals(3_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(4_999L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         assertEquals(phaseInPause, session.loopPhaseRadians("demo/time", declaredPeriodMs = 8_000L), 1e-5f)
 
-        // Past 2 * 5_000ms -> settled at active end (3500ms).
+        // Past 2 * 5_000ms -> settled at cycle end (4999ms).
         clockMs = 12_345L
-        assertEquals(3_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(4_999L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
 
-        // Sub-composition scrub holds flat inside the pause band too (4200ms >= 3500ms -> 3500ms).
+        // Sub-composition scrub normalizes active band and holds flat inside the pause band too.
         scrubMs = 4_200L
-        assertEquals(3_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(4_999L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         scrubMs = 1_750L
-        assertEquals(1_750L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(2_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         assertEquals(kotlin.math.PI.toFloat(), session.loopPhaseRadians("demo/time", declaredPeriodMs = 8_000L), 1e-4f)
 
         // Finite loops mounted on a later slide count repetitions from their activation origin and stay
@@ -1310,21 +1316,27 @@ class CanonicalJsonAndValidationTest {
         clockMs = 20_000L
         session.onLoopMounted("demo/time")
         assertEquals(0L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
-        clockMs = 21_500L
-        assertEquals(1_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        clockMs = 21_750L
+        assertEquals(2_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         // Shared loop mounts on next slide before previous slide unmounts -> origin preserved!
         session.onLoopMounted("demo/time")
         session.onLoopUnmounted("demo/time")
-        clockMs = 22_000L
-        assertEquals(2_000L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
-        // After 2 full 5000ms cycles from activation (20_000 + 10_000 = 30_000), loop settles at active end.
+        clockMs = 23_500L
+        assertEquals(4_999L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        // After 2 full 5000ms cycles from activation (20_000 + 10_000 = 30_000), loop settles at cycle end.
         clockMs = 30_500L
-        assertEquals(3_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        assertEquals(4_999L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         // Unmounting completely resets origin so returning later replays cleanly.
         session.onLoopUnmounted("demo/time")
         clockMs = 40_000L
         session.onLoopMounted("demo/time")
         assertEquals(0L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
         session.onLoopUnmounted("demo/time")
+
+        // Explicit infinite override (iterations = 0) overrides a specimen's finite declaredIterations = 1.
+        val infStore = DeckDocumentStore(explicitInfinite, initialLoad = DeckLoadState.Loaded)
+        val infSession = RenderSession.forPresent(store = infStore, freeClockMillis = { 12_000L })
+        assertEquals(null, infSession.effectiveLoopIterations("demo/time", declaredIterations = 1))
+        assertEquals(2_000L, infSession.loopMillis("demo/time", declaredPeriodMs = 8_000L, declaredIterations = 1))
     }
 }

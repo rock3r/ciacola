@@ -90,7 +90,20 @@ interface SpecimenScope {
     fun LoopHandle.effectivePauseMs(): Long = pauseMs.coerceIn(0L, (effectivePeriodMs() - 1L).coerceAtLeast(0L))
     fun LoopHandle.effectiveActiveMs(): Long = (effectivePeriodMs() - effectivePauseMs()).coerceAtLeast(1L)
     fun LoopHandle.effectiveIterations(): Int? = iterations
-    fun LoopHandle.activeProgress(): Float = (this().toFloat() / effectiveActiveMs().toFloat()).coerceIn(0f, 1f)
+    fun LoopHandle.activeProgress(): Float = (this().toFloat() / effectivePeriodMs().toFloat()).coerceIn(0f, 1f)
+
+    /**
+     * Loop clock normalized onto `[0, periodMs - 1]` across the active phase so specimens dividing
+     * raw milliseconds by their declared [LoopHandle.periodMs] complete a full cycle before holding
+     * across any trailing pause band (and scale cleanly when period is overridden).
+     */
+    fun LoopHandle.declaredLoopMillis(): Long {
+        val effPeriod = effectivePeriodMs()
+        val effPause = effectivePauseMs()
+        if (effPause == 0L && effPeriod == periodMs) return this()
+        val maxMs = (periodMs - 1L).coerceAtLeast(0L)
+        return (activeProgress().toDouble() * periodMs.toDouble()).toLong().coerceIn(0L, maxMs)
+    }
 
     // Context
     val theme: DeckTheme

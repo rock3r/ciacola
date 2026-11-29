@@ -830,11 +830,11 @@ internal object DeckValidationHelpers {
                 }
             }
             val iterations = cfg.iterations
-            if (iterations != null && iterations <= 0) {
+            if (iterations != null && iterations < LoopConfigSpec.INFINITE_ITERATIONS) {
                 issues += loadError(
                     "INVALID_LOOP_ITERATIONS",
                     "<root>/loopConfigs/$loopId/iterations",
-                    "Loop iterations for '$loopId' must be >= 1 or omitted for infinite, got $iterations.",
+                    "Loop iterations for '$loopId' must be >= 1, 0 for explicit infinite, or omitted to inherit default, got $iterations.",
                 )
             }
         }

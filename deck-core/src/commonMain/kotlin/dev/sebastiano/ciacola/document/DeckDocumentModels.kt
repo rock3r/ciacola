@@ -49,19 +49,6 @@ data class DeckDocument(
     val slides: List<SlideSpec> = emptyList(),
 )
 
-/**
- * Optional per-loop timing overrides persisted in `.deck.json` under `loopConfigs[loopId]`.
- *
- * - [pauseMs]: trailing pause/hold inside each cycle before repeating (`0 .. periodMs - 1`).
- * - [iterations]: finite repetition count (`null` = infinite while on screen; `>= 1` = stop at end).
- */
-@Immutable
-@Serializable
-data class LoopConfigSpec(
-    val pauseMs: Long? = null,
-    val iterations: Int? = null,
-)
-
 @OptIn(ExperimentalSerializationApi::class)
 @Immutable
 @Serializable
