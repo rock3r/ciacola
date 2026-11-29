@@ -68,6 +68,20 @@ class SimClockTest {
     }
 
     @Test
+    fun aFrameWithoutFreshTimeResetsTheElapsedAnchor() {
+        val d = Driver()
+        d.segment(SimSegment.Entrance, 500f)
+        val rested = d.rest(0, 1000.0)
+        // Ticking stops (paused loops) and resumes much later: the first draw has no fresh time.
+        val resumed = d.clock.update(SimSegment.Rest(0), 0f, 0f, null, SimClockMode.Live)
+        assertEquals(rested, resumed, 1e-9)
+        val first = d.clock.update(SimSegment.Rest(0), 0f, 0f, d.now + 60_000.0, SimClockMode.Live)
+        assertEquals(rested, first, 1e-9)
+        val next = d.clock.update(SimSegment.Rest(0), 0f, 0f, d.now + 60_016.0, SimClockMode.Live)
+        assertEquals(rested + 16.0, next, 1e-9)
+    }
+
+    @Test
     fun steppingBackRewindsToTheBeatEntryState() {
         val d = Driver()
         d.segment(SimSegment.Entrance, 500f)

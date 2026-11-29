@@ -99,14 +99,19 @@ internal fun particleRuntimeKey(slideId: String, nodeId: String): String = "part
 @Composable
 internal fun DocumentParticlesPayloadView(
     rawNode: NodeSpec,
+    resolvedNode: NodeSpec,
     payload: ParticlesPayload,
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
 ) {
     val w = rawNode.frame?.w
     val h = rawNode.frame?.h
+    // A build that resizes the frame changes the layout size, not node units: particle sizes, speeds
+    // and coordinates stay in slide units, measured against the resolved width.
+    val unitW = (resolvedNode.frame?.w ?: w)?.toFloat()?.coerceAtLeast(1f)
     if (w != null && h != null) {
-        ParticlesCanvas(rawNode, payload, ctx, modifier, w.toFloat().coerceAtLeast(1f), h.toFloat().coerceAtLeast(1f))
+        val frameW = w.toFloat().coerceAtLeast(1f)
+        ParticlesCanvas(rawNode, payload, ctx, modifier, frameW, h.toFloat().coerceAtLeast(1f), unitW ?: frameW)
         return
     }
     // Without an explicit frame size the system fills its parent (usually the whole stage), and its
@@ -114,7 +119,8 @@ internal fun DocumentParticlesPayloadView(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val frameW = w?.toFloat() ?: if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else ctx.stageSize.width
         val frameH = h?.toFloat() ?: if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else ctx.stageSize.height
-        ParticlesCanvas(rawNode, payload, ctx, Modifier.fillMaxSize(), frameW.coerceAtLeast(1f), frameH.coerceAtLeast(1f))
+        val simW = frameW.coerceAtLeast(1f)
+        ParticlesCanvas(rawNode, payload, ctx, Modifier.fillMaxSize(), simW, frameH.coerceAtLeast(1f), unitW ?: simW)
     }
 }
 
@@ -126,6 +132,7 @@ private fun ParticlesCanvas(
     modifier: Modifier,
     frameW: Float,
     frameH: Float,
+    unitW: Float,
 ) {
     val session = ctx.session
     val slide = ctx.slide
@@ -159,6 +166,9 @@ private fun ParticlesCanvas(
     val ticking = exportFrame == null && (mode == SimClockMode.Live || mirrorSource != null)
     if (ticking) {
         LaunchedEffect(runtime) {
+            // Time while ticking was off (paused loops, a mirror) never counts as elapsed: the
+            // first fresh frame becomes the new anchor.
+            frameNanos.longValue = 0L
             while (true) withFrameNanos { frameNanos.longValue = it }
         }
     }
@@ -175,13 +185,14 @@ private fun ParticlesCanvas(
             val segment = SimulationSegments.of(clock, slide.id, lastBeat) ?: return@Canvas
             val nowMs = when {
                 exportFrame != null && exportFps != null && exportFps > 0 -> exportFrame * 1000.0 / exportFps
+                frameTick == 0L -> null
                 else -> frameTick / 1_000_000.0
             }
             val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode)
             runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
             runtime.simulation.stateAtMs(simMs)
         }
-        val scale = size.width / frameW
+        val scale = size.width / unitW
         drawParticleBatch(state, look, scale, cache, ctx.fontResolverHandle)
     }
 }

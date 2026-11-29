@@ -816,6 +816,7 @@ internal fun DocumentTravellingOverlayNode(
         }
         NodeKind.Particles -> DocumentParticlesPayloadView(
             rawNode = pair.rawToNode,
+            resolvedNode = node,
             payload = node.particles!!,
             ctx = ctx,
             modifier = overlayTransformMod,

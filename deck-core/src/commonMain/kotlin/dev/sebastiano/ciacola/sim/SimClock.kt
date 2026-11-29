@@ -88,9 +88,11 @@ class SimClock(
 
     /**
      * Advances the clock to [segment] at canonical segment time [t] (of [effMs]) and frame time
-     * [nowMs], and returns the simulation time to show.
+     * [nowMs], and returns the simulation time to show. A `null` [nowMs] means no fresh frame time
+     * (for example the first draw after frame ticking resumes): no time elapses and the next fresh
+     * frame time becomes the new anchor.
      */
-    fun update(segment: SimSegment, t: Float, effMs: Float, nowMs: Double, mode: SimClockMode): Double {
+    fun update(segment: SimSegment, t: Float, effMs: Float, nowMs: Double?, mode: SimClockMode): Double {
         canonicalTimings = mode == SimClockMode.Canonical
         if (canonicalTimings) {
             simMs = canonicalTime(segment, t)
@@ -100,7 +102,8 @@ class SimClock(
             return simMs
         }
         val previous = lastSegment
-        val elapsed = lastNowMs?.let { (nowMs - it).coerceIn(0.0, MAX_FRAME_GAP_MS) } ?: 0.0
+        val anchor = lastNowMs
+        val elapsed = if (nowMs != null && anchor != null) (nowMs - anchor).coerceIn(0.0, MAX_FRAME_GAP_MS) else 0.0
         lastNowMs = nowMs
         when (segment) {
             is SimSegment.Rest -> rest(segment.beat, previous, elapsed, mode)
