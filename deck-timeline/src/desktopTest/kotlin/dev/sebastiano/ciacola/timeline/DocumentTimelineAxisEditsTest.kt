@@ -67,12 +67,35 @@ class DocumentTimelineAxisEditsTest {
         assertEquals("Roboto" to false, DocumentTimelineAxisEdits.textFace(d, null, node(d)))
         assertEquals(
             mapOf("wght" to 700.0, "GRAD" to -10.0, "wdth" to 100.0),
-            DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), beat = 1),
+            DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 0),
         )
         assertEquals(
             mapOf("wght" to 700.0, "GRAD" to -10.0, "wdth" to 80.0),
-            DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), beat = 2),
+            DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 1),
         )
+    }
+
+    @Test
+    fun `a role without an explicit weight contributes its default weight`() {
+        val change = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) })
+        val d = doc(listOf(change)).let { base ->
+            base.copy(themes = mapOf("dark" to DeckThemeSpec(typography = mapOf("title" to TextStyleOverride(font = "Roboto")))))
+        }
+        // The default `title` role is bold; untitled text takes the `body` role's regular weight.
+        assertEquals(mapOf("wght" to 700.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 0))
+        val body = node(d).let { it.copy(text = it.text!!.copy(style = null)) }
+        assertEquals(mapOf("wght" to 400.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", body, buildIndex = 0))
+    }
+
+    @Test
+    fun `the face comes from the node as it stands at the selected build`() {
+        val switchFont = Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("font", "Fredoka") }) })
+        val wave = Build.Emphasis(beat = 2, effect = "axisWave")
+        val d = doc(listOf(switchFont, wave))
+        assertEquals("Roboto" to false, DocumentTimelineAxisEdits.textFace(d, "dark", node(d)))
+        // A change build's targets apply to the face its own patch sets; later builds see it too.
+        assertEquals("Fredoka" to false, DocumentTimelineAxisEdits.textFace(d, "dark", DocumentTimelineAxisEdits.nodeAtBuild(node(d), 0)))
+        assertEquals("Fredoka" to false, DocumentTimelineAxisEdits.textFace(d, "dark", DocumentTimelineAxisEdits.nodeAtBuild(node(d), 1)))
     }
 
     @Test

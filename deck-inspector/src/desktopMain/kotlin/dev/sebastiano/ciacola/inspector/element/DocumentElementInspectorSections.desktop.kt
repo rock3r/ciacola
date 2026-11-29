@@ -41,6 +41,7 @@ import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
+import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -281,13 +282,13 @@ internal fun DocumentTextSection(
 
         // Variable font axes: one slider per `fvar` axis of the node's face (none for static fonts).
         // At a build beat the sliders author the beat's change patch, which animates along its curve.
-        val roleStyle = themeSpec.typography[textPayload.style ?: "body"]
+        val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
         val axisFamily = textPayload.font ?: roleStyle?.font
         val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
         val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
             controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
         }
-        val weightInEffect = (textPayload.weight ?: roleStyle?.weight)?.toDouble()
+        val weightInEffect = (textPayload.weight ?: roleStyle?.weight ?: DeckThemes.defaultRoleWeight(textPayload.style))?.toDouble()
         val axisValues = buildMap {
             if (weightInEffect != null) put("wght", weightInEffect)
             putAll(roleStyle?.axes.orEmpty())

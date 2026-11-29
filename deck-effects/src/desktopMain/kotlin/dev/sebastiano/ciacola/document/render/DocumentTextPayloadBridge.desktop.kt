@@ -565,7 +565,7 @@ internal fun buildStyledTextV2(
     minWidthPx: Int = 0,
 ): StyledTextV2 {
     val styleName = payload.style
-    var textStyle = baseStyleFromTheme(styleName, theme)
+    var textStyle = theme.typography.roleStyle(styleName)
     val themeOverride = styleName?.let { themeTypography[it] }
     if (themeOverride != null) {
         textStyle = applyTextStyleOverride(textStyle, themeOverride, colorResolver, density)
@@ -626,27 +626,6 @@ internal fun buildStyledTextV2(
         softWrap = true,
         maxLines = Int.MAX_VALUE,
     )
-}
-
-private fun baseStyleFromTheme(styleName: String?, theme: DeckTheme): TextStyle {
-    val t = theme.typography
-    return when (styleName?.lowercase()) {
-        "hero" -> t.hero
-        "title" -> t.title
-        "heading", "headline", "subtitle" -> t.heading
-        "subheading" -> t.subheading
-        "bodyemphasis" -> t.bodyEmphasis
-        "callout" -> t.callout
-        "eyebrow" -> t.eyebrow
-        "code" -> t.code
-        "codeemphasis" -> t.codeEmphasis
-        "codecompact" -> t.codeCompact
-        "stamp" -> t.stamp
-        "cardtitle" -> t.cardTitle
-        "cardbody" -> t.cardBody
-        "caption", "label" -> t.caption
-        else -> t.body
-    }
 }
 
 private fun applyTextStyleOverride(

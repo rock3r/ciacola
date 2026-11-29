@@ -69,7 +69,7 @@ internal fun BuildAxesInspectorSection(
     val effect = DocumentTimelineAxisEdits.effectOf(build)
     if (!isChange && !DocumentTimelineAxisEdits.isAxisPreset(effect)) return
     val themeName = controller.activeThemeName
-    val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, node) ?: return
+    val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex)) ?: return
     val allAxes = remember(family, italic, doc.fonts) { controller.fontAxisCatalog.axesFor(family, italic) }
     val axes = FontAxes.editableAxes(allAxes)
     if (axes.isEmpty()) return
@@ -77,7 +77,7 @@ internal fun BuildAxesInspectorSection(
 
     if (build is Build.Change) {
         val targets = DocumentTimelineAxisEdits.changeAxisTargets(build)
-        val before = DocumentTimelineAxisEdits.axesBefore(doc, themeName, node, build.beat)
+        val before = DocumentTimelineAxisEdits.axesBefore(doc, themeName, node, ref.buildIndex)
         TimelineFlatSection(title = "Axis targets", tag = "track-axes") {
             for (axis in axes) {
                 val target = targets[axis.tag]

@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,15 +29,26 @@ internal object DocumentTimelineAxisEdits {
     }
 
     /**
-     * Coordinates in effect on [node] just before [beat]: the `wght` implied by the weight, then the
-     * theme role's axes, then the node's own axes with every earlier patch applied.
+     * [node] as it stands where build [buildIndex] runs: after it for a `change` build (whose own
+     * patch may switch the face its axis targets apply to), before it for any other build.
      */
-    fun axesBefore(doc: DeckDocument, themeName: String?, node: NodeSpec, beat: Int): Map<String, Double> {
-        val resolved = if (beat > 0) JsonMergePatch.resolveNodeAtBeat(node, beat - 1) else node
+    fun nodeAtBuild(node: NodeSpec, buildIndex: Int): NodeSpec = when {
+        buildIndex !in node.builds.indices -> node
+        node.builds[buildIndex] is Build.Change -> JsonMergePatch.resolveNodeAfterBuild(node, buildIndex)
+        else -> JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+    }
+
+    /**
+     * Coordinates in effect on [node] just before build [buildIndex]: the `wght` implied by the
+     * weight (the role's default included), then the theme role's axes, then the node's own axes
+     * with every earlier patch applied.
+     */
+    fun axesBefore(doc: DeckDocument, themeName: String?, node: NodeSpec, buildIndex: Int): Map<String, Double> {
+        val resolved = if (buildIndex in node.builds.indices) JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex) else node
         val text = resolved.text ?: return emptyMap()
         val role = roleStyle(doc, themeName, text.style)
         return buildMap {
-            (text.weight ?: role?.weight)?.let { put("wght", it.toDouble()) }
+            (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put("wght", it.toDouble()) }
             putAll(role?.axes.orEmpty())
             putAll(text.axes)
         }
@@ -140,8 +152,9 @@ internal object DocumentTimelineAxisEdits {
         else -> null
     }
 
+    /** The theme's override for typography role [style]; text without a style takes none, as in the renderer. */
     private fun roleStyle(doc: DeckDocument, themeName: String?, style: String?) =
-        (doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull())?.typography?.get(style ?: "body")
+        style?.let { (doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull())?.typography?.get(it) }
 
     private fun updateBuild(
         doc: DeckDocument,

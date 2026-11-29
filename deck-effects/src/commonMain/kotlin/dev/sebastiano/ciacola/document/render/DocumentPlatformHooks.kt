@@ -109,6 +109,16 @@ expect fun resolveDocumentFontStyle(
     axes: Map<String, Double> = emptyMap(),
 ): TextStyle
 
+/**
+ * Default coordinates, keyed by axis tag, of the variable font axes [familyName] declares through
+ * [fontResolverHandle]; empty for static or unknown fonts.
+ */
+expect fun documentFontAxisDefaults(
+    fontResolverHandle: Any?,
+    familyName: String?,
+    italic: Boolean,
+): Map<String, Double>
+
 /** Applies a full [LayerState] (including blur, colorMatrix, Wipe/Iris clip). */
 expect fun Modifier.applyDocumentLayerState(state: LayerState): Modifier
 

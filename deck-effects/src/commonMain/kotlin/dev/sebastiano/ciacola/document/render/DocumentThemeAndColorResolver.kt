@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -161,7 +162,25 @@ data class DocumentColorResolver(
     val themeSpec: DeckThemeSpec?,
     val baseTheme: DeckTheme,
     val slidePaletteSpec: SlidePaletteSpec? = null,
+    /** Platform font resolver (see [rememberDocumentFontResolverHandle]) used for variable font axis defaults. */
+    val fontResolverHandle: Any? = null,
 ) {
+    /**
+     * The coordinate [text] renders axis [tag] at when its own `axes` leave the tag out, as the
+     * text renderer resolves it: the theme role's axes, then `wght` from the weight in effect, then
+     * the font's default. `null` when none of these is known.
+     */
+    fun implicitAxisCoordinate(text: TextPayload, tag: String): Double? {
+        val role = text.style?.let { themeSpec?.typography?.get(it) }
+        role?.axes?.get(tag)?.let { return it }
+        if (tag == "wght") {
+            val weight = text.weight ?: role?.weight ?: baseTheme.typography.roleStyle(text.style).fontWeight?.weight
+            if (weight != null) return weight.toDouble()
+        }
+        val family = text.font ?: role?.font
+        return documentFontAxisDefaults(fontResolverHandle, family, text.italic ?: role?.italic ?: false)[tag]
+    }
+
     /** Resolves a literal color (`#RGB`, `#RRGGBB`, `#AARRGGBB`, `rgba(...)`) or semantic token. */
     fun resolve(spec: String?, fallback: Color = Color.Unspecified): Color {
         if (spec.isNullOrBlank()) return fallback
