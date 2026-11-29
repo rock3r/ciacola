@@ -148,6 +148,7 @@ internal data class LintCliJsonReport(
     val passed: Boolean,
     val errorCount: Int,
     val warningCount: Int,
+    val insightCount: Int = 0,
     val slidesAudited: Int,
     val beatsAudited: Int,
     val totalDurationMs: Double,
@@ -183,8 +184,10 @@ internal data class RenderManifest(
 internal fun printAgentCliUsage() {
     println(
         """
-        Usage: DeckAgentCli <--lint | --render-slides | --export-video | --review-wait |
-                             --review-export | --review-resolve=<id>> --deck=<id|path> [options]
+        Usage: DeckAgentCli <--lint | --verify-rewrite | --insights-ignore-list |
+                             --insights-ignore-add | --insights-ignore-restore |
+                             --render-slides | --export-video | --review-wait |
+                             --review-export | --review-resolve=<id>> [options]
 
         Options:
           --deck=<id|path>       Deck ID (e.g. foundation) or path to a .deck.json file
@@ -195,13 +198,31 @@ internal fun printAgentCliUsage() {
           --fps=<30|60>          Frame rate for --export-video (default: 30)
           --size=<WxH>           Pixel resolution (default: 1280x720)
           --theme=<name>         Theme override (e.g. dark or light)
-          --json                 Machine-readable JSON report (--lint, --review-export)
-          --fail-on=<error|warning>  Exit non-zero threshold for --lint (default: error)
+          --json                 Machine-readable JSON report (--lint, --verify-rewrite,
+                                 --insights-ignore-*, --review-export)
+          --fail-on=<error|warning|insight>
+                                 Exit non-zero threshold for --lint (default: error)
+          --insights=<off|structure|all>
+                                 Insights tier for --lint (default: structure; 'all' also runs
+                                 /v1/systemone copy/notes checks using insights.json or env vars)
+          --before=<text|@file>  Original copy text or @path for --verify-rewrite
+          --after=<text|@file>   Rewritten copy text or @path for --verify-rewrite
+          --rule=<RULE_ID>       Insight rule ID for --insights-ignore-add / --insights-ignore-restore
+          --scope=<element|slide|deck>
+                                 Suppression scope (default: element when --node set, slide when
+                                 only --slide set, else deck)
+          --slide=<slideId>      Target slide ID (optional context for --verify-rewrite or ignore)
+          --node=<nodeId>        Target node ID (for --insights-ignore-add / --insights-ignore-restore)
+          --note=<text>          Optional rationale note stored in <deckId>.insights-ignores.json
+          --delete-when-empty    Delete sidecar file when --insights-ignore-restore empties it
           --timeout=<30m|45s|ms> Deadline for --review-wait (default: 30m)
           --include-taken        Also list comments already taken (--review-export only)
           --storyboard-dir=<dir> Override the .storyboard root holding the review queue
           --resolution=<text>    Note written next to a resolved comment
           --review-status=<applied|failed|queued>  Verdict to write (default: applied)
+
+        Exit codes for --verify-rewrite:
+          0 = pass (meaning preserved), 1 = fail (meaning drifted or error), 2 = abstain (uncertain)
 
         Review modes read .storyboard/decks/<deckId>/review-comments.json, the queue the deck
         writes on Queue. --review-wait blocks until a comment arrives, prints it and records it

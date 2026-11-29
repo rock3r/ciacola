@@ -1,0 +1,405 @@
+package dev.sebastiano.ciacola.decks
+
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DocumentIssue
+import dev.sebastiano.ciacola.document.IssueSeverity
+import dev.sebastiano.ciacola.document.slideDisplayTitle
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.inspector.insights.SystemOneCalibrationException
+import dev.sebastiano.ciacola.inspector.insights.SystemOneException
+import dev.sebastiano.ciacola.inspector.insights.resolveInsightsConfig
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckCopyInsights
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStats
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintReport
+import dev.sebastiano.ciacola.inspector.lint.LintSeverity
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+
+internal data class LintCliRequest(
+    val deckArg: String,
+    val dirArg: String?,
+    val slideRanges1Based: List<IntRange>?,
+    val theme: String?,
+    val jsonOutput: Boolean,
+    val failOn: LintFailThreshold,
+    val insightsLevel: InsightsLevel,
+)
+
+internal object DeckAgentCliLint {
+
+    fun runLint(request: LintCliRequest): Int {
+        val resolved = runCatching {
+            DeckAgentCli.resolveAndDecodeDeck(request.deckArg, request.dirArg)
+        }.getOrElse { err ->
+            return emitLintCliError(request, code = "DECK_OPEN_ERROR", message = err.message ?: "Failed to open deck")
+        }
+        val deckFileLabel = when (val src = resolved.source) {
+            is DeckSource.File -> src.file.toString()
+            is DeckSource.Resource -> "classpath:${src.resourcePath}"
+        }
+
+        val success = when (val dec = resolved.decodeResult) {
+            is DeckDecodeResult.Success -> dec
+            is DeckDecodeResult.ReadOnlyNewerFormat -> {
+                return emitLintDecodeFailure(
+                    jsonOutput = request.jsonOutput,
+                    deckId = resolved.entry.id,
+                    deckFile = deckFileLabel,
+                    title = resolved.entry.title,
+                    issues = listOf(
+                        DocumentIssue(
+                            severity = IssueSeverity.LoadError,
+                            code = "NEWER_FORMAT",
+                            address = "<root>",
+                            message = dec.message,
+                        ),
+                    ),
+                )
+            }
+            is DeckDecodeResult.Failure -> {
+                return emitLintDecodeFailure(
+                    jsonOutput = request.jsonOutput,
+                    deckId = resolved.entry.id,
+                    deckFile = deckFileLabel,
+                    title = resolved.entry.title,
+                    issues = dec.errors,
+                )
+            }
+        }
+
+        val doc = success.document
+        val themeNames = if (request.theme != null) {
+            val validated = runCatching { DeckAgentCli.resolveValidatedTheme(doc, request.theme) }.getOrElse { err ->
+                return emitLintCliError(request, code = "INVALID_THEME", message = err.message ?: "Invalid theme")
+            }
+            listOf(validated)
+        } else {
+            doc.themes.keys.toList().ifEmpty { listOf(DocumentThemeResolver.resolveActiveThemeName(doc)) }
+        }
+        val deckDir = (resolved.source as? DeckSource.File)?.file?.parent ?: resolved.decksDir
+        val assetsDir = (resolved.source as? DeckSource.File)?.assetsDir
+            ?: resolved.decksDir?.resolve("${resolved.entry.id}.assets")?.takeIf { Files.isDirectory(it) }
+
+        val selectedIndices = request.slideRanges1Based?.let { ranges ->
+            runCatching { resolveDocumentSlideIndices(doc, ranges) }.getOrElse { err ->
+                return emitLintCliError(
+                    request = request,
+                    code = "INVALID_SLIDES",
+                    message = err.message ?: "Invalid --slides selection",
+                )
+            }
+        }
+        val ignoreStore = resolved.source.resolveInsightsIgnoreStore()
+        val includeStructural = request.insightsLevel != InsightsLevel.Off
+        val report: DocumentLintReport = runCatching {
+            runBlocking {
+                DocumentDeckLintEngine(
+                    specimens = resolved.entry.specimens,
+                    effects = BuildEffectRegistry.Standard,
+                ).use { engine ->
+                    if (selectedIndices == null) {
+                        engine.lintFullDeck(
+                            document = doc,
+                            themeNames = themeNames,
+                            deckDir = deckDir,
+                            assetsDir = assetsDir,
+                            ignoreStore = ignoreStore,
+                            includeStructuralInsights = includeStructural,
+                        )
+                    } else {
+                        lintSelectedSlides(
+                            engine = engine,
+                            document = doc,
+                            selectedIndices = selectedIndices,
+                            themeNames = themeNames,
+                            deckDir = deckDir,
+                            assetsDir = assetsDir,
+                            ignoreStore = ignoreStore,
+                            includeStructuralInsights = includeStructural,
+                        )
+                    }
+                }
+            }
+        }.getOrElse { err ->
+            return emitLintCliError(
+                request = request,
+                code = "LINT_RUNTIME_ERROR",
+                message = err.message ?: "Lint engine error",
+            )
+        }
+
+        val copyInsights: List<DocumentLintIssue> = if (request.insightsLevel == InsightsLevel.All) {
+            val insightsConfig = runCatching { resolveInsightsConfig() }.getOrElse { err ->
+                return emitLintCliError(
+                    request = request,
+                    code = "INSIGHTS_CONFIG_ERROR",
+                    message = err.message ?: "Failed to resolve SystemOne configuration",
+                )
+            }
+            try {
+                runBlocking {
+                    DeckInsightsCli.evaluatorFactory(CiacolaAppPaths.current()).use { evaluator ->
+                        DocumentDeckCopyInsights.evaluateDocument(
+                            document = doc,
+                            config = insightsConfig,
+                            evaluator = evaluator,
+                            slideIndices = selectedIndices,
+                            ignoreStore = ignoreStore,
+                        )
+                    }
+                }
+            } catch (cal: SystemOneCalibrationException) {
+                return emitLintCliError(
+                    request = request,
+                    code = "SYSTEMONE_CALIBRATION_FAILED",
+                    message = cal.message ?: "Configured SystemOne model failed calibration",
+                )
+            } catch (err: SystemOneException) {
+                return emitLintCliError(
+                    request = request,
+                    code = "SYSTEMONE_ERROR",
+                    message = err.message ?: "SystemOne evaluation failed",
+                )
+            } catch (err: Exception) {
+                return emitLintCliError(
+                    request = request,
+                    code = "INSIGHTS_RUNTIME_ERROR",
+                    message = err.message ?: "Insights evaluation failed",
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val allIssues = (report.issues + copyInsights)
+            .distinctBy { it.id }
+            .sortedWith(
+                compareBy<DocumentLintIssue> { it.severity.ordinal }
+                    .thenBy { it.slideIndex }
+                    .thenBy { it.beatIndex }
+                    .thenBy { it.code }
+                    .thenBy { it.id },
+            )
+
+        val errors = allIssues.count { it.severity == LintSeverity.Error }
+        val warnings = allIssues.count { it.severity == LintSeverity.Warning }
+        val insights = allIssues.count { it.severity == LintSeverity.Insight }
+        val failed = when (request.failOn) {
+            LintFailThreshold.Error -> errors > 0
+            LintFailThreshold.Warning -> errors > 0 || warnings > 0
+            LintFailThreshold.Insight -> errors > 0 || warnings > 0 || insights > 0
+        }
+        val nonSkippedSlides = doc.slides.filterNot { it.skipped }
+        fun issueSlideNumber1Based(issue: DocumentLintIssue): Int {
+            val nonSkippedIdx = nonSkippedSlides.indexOfFirst { it.id == issue.slideId }
+            return if (nonSkippedIdx >= 0) nonSkippedIdx + 1 else issue.slideIndex + 1
+        }
+
+        if (request.jsonOutput) {
+            val jsonReport = LintCliJsonReport(
+                deckId = doc.id,
+                title = doc.title.ifBlank { resolved.entry.title },
+                deckFile = deckFileLabel,
+                passed = !failed,
+                errorCount = errors,
+                warningCount = warnings,
+                insightCount = insights,
+                slidesAudited = report.stats.slidesAudited,
+                beatsAudited = report.stats.beatsAudited,
+                totalDurationMs = report.stats.totalDurationMs,
+                issues = allIssues.map { issue ->
+                    val slide = doc.slides.getOrNull(issue.slideIndex)
+                    val slideNum = issueSlideNumber1Based(issue)
+                    LintCliJsonIssue(
+                        id = issue.id,
+                        code = issue.code,
+                        severity = issue.severity.name.lowercase(),
+                        source = issue.source.name,
+                        slideNumber = slideNum,
+                        slideId = issue.slideId,
+                        slideTitle = slide?.let { slideDisplayTitle(it, slideNum) }.orEmpty(),
+                        beatIndex = issue.beatIndex,
+                        nodeId = issue.nodeId,
+                        themeName = issue.themeName,
+                        title = issue.title,
+                        detail = issue.detail,
+                    )
+                },
+            )
+            println(DeckAgentCli.prettyJson.encodeToString(jsonReport))
+        } else {
+            val insightsSuffix = if (request.insightsLevel != InsightsLevel.Off || insights > 0) {
+                ", $insights insight(s)"
+            } else {
+                ""
+            }
+            println(
+                "Lint '${doc.id}' ($deckFileLabel): $errors error(s), $warnings warning(s)$insightsSuffix " +
+                    "across ${report.stats.slidesAudited} slide(s) / ${report.stats.beatsAudited} beat(s) " +
+                    "in ${"%.1f".format(Locale.US, report.stats.totalDurationMs)} ms",
+            )
+            for (issue in allIssues) {
+                val sev = when (issue.severity) {
+                    LintSeverity.Error -> "ERROR"
+                    LintSeverity.Warning -> "WARN"
+                    LintSeverity.Insight -> "INSIGHT"
+                }
+                val slide = doc.slides.getOrNull(issue.slideIndex)
+                val slideNum = issueSlideNumber1Based(issue)
+                val slideLabel = slide?.let { slideDisplayTitle(it, slideNum) } ?: issue.slideId
+                val addr = listOfNotNull(issue.slideId.takeIf { it.isNotBlank() }, issue.nodeId).joinToString("/")
+                val themeSuffix = issue.themeName?.let { " [$it]" }.orEmpty()
+                println(
+                    "  [$sev] S${slideNum}:B${issue.beatIndex} \"$slideLabel\" " +
+                        "${issue.code}$themeSuffix @ $addr: ${issue.title} — ${issue.detail}",
+                )
+            }
+        }
+        return if (failed) 1 else 0
+    }
+
+    private suspend fun lintSelectedSlides(
+        engine: DocumentDeckLintEngine,
+        document: DeckDocument,
+        selectedIndices: List<Int>,
+        themeNames: List<String>,
+        deckDir: Path?,
+        assetsDir: Path?,
+        ignoreStore: InsightsIgnoreStore? = null,
+        includeStructuralInsights: Boolean = true,
+    ): DocumentLintReport {
+        val mergedIssues = LinkedHashMap<String, DocumentLintIssue>()
+        var totalBeats = 0
+        var totalMs = 0.0
+        for (docSlideIdx in selectedIndices) {
+            val r = engine.lintSingleSlide(
+                document = document,
+                slideIndex = docSlideIdx,
+                themeNames = themeNames,
+                deckDir = deckDir,
+                assetsDir = assetsDir,
+                ignoreStore = ignoreStore,
+                includeStructuralInsights = includeStructuralInsights,
+            )
+            totalBeats += r.stats.beatsAudited
+            totalMs += r.stats.totalDurationMs
+            r.issues.forEach { mergedIssues.putIfAbsent(it.id, it) }
+        }
+        return DocumentLintReport(
+            issues = mergedIssues.values.toList(),
+            stats = DocumentDeckLintStats(
+                slidesAudited = selectedIndices.size,
+                beatsAudited = totalBeats,
+                totalDurationMs = totalMs,
+            ),
+        )
+    }
+
+    private fun resolveDocumentSlideIndices(
+        document: DeckDocument,
+        slideRanges1Based: List<IntRange>,
+    ): List<Int> {
+        val nonSkippedDocIndices = document.slides.indices.filter { !document.slides[it].skipped }
+        val selected = LinkedHashSet<Int>()
+        for (range in slideRanges1Based) {
+            for (oneBased in range) {
+                val zeroBased = oneBased - 1
+                require(zeroBased in nonSkippedDocIndices.indices) {
+                    "Slide S$oneBased out of range for deck '${document.id}' (${nonSkippedDocIndices.size} non-skipped slides)"
+                }
+                selected += nonSkippedDocIndices[zeroBased]
+            }
+        }
+        return selected.toList()
+    }
+
+    private fun emitLintDecodeFailure(
+        jsonOutput: Boolean,
+        deckId: String,
+        deckFile: String,
+        title: String,
+        issues: List<DocumentIssue>,
+    ): Int {
+        if (jsonOutput) {
+            val jsonReport = LintCliJsonReport(
+                deckId = deckId,
+                title = title,
+                deckFile = deckFile,
+                passed = false,
+                errorCount = issues.size,
+                warningCount = 0,
+                slidesAudited = 0,
+                beatsAudited = 0,
+                totalDurationMs = 0.0,
+                issues = issues.mapIndexed { idx, issue ->
+                    LintCliJsonIssue(
+                        id = "decode-$idx-${issue.code}",
+                        code = issue.code,
+                        severity = "error",
+                        source = "Decode",
+                        slideNumber = 0,
+                        slideId = issue.address,
+                        slideTitle = "",
+                        beatIndex = 0,
+                        nodeId = null,
+                        themeName = null,
+                        title = issue.code,
+                        detail = issue.message,
+                    )
+                },
+            )
+            println(DeckAgentCli.prettyJson.encodeToString(jsonReport))
+        } else {
+            System.err.println("Lint '$deckId' ($deckFile) decode failed with ${issues.size} error(s):")
+            for (issue in issues) {
+                System.err.println("  [${issue.severity}] ${issue.code} @ ${issue.address}: ${issue.message}")
+            }
+        }
+        return 1
+    }
+
+    private fun emitLintCliError(request: LintCliRequest, code: String, message: String): Int {
+        if (request.jsonOutput) {
+            val jsonReport = LintCliJsonReport(
+                deckId = request.deckArg,
+                title = "",
+                deckFile = request.deckArg,
+                passed = false,
+                errorCount = 1,
+                warningCount = 0,
+                slidesAudited = 0,
+                beatsAudited = 0,
+                totalDurationMs = 0.0,
+                issues = listOf(
+                    LintCliJsonIssue(
+                        id = "cli-error",
+                        code = code,
+                        severity = "error",
+                        source = "CLI",
+                        slideNumber = 0,
+                        slideId = "<root>",
+                        slideTitle = "",
+                        beatIndex = 0,
+                        nodeId = null,
+                        themeName = null,
+                        title = code,
+                        detail = message,
+                    ),
+                ),
+            )
+            println(DeckAgentCli.prettyJson.encodeToString(jsonReport))
+        } else {
+            System.err.println("Error [$code]: $message")
+        }
+        return 1
+    }
+}

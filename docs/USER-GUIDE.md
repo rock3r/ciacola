@@ -123,8 +123,15 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ### From the Command Line
 
 ```shell
-# Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true)
+# Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true / -Pciacola.insights=off|structure|all)
 ./gradlew :deck:lintDeck -Pciacola.deck=foundation
+
+# Verify that rewritten slide copy preserves technical rules and caveats
+./gradlew :deck:verifyRewrite -Pciacola.before=@before.txt -Pciacola.after=@after.txt -Pciacola.json=true
+
+# Manage <deckId>.insights-ignores.json suppressions headlessly
+./gradlew :deck:insightsIgnoreList -Pciacola.deck=foundation -Pciacola.json=true
+./gradlew :deck:insightsIgnoreAdd -Pciacola.deck=foundation -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06
 
 # Render PNG stills + manifest.json headlessly
 ./gradlew :deck:renderSlides -Pciacola.deck=foundation -Pciacola.out=build/stills

@@ -88,6 +88,7 @@ fun humanLintSourceLabel(source: DocumentLintSource): String = when (source) {
     DocumentLintSource.Provenance -> "External Edit"
     DocumentLintSource.TodoVideo -> "Video TODO"
     DocumentLintSource.StructuralInsight -> "Insight"
+    DocumentLintSource.CopyInsight -> "Copy Insight"
 }
 
 /** Compact filter label for the Issues segmented control (`All 5`, `Errors 2`, `Warnings 3`). */
