@@ -241,15 +241,22 @@ internal object AxisPiecePainter {
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
         }
 
-        // Fonts with GSUB FeatureVariations (for example a dollar sign that drops its bar at heavy
-        // weights) pick glyphs by axis position, so they keep shaping the varied face every frame.
-        val singleGlyph = if (raw.length == 1 && !raw[0].isSurrogate() && !ScrambleGlyphs.hasFeatureVariations(rest)) {
+        // Only plain pieces skip shaping. Explicit font features can reposition a lone glyph (for
+        // example cpsp), which a cached glyph id cannot carry, and fonts with GSUB FeatureVariations
+        // (a dollar sign that drops its bar at heavy weights) pick glyphs by axis position: both
+        // keep shaping the varied face every frame.
+        val singleGlyph = if (
+            raw.length == 1 &&
+            !raw[0].isSurrogate() &&
+            style.fontFeatureSettings.isNullOrBlank() &&
+            !ScrambleGlyphs.hasFeatureVariations(rest)
+        ) {
             ScrambleGlyphs.shapedSingleGlyph(raw, rest, sizePx, style.fontFeatureSettings, options)
         } else {
             null
         }
         if (singleGlyph != null) {
-            // Per-character delivery: the piece's glyph (with its OpenType substitutions) is shaped
+            // Per-character delivery: the piece's glyph (with its default substitutions) is shaped
             // once and cached, so a 48-glyph wave only looks up advances each frame. Variation
             // clones share the resting face's glyph ids, and without FeatureVariations the axis
             // position cannot change which glyph shaping picks.
