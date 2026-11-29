@@ -10,7 +10,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -146,23 +145,21 @@ class LoupeBitmapRegistry {
         var alpha: () -> Float = { 1f }
     }
 
+    // Plain collections, deliberately not snapshot state: sources register in a DisposableEffect,
+    // which runs before the first draw, and a source's own bitmap is state (so a new animation
+    // frame redraws the lens). Writing state from registration or placement would schedule extra
+    // frames for nothing.
     private val entries = LinkedHashSet<Entry>()
-    private var version by mutableIntStateOf(0)
 
     internal fun add(entry: Entry) {
-        if (entries.add(entry)) version++
+        entries.add(entry)
     }
 
     internal fun remove(entry: Entry) {
-        if (entries.remove(entry)) version++
+        entries.remove(entry)
     }
 
-    internal fun moved() {
-        version++
-    }
-
-    /** Current entries; reading it in a draw block redraws the lens when sources come and go. */
-    internal fun snapshot(): List<Entry> = if (version >= 0) entries.toList() else emptyList()
+    internal fun snapshot(): List<Entry> = entries.toList()
 
     /** Number of registered bitmap sources (for tests). */
     val size: Int get() = entries.size
@@ -193,10 +190,9 @@ fun Modifier.loupeBitmapSource(
     }
     Modifier
         .modifierLocalConsumer { entry.alpha = ModifierLocalStageAlpha.current }
-        .onPlaced { coords ->
-            entry.coordinates = coords
-            registry.moved()
-        }
+        // Coordinates are read at draw time; a move already redraws the slide and so the lens,
+        // so no state is written from placement.
+        .onPlaced { coords -> entry.coordinates = coords }
 }
 
 /**
