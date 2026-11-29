@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.sebastiano.ciacola.document.Build
@@ -22,6 +23,7 @@ import dev.sebastiano.ciacola.document.MotionChannelMath
 import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleBlendModes
+import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import dev.sebastiano.ciacola.document.ParticleLook
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.ParticlesSimMapping
@@ -88,6 +90,17 @@ internal expect fun DrawScope.drawParticleBatch(
     fontResolverHandle: Any?,
 )
 
+/**
+ * Target points (node units) inside the letters of a `goal` field's text node, or `null` when the
+ * target cannot be resolved. [fontFamilyResolver] is the composition's `FontFamily.Resolver`.
+ */
+internal expect fun particleTextTargets(
+    field: ParticleFieldSpec,
+    particlesNode: NodeSpec,
+    ctx: DocumentNodeRenderContext,
+    fontFamilyResolver: Any?,
+): FloatArray?
+
 /** Retained-store key of a particles node's runtime. */
 internal fun particleRuntimeKey(slideId: String, nodeId: String): String = "particles:$slideId/$nodeId"
 
@@ -139,11 +152,15 @@ private fun ParticlesCanvas(
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
     val retainKey = particleRuntimeKey(slide.id, rawNode.id)
-    val configKey = listOf(payload, frameW, frameH, colorResolver)
+    // Goal fields follow their text nodes, so an edit to the text rebuilds the simulation.
+    val goalTexts = payload.fields.mapNotNull { f -> f.target?.let { id -> findSlideNode(slide.nodes, id) } }
+    val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts)
     // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
     val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }
+    val fontFamilyResolver = LocalFontFamilyResolver.current
     val runtime = remember(session, retainKey, configKey, rawNode.builds) {
-        obtainRuntime(session, retainKey, configKey, payload, rawNode, frameW, frameH, colorResolver, defaultColor)
+        val textTargets = { field: ParticleFieldSpec -> particleTextTargets(field, rawNode, ctx, fontFamilyResolver) }
+        obtainRuntime(session, retainKey, configKey, payload, rawNode, frameW, frameH, colorResolver, defaultColor, textTargets)
     }
     val look = remember(payload.look, colorResolver) { resolveLook(payload.look, colorResolver) }
     val cache = remember { ParticleDrawCache() }
@@ -207,6 +224,7 @@ private fun obtainRuntime(
     frameH: Float,
     colorResolver: DocumentColorResolver,
     defaultColor: Int,
+    textTargets: (ParticleFieldSpec) -> FloatArray?,
 ): ParticleRuntime {
     val existing = session.retainedOrNull<ParticleRuntimeHolder>(retainKey)
     val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds)
@@ -218,6 +236,7 @@ private fun obtainRuntime(
         frameH = frameH,
         colorOf = { token -> colorResolver.resolveOrNull(token)?.toArgb() },
         defaultColor = defaultColor,
+        textTargets = textTargets,
     )
     // Keep the recorded beat timings across unrelated edits so a live slide does not jump back to
     // canonical; new beat or still timings need a new clock.
@@ -259,6 +278,14 @@ private fun resolveLook(look: ParticleLook, colorResolver: DocumentColorResolver
         rotationLut = lut(look.rotation, 0.0),
         additive = look.blend == ParticleBlendModes.ADD,
     )
+}
+
+internal fun findSlideNode(nodes: List<NodeSpec>, id: String): NodeSpec? {
+    for (node in nodes) {
+        if (node.id == id) return node
+        findSlideNode(node.children, id)?.let { return it }
+    }
+    return null
 }
 
 private fun lerpStops(stops: List<Pair<Float, Color>>, t: Float): Color {

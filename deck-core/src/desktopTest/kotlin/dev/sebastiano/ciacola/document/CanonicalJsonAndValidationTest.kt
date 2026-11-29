@@ -943,6 +943,8 @@ class CanonicalJsonAndValidationTest {
             "LoupePayload" to LoupePayload.serializer().descriptor,
             "ParticlesPayload" to ParticlesPayload.serializer().descriptor,
             "ParticleEmitterSpec" to ParticleEmitterSpec.serializer().descriptor,
+            "ParticleFieldSpec" to ParticleFieldSpec.serializer().descriptor,
+            "ParticleFalloff" to ParticleFalloff.serializer().descriptor,
             "ParticleLook" to ParticleLook.serializer().descriptor,
             "NodeSpec" to NodeSpec.serializer().descriptor,
             "Timing" to Timing.serializer().descriptor,

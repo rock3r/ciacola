@@ -40,6 +40,8 @@ data class ParticlesPayload(
     val clip: Boolean = false,
     val look: ParticleLook = ParticleLook(),
     val emitters: List<ParticleEmitterSpec> = emptyList(),
+    /** Stacked fields, applied in order after gravity every step. */
+    val fields: List<ParticleFieldSpec> = emptyList(),
 )
 
 /** Gravity as a Cavalry-style strength (slide units per second²) and direction (degrees, 90 = down). */
@@ -95,6 +97,65 @@ data class ParticleEmitterSpec(
 )
 
 /**
+ * One field acting on the particles (Cavalry's stacked particle modifiers and Forge fields). Each
+ * kind reads only its own attributes; see `docs/DECK-SCHEMA.md` for the kinds and their defaults.
+ * [strength] multiplies the field and is what `sim` `strength` builds animate.
+ */
+@Immutable
+@Serializable
+data class ParticleFieldSpec(
+    val id: String,
+    /** One of [ParticleFieldKinds]. */
+    val kind: String,
+    val strength: Double = 1.0,
+    /** Emitter ids the field acts on (all when omitted). */
+    val affects: List<String>? = null,
+    val falloff: ParticleFalloff? = null,
+    /** Centre of an `attractor` or `vortex` (default: the frame centre). */
+    val at: Vec2? = null,
+    /** `direction`: degrees, 0 = right, 90 = down. */
+    val direction: Double? = null,
+    /** Push in units/s² (`direction`, `turbulence`), or per unit of distance (`attractor`, `goal`). */
+    val force: Double? = null,
+    val rotationalForce: Double? = null,
+    val drag: Double? = null,
+    val minSpeed: Double? = null,
+    val maxSpeed: Double? = null,
+    /** `turbulence`: eddy size in units. */
+    val scale: Double? = null,
+    /** `turbulence`: how fast the pattern changes, in noise cells per second. */
+    val evolution: Double? = null,
+    val radius: Double? = null,
+    val spiral: Double? = null,
+    val centripetal: Double? = null,
+    val angular: Double? = null,
+    val clockwise: Boolean? = null,
+    /** `path`: SVG path data in node units. */
+    val path: String? = null,
+    val capture: Double? = null,
+    val flow: Double? = null,
+    val captureMargin: Double? = null,
+    val flowMargin: Double? = null,
+    val flowVariance: Double? = null,
+    val damping: Double? = null,
+    /** `goal`: id of a `text` node on the same slide whose letters the particles fill. */
+    val target: String? = null,
+    /** `goal`: explicit target points in node units. */
+    val points: List<Vec2>? = null,
+    /** `goal` on text: distance between target points inside the letters, in slide units. */
+    val spacing: Double? = null,
+)
+
+/** Field falloff: full strength at [at] (default: the field's centre), none at [radius]. */
+@Immutable
+@Serializable
+data class ParticleFalloff(
+    val radius: Double,
+    val at: Vec2? = null,
+    val curve: Curve? = null,
+)
+
+/**
  * How particles are drawn, and how they change over their life (our take on Cavalry's Visual
  * modifier). Over-life channels use the motion channel model over the particle's life `0..1`;
  * [opacity] and [scale] multiply, [rotation] adds degrees.
@@ -128,6 +189,7 @@ enum class SimAction {
     @SerialName("burst") Burst,
     @SerialName("freeze") Freeze,
     @SerialName("resume") Resume,
+    @SerialName("strength") Strength,
 }
 
 object ParticleEmitterShapes {
@@ -145,6 +207,18 @@ object ParticleLookKinds {
     const val GLYPH: String = "glyph"
     const val SHAPE: String = "shape"
     val ALL: Set<String> = setOf(DOT, SQUARE, GLYPH, SHAPE)
+}
+
+object ParticleFieldKinds {
+    const val DIRECTION: String = "direction"
+    const val DRAG: String = "drag"
+    const val SPEED: String = "speed"
+    const val TURBULENCE: String = "turbulence"
+    const val ATTRACTOR: String = "attractor"
+    const val VORTEX: String = "vortex"
+    const val PATH: String = "path"
+    const val GOAL: String = "goal"
+    val ALL: Set<String> = setOf(DIRECTION, DRAG, SPEED, TURBULENCE, ATTRACTOR, VORTEX, PATH, GOAL)
 }
 
 object ParticleBlendModes {
