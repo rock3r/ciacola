@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.nio.file.Path
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,7 @@ class DocumentDeckLintController(
     val engine: DocumentDeckLintEngine = DocumentDeckLintEngine(),
     var deckDir: Path? = null,
     var assetsDir: Path? = null,
+    var ignoreStore: InsightsIgnoreStore? = null,
     private val externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
 ) : AutoCloseable {
 
@@ -47,12 +49,14 @@ class DocumentDeckLintController(
         effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
         deckDir: Path? = null,
         assetsDir: Path? = null,
+        ignoreStore: InsightsIgnoreStore? = null,
         externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
     ) : this(
         store = store,
         engine = DocumentDeckLintEngine(specimens = specimens, effects = effects),
         deckDir = deckDir,
         assetsDir = assetsDir,
+        ignoreStore = ignoreStore,
         externalEditWarningsProvider = externalEditWarningsProvider,
     )
 
@@ -102,6 +106,9 @@ class DocumentDeckLintController(
 
     val warningCount: Int
         get() = issues.count { it.severity == LintSeverity.Warning }
+
+    val insightCount: Int
+        get() = issues.count { it.severity == LintSeverity.Insight }
 
     /**
      * Returns filtered issues with non-empty [DocumentLintIssue.stageBounds] matching the active
@@ -191,6 +198,14 @@ class DocumentDeckLintController(
             }
             activeSingleSlideJobs += singleJob
         }
+        val isFullDeckRefresh = auditScope == LintAuditScope.Deck
+        val activeTheme = DocumentThemeResolver.resolveActiveThemeName(store.document)
+        val primaryTheme = if (themeNames.isEmpty() || activeTheme in themeNames) {
+            activeTheme
+        } else {
+            themeNames.first()
+        }
+        val hadDeckSummaries = engine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
         return try {
             val report = withContext(singleJob) {
                 engine.lintSingleSlide(
@@ -200,15 +215,45 @@ class DocumentDeckLintController(
                     deckDir = deckDir,
                     assetsDir = assetsDir,
                     externalEditWarnings = externalEditWarningsProvider(),
+                    ignoreStore = ignoreStore,
+                    reevaluateDeckWideContext = isFullDeckRefresh,
                 )
             }
             if (isPaused || closed) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
-            // After a full-deck audit, re-checking one slide refreshes only that slide's issues.
-            issues = if (auditScope == LintAuditScope.Deck) {
+            // After a full-deck audit, re-checking one slide refreshes this slide's issues,
+            // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
+            issues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
                 val refreshedIds = report.issues.mapTo(HashSet()) { it.id }
-                issues.filterNot { it.slideIndex == slideIndex || it.id in refreshedIds } + report.issues
+                val invalidatedBoundaryPrefixes = engine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
+                val invalidatedNeighborhood = if (hadDeckSummaries) {
+                    null
+                } else {
+                    DocumentDeckStructuralInsights
+                        .deckWideNeighborhoodSlideIndices(store.document, slideIndex)
+                        .toHashSet()
+                }
+                val merged = issues.filterNot { existing ->
+                    existing.slideIndex == slideIndex ||
+                        existing.id in refreshedIds ||
+                        (
+                            existing.source == DocumentLintSource.CrossSlide &&
+                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
+                        ) ||
+                        (
+                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
+                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
+                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
+                        )
+                } + report.issues
+                merged.sortedWith(
+                    compareBy<DocumentLintIssue> { it.severity.ordinal }
+                        .thenBy { it.slideIndex }
+                        .thenBy { it.beatIndex }
+                        .thenBy { it.code }
+                        .thenBy { it.id },
+                )
             } else {
                 report.issues
             }
@@ -260,6 +305,7 @@ class DocumentDeckLintController(
                     assetsDir = assetsDir,
                     externalEditWarnings = externalEditWarningsProvider(),
                     sliceBudgetMs = spec.sliceBudgetMs,
+                    ignoreStore = ignoreStore,
                     onProgress = { p ->
                         if (activeRunId == runId && !isPaused && !closed) {
                             progress = p

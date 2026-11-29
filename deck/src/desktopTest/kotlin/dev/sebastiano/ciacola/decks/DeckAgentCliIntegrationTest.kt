@@ -111,6 +111,91 @@ class DeckAgentCliIntegrationTest {
     }
 
     @Test
+    fun `cli lint exit semantics stay non-failing when only structural insights are reported`() {
+        val tmpDir = Files.createTempDirectory("ciacola-cli-lint-insights-")
+        try {
+            val insightDeckFile = tmpDir.resolve("insight-only.deck.json")
+            Files.writeString(
+                insightDeckFile,
+                """
+                {
+                  "format": 1,
+                  "id": "insight-only",
+                  "title": "Insight Only",
+                  "defaultTheme": "dark",
+                  "themes": {
+                    "dark": {
+                      "preset": "stageDark",
+                      "colors": { "background": "#0B0D12", "foreground": "#F4F1EA" }
+                    }
+                  },
+                  "slides": [
+                    {
+                      "id": "s1",
+                      "title": "Emoji Heading",
+                      "nodes": [
+                        {
+                          "id": "h1",
+                          "frame": { "x": 120, "y": 120, "w": 900, "h": 110 },
+                          "text": { "value": "\uD83D\uDE80 Ship cleanly", "color": "foreground", "size": 64 }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """.trimIndent(),
+                StandardCharsets.UTF_8,
+            )
+
+            val (exitNormal, jsonOut) = captureStdout {
+                DeckAgentCli.runCli(arrayOf("--lint", "--deck=${insightDeckFile.toAbsolutePath()}", "--fail-on=warning", "--json"))
+            }
+            assertEquals(0, exitNormal, "Insights must never fail --lint even with --fail-on=warning:\n$jsonOut")
+            val obj = Json.parseToJsonElement(jsonOut).jsonObject
+            assertTrue(obj["passed"]?.jsonPrimitive?.boolean == true)
+            assertEquals(0, obj["errorCount"]?.jsonPrimitive?.int)
+            assertEquals(0, obj["warningCount"]?.jsonPrimitive?.int)
+            val insightIssues = obj["issues"]?.jsonArray?.filter {
+                it.jsonObject["severity"]?.jsonPrimitive?.content == "insight"
+            }.orEmpty()
+            assertTrue(insightIssues.isNotEmpty(), "Expected Insight issue in CLI JSON report:\n$jsonOut")
+
+            val (textExit, textOut) = captureStdout {
+                DeckAgentCli.runCli(arrayOf("--lint", "--deck=${insightDeckFile.toAbsolutePath()}"))
+            }
+            assertEquals(0, textExit)
+            assertTrue("[INSIGHT]" in textOut, "Expected [INSIGHT] tag in text report:\n$textOut")
+
+            val sidecar = tmpDir.resolve("insight-only.insights-ignores.json")
+            Files.writeString(
+                sidecar,
+                """
+                {
+                  "format": 1,
+                  "ignores": [
+                    { "rule": "EMOJI_AS_ICON", "scope": "slide", "slideId": "s1" }
+                  ]
+                }
+                """.trimIndent(),
+                StandardCharsets.UTF_8,
+            )
+            val (ignoredExit, ignoredJsonOut) = captureStdout {
+                DeckAgentCli.runCli(arrayOf("--lint", "--deck=${insightDeckFile.toAbsolutePath()}", "--json"))
+            }
+            assertEquals(0, ignoredExit)
+            val ignoredObj = Json.parseToJsonElement(ignoredJsonOut).jsonObject
+            assertTrue(
+                ignoredObj["issues"]?.jsonArray?.none {
+                    it.jsonObject["severity"]?.jsonPrimitive?.content == "insight"
+                } == true,
+                "Expected sidecar ignore to suppress CLI insight:\n$ignoredJsonOut",
+            )
+        } finally {
+            tmpDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `cli renders foundation slide 1 stills into out dir with valid png bytes and manifest`() {
         val outDir = Files.createTempDirectory("ciacola-cli-render-slides-")
         try {

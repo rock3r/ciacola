@@ -117,9 +117,15 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
         }
         "CODE_NATURAL_SIZE_EXCEEDS_BOX" -> "The code in $name doesn\u2019t fit inside its box."
         "TODO_VIDEO" -> "$name is still a video placeholder; replace it with a live specimen."
-        else -> issue.detail.substringAfter(": ", issue.detail).trim()
-            .replaceFirstChar { it.uppercaseChar() }
-            .let { if (it.endsWith('.')) it else "$it." }
+        else -> {
+            val body = if (issue.source == DocumentLintSource.StructuralInsight) {
+                issue.detail.trim()
+            } else {
+                issue.detail.substringAfter(": ", issue.detail).trim()
+            }
+            body.replaceFirstChar { it.uppercaseChar() }
+                .let { if (it.endsWith('.')) it else "$it." }
+        }
     }
 }
 

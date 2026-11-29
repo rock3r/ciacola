@@ -46,6 +46,7 @@ import dev.sebastiano.ciacola.DeckTextRendererProvider
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.loadClasspathDeckDocument
 import dev.sebastiano.ciacola.decks.resolveDeckSource
+import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -956,6 +957,7 @@ fun launchStudio(
                     store = store,
                     specimens = activeSpecimens,
                     deckDir = (deckSource as? DeckSource.File)?.file?.parent,
+                    ignoreStore = deckSource?.resolveInsightsIgnoreStore(),
                 )
             }.also(lintControllerRef::set)
             DisposableEffect(lintController) {

@@ -470,6 +470,7 @@ object DeckAgentCli {
                 )
             }
         }
+        val ignoreStore = resolved.source.resolveInsightsIgnoreStore()
         val report: DocumentLintReport = runCatching {
             runBlocking {
                 DocumentDeckLintEngine(
@@ -482,16 +483,10 @@ object DeckAgentCli {
                             themeNames = themeNames,
                             deckDir = deckDir,
                             assetsDir = assetsDir,
+                            ignoreStore = ignoreStore,
                         )
                     } else {
-                        lintSelectedSlides(
-                            engine = engine,
-                            document = doc,
-                            selectedIndices = selectedIndices,
-                            themeNames = themeNames,
-                            deckDir = deckDir,
-                            assetsDir = assetsDir,
-                        )
+                        lintSelectedSlides(engine, doc, selectedIndices, themeNames, deckDir, assetsDir, ignoreStore)
                     }
                 }
             }
@@ -550,7 +545,11 @@ object DeckAgentCli {
                     "in ${"%.1f".format(Locale.US, report.stats.totalDurationMs)} ms",
             )
             for (issue in report.issues) {
-                val sev = if (issue.severity == LintSeverity.Error) "ERROR" else "WARN"
+                val sev = when (issue.severity) {
+                    LintSeverity.Error -> "ERROR"
+                    LintSeverity.Warning -> "WARN"
+                    LintSeverity.Insight -> "INSIGHT"
+                }
                 val slide = doc.slides.getOrNull(issue.slideIndex)
                 val slideNum = issueSlideNumber1Based(issue)
                 val slideLabel = slide?.let { slideDisplayTitle(it, slideNum) } ?: issue.slideId
@@ -572,23 +571,16 @@ object DeckAgentCli {
         themeNames: List<String>,
         deckDir: Path?,
         assetsDir: Path?,
+        ignoreStore: dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore? = null,
     ): DocumentLintReport {
         val mergedIssues = LinkedHashMap<String, DocumentLintIssue>()
         var totalBeats = 0
         var totalMs = 0.0
         for (docSlideIdx in selectedIndices) {
-            val r = engine.lintSingleSlide(
-                document = document,
-                slideIndex = docSlideIdx,
-                themeNames = themeNames,
-                deckDir = deckDir,
-                assetsDir = assetsDir,
-            )
+            val r = engine.lintSingleSlide(document, docSlideIdx, themeNames, deckDir, assetsDir, ignoreStore = ignoreStore)
             totalBeats += r.stats.beatsAudited
             totalMs += r.stats.totalDurationMs
-            for (issue in r.issues) {
-                mergedIssues.putIfAbsent(issue.id, issue)
-            }
+            r.issues.forEach { mergedIssues.putIfAbsent(it.id, it) }
         }
         return DocumentLintReport(
             issues = mergedIssues.values.toList(),
