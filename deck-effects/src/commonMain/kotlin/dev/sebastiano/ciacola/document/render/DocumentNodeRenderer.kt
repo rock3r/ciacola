@@ -860,8 +860,8 @@ private fun DocumentLoupeContainer(
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
-    val loupeProgress = if (eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f)
-    val emergence = loupeGlassEmergence(eval.contentEffect)
+    val (emergence, glassFade) = loupeGlassPresentation(eval.contentEffect, ctx.reducedMotion)
+    val loupeProgress = if (eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f) * glassFade
     val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
     val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
     val contentRecordMod = if (ctx.lookaheadStore != null) {
@@ -913,6 +913,18 @@ private fun DocumentLoupeContainer(
  * entrance rises (0 to 1), an exit sinks (1 to 0). `melt` spreads like a puddle, `emerge` uses the
  * swelling droplet in either direction.
  */
+/**
+ * How a glass loupe's `emerge` / `melt` shows: the emergence frame and an extra visibility factor.
+ * With reduced motion the lens stays at its resting geometry and dissolves instead.
+ */
+internal fun loupeGlassPresentation(
+    effect: ContentEffectInvocation?,
+    reducedMotion: Boolean,
+): Pair<GlassLoupeEmergence, Float> {
+    val emergence = loupeGlassEmergence(effect)
+    return if (reducedMotion) GlassLoupeEmergence.Resting to emergence.progress else emergence to 1f
+}
+
 internal fun loupeGlassEmergence(effect: ContentEffectInvocation?): GlassLoupeEmergence {
     if (effect == null || effect.effectId !in LoupeGlass.GLASS_EFFECTS) return GlassLoupeEmergence.Resting
     val p = effect.progress.coerceIn(0f, 1f)
