@@ -447,6 +447,8 @@ The emphasis presets `pulse`, `spin`, `shake` and `colorPulse` start and end at 
 swells `scale` to `1 + amount` and back once per cycle; `spin` turns `rotation` through whole turns
 with an in-out curve; `shake` jitters `offsetX` (or `offsetY` with `"axis": "vertical"`) and fades
 the jitter in and out over `fade`; `colorPulse` swells the `tint` channel to `strength` and back.
+When a `pulse` or `colorPulse` swell would not land at rest on its own (a non-zero `phasePerPiece`
+or fractional `cycles`), it fades in and out over the first and last 15% of the build.
 The `tint` channel moves each piece's red, green and blue towards a colour, keeping its alpha:
 `colorPulse` takes it from `color` (the slide's accent when unset), and a `tint` channel added to
 another preset uses `#FF9F0A`. Under reduced motion they all stay at rest.

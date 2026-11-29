@@ -761,6 +761,23 @@ class MotionPresetsTest {
     }
 
     @Test
+    fun `phased and fractional swells settle at rest`() {
+        val phased = EffectArgs.of("amount" to 0.12f, "phasePerPiece" to 0.2f)
+        for (index in 0 until 4) {
+            val ctx = context(index = index, count = 4)
+            for (p in listOf(0f, 1f)) {
+                val state = eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, p, phased, ctx)
+                assertEquals(1f, state.scaleX, eps, "piece $index at $p")
+            }
+        }
+        val half = EffectArgs.of("cycles" to 0.5f)
+        for (p in listOf(0f, 1f)) {
+            assertEquals(null, eval(MotionPresetDeclarations.COLOR_PULSE, EffectBuildKind.Emphasis, p, half).colorMatrix, "at $p")
+            assertEquals(1f, eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, p, half).scaleX, eps, "at $p")
+        }
+    }
+
+    @Test
     fun `emphasis presets play per word and per character piece`() {
         // A travelling pulse: each piece peaks at its own time.
         val args = EffectArgs.of("phasePerPiece" to 0.25f)

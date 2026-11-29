@@ -35,6 +35,9 @@ object MotionPresets {
     private val IN_OUT_CUBIC: Curve = Curve.Bezier(0.65, 0.0, 0.35, 1.0)
     private const val DEFAULT_PERSPECTIVE_EM: Float = 6f
 
+    /** Fade share that settles `pulse` and `colorPulse` swells that would not end at rest by themselves. */
+    private const val SWELL_SETTLE: Double = 0.15
+
     /** Facing value below which a piece turning away from the viewer has fully faded. */
     private const val BACK_FACE_FADE: Float = 0.12f
 
@@ -728,14 +731,22 @@ object MotionPresets {
         )
     }
 
-    /** 0 → `amount` → 0 per cycle (`0.5 * (1 - cos)`), so whole cycles start and end at rest. */
-    private fun swell(amount: Double, cycles: Double, phasePerPiece: Double = 0.0) = MotionWaveSpec(
-        amplitude = amount / 2.0,
-        offset = amount / 2.0,
-        cycles = cycles,
-        phase = 0.25,
-        phasePerPiece = phasePerPiece,
-    )
+    /**
+     * 0 → `amount` → 0 per cycle (`0.5 * (1 - cos)`). Whole cycles without a per-piece phase start
+     * and end at rest on their own; any other combination gets a [SWELL_SETTLE] fade so every piece
+     * still leaves and returns to rest continuously.
+     */
+    private fun swell(amount: Double, cycles: Double, phasePerPiece: Double = 0.0): MotionWaveSpec {
+        val selfSettling = phasePerPiece == 0.0 && cycles == round(cycles)
+        return MotionWaveSpec(
+            amplitude = amount / 2.0,
+            offset = amount / 2.0,
+            cycles = cycles,
+            phase = 0.25,
+            phasePerPiece = phasePerPiece,
+            fade = if (selfSettling) null else SWELL_SETTLE,
+        )
+    }
 
     /** Pulse: pieces swell to `1 + amount` and settle back, `cycles` times. */
     private fun resolvePulse(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
