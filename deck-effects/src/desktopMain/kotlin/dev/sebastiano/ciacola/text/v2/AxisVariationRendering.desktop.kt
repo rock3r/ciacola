@@ -241,6 +241,34 @@ internal object AxisPiecePainter {
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
         }
 
+        if (raw.length == 1 && !raw[0].isSurrogate()) {
+            // Per-character delivery: one glyph has nothing to shape (no kerning, ligatures or
+            // reordering), and skipping the shaper keeps a 48-glyph wave well inside a frame.
+            return paint@{ canvas ->
+                val code = raw[0].code
+                val restAdvance = SkiaFont(rest, sizePx).use { font ->
+                    configure(font, raster)
+                    font.getWidths(shortArrayOf(font.getUTF32Glyph(code)))[0]
+                }
+                SkiaFont(varied, sizePx).use { font ->
+                    configure(font, raster)
+                    val glyph = font.getUTF32Glyph(code)
+                    val advance = font.getWidths(shortArrayOf(glyph))[0]
+                    val blob = TextBlob.makeFromPos(
+                        shortArrayOf(glyph),
+                        arrayOf(Point((restAdvance - advance) / 2f, baselineLocal)),
+                        font,
+                    ) ?: return@paint
+                    SkiaPaint().use { paint ->
+                        paint.isAntiAlias = true
+                        paint.color = argb
+                        canvas.drawTextBlob(blob, 0f, 0f, paint)
+                    }
+                    blob.close()
+                }
+            }
+        }
+
         return paint@{ canvas ->
             val shaper = Shaper.makeShapeDontWrapOrReorder()
             try {
