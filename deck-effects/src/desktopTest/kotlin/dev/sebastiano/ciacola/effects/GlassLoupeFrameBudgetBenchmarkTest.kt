@@ -72,6 +72,10 @@ class GlassLoupeFrameBudgetBenchmarkTest {
     @Test
     fun roundedRectLens() = benchmark(GlassLoupeShape.RoundedRect, maxWidth = 960f, aspectRatio = 16f / 9f)
 
+    /** 4K export (the same slide at density 2): reported, not gated, since export need not be real time. */
+    @Test
+    fun circleLens4k() = benchmark(GlassLoupeShape.Circle, maxWidth = 800f, aspectRatio = 1f, scale = 2)
+
     private val phases = listOf(
         Phase("emerge", 0 until 20),
         Phase("lift + zoom", 20 until 40),
@@ -108,7 +112,9 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         }
     }
 
-    private fun benchmark(shape: GlassLoupeShape, maxWidth: Float, aspectRatio: Float) {
+    private fun benchmark(shape: GlassLoupeShape, maxWidth: Float, aspectRatio: Float, scale: Int = 1) {
+        val widthPx = 1920 * scale
+        val heightPx = 1080 * scale
         MagicTextV2TestSupport.ensureComposeRegistered()
         val osName = System.getProperty("os.name").orEmpty()
         val gpuBackend = GpuBackend.forHost(osName)
@@ -118,7 +124,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
             add("CPU" to null)
         }
 
-        val report = StringBuilder("\n=== glass loupe ${shape.name} frame budget (1920x1080, lens up to ${maxWidth.toInt()} px) ===\n")
+        val report = StringBuilder("\n=== glass loupe ${shape.name} frame budget (${widthPx}x$heightPx, lens up to ${maxWidth.toInt()} px) ===\n")
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
@@ -144,7 +150,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
                         t.maxMs,
                     ),
                 )
-                if (gpu != null && t.p95Ms >= budgetMs) {
+                if (scale == 1 && gpu != null && t.p95Ms >= budgetMs) {
                     failures += "${shape.name} ${phase.name} ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
                 }
             }
@@ -161,18 +167,18 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         gpuContext: DirectContext?,
     ): Pair<List<Pair<Phase, FrameTimes>>, Int> {
         val frameCount = phases.last().frames.last + 1
-        val frames = Array(frameCount) { lensFrame(it, maxWidth) }
+        val frames = Array(frameCount) { lensFrame(it, maxWidth).let { f -> f.copy(anchor = f.anchor * scale.toFloat()) } }
         val frameIdx = mutableIntStateOf(0)
         var recompositions = 0
         val surface = if (gpuContext != null) {
-            Surface.makeRenderTarget(gpuContext, false, ImageInfo.makeN32Premul(1920, 1080))
-                ?: error("Failed to create a 1920x1080 GPU render target")
+            Surface.makeRenderTarget(gpuContext, false, ImageInfo.makeN32Premul(widthPx, heightPx))
+                ?: error("Failed to create a ${widthPx}x$heightPx GPU render target")
         } else {
-            Surface.makeRasterN32Premul(1920, 1080)
+            Surface.makeRasterN32Premul(widthPx, heightPx)
         }
         val canvas = surface.canvas.asComposeCanvas()
         val frameRecomposer = FrameRecomposer(Dispatchers.Unconfined)
-        val scene = CanvasLayersComposeScene(frameRecomposer = frameRecomposer, density = Density(1f), size = IntSize(1920, 1080))
+        val scene = CanvasLayersComposeScene(frameRecomposer = frameRecomposer, density = Density(scale.toFloat()), size = IntSize(widthPx, heightPx))
         var frameSeq = 0L
 
         fun renderFrame(index: Int) {
@@ -189,7 +195,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         try {
             scene.setContent {
                 recompositions++
-                CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                CompositionLocalProvider(LocalDensity provides Density(scale.toFloat())) {
                     DeckThemeProvider(DeckThemes.stageDark()) {
                         GlassLoupeStage(
                             targetKey = "focus",

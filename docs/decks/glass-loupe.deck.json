@@ -1,0 +1,244 @@
+{
+  "format": 1,
+  "id": "glass-loupe",
+  "title": "Glass loupe",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#6F8BFF",
+        "surface": "#171B24",
+        "elevatedSurface": "#202634",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "glass",
+      "title": "Glass loupe",
+      "beats": [
+        {
+          "notes": "The code and a screenshot at rest."
+        },
+        {
+          "notes": "The lens emerges out of the code."
+        },
+        {
+          "notes": "Lift halfway: the lens grows and zooms."
+        },
+        {
+          "notes": "Full lift: zoom reaches maxZoom."
+        },
+        {
+          "notes": "Zoom pinned at 1.6x on its own; size still follows lift as it drops to 0.6."
+        },
+        {
+          "notes": "The lens melts back into the slide."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "glass:lens",
+          "loupe": {
+            "mode": "glass",
+            "target": "glass:code",
+            "anchor": {
+              "x": 520,
+              "y": 520
+            },
+            "baseSize": 360,
+            "maxZoom": 4,
+            "lift": 0,
+            "children": [
+              {
+                "id": "glass:title",
+                "frame": {
+                  "x": 120,
+                  "y": 70,
+                  "w": 1680,
+                  "h": 70
+                },
+                "text": {
+                  "value": "Glass loupe",
+                  "style": "title"
+                }
+              },
+              {
+                "id": "glass:code",
+                "frame": {
+                  "x": 120,
+                  "y": 170,
+                  "w": 980,
+                  "h": 840
+                },
+                "code": {
+                  "value": "@Composable\nfun GlassLoupeStage(\n    targetKey: Any,\n    progress: () -> Float,\n    modifier: Modifier = Modifier,\n    anchorInStage: () -> Offset? = { null },\n    lensWidth: () -> Dp,\n    zoom: () -> Float = { 2f },\n    optics: () -> GlassLensOptics,\n    emergence: () -> GlassLoupeEmergence,\n    content: @Composable DecorationScope.() -> Unit,\n) {\n    val specimenLayer = rememberGraphicsLayer()\n    val lensLayer = rememberGraphicsLayer()\n    Box(modifier.onPlaced { stageCoords = it }) {\n        DecorationLayout(Modifier.fillMaxSize()) {\n            Box(Modifier.drawWithContent {\n                specimenLayer.record { drawContent() }\n                drawLayer(specimenLayer)\n            }) { content() }\n        }\n        Canvas(Modifier.fillMaxSize()) {\n            val frame = glassEmergenceFrame(emergence())\n            val geometry = computeGlassLoupeGeometry(\n                anchor, lensWidth().toPx() * frame.widthScale,\n                zoom = 1f + (zoom() - 1f) * frame.zoomMix,\n            )\n            lensLayer.record {\n                clipPath(geometry.lensPath()) {\n                    scale(geometry.zoom, pivot = geometry.anchor) {\n                        drawLayer(specimenLayer) // re-rendered, never resampled\n                    }\n                }\n            }\n            drawLayer(lensLayer)\n        }\n    }\n}",
+                  "language": "kotlin",
+                  "fit": "compact"
+                }
+              },
+              {
+                "id": "glass:shot",
+                "frame": {
+                  "x": 1180,
+                  "y": 200,
+                  "w": 640,
+                  "h": 360
+                },
+                "image": {
+                  "src": "screenshot.png",
+                  "fit": "contain"
+                }
+              },
+              {
+                "id": "glass:caption",
+                "frame": {
+                  "x": 1180,
+                  "y": 590,
+                  "w": 640,
+                  "h": 120
+                },
+                "text": {
+                  "value": "Text and vectors are re-rendered at the lens zoom, so they stay sharp; the screenshot is pixels and softens.",
+                  "style": "body",
+                  "color": "muted"
+                }
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "emerge"
+            },
+            {
+              "kind": "change",
+              "beat": 2,
+              "set": {
+                "loupe": {
+                  "lift": 0.5
+                }
+              },
+              "durationMs": 900
+            },
+            {
+              "kind": "change",
+              "beat": 3,
+              "set": {
+                "loupe": {
+                  "lift": 1.0,
+                  "anchor": {
+                    "x": 600,
+                    "y": 640
+                  }
+                }
+              },
+              "durationMs": 900
+            },
+            {
+              "kind": "change",
+              "beat": 4,
+              "set": {
+                "loupe": {
+                  "zoom": 1.6,
+                  "lift": 0.6
+                }
+              },
+              "durationMs": 700
+            },
+            {
+              "kind": "exit",
+              "beat": 5,
+              "effect": "melt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nearest",
+      "title": "Nearest sampling",
+      "beats": [
+        {
+          "notes": "Screenshot at rest."
+        },
+        {
+          "notes": "A rounded lens with nearest sampling emerges: hard pixels inside, the slide outside unchanged."
+        },
+        {
+          "notes": "Melt."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "nearest:lens",
+          "loupe": {
+            "mode": "glass",
+            "target": "nearest:shot",
+            "shape": "roundedRect",
+            "aspectRatio": 1.6,
+            "cornerRadius": 32,
+            "size": 640,
+            "zoom": 4,
+            "maxZoom": 4,
+            "bitmapSampling": "nearest",
+            "anchor": {
+              "x": 900,
+              "y": 560
+            },
+            "children": [
+              {
+                "id": "nearest:title",
+                "frame": {
+                  "x": 120,
+                  "y": 70,
+                  "w": 1680,
+                  "h": 70
+                },
+                "text": {
+                  "value": "bitmapSampling: nearest",
+                  "style": "title"
+                }
+              },
+              {
+                "id": "nearest:shot",
+                "frame": {
+                  "x": 400,
+                  "y": 200,
+                  "w": 1120,
+                  "h": 630
+                },
+                "image": {
+                  "src": "screenshot.png",
+                  "fit": "contain"
+                }
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "emerge"
+            },
+            {
+              "kind": "exit",
+              "beat": 2,
+              "effect": "melt"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

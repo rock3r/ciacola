@@ -127,6 +127,9 @@ fun DocumentElementInspectorUi(
                         if (resolvedNode.specimen != null && specimenDecl != null) {
                             DocumentSpecimenParamsSection(controller = controller, node = resolvedNode, declaration = specimenDecl)
                         }
+                        if (resolvedNode.loupe != null) {
+                            DocumentLoupeSection(controller = controller, node = resolvedNode)
+                        }
                         DocumentLayoutSection(controller = controller, targets = targets)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = resolvedNode)
                         if (resolvedNode.text != null) {

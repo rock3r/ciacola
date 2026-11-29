@@ -47,6 +47,7 @@ import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import kotlin.math.abs
 import kotlin.math.sqrt
+import dev.sebastiano.ciacola.document.LoupeGlass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -103,6 +104,20 @@ class GlassLoupeStageTest {
             edgeSharpness(upscaled) < native4 * 0.6,
             "an upscaled raster must read as soft (${edgeSharpness(upscaled)} vs native $native4)",
         )
+    }
+
+    @Test
+    fun `magnified text stays sharp at the in-between zooms of an animated lift`() {
+        // Lift drives zoom through fractional values; each must still be a re-render, not a resample.
+        for (lift in listOf(0.3, 0.55, 0.8)) {
+            val zoom = LoupeGlass.zoomForLift(lift, 4.0).toFloat()
+            val lensSharpness = edgeSharpness(captureLensText(zoom))
+            val nativeSharpness = edgeSharpness(captureNativeText(zoom))
+            assertTrue(
+                lensSharpness >= nativeSharpness * 0.8,
+                "lift $lift (zoom ${zoom}x): lens sharpness $lensSharpness must match native $nativeSharpness",
+            )
+        }
     }
 
     @Test
