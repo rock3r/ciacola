@@ -186,4 +186,30 @@ class BuildRepeatRenderTest {
         assertEquals(CurveV2.EaseInOut.sample(0.3f, 500f), eased.sample(0.65f, 1000f), eps)
         assertEquals(1f, eased.sample(1f), eps)
     }
+
+    @Test
+    fun `repeat curves fold effects that ignore curves`() {
+        val repeat = CurveV2.Repeat(inner = null, passes = 3, autoReverse = true)
+        val ctx = dev.sebastiano.ciacola.effects.v2.EffectEvalContext()
+        fun jiggle(p: Float, curve: CurveV2?) = dev.sebastiano.ciacola.effects.v2.BuildEffects.evaluateLayer(
+            "jiggle",
+            dev.sebastiano.ciacola.effects.v2.EffectBuildKind.Emphasis,
+            p,
+            ctx,
+            curve = curve,
+        )
+        // Pass 1 forward, pass 2 mirrored, pass 3 forward again.
+        fun same(single: Float, repeated: Float) {
+            val a = jiggle(single, null)
+            val b = jiggle(repeated, repeat)
+            assertEquals(a.rotationZ, b.rotationZ, eps, "rotation at $repeated")
+            assertEquals(a.translationX, b.translationX, eps, "offset at $repeated")
+        }
+        same(0.3f, 0.1f)
+        same(0.7f, 0.4333333f)
+        same(0.3f, 0.7666667f)
+        assertTrue(jiggle(0.1f, repeat).rotationZ != 0f, "the jiggle moves mid-pass")
+        assertEquals(0.3f, repeat.fold(0.1f), eps)
+        assertEquals(0.7f, repeat.fold(0.4333333f), eps)
+    }
 }
