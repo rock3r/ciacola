@@ -838,4 +838,40 @@ class DocumentDeckStructuralInsightsTest {
             )
         }
     }
+
+    @Test
+    fun `single-slide refresh invalidates deck-wide summary cache when another slide changes geometry`() = runBlocking {
+        val doc = baseDoc(
+            listOf(
+                SlideSpec("s1", "S1", nodes = listOf(textNode("t1", 120.0, 90.0, 800.0, 90.0, "One", size = 72.0))),
+                SlideSpec("s2", "S2", nodes = listOf(textNode("t2", 126.0, 90.0, 800.0, 90.0, "Two", size = 72.0))),
+                SlideSpec("s3", "S3", nodes = listOf(textNode("t3", 120.0, 90.0, 800.0, 90.0, "Three", size = 72.0))),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        DocumentDeckLintController(store).use { controller ->
+            controller.startFullDeckAudit(this).join()
+            assertEquals(1, controller.issues.count { it.code == StructuralInsightRules.MARGIN_JITTER })
+
+            // Align slide 2's geometry without refreshing slide 2 directly, then refresh slide 1.
+            store.edit("Align s2 margin") { current ->
+                current.copy(
+                    slides = current.slides.mapIndexed { idx, s ->
+                        if (idx == 1) {
+                            s.copy(nodes = listOf(textNode("t2", 120.0, 90.0, 800.0, 90.0, "Two", size = 72.0)))
+                        } else {
+                            s
+                        }
+                    },
+                )
+            }
+
+            controller.lintSlideNow(0)
+            assertEquals(
+                0,
+                controller.issues.count { it.code == StructuralInsightRules.MARGIN_JITTER },
+                "Expected stale MARGIN_JITTER to clear when another slide's geometry changed: ${controller.issues}",
+            )
+        }
+    }
 }

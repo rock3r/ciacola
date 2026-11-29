@@ -3,15 +3,25 @@ package dev.sebastiano.ciacola.inspector.lint
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.IssueSeverity
+import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 import kotlin.math.roundToInt
+
+internal data class DeckWideSummaryKey(
+    val stage: StageSize,
+    val themeSpec: DeckThemeSpec,
+    val paletteSpec: SlidePaletteSpec?,
+    val slide: SlideSpec,
+)
 
 internal object DocumentDeckLintAssets {
 
@@ -318,4 +328,15 @@ internal object DocumentDeckLintAssets {
             detail = "${issue.address}: ${issue.message}",
         )
     }
+
+    fun slideDeckWideSummaryKey(
+        document: DeckDocument,
+        slide: SlideSpec,
+        themeName: String,
+    ): DeckWideSummaryKey = DeckWideSummaryKey(
+        stage = document.stage,
+        themeSpec = DocumentThemeResolver.resolveThemeSpec(document, themeName),
+        paletteSpec = slide.palette?.let { document.palettes[it] },
+        slide = slide,
+    )
 }

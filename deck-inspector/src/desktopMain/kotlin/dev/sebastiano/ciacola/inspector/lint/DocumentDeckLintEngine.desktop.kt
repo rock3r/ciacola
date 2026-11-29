@@ -130,7 +130,7 @@ class DocumentDeckLintEngine(
     )
 
     private data class CachedDeckWideSummary(
-        val cacheKey: String,
+        val key: DeckWideSummaryKey,
         val summary: DocumentDeckStructuralInsights.DeckWideSlideSummary,
     )
 
@@ -254,7 +254,15 @@ class DocumentDeckLintEngine(
                 computed
             }
             if (targetSlideSummary == null && result.deckWideSummary != null) {
-                targetSlideSummary = CachedDeckWideSummary(styleHash, result.deckWideSummary)
+                val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
+                if (themeName == activeTheme || activeTheme !in resolvedThemes) {
+                    val summaryKey = DocumentDeckLintAssets.slideDeckWideSummaryKey(
+                        document = document,
+                        slide = slide,
+                        themeName = themeName,
+                    )
+                    targetSlideSummary = CachedDeckWideSummary(summaryKey, result.deckWideSummary)
+                }
             }
             staticChecks += result.staticContrastChecks
             pixelRenders += result.pixelContrastRenders
@@ -266,7 +274,8 @@ class DocumentDeckLintEngine(
             }
         }
         if (includeStructuralInsights) {
-            val primaryTheme = resolvedThemes.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(document)
+            val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
+            val primaryTheme = if (activeTheme in resolvedThemes) activeTheme else (resolvedThemes.firstOrNull() ?: activeTheme)
             val snapshot = lastFullDeckSummarySnapshot
             val deckInsights = if (
                 reevaluateDeckWideContext &&
@@ -402,7 +411,8 @@ class DocumentDeckLintEngine(
             maybeYieldSlice()
         }
 
-        val primarySummaryTheme = resolvedThemes.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(document)
+        val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
+        val primarySummaryTheme = if (activeTheme in resolvedThemes) activeTheme else (resolvedThemes.firstOrNull() ?: activeTheme)
         val deckWideSummaries = ArrayList<CachedDeckWideSummary>(activeIndices.size)
 
         // 3. Per-slide layout + static contrast + real 480x270 pixel fallback, with per-slide caching
@@ -420,7 +430,7 @@ class DocumentDeckLintEngine(
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
             val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
             val seenStyleHashes = HashSet<String>()
-            var recordedSlideSummary = false
+            var recordedSlideSummary: CachedDeckWideSummary? = null
 
             for (themeName in resolvedThemes) {
                 currentCoroutineContext().ensureActive()
@@ -451,15 +461,19 @@ class DocumentDeckLintEngine(
                         themeName = themeName,
                         deckDir = deckDir,
                         assetsDir = assetsDir,
-                        onBeforePixelRender = { maybeYieldSlice() },
+                        onBeforePixelRender = { maybeYieldSlice(force = true) },
                         onAfterPixelRender = { maybeYieldSlice(force = true) },
                     )
                     putCachedSlide(cacheKey, computed)
                     computed
                 }
-                if (!recordedSlideSummary && result.deckWideSummary != null) {
-                    deckWideSummaries += CachedDeckWideSummary(styleHash, result.deckWideSummary)
-                    recordedSlideSummary = true
+                if (result.deckWideSummary != null && (themeName == primarySummaryTheme || recordedSlideSummary == null)) {
+                    val summaryKey = DocumentDeckLintAssets.slideDeckWideSummaryKey(
+                        document = document,
+                        slide = slide,
+                        themeName = themeName,
+                    )
+                    recordedSlideSummary = CachedDeckWideSummary(summaryKey, result.deckWideSummary)
                 }
                 staticChecks += result.staticContrastChecks
                 pixelRenders += result.pixelContrastRenders
@@ -471,6 +485,9 @@ class DocumentDeckLintEngine(
                     }
                 }
                 maybeYieldSlice()
+            }
+            if (recordedSlideSummary != null) {
+                deckWideSummaries += recordedSlideSummary
             }
 
             onProgress((slideIndex + 1).toFloat() / totalSlides.toFloat())
@@ -542,17 +559,17 @@ class DocumentDeckLintEngine(
             val slide = document.slides[idx]
             if (slide.skipped) continue
             val entry = if (idx == updatedSlideIndex && updatedSummary != null) {
-                CachedDeckWideSummary(updatedSummary.cacheKey, updatedSummary.summary.copy(slideIndex = idx))
+                CachedDeckWideSummary(updatedSummary.key, updatedSummary.summary.copy(slideIndex = idx))
             } else {
-                val styleHash = DocumentDeckLintLayout.computeResolvedSlideStyleHash(slide, document, themeName)
+                val summaryKey = DocumentDeckLintAssets.slideDeckWideSummaryKey(document, slide, themeName)
                 val cached = cachedSummaries[slide.id]
-                if (cached != null && cached.cacheKey == styleHash) {
-                    CachedDeckWideSummary(styleHash, cached.summary.copy(slideIndex = idx))
+                if (cached != null && cached.key == summaryKey) {
+                    CachedDeckWideSummary(summaryKey, cached.summary.copy(slideIndex = idx))
                 } else {
                     val restingBeat = (slide.beats.size - 1).coerceAtLeast(0)
                     val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, restingBeat, document, themeSpec)
                     CachedDeckWideSummary(
-                        cacheKey = styleHash,
+                        key = summaryKey,
                         summary = DocumentDeckStructuralInsights.summarizeForDeckWide(
                             slideIndex = idx,
                             laidOut = laidOut,

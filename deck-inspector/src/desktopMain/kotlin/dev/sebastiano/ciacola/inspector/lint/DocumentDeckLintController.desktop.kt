@@ -199,7 +199,12 @@ class DocumentDeckLintController(
             activeSingleSlideJobs += singleJob
         }
         val isFullDeckRefresh = auditScope == LintAuditScope.Deck
-        val primaryTheme = themeNames.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(store.document)
+        val activeTheme = DocumentThemeResolver.resolveActiveThemeName(store.document)
+        val primaryTheme = if (themeNames.isEmpty() || activeTheme in themeNames) {
+            activeTheme
+        } else {
+            themeNames.first()
+        }
         val hadDeckSummaries = engine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
         return try {
             val report = withContext(singleJob) {
