@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -155,6 +156,7 @@ internal fun BuildAxesInspectorSection(
 }
 
 /** Slider + value readout for one axis quantity, snapped to the axis's display precision, with the raw tag in a tooltip. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AxisSliderRow(
     axis: VariationAxisRange,

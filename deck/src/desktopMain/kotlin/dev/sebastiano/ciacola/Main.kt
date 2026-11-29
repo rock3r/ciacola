@@ -59,7 +59,6 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentStageDirectEditOverlay
-import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
@@ -332,12 +331,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
 
-    // Font-driven axis controls in the Design, Theme and Animate inspectors read the deck's fonts.
-    val latestDeckDir by rememberUpdatedState((deckSource as? DeckSource.File)?.file?.toAbsolutePath()?.normalize()?.parent)
-    val fontAxisCatalog = remember(store) { documentFontAxisCatalog({ store.document }, { latestDeckDir }) }
-    elementController.fontAxisCatalog = fontAxisCatalog
-    themeController.fontAxisCatalog = fontAxisCatalog
-
     // Isolated RenderSession #4: Lint Engine (owns its own Still RenderSession internally).
     val lintController = remember(store, activeDeck.id, deckSource, fileSync) {
         DocumentDeckLintController(
@@ -360,7 +353,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             reducedMotionProvider = { latestReducedMotion },
         )
     }
-    timelineController.fontAxisCatalog = fontAxisCatalog
+    WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController)
 
     val reviewStageCoordinator = rememberReviewStageCoordinator()
     val keyboardController = remember(activeDeck.id) { DocumentKeyboardCaptureController() }
