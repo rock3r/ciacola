@@ -941,6 +941,9 @@ class CanonicalJsonAndValidationTest {
             "SpecimenPayload" to SpecimenPayload.serializer().descriptor,
             "ContainerPayload" to ContainerPayload.serializer().descriptor,
             "LoupePayload" to LoupePayload.serializer().descriptor,
+            "ParticlesPayload" to ParticlesPayload.serializer().descriptor,
+            "ParticleEmitterSpec" to ParticleEmitterSpec.serializer().descriptor,
+            "ParticleLook" to ParticleLook.serializer().descriptor,
             "NodeSpec" to NodeSpec.serializer().descriptor,
             "Timing" to Timing.serializer().descriptor,
             "Phases" to Phases.serializer().descriptor,
@@ -954,6 +957,7 @@ class CanonicalJsonAndValidationTest {
             "Build.Emphasis" to Build.Emphasis.serializer().descriptor,
             "Build.Change" to Build.Change.serializer().descriptor,
             "Build.Playback" to Build.Playback.serializer().descriptor,
+            "Build.Sim" to Build.Sim.serializer().descriptor,
             "TransitionSpec" to TransitionSpec.serializer().descriptor,
         )
         val actualOrder = buildString {

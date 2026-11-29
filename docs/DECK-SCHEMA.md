@@ -101,7 +101,7 @@ Bundled families available in `deck/src/desktopMain/resources/fonts/`:
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, or `loupe`).
+Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, or `particles`).
 
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
@@ -186,6 +186,16 @@ Common layout/transform properties on `NodeSpec`:
        - Animating: `change` builds and magic moves interpolate `size`, `cornerRadius`, `aspectRatio`, `maxZoom` and `zoom`, starting from the default when a side omits one. The default `anchor` is the target's centre, which is only known at layout time, so to animate the anchor set it explicitly on both sides; between an omitted and an explicit anchor it switches at the midpoint.
        - `bitmapSampling`: `"smooth"` (default, interpolated) or `"nearest"` (hard pixel blocks), for bitmaps inside the lens only. With `"nearest"` the lens redraws each `image` node over its magnified view, so keep content that must sit on top of a bitmap outside such a lens. The redraw keeps the clipping and the opacity and build visibility of the bitmap's containers; translucent bitmap pixels composite over their smooth copy, so `"nearest"` suits opaque bitmaps such as screenshots and pixel art.
    - Lint: `INVALID_LOUPE_MODE` / `INVALID_LOUPE_SHAPE` / `INVALID_LOUPE_BITMAP_SAMPLING` for unknown values, `INVALID_LOUPE_GEOMETRY` for non-positive `size`, `aspectRatio` or `maxZoom`, `INVALID_LOUPE_OPTICS` for `thickness` outside 0..1, `ior` below 1 or negative `dispersion`, `LOUPE_FIELD_WRONG_MODE` for a field the loupe's mode or shape ignores (for example `align` on a glass loupe or `anchor` on a callout), `LOUPE_ZOOM_ABOVE_MAX`, `INVALID_LOUPE_LIFT` for `lift` outside 0..1, `LOUPE_GLASS_ONLY_BUILD`, `LOUPE_LIFT_WITHOUT_MAX_ZOOM` when lift animates with the default ceiling, and `LOUPE_LIFT_NO_EFFECT` when `zoom` and `size` are both pinned for the whole slide. `lintDeck` also warns `LOUPE_BITMAP_UPSCALED` when a glass loupe's `maxZoom` (or, without one, the highest `zoom` it reaches directly or through `lift` in `change` builds) would show an `image` beyond its native resolution at the 1920×1080 reference output, naming the zoom at which it starts to soften.
+9. **`particles` (`ParticlesPayload`)**: a particle system, drawn in one batch (see [Particle systems](#particle-systems)). Coordinates are node-local slide units (origin at the frame's top left), angles are degrees with `0` pointing right and `90` down, times are milliseconds. Without `frame.w`/`frame.h` the system fills its parent.
+   - System: `seed` (default `1`), `maxParticles` (default `2000`; new particles are dropped while the cap is reached), `lifespanMs` (default `2000`) and `lifespanVariance` (0..1, a ± fraction), `gravity` (`{ "strength": 600, "direction": 90 }`, units/s²), `drag` (per-second velocity decay, divided by `mass`), `mass` (default `1`; heavier particles respond more slowly to drag and fields, gravity is unaffected), `preRollMs` (simulation already run when the slide appears, so a system starts warm), `beatMs` and `stillMs` (canonical beat length and still sample point, defaults `2000` and `1000`), `clip` (clip to the node frame).
+   - `emitters`: list of `{ "id": "embers", "shape": ..., ... }` (`id` unique within the node):
+     - `shape`: `"point"` (at `at`, default the frame centre), `"line"` (from `at` to `to`), `"rect"` / `"ellipse"` (centred on `at`, `w` × `h`; inside, or on the outline with `"edge": true`), or `"path"` (along SVG `path` data in node units).
+     - `rate` (particles per second), `active` (default `true`; whether it emits when the slide appears), `speed` (default `100`) and `speedVariance`, `direction` (default `-90`, up) and `spread` (full cone width, 0..360), `radial` (emit away from the shape's centre instead), `lifespanMs` (overrides the system's), `size` (default `6`) and `sizeVariance`, `colors` (tokens or hex; each particle picks one; default the accent), `rotation` / `rotationVariance` (degrees), `spin` / `spinVariance` (degrees per second).
+   - `look`: how particles are drawn:
+     - `kind`: `"dot"` (default; the dot's diameter is the particle size), `"square"`, `"glyph"` (characters of `glyphs`, one picked per particle, in the deck font `font` when given), or `"shape"` (SVG `path`, scaled to fit the particle size).
+     - `blend`: `"normal"` or `"add"` (additive glow); `alignToVelocity` turns each particle to face where it travels.
+     - Over life (`0` = born, `1` = dies): `opacity` and `scale` multiply, `rotation` adds degrees. Each is a motion channel (`{ "keyframes": [{ "at": 0, "value": 0 }, { "at": 0.1, "value": 1 }, { "at": 1, "value": 0 }] }`, see §5.1). `color` is a gradient stop list (`[{ "at": 0, "color": "#FFE08A" }, { "at": 1, "color": "#FF4D2E" }]`) that replaces the emitter colours.
+   - Lint: load errors `PARTICLES_BAD_RANGE` (a value outside its range), `PARTICLES_DUPLICATE_EMITTER`, `PARTICLES_MISSING_EMITTER_SOURCE` (`line` without `to`, `rect`/`ellipse` without `w`/`h`, `path` without `path`), `PARTICLES_BAD_PATH`, `PARTICLES_UNKNOWN_EMITTER_SHAPE`, `PARTICLES_UNKNOWN_LOOK`, `PARTICLES_MISSING_GLYPHS`, `PARTICLES_UNKNOWN_BLEND`, `PARTICLES_BAD_COLOR`; warnings `PARTICLES_NO_EMITTERS` and `PARTICLES_CAP_EXCEEDED` (`maxParticles` over the 10,000 particle budget, or a burst larger than `maxParticles`).
 
 ---
 
@@ -205,6 +215,11 @@ Discriminated by `"kind"`:
   - `"seek"`: move to `atMs` (the trim start when omitted), keeping the play/pause state.
   - `"rate"`: change the playback rate to `rate` (required). `rate` is also accepted on the other actions.
   - Playback builds take no `effect`, `after`, `delayMs`, `durationMs` or `curve`, and add no time to the beat's segment.
+- `"sim"`: drives a `particles` node's simulation at `beat` with `action`, optional `target` (emitter `id`), `count` and `delayMs` (after the step into the beat began):
+  - `"start"` / `"stop"`: switch emitter `target` on or off.
+  - `"burst"`: emit `count` particles from `target` at once.
+  - `"freeze"` / `"resume"`: hold every particle in place, or let the system run again (no `target`).
+  - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment. Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, or a negative `delayMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED`.
 
 ### Animated images
 
@@ -228,6 +243,36 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
     { "kind": "playback", "beat": 2, "action": "pause", "atMs": 4500 },
     { "kind": "playback", "beat": 3, "action": "play", "rate": 2.0 }
   ]
+}
+```
+
+### Particle systems
+
+A `particles` node runs a deterministic simulation: every random value is derived from `seed` and the particle's emitter and serial number, and the simulation steps at a fixed 240 Hz. The same seed and settings always play the same way, at any frame rate, in show mode, previews, stills, PDF and video export.
+
+- **Resting on a beat** runs the simulation in real time (paused when ambient loops are paused).
+- **Stepping forward** continues the live simulation. `sim` builds on the new beat fire `delayMs` after the step began.
+- **Stepping back** rewinds the simulation over the beat transition and lands on exactly the state the audience saw when they first entered the earlier beat, so stepping forward again replays the same particles.
+- **Jumping, stills, PDF, reduced motion and Timeline scrubbing** use canonical timings: beat `b` starts `b × beatMs` into the slide and a still shows the state `stillMs` into its beat, whatever the presenter did before. Video export runs live on the export frame clock.
+- The presenter's `Current` preview mirrors the stage's simulation.
+- The particle budget: `maxParticles` up to 10,000 is the target to hold 60 fps; over that `PARTICLES_CAP_EXCEEDED` warns.
+
+A worked example (a line of rising embers, a radial burst, a fountain started and stopped, freeze and resume) lives in [`docs/decks/particles.deck.json`](decks/particles.deck.json).
+
+```json
+{
+  "id": "sparks",
+  "frame": { "x": 0, "y": 0, "w": 1920, "h": 1080 },
+  "particles": {
+    "seed": 7, "maxParticles": 3000, "lifespanMs": 1800, "lifespanVariance": 0.3,
+    "gravity": { "strength": 400, "direction": 90 }, "drag": 0.4,
+    "look": { "kind": "dot", "blend": "add", "scale": { "keyframes": [{ "at": 0, "value": 1 }, { "at": 1, "value": 0.3 }] } },
+    "emitters": [
+      { "id": "burst", "shape": "ellipse", "at": { "x": 960, "y": 540 }, "w": 120, "h": 120, "edge": true,
+        "radial": true, "active": false, "speed": 500, "speedVariance": 0.4, "colors": ["accent", "#FFE08A"] }
+    ]
+  },
+  "builds": [ { "kind": "sim", "beat": 1, "action": "burst", "target": "burst", "count": 600 } ]
 }
 ```
 

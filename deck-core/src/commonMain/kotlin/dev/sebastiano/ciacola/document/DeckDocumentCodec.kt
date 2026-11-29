@@ -517,6 +517,8 @@ object DeckDocumentCodec {
                 DeckLoupeValidation.validateLoupePayload(node, loupe, addr, issues)
             }
 
+            node.particles?.let { particles -> DeckParticlesValidation.validatePayload(particles, addr, issues) }
+
             // Validate builds
             validateNodeBuilds(
                 node = node,
@@ -727,6 +729,7 @@ object DeckDocumentCodec {
                     }
                 }
                 is Build.Playback -> validatePlaybackBuild(build, kind, buildAddr, issues)
+                is Build.Sim -> DeckParticlesValidation.validateSimBuild(node, build, buildAddr, issues)
             }
         }
 

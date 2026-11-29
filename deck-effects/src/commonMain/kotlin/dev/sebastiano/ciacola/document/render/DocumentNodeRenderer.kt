@@ -626,6 +626,12 @@ internal fun DocumentNodeItem(
                     modifier = nodeModifier,
                 )
             }
+            NodeKind.Particles -> DocumentParticlesPayloadView(
+                rawNode = rawNode,
+                payload = node.particles!!,
+                ctx = nodeCtx,
+                modifier = nodeModifier,
+            )
             null -> Unit
         }
     }

@@ -1,0 +1,209 @@
+{
+  "format": 1,
+  "id": "particles",
+  "title": "Particles",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#6F8BFF",
+        "surface": "#171B24",
+        "elevatedSurface": "#202634",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "particles",
+      "title": "Particles",
+      "beats": [
+        {
+          "notes": "Embers drift up from the bottom edge."
+        },
+        {
+          "notes": "A burst of stars from the centre."
+        },
+        {
+          "notes": "A fountain starts under the title."
+        },
+        {
+          "notes": "Freeze: everything holds still."
+        },
+        {
+          "notes": "Resume, and the fountain stops."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "particles:title",
+          "frame": {
+            "x": 120,
+            "y": 70,
+            "w": 1680,
+            "h": 90
+          },
+          "text": {
+            "value": "Particles",
+            "style": "title"
+          }
+        },
+        {
+          "id": "particles:system",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "particles": {
+            "seed": 7,
+            "maxParticles": 4000,
+            "lifespanMs": 2400,
+            "lifespanVariance": 0.3,
+            "gravity": {
+              "strength": 420,
+              "direction": 90
+            },
+            "drag": 0.6,
+            "preRollMs": 3000,
+            "look": {
+              "kind": "dot",
+              "blend": "add",
+              "opacity": {
+                "keyframes": [
+                  {
+                    "at": 0,
+                    "value": 0
+                  },
+                  {
+                    "at": 0.1,
+                    "value": 1
+                  },
+                  {
+                    "at": 0.7,
+                    "value": 0.8
+                  },
+                  {
+                    "at": 1,
+                    "value": 0
+                  }
+                ]
+              },
+              "scale": {
+                "from": 1,
+                "to": 0.3
+              }
+            },
+            "emitters": [
+              {
+                "id": "embers",
+                "shape": "line",
+                "at": {
+                  "x": 0,
+                  "y": 1090
+                },
+                "to": {
+                  "x": 1920,
+                  "y": 1090
+                },
+                "rate": 120,
+                "speed": 520,
+                "speedVariance": 0.4,
+                "direction": -90,
+                "spread": 30,
+                "size": 5,
+                "sizeVariance": 0.5,
+                "colors": [
+                  "accent",
+                  "#FFB36B"
+                ]
+              },
+              {
+                "id": "stars",
+                "shape": "ellipse",
+                "at": {
+                  "x": 960,
+                  "y": 560
+                },
+                "w": 40,
+                "h": 40,
+                "active": false,
+                "radial": true,
+                "speed": 700,
+                "speedVariance": 0.5,
+                "spread": 20,
+                "size": 10,
+                "sizeVariance": 0.4,
+                "lifespanMs": 1800,
+                "colors": [
+                  "#FFFFFF",
+                  "accent"
+                ]
+              },
+              {
+                "id": "fountain",
+                "shape": "point",
+                "at": {
+                  "x": 960,
+                  "y": 1000
+                },
+                "active": false,
+                "rate": 400,
+                "speed": 1100,
+                "speedVariance": 0.15,
+                "direction": -90,
+                "spread": 24,
+                "size": 7,
+                "colors": [
+                  "#7FE3FF",
+                  "accent"
+                ]
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "sim",
+              "beat": 1,
+              "action": "burst",
+              "target": "stars",
+              "count": 600
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "start",
+              "target": "fountain"
+            },
+            {
+              "kind": "sim",
+              "beat": 3,
+              "action": "freeze"
+            },
+            {
+              "kind": "sim",
+              "beat": 4,
+              "action": "resume"
+            },
+            {
+              "kind": "sim",
+              "beat": 4,
+              "action": "stop",
+              "target": "fountain",
+              "delayMs": 400
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

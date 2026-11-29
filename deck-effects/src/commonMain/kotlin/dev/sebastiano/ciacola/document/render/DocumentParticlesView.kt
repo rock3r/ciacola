@@ -1,0 +1,233 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
+import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
+import dev.bnorm.storyboard.easel.LocalExportFps
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.MotionChannelMath
+import dev.sebastiano.ciacola.document.MotionChannelSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticleBlendModes
+import dev.sebastiano.ciacola.document.ParticleLook
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.ParticlesSimMapping
+import dev.sebastiano.ciacola.document.RenderPurpose
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.SimulationSegments
+import dev.sebastiano.ciacola.sim.BeatSimEvent
+import dev.sebastiano.ciacola.sim.ParticleSimulation
+import dev.sebastiano.ciacola.sim.SimClock
+import dev.sebastiano.ciacola.sim.SimClockMode
+import dev.sebastiano.ciacola.sim.SimScript
+import dev.sebastiano.ciacola.sim.SimState
+import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
+
+/**
+ * Simulation and beat clock of one particles node, retained per render session so stepping
+ * through beats replays the same simulation. Recreated (keeping the clock's recorded beat timings)
+ * when the payload, frame or colours change.
+ */
+internal class ParticleRuntime(
+    val configKey: Any,
+    val simulation: ParticleSimulation,
+    val clock: SimClock,
+    val events: List<BeatSimEvent>,
+    val preRollMs: Double,
+)
+
+/** Particle look resolved once per payload: colours, and over-life lookup tables. */
+internal class ResolvedParticleLook(
+    val look: ParticleLook,
+    /** ARGB colour over life (LUT_SIZE entries), or `null` to keep each particle's colour. */
+    val colorLut: IntArray?,
+    /** Opacity multiplier over life, or `null` for 1. */
+    val opacityLut: FloatArray?,
+    /** Scale multiplier over life, or `null` for 1. */
+    val scaleLut: FloatArray?,
+    /** Extra rotation in degrees over life, or `null` for 0. */
+    val rotationLut: FloatArray?,
+    val additive: Boolean,
+) {
+    companion object {
+        const val LUT_SIZE: Int = 256
+
+        fun lutIndex(progress: Float): Int = (progress * (LUT_SIZE - 1) + 0.5f).toInt().coerceIn(0, LUT_SIZE - 1)
+    }
+}
+
+/** Platform drawing state (sprite atlas, vertex buffers) reused across frames. */
+internal expect class ParticleDrawCache() {
+    fun dispose()
+}
+
+/**
+ * Draws [state]'s particles in one batch. [scale] maps slide units to pixels; [fontResolverHandle]
+ * resolves a glyph look's deck font.
+ */
+internal expect fun DrawScope.drawParticleBatch(
+    state: SimState,
+    look: ResolvedParticleLook,
+    scale: Float,
+    cache: ParticleDrawCache,
+    fontResolverHandle: Any?,
+)
+
+/** Retained-store key of a particles node's runtime. */
+internal fun particleRuntimeKey(slideId: String, nodeId: String): String = "particles:$slideId/$nodeId"
+
+/**
+ * Renders a `particles` node. Simulation time follows [SimClock]: live in show mode and export
+ * (export uses the emitted frame clock), canonical in stills, PDF and under reduced motion. The
+ * presenter's mirror of the stage shows the stage's own simulation.
+ */
+@Composable
+internal fun DocumentParticlesPayloadView(
+    rawNode: NodeSpec,
+    payload: ParticlesPayload,
+    ctx: DocumentNodeRenderContext,
+    modifier: Modifier,
+) {
+    val session = ctx.session
+    val slide = ctx.slide
+    val frameW = (rawNode.frame?.w ?: ctx.stageSize.width.toDouble()).toFloat().coerceAtLeast(1f)
+    val frameH = (rawNode.frame?.h ?: ctx.stageSize.height.toDouble()).toFloat().coerceAtLeast(1f)
+    val colorResolver = ctx.colorResolver
+    val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
+    val retainKey = particleRuntimeKey(slide.id, rawNode.id)
+    val configKey = listOf(payload, frameW, frameH, colorResolver)
+    val mirrorSource = session.clipMirrorSource?.takeIf { ctx.isAnimatedMount && session.purpose == RenderPurpose.Present }
+    val runtime = remember(session, retainKey, configKey, rawNode.builds) {
+        obtainRuntime(session, retainKey, configKey, payload, rawNode, frameW, frameH, colorResolver, defaultColor)
+    }
+    val look = remember(payload.look, colorResolver) { resolveLook(payload.look, colorResolver) }
+    val cache = remember { ParticleDrawCache() }
+    DisposableEffect(cache) { onDispose { cache.dispose() } }
+
+    val mode = when {
+        ctx.reducedMotion -> SimClockMode.Canonical
+        session.purpose == RenderPurpose.Still -> SimClockMode.Canonical
+        !ctx.isAnimatedMount || ctx.isGhostSubtree -> SimClockMode.Canonical
+        LocalAmbientLoopsPaused.current && session.purpose == RenderPurpose.Present -> SimClockMode.Paused
+        else -> SimClockMode.Live
+    }
+    // Frame time: export frames in video, the frame clock in show mode.
+    val exportFrame = if (session.purpose == RenderPurpose.Video) LocalExportEmittedFrameIndex.current else null
+    val exportFps = if (session.purpose == RenderPurpose.Video) LocalExportFps.current else null
+    val frameNanos = remember { mutableLongStateOf(0L) }
+    val ticking = mode == SimClockMode.Live && exportFrame == null && mirrorSource == null
+    if (ticking) {
+        LaunchedEffect(runtime) {
+            while (true) withFrameNanos { frameNanos.longValue = it }
+        }
+    }
+    val clock = ctx.clock
+    val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
+    // Without an explicit frame size the system fills its parent (usually the whole stage).
+    val sized = if (rawNode.frame?.w == null || rawNode.frame.h == null) modifier.fillMaxSize() else modifier
+    val canvasModifier = if (payload.clip) sized.clipToBounds() else sized
+    Canvas(canvasModifier) {
+        val state = if (mirrorSource != null) {
+            val source = mirrorSource.particleRuntimeOrNull(retainKey) ?: return@Canvas
+            source.simulation.stateAtMs(source.clock.simMs)
+        } else {
+            val segment = SimulationSegments.of(clock, slide.id, lastBeat) ?: return@Canvas
+            val nowMs = when {
+                exportFrame != null && exportFps != null && exportFps > 0 -> exportFrame * 1000.0 / exportFps
+                else -> frameNanos.longValue / 1_000_000.0
+            }
+            val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode)
+            runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
+            runtime.simulation.stateAtMs(simMs)
+        }
+        val scale = size.width / frameW
+        drawParticleBatch(state, look, scale, cache, ctx.fontResolverHandle)
+    }
+}
+
+private fun obtainRuntime(
+    session: RenderSession,
+    retainKey: String,
+    configKey: Any,
+    payload: ParticlesPayload,
+    rawNode: NodeSpec,
+    frameW: Float,
+    frameH: Float,
+    colorResolver: DocumentColorResolver,
+    defaultColor: Int,
+): ParticleRuntime {
+    val existing = session.retainedOrNull<ParticleRuntimeHolder>(retainKey)
+    val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds)
+    val current = existing?.runtime
+    if (current != null && current.configKey == configKey && existing.builds == rawNode.builds) return current
+    val config = ParticlesSimMapping.config(
+        payload = payload,
+        frameW = frameW,
+        frameH = frameH,
+        colorOf = { token -> colorResolver.resolveOrNull(token)?.toArgb() },
+        defaultColor = defaultColor,
+    )
+    // Keep the recorded beat timings across edits so a live slide does not jump back to canonical.
+    val clock = current?.clock ?: ParticlesSimMapping.clock(payload)
+    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs)
+    val holder = session.getOrPutRetained(retainKey) { ParticleRuntimeHolder() }
+    holder.runtime = runtime
+    holder.builds = rawNode.builds
+    return runtime
+}
+
+/** Mutable slot in the session's retained store; the mirror reads [runtime] through it. */
+internal class ParticleRuntimeHolder {
+    var runtime: ParticleRuntime? = null
+    var builds: List<Build> = emptyList()
+}
+
+private fun RenderSession.particleRuntimeOrNull(key: String): ParticleRuntime? =
+    retainedOrNull<ParticleRuntimeHolder>(key)?.runtime
+
+private fun resolveLook(look: ParticleLook, colorResolver: DocumentColorResolver): ResolvedParticleLook {
+    val size = ResolvedParticleLook.LUT_SIZE
+    fun lut(spec: MotionChannelSpec?, rest: Double): FloatArray? = spec?.let {
+        FloatArray(size) { i ->
+            MotionChannelMath.evaluate(it, i / (size - 1f), pieceIndex = 0, restValue = rest, curveEvaluator = CurveEvaluator::evaluateFraction)
+                .toFloat()
+        }
+    }
+    val colorLut = look.color?.takeIf { it.isNotEmpty() }?.let { stops ->
+        val sorted = stops.sortedBy { it.at }.map { it.at.toFloat() to colorResolver.resolve(it.color, Color.White) }
+        IntArray(size) { i -> lerpStops(sorted, i / (size - 1f)).toArgb() }
+    }
+    return ResolvedParticleLook(
+        look = look,
+        colorLut = colorLut,
+        opacityLut = lut(look.opacity, 1.0),
+        scaleLut = lut(look.scale, 1.0),
+        rotationLut = lut(look.rotation, 0.0),
+        additive = look.blend == ParticleBlendModes.ADD,
+    )
+}
+
+private fun lerpStops(stops: List<Pair<Float, Color>>, t: Float): Color {
+    if (t <= stops.first().first) return stops.first().second
+    for (i in 1 until stops.size) {
+        val (at, color) = stops[i]
+        if (t <= at) {
+            val (prevAt, prev) = stops[i - 1]
+            val f = if (at <= prevAt) 1f else (t - prevAt) / (at - prevAt)
+            return androidx.compose.ui.graphics.lerp(prev, color, f)
+        }
+    }
+    return stops.last().second
+}

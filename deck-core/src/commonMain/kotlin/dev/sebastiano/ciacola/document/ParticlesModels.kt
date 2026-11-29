@@ -1,0 +1,163 @@
+package dev.sebastiano.ciacola.document
+
+import androidx.compose.runtime.Immutable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * A particle system: one or more emitters spawning particles that move under gravity, drag and
+ * fields, drawn in one batch. Modelled on Cavalry's Particle Shape (system attributes Seed,
+ * Lifespan, Gravity, Drag Force, Mass, Start Frame) with our own emitter and look attributes,
+ * which Cavalry does not document.
+ *
+ * Coordinates are in the node's local slide units (origin at the node frame's top left); angles
+ * are in degrees with 0 pointing right and 90 pointing down; times are in milliseconds.
+ *
+ * The simulation is deterministic: the same slide and beat show the same particles in show mode,
+ * previews, stills, PDF and MP4 export. See `docs/DECK-SCHEMA.md` for the beat timing rules.
+ */
+@Immutable
+@Serializable
+data class ParticlesPayload(
+    val seed: Int = 1,
+    /** Hard cap on live particles; new ones are dropped while it is reached. */
+    val maxParticles: Int = ParticlesDefaults.MAX_PARTICLES,
+    /** Default particle lifespan, varied by ± [lifespanVariance] (a fraction). */
+    val lifespanMs: Int = ParticlesDefaults.LIFESPAN_MS,
+    val lifespanVariance: Double = 0.0,
+    val gravity: ParticleGravity? = null,
+    /** Cavalry's Drag Force: per-second velocity decay, divided by [mass]. */
+    val drag: Double = 0.0,
+    /** Higher mass accelerates more slowly under drag and fields (gravity is unaffected). */
+    val mass: Double = 1.0,
+    /** Simulation already run when the slide appears, so a system can be warm (Cavalry's Start Frame). */
+    val preRollMs: Int = 0,
+    /** Canonical length of a beat for jumps, stills and Timeline scrubbing. */
+    val beatMs: Int? = null,
+    /** How far into a beat stills, PDF and reduced motion sample the simulation. */
+    val stillMs: Int? = null,
+    /** Clip particles to the node frame. */
+    val clip: Boolean = false,
+    val look: ParticleLook = ParticleLook(),
+    val emitters: List<ParticleEmitterSpec> = emptyList(),
+)
+
+/** Gravity as a Cavalry-style strength (slide units per second²) and direction (degrees, 90 = down). */
+@Immutable
+@Serializable
+data class ParticleGravity(
+    val strength: Double = 0.0,
+    val direction: Double = 90.0,
+)
+
+/**
+ * One emitter.
+ *
+ * Shapes: `point` (at [at]), `line` (from [at] to [to]), `rect` and `ellipse` (centred on [at], [w] ×
+ * [h]; inside, or on the outline with [edge]), and `path` (along the SVG [path] in node units).
+ * [at] defaults to the node frame's centre.
+ */
+@Immutable
+@Serializable
+data class ParticleEmitterSpec(
+    val id: String,
+    val shape: String = ParticleEmitterShapes.POINT,
+    val at: Vec2? = null,
+    val to: Vec2? = null,
+    val w: Double? = null,
+    val h: Double? = null,
+    val path: String? = null,
+    val edge: Boolean = false,
+    /** Particles per second while the emitter is on. */
+    val rate: Double = 0.0,
+    /** Whether the emitter is on when the slide appears; `sim` builds switch it later. */
+    val active: Boolean = true,
+    /** Initial speed in slide units per second, varied by ± [speedVariance] (a fraction). */
+    val speed: Double = 100.0,
+    val speedVariance: Double = 0.0,
+    val direction: Double = -90.0,
+    /** Full width of the emission cone in degrees. */
+    val spread: Double = 0.0,
+    /** Emit away from the shape's centre instead of along [direction]. */
+    val radial: Boolean = false,
+    /** Overrides the system [ParticlesPayload.lifespanMs] for this emitter. */
+    val lifespanMs: Int? = null,
+    /** Particle size in slide units, varied by ± [sizeVariance] (a fraction). */
+    val size: Double = ParticlesDefaults.PARTICLE_SIZE,
+    val sizeVariance: Double = 0.0,
+    /** Colours (theme tokens or literals); each particle picks one. Defaults to the slide accent. */
+    val colors: List<String> = emptyList(),
+    val rotation: Double = 0.0,
+    val rotationVariance: Double = 0.0,
+    /** Spin in degrees per second, varied by ± [spinVariance]. */
+    val spin: Double = 0.0,
+    val spinVariance: Double = 0.0,
+)
+
+/**
+ * How particles are drawn, and how they change over their life (our take on Cavalry's Visual
+ * modifier). Over-life channels use the motion channel model over the particle's life `0..1`;
+ * [opacity] and [scale] multiply, [rotation] adds degrees.
+ */
+@Immutable
+@Serializable
+data class ParticleLook(
+    /** `dot`, `square`, `glyph` (characters of [glyphs]) or `shape` (the SVG [path]). */
+    val kind: String = ParticleLookKinds.DOT,
+    /** `glyph` only: characters picked per particle. */
+    val glyphs: String? = null,
+    /** `glyph` only: declared deck font family. */
+    val font: String? = null,
+    /** `shape` only: SVG path data, scaled so its bounds fit the particle size. */
+    val path: String? = null,
+    /** `normal` or `add` (additive glow). */
+    val blend: String = ParticleBlendModes.NORMAL,
+    /** Rotate each particle to face its direction of travel. */
+    val alignToVelocity: Boolean = false,
+    val opacity: MotionChannelSpec? = null,
+    val scale: MotionChannelSpec? = null,
+    val rotation: MotionChannelSpec? = null,
+    /** Colour over life; replaces the emitter colour when set. */
+    val color: List<GradientStop>? = null,
+)
+
+@Serializable
+enum class SimAction {
+    @SerialName("start") Start,
+    @SerialName("stop") Stop,
+    @SerialName("burst") Burst,
+    @SerialName("freeze") Freeze,
+    @SerialName("resume") Resume,
+}
+
+object ParticleEmitterShapes {
+    const val POINT: String = "point"
+    const val LINE: String = "line"
+    const val RECT: String = "rect"
+    const val ELLIPSE: String = "ellipse"
+    const val PATH: String = "path"
+    val ALL: Set<String> = setOf(POINT, LINE, RECT, ELLIPSE, PATH)
+}
+
+object ParticleLookKinds {
+    const val DOT: String = "dot"
+    const val SQUARE: String = "square"
+    const val GLYPH: String = "glyph"
+    const val SHAPE: String = "shape"
+    val ALL: Set<String> = setOf(DOT, SQUARE, GLYPH, SHAPE)
+}
+
+object ParticleBlendModes {
+    const val NORMAL: String = "normal"
+    const val ADD: String = "add"
+    val ALL: Set<String> = setOf(NORMAL, ADD)
+}
+
+object ParticlesDefaults {
+    const val MAX_PARTICLES: Int = 2000
+
+    /** Upper bound lint enforces on [ParticlesPayload.maxParticles] (the measured 60 fps budget). */
+    const val PARTICLE_BUDGET: Int = 10_000
+    const val LIFESPAN_MS: Int = 2000
+    const val PARTICLE_SIZE: Double = 6.0
+}
