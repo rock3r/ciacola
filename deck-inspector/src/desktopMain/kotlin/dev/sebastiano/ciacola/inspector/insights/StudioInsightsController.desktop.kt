@@ -25,11 +25,16 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Inline outcome shown below `Test connection` in the Insights Settings panel. */
 @Immutable
@@ -54,6 +59,7 @@ class StudioInsightsController(
     private val evaluatorFactory: (CiacolaAppPaths, InsightsCredentialResolver) -> SystemOneInsightsEvaluator =
         { paths, resolver -> SystemOneInsightsEvaluator(appPaths = paths, credentialResolver = resolver) },
     private val logOpener: (Path) -> InsightsLogOpenResult = ::defaultOpenInsightsLogLocation,
+    private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AutoCloseable {
 
     private var evaluatorHolder: SystemOneInsightsEvaluator? = null
@@ -90,12 +96,24 @@ class StudioInsightsController(
     var cacheEntryCount: Int by mutableIntStateOf(runCatching { evaluator.verdictCache.entryCount() }.getOrDefault(0))
         private set
 
+    private var resolvedCredentialConfigKey: CredentialCacheKey? by mutableStateOf(null)
+    private var resolvedCredentialValid: Boolean by mutableStateOf(false)
+
     private var closed: Boolean = false
+    private val backgroundScope = CoroutineScope(SupervisorJob() + backgroundDispatcher)
+    private var credentialJob: Job? = null
     private var testJob: Job? = null
     private var copyJob: Job? = null
     private var copyRunId: Long = 0L
     private var hasPausedCopyCheck: Boolean = false
     private var pausedCopyScope: PendingCopyRun? = null
+
+    private data class CredentialCacheKey(
+        val provider: InsightsProviderKind,
+        val endpointUrl: String,
+        val apiKey: String?,
+        val model: String,
+    )
 
     private data class PendingCopyRun(
         val fullDeck: Boolean,
@@ -105,22 +123,19 @@ class StudioInsightsController(
 
     init {
         syncLintControllerStructuralFlag()
+        refreshCredentialAvailabilityAsync()
     }
 
     val level: InsightsLevel
         get() = config.level
 
     /**
-     * `true` when [config] has enough non-empty endpoint, model, and credential details to send
-     * `/v1/systemone` checks when [InsightsLevel.All] is active.
+     * `true` when [config] has enough non-empty endpoint, model (or server-selected model support),
+     * and verified/non-blocking credential details to send `/v1/systemone` checks under
+     * [InsightsLevel.All]. Never executes blocking credential helpers synchronously on Compose reads.
      */
     val isModelConfigured: Boolean
-        get() = hasConfiguredSystemOneModel(
-            config = config,
-            configSavedOnDisk = configPersistedOnDisk,
-            credentialResolver = credentialResolver,
-            connectionVerified = testConnectionState is InsightsTestConnectionState.Success,
-        )
+        get() = computeIsModelConfigured(allowAsyncRefresh = false)
 
     /**
      * App Bar `· ⓘ I` segment is shown only when Insights is active (`Structure` or `All`) AND a
@@ -204,6 +219,9 @@ class StudioInsightsController(
         if (endpointOrModelChanged) {
             testConnectionState = InsightsTestConnectionState.Idle
             evaluatorHolder?.clearSessionCalibrationCache()
+            resolvedCredentialConfigKey = null
+            resolvedCredentialValid = false
+            refreshCredentialAvailabilityAsync()
         }
     }
 
@@ -285,6 +303,13 @@ class StudioInsightsController(
             }
             if (!closed) {
                 testConnectionState = outcome
+                if (outcome is InsightsTestConnectionState.Success) {
+                    val key = credentialCacheKeyFor(targetConfig)
+                    if (key != null && credentialCacheKeyFor(config) == key) {
+                        resolvedCredentialConfigKey = key
+                        resolvedCredentialValid = true
+                    }
+                }
             }
         }
         testJob = job
@@ -326,7 +351,7 @@ class StudioInsightsController(
             syncLintControllerStructuralFlag()
         }
         lintController.startFullDeckAudit(scope = scope, themeNames = themeNames)
-        if (level == InsightsLevel.All && isModelConfigured) {
+        if (level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
             startCopyCheck(
                 scope = scope,
                 spec = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
@@ -351,7 +376,7 @@ class StudioInsightsController(
         scope.launch {
             lintController.lintSlideNow(slideIndex = slideIndex, themeNames = themeNames)
         }
-        if (level == InsightsLevel.All && isModelConfigured) {
+        if (level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
             startCopyCheck(
                 scope = scope,
                 spec = PendingCopyRun(fullDeck = false, slideIndex = slideIndex, themeNames = themeNames),
@@ -389,7 +414,7 @@ class StudioInsightsController(
         val pending = pausedCopyScope.takeIf { hasPausedCopyCheck }
         pausedCopyScope = null
         hasPausedCopyCheck = false
-        if (pending != null && level == InsightsLevel.All && isModelConfigured) {
+        if (pending != null && level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
             startCopyCheck(scope, pending)
         }
     }
@@ -484,15 +509,107 @@ class StudioInsightsController(
         lintController.updateIncludeStructuralInsights(config.level != InsightsLevel.Off)
     }
 
+    private fun hasConfiguredModelAndEndpoint(): Boolean {
+        val current = config
+        val connectionVerified = testConnectionState is InsightsTestConnectionState.Success
+        if (!hasConfiguredEndpointAndModel(current, configPersistedOnDisk, connectionVerified)) {
+            return false
+        }
+        val key = credentialCacheKeyFor(current) ?: return false
+        if (InsightsConfig.isLoopbackEndpoint(key.endpointUrl) || connectionVerified) {
+            return true
+        }
+        val spec = current.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (spec != null && !isExternalCredentialSpec(spec)) {
+            return true
+        }
+        if (resolvedCredentialConfigKey == key) {
+            return resolvedCredentialValid
+        }
+        return credentialJob?.isActive == true
+    }
+
+    private fun computeIsModelConfigured(allowAsyncRefresh: Boolean): Boolean {
+        val current = config
+        val connectionVerified = testConnectionState is InsightsTestConnectionState.Success
+        if (!hasConfiguredEndpointAndModel(current, configPersistedOnDisk, connectionVerified)) {
+            return false
+        }
+        val key = credentialCacheKeyFor(current) ?: return false
+        if (InsightsConfig.isLoopbackEndpoint(key.endpointUrl) || connectionVerified) {
+            return true
+        }
+        val spec = current.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (spec != null && !isExternalCredentialSpec(spec)) {
+            return true
+        }
+        if (resolvedCredentialConfigKey == key) {
+            return resolvedCredentialValid
+        }
+        if (allowAsyncRefresh) {
+            refreshCredentialAvailabilityAsync()
+        }
+        return false
+    }
+
+    private fun refreshCredentialAvailabilityAsync() {
+        if (closed) return
+        credentialJob?.cancel()
+        val snapshot = config.normalized()
+        val key = credentialCacheKeyFor(snapshot)
+        if (key == null) {
+            resolvedCredentialConfigKey = null
+            resolvedCredentialValid = false
+            return
+        }
+        if (InsightsConfig.isLoopbackEndpoint(key.endpointUrl)) {
+            resolvedCredentialConfigKey = key
+            resolvedCredentialValid = true
+            return
+        }
+        val spec = snapshot.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (spec != null && !isExternalCredentialSpec(spec)) {
+            resolvedCredentialConfigKey = key
+            resolvedCredentialValid = true
+            return
+        }
+        credentialJob = backgroundScope.launch {
+            val resolved = withContext(backgroundDispatcher) {
+                credentialResolver.resolve(snapshot)
+            }
+            if (!closed && credentialCacheKeyFor(config.normalized()) == key) {
+                resolvedCredentialConfigKey = key
+                resolvedCredentialValid = resolved !is CredentialResolution.MissingOrInvalid
+            }
+        }
+    }
+
+    private fun credentialCacheKeyFor(cfg: InsightsConfig): CredentialCacheKey? {
+        val endpoint = cfg.resolvedEndpointSafely() ?: return null
+        return CredentialCacheKey(
+            provider = cfg.provider,
+            endpointUrl = endpoint,
+            apiKey = cfg.apiKey?.trim()?.takeIf { it.isNotEmpty() },
+            model = cfg.model.trim(),
+        )
+    }
+
+    suspend fun awaitCredentialRefreshForTest() {
+        credentialJob?.join()
+    }
+
     suspend fun awaitCopyCheckForTest() {
         copyJob?.join()
     }
 
     override fun close() {
         closed = true
+        credentialJob?.cancel()
+        credentialJob = null
         testJob?.cancel()
         testJob = null
         cancelCopyCheck()
+        backgroundScope.cancel()
         evaluatorHolder?.close()
         evaluatorHolder = null
     }
@@ -667,12 +784,49 @@ private fun nodeBoundsOrZero(node: NodeSpec): Rect {
     return Rect(x, y, x + w, y + h)
 }
 
+internal fun supportsServerSelectedModel(provider: InsightsProviderKind): Boolean =
+    provider == InsightsProviderKind.TypeSafeJev
+
+private fun hasConfiguredEndpointAndModel(
+    config: InsightsConfig,
+    configSavedOnDisk: Boolean,
+    connectionVerified: Boolean,
+): Boolean {
+    val backendFieldsEqualDefault = config.copy(level = InsightsLevel.Off) == InsightsConfig.Default
+    if (!connectionVerified && (!configSavedOnDisk || backendFieldsEqualDefault)) return false
+    if (!config.hasValidEndpoint()) return false
+    return config.resolvedRequestModel() != null ||
+        config.model.trim().isNotEmpty() ||
+        supportsServerSelectedModel(config.provider)
+}
+
+private fun isExternalCredentialSpec(spec: String): Boolean =
+    spec.startsWith("op://") ||
+        spec.startsWith("!") ||
+        spec.startsWith("env:", ignoreCase = true) ||
+        spec.startsWith("$") ||
+        spec.startsWith("~/") ||
+        spec.startsWith("~\\") ||
+        spec == "~" ||
+        spec.startsWith("file://", ignoreCase = true) ||
+        spec.startsWith("/") ||
+        spec.startsWith("./") ||
+        spec.startsWith("../") ||
+        spec.startsWith(".\\") ||
+        spec.startsWith("..\\") ||
+        WINDOWS_DRIVE_PREFIX_REGEX.containsMatchIn(spec)
+
+private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
+
 /**
  * Checks whether [config] has enough information for `/v1/systemone` calls under [InsightsLevel.All].
  *
  * Out-of-the-box defaults with no saved `insights.json` return `false` unless the user has saved a
  * configuration or already has non-blank endpoint/model/credentials for remote providers, preventing
  * unsolicited remote calls or misleading "configured" states before setup.
+ *
+ * Callers on the Compose UI thread should read [StudioInsightsController.isModelConfigured] rather
+ * than invoking this synchronously with helper-backed (`op://` / `!command`) API keys.
  */
 fun hasConfiguredSystemOneModel(
     config: InsightsConfig,
@@ -680,12 +834,8 @@ fun hasConfiguredSystemOneModel(
     credentialResolver: InsightsCredentialResolver = InsightsCredentialResolver(),
     connectionVerified: Boolean = false,
 ): Boolean {
-    val backendFieldsEqualDefault = config.copy(level = InsightsLevel.Off) == InsightsConfig.Default
-    if (!connectionVerified && (!configSavedOnDisk || backendFieldsEqualDefault)) return false
-    if (!config.hasValidEndpoint()) return false
+    if (!hasConfiguredEndpointAndModel(config, configSavedOnDisk, connectionVerified)) return false
     val resolvedEndpoint = runCatching { config.resolvedEndpointUrl() }.getOrNull() ?: return false
-    val hasModel = config.resolvedRequestModel() != null || config.model.trim().isNotEmpty()
-    if (!hasModel) return false
     if (InsightsConfig.isLoopbackEndpoint(resolvedEndpoint)) return true
     return credentialResolver.resolve(config) !is CredentialResolution.MissingOrInvalid
 }

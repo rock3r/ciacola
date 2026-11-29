@@ -226,10 +226,16 @@ class DocumentDeckLintController(
             if (isPaused || closed) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
+            val currentIncludeStructural = includeStructuralInsights
+            val publishedReportIssues = if (currentIncludeStructural) {
+                report.issues
+            } else {
+                report.issues.filterNot { it.severity == LintSeverity.Insight }
+            }
             // After a full-deck audit, re-checking one slide refreshes this slide's issues,
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             issues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
-                val refreshedIds = report.issues.mapTo(HashSet()) { it.id }
+                val refreshedIds = publishedReportIssues.mapTo(HashSet()) { it.id }
                 val invalidatedBoundaryPrefixes = engine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
                 val invalidatedNeighborhood = if (hadDeckSummaries) {
                     null
@@ -239,19 +245,24 @@ class DocumentDeckLintController(
                         .toHashSet()
                 }
                 val merged = issues.filterNot { existing ->
-                    (!effectiveIncludeStructural && existing.source == DocumentLintSource.StructuralInsight) ||
-                        existing.slideIndex == slideIndex ||
-                        existing.id in refreshedIds ||
+                    (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
                         (
-                            existing.source == DocumentLintSource.CrossSlide &&
-                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
-                        ) ||
-                        (
-                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
-                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
-                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
-                        )
-                } + report.issues
+                            existing.source != DocumentLintSource.CopyInsight &&
+                                (
+                                    existing.slideIndex == slideIndex ||
+                                        existing.id in refreshedIds ||
+                                        (
+                                            existing.source == DocumentLintSource.CrossSlide &&
+                                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
+                                            ) ||
+                                        (
+                                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
+                                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
+                                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
+                                            )
+                                    )
+                            )
+                } + publishedReportIssues
                 merged.sortedWith(
                     compareBy<DocumentLintIssue> { it.severity.ordinal }
                         .thenBy { it.slideIndex }
@@ -260,12 +271,12 @@ class DocumentDeckLintController(
                         .thenBy { it.id },
                 )
             } else {
-                val preservedInsights = if (effectiveIncludeStructural) {
-                    issues.filter { it.severity == LintSeverity.Insight && it.source != DocumentLintSource.StructuralInsight }
+                val preservedCopyInsights = if (currentIncludeStructural) {
+                    issues.filter { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
                 } else {
                     emptyList()
                 }
-                (report.issues + preservedInsights).distinctBy { it.id }.sortedWith(
+                (publishedReportIssues + preservedCopyInsights).distinctBy { it.id }.sortedWith(
                     compareBy<DocumentLintIssue> { it.severity.ordinal }
                         .thenBy { it.slideIndex }
                         .thenBy { it.beatIndex }
@@ -332,7 +343,28 @@ class DocumentDeckLintController(
                     },
                 )
                 if (activeRunId == runId && !isPaused && !closed) {
-                    issues = report.issues
+                    val currentIncludeStructural = includeStructuralInsights
+                    val structuralAndLintIssues = if (currentIncludeStructural) {
+                        report.issues
+                    } else {
+                        report.issues.filterNot { it.severity == LintSeverity.Insight }
+                    }
+                    val preservedCopyInsights = if (currentIncludeStructural) {
+                        issues.filter {
+                            it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    issues = (structuralAndLintIssues + preservedCopyInsights)
+                        .distinctBy { it.id }
+                        .sortedWith(
+                            compareBy<DocumentLintIssue> { it.severity.ordinal }
+                                .thenBy { it.slideIndex }
+                                .thenBy { it.beatIndex }
+                                .thenBy { it.code }
+                                .thenBy { it.id },
+                        )
                     lastStats = report.stats
                     progress = 1f
                     auditedSlides = slideTotal
@@ -395,12 +427,12 @@ class DocumentDeckLintController(
     }
 
     /**
-     * Replaces any existing copy-level [LintSeverity.Insight] issues (non-[DocumentLintSource.StructuralInsight])
+     * Replaces any existing copy-level [LintSeverity.Insight] issues ([DocumentLintSource.CopyInsight])
      * with [newCopyInsights], preserving deterministic lint issues and structural insights.
      */
     fun replaceCopyInsights(newCopyInsights: List<DocumentLintIssue>) {
-        if (closed) return
-        val kept = issues.filterNot { it.severity == LintSeverity.Insight && it.source != DocumentLintSource.StructuralInsight }
+        if (closed || !includeStructuralInsights) return
+        val kept = issues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
         val merged = (kept + newCopyInsights).distinctBy { it.id }
         issues = merged.sortedWith(
             compareBy<DocumentLintIssue> { it.severity.ordinal }

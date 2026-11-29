@@ -119,6 +119,8 @@ fun DocumentDeckLintPanel(
     modifier: Modifier = Modifier,
     compactHorizontal: Boolean = true,
     auditScope: CoroutineScope = rememberCoroutineScope(),
+    onExternalCheckDeck: (() -> Unit)? = null,
+    onExternalCheckSlide: ((Int) -> Unit)? = null,
 ) {
     val storeRev = controller.store.revision
     val colors = JewelTheme.globalColors
@@ -134,6 +136,7 @@ fun DocumentDeckLintPanel(
     fun checkDeck() {
         when {
             controller.isAuditing || controller.hasPausedAudit -> controller.cancelAudit()
+            onExternalCheckDeck != null && !controller.isPaused -> onExternalCheckDeck()
             !controller.isPaused -> controller.startFullDeckAudit(scope = auditScope, themeNames = themeNamesProvider())
         }
     }
@@ -150,8 +153,12 @@ fun DocumentDeckLintPanel(
             onCheckDeck = ::checkDeck,
             onCheckSlide = {
                 if (!controller.isPaused) {
-                    auditScope.launch {
-                        controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
+                    if (onExternalCheckSlide != null) {
+                        onExternalCheckSlide(currentSlideIndex)
+                    } else {
+                        auditScope.launch {
+                            controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
+                        }
                     }
                 }
             },

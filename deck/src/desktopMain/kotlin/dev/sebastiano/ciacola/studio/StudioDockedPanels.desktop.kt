@@ -266,6 +266,8 @@ fun StudioBottomIssuesDockBody(
             },
             compactHorizontal = true,
             auditScope = scope,
+            onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
+            onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -315,6 +317,8 @@ fun StudioIssuesDock(
                     )
                 },
                 auditScope = scope,
+                onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
+                onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
                 modifier = Modifier.fillMaxSize(),
             )
         }

@@ -23,6 +23,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 
@@ -298,5 +300,207 @@ class StudioInsightsControllerTest {
         assertEquals("Show logs in Finder", showLogsButtonLabel("Mac OS X"))
         assertEquals("Show logs in Explorer", showLogsButtonLabel("Windows 11"))
         assertEquals("Show logs in file manager", showLogsButtonLabel("Linux"))
+    }
+
+    @Test
+    fun `isModelConfigured does not invoke blocking credential helpers synchronously`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-cred-nonblocking-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val cmdCount = AtomicInteger(0)
+            val helperStarted = java.util.concurrent.CountDownLatch(1)
+            val releaseHelper = java.util.concurrent.CountDownLatch(1)
+            val resolver = InsightsCredentialResolver(
+                env = { null },
+                commandRunner = InsightsCommandRunner { _, _ ->
+                    cmdCount.incrementAndGet()
+                    helperStarted.countDown()
+                    releaseHelper.await()
+                    InsightsCommandOutput(0, "op_resolved_secret\n", "")
+                },
+            )
+            val backgroundExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+            val deferredDispatcher = backgroundExec.asCoroutineDispatcher()
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                credentialResolver = resolver,
+                backgroundDispatcher = deferredDispatcher,
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.TypeSafeJev,
+                endpoint = DEFAULT_TYPESAFE_JEV_ENDPOINT,
+                model = "",
+                apiKey = "op://Private/Vault/item",
+            )
+            // Wait until background thread is blocked inside commandRunner, then assert caller thread
+            // reads isModelConfigured immediately without waiting on releaseHelper or spawning more runs.
+            assertTrue(helperStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse(controller.isModelConfigured)
+            assertFalse(controller.isModelConfigured)
+            assertEquals(1, cmdCount.get())
+
+            releaseHelper.countDown()
+            controller.awaitCredentialRefreshForTest()
+            assertEquals(1, cmdCount.get())
+            assertTrue(controller.isModelConfigured)
+            assertTrue(controller.isModelConfigured)
+            assertEquals(1, cmdCount.get())
+
+            val failResolver = InsightsCredentialResolver(
+                env = { null },
+                commandRunner = InsightsCommandRunner { _, _ ->
+                    cmdCount.incrementAndGet()
+                    InsightsCommandOutput(1, "", "op failed")
+                },
+            )
+            val controller2 = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                credentialResolver = failResolver,
+                backgroundDispatcher = Dispatchers.Unconfined,
+            )
+            controller2.updateBackendSettings(
+                provider = InsightsProviderKind.TypeSafeJev,
+                endpoint = DEFAULT_TYPESAFE_JEV_ENDPOINT,
+                model = "",
+                apiKey = "op://Missing/Vault/item",
+            )
+            controller2.awaitCredentialRefreshForTest()
+            assertFalse(controller2.isModelConfigured)
+
+            controller.close()
+            controller2.close()
+            backgroundExec.shutdownNow()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `typesafe jev accepts empty model field and runs copy checks`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-jev-nomodel-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Here is filler."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val client = FakeDecisionClient(failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER))
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.TypeSafeJev,
+                endpoint = DEFAULT_TYPESAFE_JEV_ENDPOINT,
+                model = "",
+                apiKey = "jev_literal_secret",
+            )
+            assertTrue(controller.isModelConfigured)
+
+            controller.selectLevel(InsightsLevel.All)
+            controller.checkDeck(this)
+            controller.awaitCopyCheckForTest()
+
+            assertTrue(
+                lint.issues.any { it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER },
+                "TypeSafe Jev without explicit model should still execute copy insights",
+            )
+            assertTrue(client.calls.get() > 0)
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `selecting Off invalidates running structural audit and audit completion preserves copy insights`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-races-")
+        try {
+            val paths = testPaths(tmp)
+            val multiSlideDeck = DeckDocument(
+                id = "race-deck",
+                title = "Race Deck",
+                slides = List(12) { idx ->
+                    SlideSpec(
+                        id = "s$idx",
+                        title = "Slide $idx",
+                        beats = listOf(BeatSpec()),
+                        nodes = listOf(
+                            NodeSpec(
+                                id = "n-$idx-body",
+                                frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                                text = TextPayload(
+                                    value = RichTextValue.Plain("Certainly! Wordy body on slide $idx."),
+                                    style = "body",
+                                ),
+                            ),
+                        ),
+                    )
+                },
+            )
+            val store = DeckDocumentStore(multiSlideDeck, initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val client = FakeDecisionClient(failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER))
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+
+            // 1. Start structural + copy check in All mode using tiny slice budget so copy check
+            // completes before the full-deck structural pass finishes.
+            controller.selectLevel(InsightsLevel.All)
+            val auditJob = lint.startFullDeckAudit(this, sliceBudgetMs = 0.0)
+            controller.checkDeck(this)
+            controller.awaitCopyCheckForTest()
+            assertTrue(
+                lint.issues.any { it.source == dev.sebastiano.ciacola.inspector.lint.DocumentLintSource.CopyInsight },
+                "Copy insights should populate before or alongside structural audit",
+            )
+            auditJob.join()
+            assertTrue(
+                lint.issues.any { it.source == dev.sebastiano.ciacola.inspector.lint.DocumentLintSource.CopyInsight },
+                "Structural full-deck audit completion must preserve published CopyInsight issues",
+            )
+
+            // 2. Start a full-deck audit in Structure mode, then switch to Off while it runs ->
+            // structural insights must remain 0 even after the audit pass settles.
+            controller.selectLevel(InsightsLevel.Structure)
+            val inFlight = lint.startFullDeckAudit(this, sliceBudgetMs = 0.0)
+            controller.selectLevel(InsightsLevel.Off, scope = this)
+            inFlight.join()
+            assertEquals(0, lint.insightCount)
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
     }
 }
