@@ -507,6 +507,18 @@ class SystemOneClientAndEvaluatorTest {
                 assertFalse(endpointMiss.fromCache)
                 assertEquals(12, evalCalls.get())
 
+                // Changing config.samples invalidates previously cached sample count.
+                val moreSamplesCfg = cfg.copy(samples = 4)
+                val samplesMiss = freshEvaluator.verdict(
+                    moreSamplesCfg,
+                    SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER,
+                    badInput,
+                    slideId = "s01",
+                )
+                assertFalse(samplesMiss.fromCache)
+                assertEquals(4, samplesMiss.sampleProbabilities.size)
+                assertEquals(16, evalCalls.get())
+
                 // Content change invalidates cache & ambiguous probability becomes Abstain (logged, hidden from UI).
                 val ambiguous = freshEvaluator.verdict(
                     cfg,
@@ -516,7 +528,7 @@ class SystemOneClientAndEvaluatorTest {
                 )
                 assertEquals(Verdict.Abstain, ambiguous.verdict)
                 assertFalse(ambiguous.isVisibleToUser, "Abstain verdicts must stay hidden from user UI")
-                assertEquals(15, evalCalls.get())
+                assertEquals(19, evalCalls.get())
 
                 val logText = Files.readString(logger.logFile, StandardCharsets.UTF_8)
                 assertTrue("ABSTAIN check=${SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER} slide=s02" in logText)

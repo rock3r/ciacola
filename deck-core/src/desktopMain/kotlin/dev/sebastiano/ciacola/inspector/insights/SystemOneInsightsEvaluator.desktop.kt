@@ -263,13 +263,15 @@ class SystemOneInsightsEvaluator(
             calibrationHash = calHash,
         )
         if (!forceRecheck) {
-            verdictCache.get(cacheKey)?.let { cached ->
-                val result = cached.toCalibratedVerdict()
-                if (result.verdict == Verdict.Abstain) {
-                    logger.logAbstain(result, slideId = slideId)
+            verdictCache.get(cacheKey)
+                ?.takeIf { it.sampleProbabilities.size == normalized.samples }
+                ?.let { cached ->
+                    val result = cached.toCalibratedVerdict()
+                    if (result.verdict == Verdict.Abstain) {
+                        logger.logAbstain(result, slideId = slideId)
+                    }
+                    return result
                 }
-                return result
-            }
         }
 
         val averaged = client.askAveraged(
