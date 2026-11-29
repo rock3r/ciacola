@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SvgPolyline
 
 /** `particles` node and `sim` build checks for [DeckDocumentCodec.validate]. */
@@ -215,7 +216,7 @@ internal object DeckParticlesValidation {
     }
 
     /** Checks a `sim` build against its node: it must target a particle system and a declared emitter. */
-    fun validateSimBuild(node: NodeSpec, build: Build.Sim, addr: String, issues: MutableList<DocumentIssue>) {
+    fun validateSimBuild(node: NodeSpec, build: Build.Sim, addr: String, issues: MutableList<DocumentIssue>, slide: SlideSpec? = null) {
         val particles = node.particles
         if (particles == null) {
             issues += lintError("SIM_ON_NON_DYNAMIC_NODE", addr, "Sim builds only apply to particles nodes.")
@@ -232,6 +233,7 @@ internal object DeckParticlesValidation {
                 issues += lintWarning("SIM_NOTHING_HELD", addr, "'release' only lets go of held bodies, and this system has none.")
             }
             build.staggerMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "staggerMs must be >= 0, got $it.") }
+            checkReleaseConflicts(node, build, addr, issues)
         } else if (build.staggerMs != null) {
             issues += lintWarning("SIM_STAGGER_IGNORED", addr, "'staggerMs' only applies to 'release' sim builds.")
         }
@@ -259,6 +261,7 @@ internal object DeckParticlesValidation {
         } else if (target != null) {
             issues += lintWarning("SIM_TARGET_IGNORED", addr, "'target' is ignored by a '${build.action.serialName}' sim build.")
         }
+        checkOutlastsStill(particles, build, slide, addr, issues)
         val count = build.count
         if (build.action == SimAction.Burst) {
             if (count == null || count <= 0) {
@@ -276,6 +279,65 @@ internal object DeckParticlesValidation {
     }
 
     private val SimAction.serialName: String get() = name.lowercase()
+
+    /** Warns when an earlier `release` build on the node already lets go of the same bodies. */
+    private fun checkReleaseConflicts(node: NodeSpec, build: Build.Sim, addr: String, issues: MutableList<DocumentIssue>) {
+        val index = node.builds.indexOfFirst { it === build }
+        val earlier = node.builds.take(index.coerceAtLeast(0)).filterIsInstance<Build.Sim>().filter { it.action == SimAction.Release }
+        val clash = earlier.firstOrNull { it.target == null || build.target == null || it.target == build.target } ?: return
+        val what = clash.target?.let { "'$it'" } ?: "every body"
+        issues += lintWarning(
+            "SIM_RELEASE_CONFLICT",
+            addr,
+            "A release on beat ${clash.beat} already lets go of $what; a body is only released once, so this release does nothing for it.",
+        )
+    }
+
+    /**
+     * Warns when a build's tween or staggered release is still running at the canonical still point
+     * of its beat, so stills, PDF and jumps show it half done.
+     */
+    private fun checkOutlastsStill(particles: ParticlesPayload, build: Build.Sim, slide: SlideSpec?, addr: String, issues: MutableList<DocumentIssue>) {
+        val stillMs = particles.stillMs ?: SimClock.DEFAULT_STILL_MS.toInt()
+        val delay = (build.delayMs ?: 0).coerceAtLeast(0)
+        val runMs = when (build.action) {
+            SimAction.Strength -> (build.tweenMs ?: 0).coerceAtLeast(0)
+            SimAction.Release -> {
+                val stagger = (build.staggerMs ?: 0).coerceAtLeast(0)
+                if (stagger == 0) 0 else stagger * (releasedPieces(particles, build.target, slide) - 1).coerceAtLeast(0)
+            }
+            else -> 0
+        }
+        if (runMs > 0 && delay + runMs > stillMs) {
+            issues += lintWarning(
+                "SIM_OUTLASTS_STILL",
+                addr,
+                "This build runs until ${delay + runMs} ms into its beat, past the still point (stillMs $stillMs), so stills show it half done.",
+            )
+        }
+    }
+
+    /** Roughly how many bodies a release lets go of: text bodies count their pieces from the text value. */
+    private fun releasedPieces(particles: ParticlesPayload, target: String?, slide: SlideSpec?): Int {
+        fun piecesOf(body: PhysicsBodySpec): Int {
+            if (body.shape != PhysicsBodyShapes.TEXT) return 1
+            val value = body.text?.let { id -> slide?.let { findNode(it.nodes, id) } }?.text?.value?.plainText ?: return 1
+            return when (body.by) {
+                "line" -> value.lines().count { it.isNotBlank() }
+                "word" -> value.split(Regex("\\s+")).count { it.isNotEmpty() }
+                else -> value.count { !it.isWhitespace() }
+            }
+        }
+        return particles.physics?.bodies.orEmpty().filter { (target == null || it.id == target) && it.held }.map(::piecesOf).sum()
+    }
+
+    private fun findNode(nodes: List<NodeSpec>, id: String): NodeSpec? {
+        for (n in nodes) {
+            if (n.id == id) return n
+            findNode(n.children, id)?.let { return it }
+        }
+        return null
+    }
 
     private fun checkFraction(value: Double, name: String, addr: String, issues: MutableList<DocumentIssue>) {
         if (value !in 0.0..1.0) issues += loadError("PARTICLES_BAD_RANGE", addr, "$name must be in 0..1, got $value.")

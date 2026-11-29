@@ -333,7 +333,8 @@
                 "kind": "speed",
                 "maxSpeed": 700
               }
-            ]
+            ],
+            "stillMs": 1800
           },
           "builds": [
             {
@@ -465,7 +466,8 @@
                 "centripetal": -900,
                 "strength": 0
               }
-            ]
+            ],
+            "stillMs": 1800
           },
           "builds": [
             {

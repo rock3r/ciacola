@@ -241,7 +241,7 @@ Discriminated by `"kind"`:
   - `"freeze"` / `"resume"`: hold every particle in place, or let the system run again (no `target`).
   - `"strength"`: tween field `target`'s strength to `value` over `tweenMs` (default `0`, a switch) along `ease` (a curve, default linear), starting from wherever the strength is at that moment.
   - `"release"`: let go of the held bodies of body `target` (every held body without one). With `staggerMs`, pieces are released one at a time in order, `staggerMs` apart, so a title can fall letter by letter.
-  - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment (a `strength` tween keeps running into the rest). Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, a `strength` build without `value`, or a negative `delayMs`, `tweenMs` or `staggerMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED` / `SIM_TWEEN_IGNORED` / `SIM_STAGGER_IGNORED` / `SIM_NOTHING_HELD`.
+  - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment (a `strength` tween keeps running into the rest). Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, a `strength` build without `value`, or a negative `delayMs`, `tweenMs` or `staggerMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED` / `SIM_TWEEN_IGNORED` / `SIM_STAGGER_IGNORED` / `SIM_NOTHING_HELD` / `SIM_RELEASE_CONFLICT` (an earlier `release` already lets go of the same bodies) / `SIM_OUTLASTS_STILL` (a tween or staggered release still running at the beat's `stillMs`, so stills, PDF and jumps catch it half done; raise the system's `stillMs` or shorten the build).
 
 ### Animated images
 
@@ -277,6 +277,8 @@ A `particles` node runs a deterministic simulation: every random value is derive
 - **Stepping back** rewinds the simulation over the beat transition and lands on exactly the state the audience saw when they first entered the earlier beat, so stepping forward again replays the same particles.
 - **Jumping, stills, PDF, reduced motion and Timeline scrubbing** use canonical timings: beat `b` starts `b × beatMs` into the slide and a still shows the state `stillMs` into its beat, whatever the presenter did before. Video export runs live on the export frame clock.
 - The presenter's `Current` preview mirrors the stage's simulation.
+- **Across slides** a simulation never carries over: each slide's `particles` node runs its own. In a slide transition an unmatched system leaves (or arrives) with its slide. Under `magicMove`, a particles node matched by `id` moves and resizes as a box and shows the destination slide's system (the same one the slide keeps running once the move lands); the outgoing system is not carried over. Give the destination a `preRollMs` when the arriving system should already look busy.
+- Collision events, releases and every other `sim` build come from the simulation and the beat clock, never from input, so they replay identically going forward and back and in export.
 - The particle budget: `maxParticles` up to 10,000 is the target to hold 60 fps; over that `PARTICLES_CAP_EXCEEDED` warns.
 
 Field cost grows with the particle count: direction, drag, speed, attractor and vortex are cheap; turbulence and path cost a few times more per particle, so keep systems that use them well under the budget.

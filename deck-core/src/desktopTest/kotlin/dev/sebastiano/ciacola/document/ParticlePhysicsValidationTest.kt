@@ -210,6 +210,31 @@ class ParticlePhysicsValidationTest {
     }
 
     @Test
+    fun `releasing a body twice and builds outlasting the still are warned about`() {
+        val twice = codes(
+            everyShape,
+            """[
+                { "kind": "sim", "beat": 1, "action": "release", "target": "ball" },
+                { "kind": "sim", "beat": 2, "action": "release" }
+            ]""",
+        )
+        assertTrue("SIM_RELEASE_CONFLICT" in twice, "$twice")
+        val separate = codes(
+            everyShape,
+            """[
+                { "kind": "sim", "beat": 1, "action": "release", "target": "ball" },
+                { "kind": "sim", "beat": 2, "action": "release", "target": "letters" }
+            ]""",
+        )
+        assertTrue("SIM_RELEASE_CONFLICT" !in separate, "$separate")
+        // "Hi there" is seven letters: six 200 ms gaps end 1200 ms in, past the 1000 ms still.
+        val slow = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 200 } ]""")
+        assertTrue("SIM_OUTLASTS_STILL" in slow, "$slow")
+        val fast = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 150 } ]""")
+        assertTrue("SIM_OUTLASTS_STILL" !in fast, "$fast")
+    }
+
+    @Test
     fun `staggered releases let go of one piece at a time and replay identically`() {
         val text = deck(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 100 } ]""")
         val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(text)).document
