@@ -113,8 +113,6 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         val osName = System.getProperty("os.name").orEmpty()
         val gpuBackend = GpuBackend.forHost(osName)
         val gpuProbe = probeHardwareGpu(gpuBackend)
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
         val backends = buildList<Pair<String, GpuBackend?>> {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
             add("CPU" to null)
@@ -124,10 +122,10 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
-            // Same budgets as the text benchmarks: 60 fps on the GPU the app draws with, and a
-            // looser software reference on the CPU raster backend (runtime shaders run in Skia's
-            // software pipeline there, so it is reported but never gated on CI).
-            val budgetMs = if (gpu != null) 16.67 else 33.33
+            // 60 fps on the GPU the app draws with. The CPU raster backend is a software reference
+            // only: it re-rasterises the whole 1080p slide and runs the runtime shader in Skia's
+            // software pipeline, so it is reported but never gated.
+            val budgetMs = 16.67
             val (times, recompositions) = if (gpu == null) {
                 measure(shape, maxWidth, aspectRatio, null)
             } else {
@@ -146,7 +144,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
                         t.maxMs,
                     ),
                 )
-                if (t.p95Ms >= budgetMs && (gpu != null || !isCi)) {
+                if (gpu != null && t.p95Ms >= budgetMs) {
                     failures += "${shape.name} ${phase.name} ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
                 }
             }

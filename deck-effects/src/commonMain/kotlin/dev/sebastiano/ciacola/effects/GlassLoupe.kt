@@ -403,6 +403,9 @@ fun GlassLoupeStage(
             )
             if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
             geometryObserver?.invoke(geometry)
+            // Flat and unzoomed (an emerge's first frame, a melt's last), the lens would only
+            // redraw the slide over itself; skipping it keeps those frames exactly the slide.
+            if (frame.zoomMix <= 0f && frame.thicknessScale <= 0f) return@Canvas
             val lensPath = geometry.lensPath()
             // The lens is recorded into its own layer (lens plus room for the contact shadow) so
             // the glass shader runs on the already-magnified pixels of that region only.
