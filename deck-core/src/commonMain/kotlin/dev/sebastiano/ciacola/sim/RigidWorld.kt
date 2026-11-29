@@ -353,7 +353,20 @@ class RigidWorld(val config: RigidWorldConfig) {
      */
     fun collideParticles(state: RigidState, store: ParticleStore, bounce: Float, friction: Float) {
         if (count == 0 || store.count == 0) return
-        // Bucket ordinary bodies into a grid; huge ones (walls) are checked against every particle.
+        // The particles' extent, grown by the largest particle radius: bodies outside it are skipped,
+        // so the grid never covers more than the region particles can touch.
+        var maxPr = 0f
+        var px0 = Float.POSITIVE_INFINITY
+        var py0 = Float.POSITIVE_INFINITY
+        var px1 = Float.NEGATIVE_INFINITY
+        var py1 = Float.NEGATIVE_INFINITY
+        for (p in 0 until store.count) {
+            maxPr = max(maxPr, store.size[p] * 0.5f)
+            px0 = min(px0, store.x[p]); px1 = max(px1, store.x[p])
+            py0 = min(py0, store.y[p]); py1 = max(py1, store.y[p])
+        }
+        // Bucket ordinary bodies, grown by maxPr so a particle's own cell holds every body it can
+        // touch; huge ones (walls) are checked against every particle.
         var big = 0
         var gx0 = Float.POSITIVE_INFINITY
         var gy0 = Float.POSITIVE_INFINITY
@@ -366,12 +379,24 @@ class RigidWorld(val config: RigidWorldConfig) {
                 bigBodies[big++] = i
                 continue
             }
-            gx0 = min(gx0, state.x[i] - r); gx1 = max(gx1, state.x[i] + r)
-            gy0 = min(gy0, state.y[i] - r); gy1 = max(gy1, state.y[i] + r)
+            val reach = r + maxPr
+            if (state.x[i] + reach < px0 || state.x[i] - reach > px1 || state.y[i] + reach < py0 || state.y[i] - reach > py1) continue
+            gx0 = min(gx0, state.x[i] - reach); gx1 = max(gx1, state.x[i] + reach)
+            gy0 = min(gy0, state.y[i] - reach); gy1 = max(gy1, state.y[i] + reach)
         }
         val hasGrid = gx0 <= gx1
-        val cols = if (hasGrid) ((gx1 - gx0) / PARTICLE_CELL).toInt() + 1 else 0
-        val rows = if (hasGrid) ((gy1 - gy0) / PARTICLE_CELL).toInt() + 1 else 0
+        if (hasGrid) {
+            gx0 = max(gx0, px0); gx1 = min(gx1, px1)
+            gy0 = max(gy0, py0); gy1 = min(gy1, py1)
+        }
+        // Cells grow when particles spread far, so the grid stays at most MAX_PARTICLE_CELLS.
+        val cell = if (hasGrid) {
+            max(PARTICLE_CELL, sqrt((gx1 - gx0 + PARTICLE_CELL) * (gy1 - gy0 + PARTICLE_CELL) / MAX_PARTICLE_CELLS))
+        } else {
+            PARTICLE_CELL
+        }
+        val cols = if (hasGrid) ((gx1 - gx0) / cell).toInt() + 1 else 0
+        val rows = if (hasGrid) ((gy1 - gy0) / cell).toInt() + 1 else 0
         if (hasGrid) {
             if (gridStart.size < cols * rows + 1) gridStart = IntArray(cols * rows + 1)
             gridStart.fill(0, 0, cols * rows + 1)
@@ -392,13 +417,15 @@ class RigidWorld(val config: RigidWorldConfig) {
                     if (state.held[i]) continue
                     val r = bodies[i].shape.boundingRadius
                     if (r > BIG_BODY) continue
-                    val c0 = ((state.x[i] - r - gx0) / PARTICLE_CELL).toInt().coerceIn(0, cols - 1)
-                    val c1 = ((state.x[i] + r - gx0) / PARTICLE_CELL).toInt().coerceIn(0, cols - 1)
-                    val r0 = ((state.y[i] - r - gy0) / PARTICLE_CELL).toInt().coerceIn(0, rows - 1)
-                    val r1 = ((state.y[i] + r - gy0) / PARTICLE_CELL).toInt().coerceIn(0, rows - 1)
+                    val reach = r + maxPr
+                    if (state.x[i] + reach < gx0 || state.x[i] - reach > gx1 || state.y[i] + reach < gy0 || state.y[i] - reach > gy1) continue
+                    val c0 = floor((state.x[i] - reach - gx0) / cell).toInt().coerceIn(0, cols - 1)
+                    val c1 = floor((state.x[i] + reach - gx0) / cell).toInt().coerceIn(0, cols - 1)
+                    val r0 = floor((state.y[i] - reach - gy0) / cell).toInt().coerceIn(0, rows - 1)
+                    val r1 = floor((state.y[i] + reach - gy0) / cell).toInt().coerceIn(0, rows - 1)
                     for (rr in r0..r1) for (cc in c0..c1) {
-                        val cell = rr * cols + cc
-                        if (fill == null) gridStart[cell]++ else gridItems[fill[cell]++] = i
+                        val k = rr * cols + cc
+                        if (fill == null) gridStart[k]++ else gridItems[fill[k]++] = i
                     }
                 }
             }
@@ -406,12 +433,12 @@ class RigidWorld(val config: RigidWorldConfig) {
         for (p in 0 until store.count) {
             val pr = store.size[p] * 0.5f
             if (hasGrid) {
-                val c = floor((store.x[p] - gx0) / PARTICLE_CELL).toInt()
-                val r = floor((store.y[p] - gy0) / PARTICLE_CELL).toInt()
+                val c = floor((store.x[p] - gx0) / cell).toInt()
+                val r = floor((store.y[p] - gy0) / cell).toInt()
                 if (c in 0 until cols && r in 0 until rows) {
-                    val cell = r * cols + c
-                    for (k in gridStart[cell] until gridStart[cell + 1]) {
-                        bounceParticle(state, gridItems[k], store, p, pr, bounce, friction)
+                    val k = r * cols + c
+                    for (j in gridStart[k] until gridStart[k + 1]) {
+                        bounceParticle(state, gridItems[j], store, p, pr, bounce, friction)
                     }
                 }
             }
@@ -789,6 +816,9 @@ class RigidWorld(val config: RigidWorldConfig) {
 
         /** Cell size of the grid that pairs particles with nearby bodies. */
         private const val PARTICLE_CELL: Float = 64f
+
+        /** Upper bound on the particle collision grid's cells. */
+        private const val MAX_PARTICLE_CELLS: Float = 65536f
 
         /** Thickness of ground walls, so fast bodies cannot pass through in one step. */
         const val WALL: Float = 400f

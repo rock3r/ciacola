@@ -174,4 +174,42 @@ class RigidWorldTest {
         }
         assertTrue(speed < 40f, "the pile is still moving: $speed")
     }
+
+    private fun particleAt(x: Float, y: Float, size: Float) = ParticleStore(1).also {
+        it.count = 1
+        it.x[0] = x
+        it.y[0] = y
+        it.size[0] = size
+    }
+
+    @Test
+    fun particlesNearACellEdgeStillHitTheBodyInTheNextCell() {
+        val world = RigidWorld(RigidWorldConfig(bodies = listOf(BodyDef(BodyShape.Circle(30f), dynamic = false, x = 100f, y = 100f))))
+        val p = particleAt(100f, 69f, 8f)
+        world.collideParticles(world.initialState(), p, bounce = 0f, friction = 0f)
+        assertEquals(66f, p.y[0], 1e-3f)
+    }
+
+    @Test
+    fun farApartBodiesKeepTheParticleGridSmall() {
+        val world = RigidWorld(
+            RigidWorldConfig(
+                bodies = listOf(
+                    BodyDef(BodyShape.Circle(30f), dynamic = false, x = 100f, y = 100f),
+                    BodyDef(BodyShape.Polygon.box(40f, 40f), x = 1e8f, y = 1e8f),
+                ),
+            ),
+        )
+        val p = particleAt(100f, 69f, 8f)
+        world.collideParticles(world.initialState(), p, bounce = 0f, friction = 0f)
+        assertEquals(66f, p.y[0], 1e-3f)
+        // Particles spread across a huge area still get a bounded grid.
+        val wide = ParticleStore(2).also {
+            it.count = 2
+            it.x[0] = 100f; it.y[0] = 69f; it.size[0] = 8f
+            it.x[1] = 1e8f; it.y[1] = 1e8f; it.size[1] = 8f
+        }
+        world.collideParticles(world.initialState(), wide, bounce = 0f, friction = 0f)
+        assertEquals(66f, wide.y[0], 1e-3f)
+    }
 }
