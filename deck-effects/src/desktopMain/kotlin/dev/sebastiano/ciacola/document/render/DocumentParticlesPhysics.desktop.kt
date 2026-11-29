@@ -27,6 +27,7 @@ import org.jetbrains.skia.FontHinting
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.Path
+import org.jetbrains.skia.PathBuilder
 import org.jetbrains.skia.TextLine
 
 internal actual fun physicsTextPieces(
@@ -68,14 +69,16 @@ internal actual fun physicsTextPieces(
     val colors = ArrayList<Int>()
     val fontResolver = ctx.fontResolverHandle as? DeckFontResolver
     for (range in pieceRanges(layout, spec.by ?: "character")) {
-        val outline = glyphOutline(layout, range, fontResolver)
+        val laidOut = glyphOutline(layout, range, fontResolver)
             ?: layout.getPathForRange(range.first, range.last + 1).asSkiaPath()
-        val b = outline.bounds
+        val b = laidOut.bounds
         // Pieces without ink (spaces, empty lines) would be zero-size bodies; skip them.
         if (b.width <= 0f || b.height <= 0f) continue
         val cx = (b.left + b.right) / 2f
         val cy = (b.top + b.bottom) / 2f
-        outline.offset(-cx, -cy)
+        // Skia paths are immutable: the centred outline is a translated copy.
+        val outline = PathBuilder(laidOut).use { it.offset(-cx, -cy).detach() }
+        laidOut.close()
         boxes += cx + offsetX
         boxes += cy + offsetY
         boxes += b.width
@@ -109,36 +112,34 @@ internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolve
     val density = layout.layoutInput.density
     val sizePx = if (span.fontSize.isSpecified) span.fontSize.value * density.density * density.fontScale else DEFAULT_TEXT_PX
     val tracked = span.letterSpacing.isSpecified && span.letterSpacing.value != 0f
-    val out = Path()
-    Font(typeface, sizePx).use { font ->
-        font.isSubpixel = true
-        font.hinting = FontHinting.NONE
-        if (!tracked) {
-            if (!addShaped(out, font, text.text.substring(range.first, range.last + 1), layout, range.first)) return null
-        } else {
-            var i = range.first
-            while (i <= range.last) {
-                val size = if (text.text[i].isHighSurrogate() && i < range.last) 2 else 1
-                if (!text.text[i].isWhitespace() && !addShaped(out, font, text.text.substring(i, i + size), layout, i)) return null
-                i += size
+    PathBuilder().use { out ->
+        Font(typeface, sizePx).use { font ->
+            font.isSubpixel = true
+            font.hinting = FontHinting.NONE
+            if (!tracked) {
+                if (!addShaped(out, font, text.text.substring(range.first, range.last + 1), layout, range.first)) return null
+            } else {
+                var i = range.first
+                while (i <= range.last) {
+                    val size = if (text.text[i].isHighSurrogate() && i < range.last) 2 else 1
+                    if (!text.text[i].isWhitespace() && !addShaped(out, font, text.text.substring(i, i + size), layout, i)) return null
+                    i += size
+                }
             }
         }
+        return out.detach()
     }
-    return out
 }
 
-/** Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false (and [out] closed) when a glyph has no outline. */
-private fun addShaped(out: Path, font: Font, chars: String, layout: TextLayoutResult, offset: Int): Boolean {
+/** Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false when a glyph has no outline. */
+private fun addShaped(out: PathBuilder, font: Font, chars: String, layout: TextLayoutResult, offset: Int): Boolean {
     val originX = layout.getHorizontalPosition(offset, usePrimaryDirection = true)
     val baseline = layout.getLineBaseline(layout.getLineForOffset(offset))
     TextLine.make(chars, font).use { shaped ->
         val glyphs = shaped.glyphs
         val positions = shaped.positions
         for (g in glyphs.indices) {
-            val path = font.getPath(glyphs[g]) ?: run {
-                out.close()
-                return false
-            }
+            val path = font.getPath(glyphs[g]) ?: return false
             out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
             path.close()
         }
@@ -218,10 +219,11 @@ internal actual fun DrawScope.drawPhysicsBodies(bodies: RigidState, visuals: Phy
                     c.drawLine(shape.x[0], shape.y[0], shape.x[1], shape.y[1], paint)
                 }
                 shape is BodyShape.Polygon -> {
-                    val path = Path()
-                    path.moveTo(shape.x[0], shape.y[0])
-                    for (k in 1 until shape.count) path.lineTo(shape.x[k], shape.y[k])
-                    path.closePath()
+                    val path = PathBuilder().use { b ->
+                        b.moveTo(shape.x[0], shape.y[0])
+                        for (k in 1 until shape.count) b.lineTo(shape.x[k], shape.y[k])
+                        b.closePath().detach()
+                    }
                     visuals.outlines[i] = path
                     c.drawPath(path, paint)
                 }
