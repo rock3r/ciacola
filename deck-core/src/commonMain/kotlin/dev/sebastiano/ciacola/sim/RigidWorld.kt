@@ -283,12 +283,18 @@ class RigidWorld(val config: RigidWorldConfig) {
             for (arb in state.arbiters) applyImpulse(state, arb)
         }
         state.steps++
-        // A contact that pushes for the first time is a new collision, in body-pair order.
+        // A touching contact that pushes for the first time is a new collision, in body-pair order.
+        // Speculative contacts push before the bodies meet, so they wait until a point is within the
+        // bounce threshold's SLOP, the same contact test restitution uses.
         for (arb in state.arbiters) {
             if (arb.hit) continue
             var pn = 0f
-            for (k in 0 until arb.count) pn += arb.pn[k]
-            if (pn <= 0f) continue
+            var touching = false
+            for (k in 0 until arb.count) {
+                pn += arb.pn[k]
+                if (arb.sep[k] <= SLOP) touching = true
+            }
+            if (pn <= 0f || !touching) continue
             arb.hit = true
             onHit(state, arb.a)
             onHit(state, arb.b)

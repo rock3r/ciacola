@@ -6,9 +6,9 @@ import kotlin.test.assertTrue
 
 /** Collision counting and hit events come from the simulation, so they replay identically. */
 class RigidHitEventsTest {
-    private fun world(event: HitEvent?, restitution: Float = 0f) = RigidWorld(
+    private fun world(event: HitEvent?, restitution: Float = 0f, y: Float = 100f, vy: Float = 0f) = RigidWorld(
         RigidWorldConfig(
-            bodies = listOf(BodyDef(BodyShape.Polygon.box(80f, 40f), x = 400f, y = 100f, restitution = restitution, onHit = event)),
+            bodies = listOf(BodyDef(BodyShape.Polygon.box(80f, 40f), x = 400f, y = y, vy = vy, restitution = restitution, onHit = event)),
             ground = GroundMode.Bottom,
             width = 800f,
             height = 600f,
@@ -44,6 +44,25 @@ class RigidHitEventsTest {
         val s = run(world(null), 3f)
         assertEquals(1, s.hits[0])
         assertEquals(-1, s.eventStep[0])
+    }
+
+    @Test
+    fun aBounceFactorAmplifiesTheBounceOnTouchingNotTheApproach() {
+        // The box starts 1.5 units above the ground, inside the speculative margin, moving down
+        // 3 units a step: the first step only slows it so it arrives, and the next one bounces.
+        val w = world(HitEvent(bounceFactor = 0.5f), restitution = 0.6f, y = 578.5f, vy = 720f)
+        val s = w.initialState()
+        var steps = 0
+        var yBefore = s.y[0]
+        while (s.eventStep[0] < 0 && steps < 3 * SimTime.STEP_HZ) {
+            yBefore = s.y[0]
+            w.step(s, SimTime.DT, 0f, 1500f)
+            steps++
+        }
+        assertTrue(s.eventStep[0] >= 0, "the box never landed")
+        // Box bottom is y + 20 and the ground is at 600: the hit step starts with the box touching.
+        assertTrue(yBefore + 20f >= 600f - RigidWorld.SLOP, "event fired with the box at $yBefore, still in the air")
+        assertTrue(s.vy[0] < 0f, "the box should be moving up after the hit, vy = ${s.vy[0]}")
     }
 
     @Test
