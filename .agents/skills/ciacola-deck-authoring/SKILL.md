@@ -60,6 +60,15 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
    ./gradlew :deck:exportVideo -Pciacola.deck=<deckId-or-path> -Pciacola.out=/tmp/deck-video -Pciacola.fps=60 -Pciacola.size=1920x1080
    ```
 
+## Authoring Atomic Specimens (Custom Composables Are the Exception, Not the Norm)
+
+Default to declarative `.deck.json` nodes, layouts, themes, transitions, and built-in effects/presets. Custom Kotlin/Compose specimens are **the exception, not the norm** — write one only to demonstrate real live code behavior (live UI, text shaping, rendering pipelines, interactive widgets, or shaders) or to pull off a bespoke effect that Ciacola's built-ins genuinely cannot express. When a custom specimen *is* warranted:
+
+- **Keep everything expressible in `.deck.json` native:** Headings, dividers, accent underlines, badges, stamps, rows, and staggered reveals belong in `.deck.json` (`text`, `shape`, `connector`, `builds`), never hardcoded inside a Kotlin specimen.
+- **One independent widget per specimen:** Keep each specimen strictly scoped to a single dynamic unit (e.g., one streaming paragraph, one telemetry meter, one rolling counter, one live shader). Never bundle side-by-side comparisons (such as Web + divider + Android), a preview + its HUD/counter, or static sidebars into one composable — place multiple independent specimen instances alongside native `.deck.json` nodes so every element stays independently selectable, resizable, stylable, and animatable in Studio and Timeline. Only group sub-elements inside one composable when they share tightly coupled geometry or physics (e.g., damped inter-pill spring ripples or canvas glyph slicing).
+- **Animate genuinely — avoid discontinuous boolean emphasis builds:** `Boolean`, `Choice`, and `String` specimen params step instantaneously at midpoint without easing. Never use a `Build.Change` flipping a boolean param to pop static headings, color swaps, underlines, or callout columns on/off — animate native `.deck.json` nodes (`fadeMove`, `lineDraw`, `pop`, color/opacity `change`), or drive internal specimen transitions with continuous `Float` (`0f..1f`) / `Color` params or per-node `track(...)` overrides (`specimen.tracks.<name>`).
+- **Only declare `loop(...)` when the widget actually loops:** Static or tap-interactive specimens should declare zero loops; one-shot beat animations belong on `track(...)` so they appear as draggable timing bars in the Timeline instead of unnecessary ambient loops.
+
 ## Handling `Ctrl+Click` Review Comments
 
 When a user sends or copies a `Ctrl+Click` review prompt from Ciacola:
