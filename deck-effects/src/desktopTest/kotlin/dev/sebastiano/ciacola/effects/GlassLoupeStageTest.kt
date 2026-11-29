@@ -58,6 +58,9 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class GlassLoupeStageTest {
     private val stageW = 640
+
+    /** These tests isolate the render core, so the glass optics are switched off. */
+    private val FlatGlass = GlassLensOptics(thickness = 0f)
     private val stageH = 400
 
     @Test
@@ -111,9 +114,10 @@ class GlassLoupeStageTest {
                 GlassLoupeStage(
                     targetKey = "target",
                     progress = { 1f },
+                    optics = { FlatGlass },
                     modifier = Modifier.fillMaxSize(),
-                    anchorInStage = anchor,
-                    lensWidth = 300.dp,
+                    anchorInStage = { anchor },
+                    lensWidth = { 300.dp },
                     zoom = { zoom },
                 ) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -164,8 +168,9 @@ class GlassLoupeStageTest {
                         targetKey = "target",
                         progress = { 1f },
                         modifier = Modifier.fillMaxSize(),
-                        lensWidth = 200.dp,
+                        lensWidth = { 200.dp },
                         zoom = { 2f },
+                        optics = { FlatGlass },
                         lensBackgroundColor = Color.Red,
                     ) {
                         Box(Modifier.fillMaxSize()) {
@@ -199,8 +204,9 @@ class GlassLoupeStageTest {
                         targetKey = "target",
                         progress = { 1f },
                         modifier = Modifier.fillMaxSize(),
-                        lensWidth = 200.dp,
+                        lensWidth = { 200.dp },
                         zoom = { 4f },
+                        optics = { FlatGlass },
                         bitmapSampling = GlassLoupeBitmapSampling.Nearest,
                     ) {
                         Box(Modifier.fillMaxSize().background(Color.DarkGray)) {
@@ -250,8 +256,9 @@ class GlassLoupeStageTest {
                     GlassLoupeStage(
                         targetKey = "target",
                         progress = { 1f },
+                        optics = { FlatGlass },
                         modifier = Modifier.fillMaxSize(),
-                        lensWidth = 200.dp,
+                        lensWidth = { 200.dp },
                         zoom = { 4f },
                         bitmapSampling = GlassLoupeBitmapSampling.Nearest,
                     ) {
@@ -330,8 +337,9 @@ class GlassLoupeStageTest {
                     GlassLoupeStage(
                         targetKey = "target",
                         progress = { 1f },
+                        optics = { FlatGlass },
                         modifier = Modifier.fillMaxSize(),
-                        lensWidth = 620.dp,
+                        lensWidth = { 620.dp },
                         shape = GlassLoupeShape.RoundedRect,
                         aspectRatio = 620f / 380f,
                         zoom = { zoom },
@@ -405,8 +413,9 @@ class GlassLoupeStageTest {
                     GlassLoupeStage(
                         targetKey = "target",
                         progress = { 1f },
+                        optics = { FlatGlass },
                         modifier = Modifier.fillMaxSize(),
-                        lensWidth = 200.dp,
+                        lensWidth = { 200.dp },
                         zoom = { 4f },
                         bitmapSampling = sampling,
                     ) {

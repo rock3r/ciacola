@@ -1,0 +1,156 @@
+package dev.sebastiano.ciacola.effects
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.theme.DeckThemeProvider
+import dev.sebastiano.ciacola.theme.DeckThemes
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Glass loupe shader (#86): flat glass is a no-op, the default glass leaves the core of the lens
+ * untouched and only bends, splits and lights the rim, and nothing leaks colour outside the lens.
+ */
+@OptIn(ExperimentalTestApi::class)
+class GlassLensShaderTest {
+    private val stage = 480
+    private val anchor = Offset(240f, 240f)
+    private val radius = 150f
+
+    @Test
+    fun `the glass shader compiles`() {
+        assertNull(validateSkslShader(GlassLensSksl))
+    }
+
+    @Test
+    fun `flat glass builds no filter and default glass does`() {
+        val cache = GlassLensEffectCache()
+        try {
+            val geometry = computeGlassLoupeGeometry(anchor, 300f, GlassLoupeShape.Circle, 1f, 0f, 2f, 8f)
+            assertNull(cache.effectFor(glassLensUniforms(geometry, Offset.Zero, IntSize(480, 480), GlassLensOptics(thickness = 0f))))
+            val effect = cache.effectFor(glassLensUniforms(geometry, Offset.Zero, IntSize(480, 480), GlassLensOptics()))
+            assertTrue(effect != null)
+            assertTrue(effect === cache.effectFor(glassLensUniforms(geometry, Offset.Zero, IntSize(480, 480), GlassLensOptics())), "same uniforms reuse the filter")
+        } finally {
+            cache.close()
+        }
+    }
+
+    @Test
+    fun `flat glass is pixel identical to the plain magnified lens`() {
+        val flat = capture(GlassLensOptics(thickness = 0f))
+        val flatOtherOptics = capture(GlassLensOptics(thickness = 0f, ior = 2.2f, dispersion = 9f, lift = 1f))
+        for (y in 0 until stage) for (x in 0 until stage) {
+            assertEquals(flat[x, y], flatOtherOptics[x, y], "pixel ($x, $y)")
+        }
+    }
+
+    @Test
+    fun `default glass leaves everything away from the rim untouched`() {
+        val flat = capture(GlassLensOptics(thickness = 0f))
+        val glass = capture(GlassLensOptics())
+        var coreMax = 0f
+        var rimChanged = 0
+        var rimPixels = 0
+        for (y in 0 until stage) for (x in 0 until stage) {
+            val r = hypot(x + 0.5f - anchor.x, y + 0.5f - anchor.y) / radius
+            val diff = maxChannelDiff(flat[x, y], glass[x, y])
+            if (r <= 0.8f) coreMax = maxOf(coreMax, diff)
+            if (r in 0.9f..0.98f) {
+                rimPixels++
+                if (diff > 0.04f) rimChanged++
+            }
+        }
+        assertTrue(coreMax <= 1f / 255f, "everything inside the rim band must match the plain magnified lens, max diff $coreMax")
+        assertTrue(rimChanged > rimPixels / 10, "rim must show refraction, dispersion or highlight ($rimChanged of $rimPixels)")
+    }
+
+    @Test
+    fun `dispersion never puts colour outside the lens`() {
+        val glass = capture(GlassLensOptics(dispersion = 8f))
+        for (y in 0 until stage) for (x in 0 until stage) {
+            val r = hypot(x + 0.5f - anchor.x, y + 0.5f - anchor.y) / radius
+            if (r < 1.02f || r > 1.25f) continue
+            val c = glass[x, y]
+            // Outside the lens there is only the slide (black and white stripes) and the black shadow over it.
+            val spread = maxOf(abs(c.red - c.green), abs(c.green - c.blue), abs(c.red - c.blue))
+            assertTrue(spread <= 2f / 255f, "colour fringe at ($x, $y): $c")
+        }
+    }
+
+    private fun maxChannelDiff(a: Color, b: Color): Float =
+        maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue), abs(a.alpha - b.alpha))
+
+    private fun capture(optics: GlassLensOptics): PixelMap {
+        var result: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                host {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        anchorInStage = { anchor },
+                        lensWidth = { (radius * 2).dp },
+                        zoom = { 2f },
+                        optics = { optics },
+                    ) {
+                        // Grey-scale slide: vertical black/white stripes with white text in the middle.
+                        Row(Modifier.fillMaxSize()) {
+                            repeat(stage / 24) { i ->
+                                Box(Modifier.width(24.dp).fillMaxHeight().background(if (i % 2 == 0) Color.Black else Color.White))
+                            }
+                        }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            BasicText(
+                                "glass",
+                                style = TextStyle(color = Color(0xFFFF2D55), fontSize = 18.sp),
+                                modifier = Modifier.background(Color(0xFF1E88E5)).decorate("target"),
+                            )
+                        }
+                    }
+                }
+            }
+            result = onNodeWithTag("host").captureToImage().toPixelMap()
+        }
+        return result!!
+    }
+
+    @Composable
+    private fun host(content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            DeckThemeProvider(DeckThemes.stageDark()) {
+                Box(Modifier.size(stage.dp).testTag("host")) { content() }
+            }
+        }
+    }
+}

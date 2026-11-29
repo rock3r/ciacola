@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.effects.GlassLoupeBitmapSampling
 import dev.sebastiano.ciacola.effects.GlassLoupeShape
 import dev.sebastiano.ciacola.effects.GlassLoupeStage
 import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
+import dev.sebastiano.ciacola.effects.glassOptics
 
 /**
  * Renders a `loupe` node in its [LoupePayload.mode]: the Keynote-style callout (default) or the
@@ -47,12 +48,20 @@ internal fun DocumentLoupeStage(
         )
         return
     }
+    val resting = style.glassOptics()
+    val optics = resting.copy(
+        thickness = loupe.thickness?.toFloat() ?: resting.thickness,
+        ior = loupe.ior?.toFloat() ?: resting.ior,
+        dispersion = loupe.dispersion?.toFloat() ?: resting.dispersion,
+    )
+    val anchor = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
+    val lensWidth = loupe.size?.toStageDp(density) ?: style.diameter
     GlassLoupeStage(
         targetKey = loupe.target,
         progress = progress,
         modifier = modifier,
-        anchorInStage = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) },
-        lensWidth = loupe.size?.toStageDp(density) ?: style.diameter,
+        anchorInStage = { anchor },
+        lensWidth = { lensWidth },
         shape = if (loupe.shape == LoupeShapes.ROUNDED_RECT) GlassLoupeShape.RoundedRect else GlassLoupeShape.Circle,
         aspectRatio = loupe.aspectRatio?.toFloat() ?: style.glassAspectRatio,
         cornerRadius = loupe.cornerRadius?.toStageDp(density) ?: style.glassCornerRadius,
@@ -64,6 +73,7 @@ internal fun DocumentLoupeStage(
             GlassLoupeBitmapSampling.Smooth
         },
         lensBackgroundColor = lensBg,
+        optics = { optics },
         content = content,
     )
 }

@@ -168,6 +168,9 @@ internal fun interpolateDocumentNodeProperties(
             cornerRadius = lerpWithDefault(fromLoupe.cornerRadius, toLoupe.cornerRadius, LOUPE_DEFAULT_CORNER_RADIUS, td),
             aspectRatio = lerpWithDefault(fromLoupe.aspectRatio, toLoupe.aspectRatio, LOUPE_DEFAULT_ASPECT_RATIO, td),
             anchor = lerpNullableVec2(fromLoupe.anchor, toLoupe.anchor, td),
+            thickness = lerpNullableDouble(fromLoupe.thickness, toLoupe.thickness, td),
+            ior = lerpNullableDouble(fromLoupe.ior, toLoupe.ior, td),
+            dispersion = lerpNullableDouble(fromLoupe.dispersion, toLoupe.dispersion, td),
             lensFill = interpolateFill(fromLoupe.lensFill, toLoupe.lensFill, clampedT, colorResolver),
         )
     } else {

@@ -76,6 +76,7 @@ TYPED_ORDERS: Dict[str, List[str]] = {
     "LoupePayload": [
         "children", "target", "zoom", "diameter", "align", "lensFill",
         "mode", "shape", "cornerRadius", "size", "aspectRatio", "anchor", "maxZoom", "bitmapSampling",
+        "thickness", "ior", "dispersion",
     ],
     "Surface": ["fill", "stroke", "cornerRadius", "padding"],
     "Build": [

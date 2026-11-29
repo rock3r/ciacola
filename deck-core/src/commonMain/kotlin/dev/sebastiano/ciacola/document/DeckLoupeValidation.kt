@@ -81,6 +81,9 @@ internal object DeckLoupeValidation {
                 "anchor".takeIf { loupe.anchor != null },
                 "maxZoom".takeIf { loupe.maxZoom != null },
                 "bitmapSampling".takeIf { loupe.bitmapSampling != null },
+                "thickness".takeIf { loupe.thickness != null },
+                "ior".takeIf { loupe.ior != null },
+                "dispersion".takeIf { loupe.dispersion != null },
             )
         }
         if (wrongModeFields.isNotEmpty()) {
@@ -122,6 +125,25 @@ internal object DeckLoupeValidation {
                 addr,
                 "Loupe '${loupeNode.id}' cornerRadius must be a finite number >= 0, got ${loupe.cornerRadius}.",
             )
+        }
+        loupe.thickness?.let { t ->
+            if (!(t in 0.0..1.0)) {
+                issues += lintError("INVALID_LOUPE_OPTICS", addr, "Loupe '${loupeNode.id}' thickness must be in 0..1, got $t.")
+            }
+        }
+        loupe.ior?.let { ior ->
+            if (!(ior >= 1.0) || ior.isInfinite()) {
+                issues += lintError("INVALID_LOUPE_OPTICS", addr, "Loupe '${loupeNode.id}' ior must be a finite number >= 1, got $ior.")
+            }
+        }
+        loupe.dispersion?.let { dispersion ->
+            if (!(dispersion >= 0.0) || dispersion.isInfinite()) {
+                issues += lintError(
+                    "INVALID_LOUPE_OPTICS",
+                    addr,
+                    "Loupe '${loupeNode.id}' dispersion must be a finite number >= 0, got $dispersion.",
+                )
+            }
         }
         val maxZoom = loupe.maxZoom
         if (maxZoom != null && maxZoom > 0.0 && loupe.zoom > maxZoom) {

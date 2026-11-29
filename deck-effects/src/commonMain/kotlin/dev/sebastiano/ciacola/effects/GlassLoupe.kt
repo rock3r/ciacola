@@ -31,12 +31,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import dev.bnorm.storyboard.layout.decorated.Decoration
 import dev.bnorm.storyboard.layout.decorated.DecorationLayout
@@ -61,6 +63,9 @@ import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
 import dev.sebastiano.ciacola.inspector.ModifierLocalStageAlpha
 import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.theme.LoupeStyle
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** Lens outline of a glass loupe. */
@@ -294,15 +299,18 @@ internal fun DrawScope.drawBitmapLikeImage(
  * Decorations ([DecorationLayout] overlays) and the lens itself are never magnified.
  *
  * @param anchorInStage fixed zoom centre in stage (slide) pixels; `null` uses the target's centre.
- * @param zoom read at draw time, so animating it never recomposes.
+ * Every animatable input ([progress], [anchorInStage], [lensWidth], [zoom], [optics]) is a lambda
+ * read at draw time, so emerging, moving, resizing, zooming and melting never recompose.
+ *
+ * @param optics glass parameters, read at draw time like [zoom]; see [GlassLensOptics].
  */
 @Composable
 fun GlassLoupeStage(
     targetKey: Any,
     progress: () -> Float,
     modifier: Modifier = Modifier,
-    anchorInStage: Offset? = null,
-    lensWidth: Dp = LocalDeckTheme.current.styles.loupe.diameter,
+    anchorInStage: () -> Offset? = { null },
+    lensWidth: () -> Dp = LocalDeckTheme.current.styles.loupe.diameter.let { d -> { d } },
     shape: GlassLoupeShape = GlassLoupeShape.Circle,
     aspectRatio: Float = LocalDeckTheme.current.styles.loupe.glassAspectRatio,
     cornerRadius: Dp = LocalDeckTheme.current.styles.loupe.glassCornerRadius,
@@ -310,15 +318,17 @@ fun GlassLoupeStage(
     maxZoom: Float = LocalDeckTheme.current.styles.loupe.glassMaxZoom,
     bitmapSampling: GlassLoupeBitmapSampling = GlassLoupeBitmapSampling.Smooth,
     lensBackgroundColor: Color = Color.Unspecified,
+    optics: () -> GlassLensOptics = LocalDeckTheme.current.styles.loupe.glassOptics().let { resting -> { resting } },
     decorations: List<Decoration> = emptyList(),
     content: @Composable DecorationScope.() -> Unit,
 ) {
-    val theme = LocalDeckTheme.current
-    val loupeStyle = theme.styles.loupe
     val effectiveBg = effectiveBackgroundColor()
     val rootHolder = LocalStageRootCoordinates.current
     val geometryObserver = LocalGlassLoupeGeometryObserver.current
     val specimenLayer = rememberGraphicsLayer()
+    val lensLayer = rememberGraphicsLayer()
+    val lensEffects = remember { GlassLensEffectCache() }
+    DisposableEffect(lensEffects) { onDispose { lensEffects.close() } }
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var targetRect by remember { mutableStateOf<Rect?>(null) }
     val bitmapRegistry = remember(bitmapSampling) {
@@ -371,14 +381,15 @@ fun GlassLoupeStage(
         ) {
             val p = progress().coerceIn(0f, 1f)
             if (p <= 0f) return@Canvas
-            val anchor = if (anchorInStage != null) {
-                stageToLocal(anchorInStage, stageCoords, rootHolder)
+            val anchorOnStage = anchorInStage()
+            val anchor = if (anchorOnStage != null) {
+                stageToLocal(anchorOnStage, stageCoords, rootHolder)
             } else {
                 targetRect?.center ?: return@Canvas
             }
             val geometry = computeGlassLoupeGeometry(
                 anchor = anchor,
-                widthPx = lensWidth.toPx(),
+                widthPx = lensWidth().toPx(),
                 shape = shape,
                 aspectRatio = aspectRatio,
                 cornerRadiusPx = cornerRadius.toPx(),
@@ -388,28 +399,122 @@ fun GlassLoupeStage(
             if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
             geometryObserver?.invoke(geometry)
             val lensPath = geometry.lensPath()
-            clipPath(lensPath) {
-                drawRect(color = effectiveBg)
-                if (lensBackgroundColor != Color.Unspecified) {
-                    drawRect(color = lensBackgroundColor)
-                }
-                withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
-                    drawLayer(specimenLayer)
-                    if (bitmapRegistry != null) {
-                        drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords)
+            // The lens is recorded into its own layer (lens plus room for the contact shadow) so
+            // the glass shader runs on the already-magnified pixels of that region only.
+            val margin = GLASS_LENS_SHADOW_MARGIN.toPx()
+            val left = floor(geometry.lensRect.left - margin)
+            val top = floor(geometry.lensRect.top - margin)
+            val origin = Offset(left, top)
+            val layerSize = IntSize(
+                ceil(geometry.lensRect.right + margin - left).toInt().coerceAtLeast(1),
+                ceil(geometry.lensRect.bottom + margin - top).toInt().coerceAtLeast(1),
+            )
+            lensLayer.record(size = layerSize) {
+                translate(-origin.x, -origin.y) {
+                    clipPath(lensPath) {
+                        drawRect(color = effectiveBg)
+                        if (lensBackgroundColor != Color.Unspecified) {
+                            drawRect(color = lensBackgroundColor)
+                        }
+                        withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
+                            drawLayer(specimenLayer)
+                            if (bitmapRegistry != null) {
+                                drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords)
+                            }
+                        }
                     }
                 }
             }
-            val rimWidth = loupeStyle.glassRimWidth.toPx()
-            if (rimWidth > 0f) {
-                drawPath(
-                    path = lensPath,
-                    color = theme.colors.foreground.copy(alpha = loupeStyle.glassRimAlpha),
-                    style = Stroke(width = rimWidth),
-                )
+            lensLayer.renderEffect = lensEffects.effectFor(glassLensUniforms(geometry, origin, layerSize, optics()))
+            translate(origin.x, origin.y) {
+                drawLayer(lensLayer)
             }
         }
     }
+}
+
+/** Room around the lens layer for the contact shadow (its blur plus its drop at full lift). */
+internal val GLASS_LENS_SHADOW_MARGIN: Dp = 48.dp
+
+/**
+ * Optical parameters of the glass, all deterministic: a pure function of build progress.
+ *
+ * @param thickness 0 is flat, invisible glass (the lens shows the plain magnified view), 1 is the
+ *   resting lens.
+ * @param ior index of refraction for edge bending and the Fresnel rim.
+ * @param dispersion red/blue channel split at the rim, in pixels.
+ * @param lift 0 on the page, 1 fully lifted: spreads and softens the contact shadow.
+ */
+@Immutable
+data class GlassLensOptics(
+    val thickness: Float = 1f,
+    val ior: Float = 1.5f,
+    val dispersion: Float = 2.5f,
+    val lift: Float = 0f,
+    val shadowStrength: Float = 1f,
+    val rimColor: Color = Color.White,
+)
+
+/** Flat uniform values for the glass shader; equality decides when the filter is rebuilt. */
+@Immutable
+internal data class GlassLensUniforms(
+    val layerWidth: Int,
+    val layerHeight: Int,
+    val centerX: Float,
+    val centerY: Float,
+    val halfWidth: Float,
+    val halfHeight: Float,
+    val cornerRadius: Float,
+    val thickness: Float,
+    val ior: Float,
+    val dispersion: Float,
+    val lift: Float,
+    val shadowStrength: Float,
+    val rimRed: Float,
+    val rimGreen: Float,
+    val rimBlue: Float,
+    val rimAlpha: Float,
+)
+
+internal fun glassLensUniforms(
+    geometry: GlassLoupeGeometry,
+    layerOrigin: Offset,
+    layerSize: IntSize,
+    optics: GlassLensOptics,
+): GlassLensUniforms {
+    val rect = geometry.lensRect
+    val halfW = rect.width / 2f
+    val halfH = rect.height / 2f
+    return GlassLensUniforms(
+        layerWidth = layerSize.width,
+        layerHeight = layerSize.height,
+        centerX = rect.center.x - layerOrigin.x,
+        centerY = rect.center.y - layerOrigin.y,
+        halfWidth = halfW,
+        halfHeight = halfH,
+        cornerRadius = when (geometry.shape) {
+            GlassLoupeShape.Circle -> minOf(halfW, halfH)
+            GlassLoupeShape.RoundedRect -> geometry.cornerRadiusPx
+        },
+        thickness = optics.thickness.coerceIn(0f, 1f),
+        ior = optics.ior.coerceAtLeast(1f),
+        dispersion = optics.dispersion.coerceAtLeast(0f),
+        lift = optics.lift.coerceIn(0f, 1f),
+        shadowStrength = optics.shadowStrength.coerceIn(0f, 1f),
+        rimRed = optics.rimColor.red,
+        rimGreen = optics.rimColor.green,
+        rimBlue = optics.rimColor.blue,
+        rimAlpha = optics.rimColor.alpha,
+    )
+}
+
+/**
+ * Builds (and caches, keyed by its uniforms) the glass image filter. Returns `null` at zero
+ * thickness, so flat glass draws the magnified layer untouched.
+ */
+internal expect class GlassLensEffectCache() {
+    fun effectFor(uniforms: GlassLensUniforms): RenderEffect?
+    fun close()
 }
 
 private fun DrawScope.drawRegisteredBitmapsNearest(
@@ -469,3 +574,12 @@ private fun stageToLocal(point: Offset, local: LayoutCoordinates?, rootHolder: S
     }
     return point - (resolveStageBounds(c, rootHolder)?.topLeft ?: Offset.Zero)
 }
+
+/** The theme's resting glass. */
+fun LoupeStyle.glassOptics(): GlassLensOptics = GlassLensOptics(
+    thickness = glassThickness,
+    ior = glassIor,
+    dispersion = glassDispersion,
+    shadowStrength = glassShadowStrength,
+    rimColor = glassRimColor,
+)
