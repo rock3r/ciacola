@@ -52,6 +52,22 @@ class SimClockTest {
     }
 
     @Test
+    fun zeroDurationBeatChangesKeepTheLiveTime() {
+        val d = Driver()
+        d.segment(SimSegment.Entrance, 500f)
+        val rested = d.rest(0, 5000.0)
+        // A beat with only sim builds has no transition: the next frame is already beat 1's rest.
+        val entry1 = d.clock.update(SimSegment.Rest(1), 0f, 0f, d.now, SimClockMode.Live)
+        assertEquals(rested, entry1, 1e-9)
+        assertEquals(entry1, d.clock.segmentStartMs(1), 1e-9)
+        d.rest(1, 3000.0)
+        // Stepping straight back lands on the state beat 0 was first entered with.
+        val back = d.clock.update(SimSegment.Rest(0), 0f, 0f, d.now, SimClockMode.Live)
+        assertEquals(d.clock.restEntryMs(0), back, 1e-9)
+        assertTrue(back < entry1)
+    }
+
+    @Test
     fun steppingBackRewindsToTheBeatEntryState() {
         val d = Driver()
         d.segment(SimSegment.Entrance, 500f)

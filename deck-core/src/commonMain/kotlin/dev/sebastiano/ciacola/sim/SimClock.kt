@@ -168,17 +168,29 @@ class SimClock(
         val arrivedForward = (previous == SimSegment.Beat(beat - 1) && forward) ||
             (beat == 0 && previous == SimSegment.Entrance && forward)
         val arrivedBackward = previous == SimSegment.Beat(beat) && !forward
+        // A beat whose transition takes no time (only sim builds) goes straight from rest to rest.
+        val steppedForward = previous == SimSegment.Rest(beat - 1)
+        val steppedBack = previous == SimSegment.Rest(beat + 1)
         when {
             continuing -> Unit
             arrivedForward -> {
                 restEntries[beat] = simMs
                 forgetAfter(beat, keepSegmentStartOf = beat)
             }
-            arrivedBackward -> simMs = restEntryMs(beat)
+            steppedForward -> {
+                forward = true
+                segmentStarts[beat] = simMs
+                restEntries[beat] = simMs
+                forgetAfter(beat, keepSegmentStartOf = beat)
+            }
+            arrivedBackward || steppedBack -> {
+                forward = true
+                simMs = restEntryMs(beat)
+            }
             previous is SimSegment.Leaving && !forward -> simMs = restEntryMs(beat)
             else -> simMs = restEntryMs(beat)
         }
-        if (mode == SimClockMode.Live && (continuing || arrivedForward || arrivedBackward)) simMs += elapsed
+        if (mode == SimClockMode.Live && (continuing || arrivedForward || arrivedBackward || steppedForward || steppedBack)) simMs += elapsed
     }
 
     private fun animated(
