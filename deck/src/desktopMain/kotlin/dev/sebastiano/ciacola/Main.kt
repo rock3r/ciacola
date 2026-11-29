@@ -92,6 +92,7 @@ import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
+import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
@@ -426,6 +427,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
             }
         },
         subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
+        loopActivationOriginMillis = { loopId, rawMs ->
+            timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
+        },
     )
     val presenterVisible = presenterWindowHolder?.visible == true
     val liveSession = remember(store, activeDeck.id) { newPresentSession() }

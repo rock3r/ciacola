@@ -43,6 +43,7 @@ class RenderSession private constructor(
     private val freeClockMillis: () -> Long,
     private val masterPlayheadMillis: () -> Long?,
     private val subCompositionScrubMillis: () -> Long?,
+    private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
 ) {
     /** Current document rendered by this session (live for [RenderPurpose.Present], frozen otherwise). */
     val document: DeckDocument
@@ -50,6 +51,8 @@ class RenderSession private constructor(
 
     private val retainedStore = mutableMapOf<String, Any>()
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()
+    private val mountedLoopCounts = HashMap<String, Int>()
+    private val mountedLoopOrigins = HashMap<String, Long>()
 
     @Volatile
     private var boundRootTransition: Transition<out Animatic.State<*>>? = null
@@ -215,15 +218,31 @@ class RenderSession private constructor(
     fun effectiveLoopIterations(loopId: String, declaredIterations: Int?): Int? =
         document.loopConfigs[loopId]?.iterations ?: declaredIterations
 
+    /** Records a live specimen mount declaring [loopId] (ref-counted across cross-slide transitions). */
+    fun onLoopMounted(loopId: String) {
+        mountedLoopCounts[loopId] = (mountedLoopCounts[loopId] ?: 0) + 1
+    }
+
+    /** Releases a live specimen mount declaring [loopId], resetting its activation origin once unmounted everywhere. */
+    fun onLoopUnmounted(loopId: String) {
+        val next = (mountedLoopCounts[loopId] ?: 0) - 1
+        if (next <= 0) {
+            mountedLoopCounts.remove(loopId)
+            mountedLoopOrigins.remove(loopId)
+        } else {
+            mountedLoopCounts[loopId] = next
+        }
+    }
+
     /**
-     * Single loop-time producer. Pure calculation: reading never launches a frame loop or
-     * mutates shared state.
+     * Single loop-time producer.
      *
      * - [RenderPurpose.Present]: `subCompositionScrubMillis ?: masterPlayheadMillis ?: freeClockMillis`,
-     *   modulo effective period (or clamped to the settled end after [declaredIterations] cycles).
-     * - [RenderPurpose.Still]: fixed at `effectivePeriod / 4` (25 % of period).
-     * - [RenderPurpose.Video]: `emittedFrameIndex * 1000 / exportFps` modulo effective period
-     *   (returns `0L` during measurement passes where `emittedFrameIndex == null`).
+     *   holding at `activeMs = period - pause` across the trailing pause band and settling at end
+     *   after [declaredIterations] repetitions counted from the loop's activation origin.
+     * - [RenderPurpose.Still]: fixed at `activeMs / 4` (25 % of active phase).
+     * - [RenderPurpose.Video]: `emittedFrameIndex * 1000 / exportFps` with the same pause hold and
+     *   activation-relative repetition cap (returns `0L` during measurement passes where `emittedFrameIndex == null`).
      */
     fun loopMillis(
         loopId: String,
@@ -235,20 +254,47 @@ class RenderSession private constructor(
     ): Long {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
         val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
+        val activeMs = (period - pause).coerceAtLeast(1L)
         val iterations = effectiveLoopIterations(loopId, declaredIterations)
 
+        fun applyPauseHold(msInCycle: Long): Long =
+            if (pause > 0L && msInCycle >= activeMs) activeMs else msInCycle
+
+        fun elapsedSinceActivation(rawMs: Long): Long {
+            val explicitOrigin = loopActivationOriginMillis(loopId, rawMs)
+            if (explicitOrigin != null) {
+                return (rawMs - explicitOrigin).coerceAtLeast(0L)
+            }
+            if ((mountedLoopCounts[loopId] ?: 0) > 0) {
+                val existing = mountedLoopOrigins[loopId]
+                val origin = if (existing == null || rawMs < existing) {
+                    mountedLoopOrigins[loopId] = rawMs
+                    rawMs
+                } else {
+                    existing
+                }
+                return (rawMs - origin).coerceAtLeast(0L)
+            }
+            return rawMs
+        }
+
         fun resolveCycleMs(rawMs: Long, applyIterationCap: Boolean): Long {
-            if (applyIterationCap && iterations != null && iterations > 0 && rawMs >= 0L) {
+            val elapsedMs = if (applyIterationCap && iterations != null && iterations > 0) {
+                elapsedSinceActivation(rawMs)
+            } else {
+                rawMs
+            }
+            if (applyIterationCap && iterations != null && iterations > 0 && elapsedMs >= 0L) {
                 val maxTotalMs = period * iterations.toLong()
-                if (rawMs >= maxTotalMs) {
-                    return if (pause > 0L) (period - pause).coerceIn(0L, period - 1L) else (period - 1L).coerceAtLeast(0L)
+                if (elapsedMs >= maxTotalMs) {
+                    return if (pause > 0L) activeMs else (period - 1L).coerceAtLeast(0L)
                 }
             }
-            return positiveMod(rawMs, period)
+            return applyPauseHold(positiveMod(elapsedMs, period))
         }
 
         return when (purpose) {
-            RenderPurpose.Still -> period / 4L
+            RenderPurpose.Still -> activeMs / 4L
             RenderPurpose.Video -> {
                 if (emittedFrameIndex == null || exportFps == null || exportFps <= 0) {
                     0L
@@ -261,7 +307,7 @@ class RenderSession private constructor(
             RenderPurpose.Present -> {
                 val subScrub = subCompositionScrubMillis()
                 if (subScrub != null) {
-                    subScrub.coerceIn(0L, period)
+                    applyPauseHold(subScrub.coerceIn(0L, period))
                 } else {
                     val rawMs = masterPlayheadMillis() ?: freeClockMillis()
                     resolveCycleMs(rawMs, applyIterationCap = true)
@@ -270,7 +316,7 @@ class RenderSession private constructor(
         }
     }
 
-    /** Loop phase in radians (`[0f, 2π)`), derived directly from [loopMillis]. */
+    /** Loop phase in radians (`[0f, 2π]`), advancing across the active phase and holding flat during any pause. */
     fun loopPhaseRadians(
         loopId: String,
         declaredPeriodMs: Long,
@@ -280,8 +326,15 @@ class RenderSession private constructor(
         declaredIterations: Int? = null,
     ): Float {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
+        val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
+        val activeMs = (period - pause).coerceAtLeast(1L)
         val ms = loopMillis(loopId, declaredPeriodMs, emittedFrameIndex, exportFps, declaredPauseMs, declaredIterations)
-        return ((ms.toDouble() / period.toDouble()) * 2.0 * PI).toFloat()
+        val frac = if (pause > 0L) {
+            (ms.toDouble() / activeMs.toDouble()).coerceIn(0.0, 1.0)
+        } else {
+            ms.toDouble() / period.toDouble()
+        }
+        return (frac * 2.0 * PI).toFloat()
     }
 
     /**
@@ -302,12 +355,14 @@ class RenderSession private constructor(
             freeClockMillis: () -> Long = { 0L },
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
+            loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = { store.document },
             freeClockMillis = freeClockMillis,
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
+            loopActivationOriginMillis = loopActivationOriginMillis,
         )
 
         /** Creates a live presentation session backed by an arbitrary [documentProvider]. */
@@ -316,12 +371,14 @@ class RenderSession private constructor(
             freeClockMillis: () -> Long = { 0L },
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
+            loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = documentProvider,
             freeClockMillis = freeClockMillis,
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
+            loopActivationOriginMillis = loopActivationOriginMillis,
         )
 
         /** Creates an isolated still-frame session (Overview, lint, PDF) with a frozen document snapshot. */
@@ -331,6 +388,7 @@ class RenderSession private constructor(
             freeClockMillis = { 0L },
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
+            loopActivationOriginMillis = { _, _ -> null },
         )
 
         /** Creates an isolated video-export session with a frozen document snapshot. */
@@ -340,6 +398,7 @@ class RenderSession private constructor(
             freeClockMillis = { 0L },
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
+            loopActivationOriginMillis = { _, _ -> null },
         )
     }
 }

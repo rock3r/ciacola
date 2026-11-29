@@ -194,6 +194,26 @@ internal fun isLiveLoopPreviewActive(
         !timelineController.hasActiveGesture &&
         timelineController.activeSubCompLoopId == null
 
+/**
+ * Returns the master-timeline activation origin for [loopId] at [rawMs] when driven by the Studio
+ * timeline playhead (preserving continuity for merged shared-loop bars across adjacent slides), or
+ * `null` when live free-clock loop playback is active.
+ */
+internal fun timelineLoopActivationOriginMillis(
+    isStudioOpen: Boolean,
+    timelineController: DocumentTimelineController,
+    loopId: String,
+    rawMs: Long,
+): Long? {
+    if (isLiveLoopPreviewActive(isStudioOpen, timelineController)) return null
+    if (!isStudioOpen && !timelineController.hasActiveGesture) return null
+    val row = timelineController.snapshot.snapshot.tracks.firstOrNull { it.trackId == "doc:loop:$loopId" } ?: return null
+    val block = row.blocks.firstOrNull { rawMs in it.startMs.toLong()..(it.startMs + it.durationMs).toLong() }
+        ?: row.blocks.lastOrNull { it.startMs.toLong() <= rawMs }
+        ?: row.blocks.firstOrNull()
+    return block?.startMs?.toLong()
+}
+
 @Composable
 internal fun rememberFreeLoopClockMillis(
     deckKey: String,
