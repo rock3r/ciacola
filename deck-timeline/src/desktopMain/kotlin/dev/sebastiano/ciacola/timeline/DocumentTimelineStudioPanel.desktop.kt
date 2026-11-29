@@ -109,13 +109,22 @@ fun DocumentTimelineStudioPanel(
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache() }
 
     val density = LocalDensity.current
-    LaunchedEffect(timelineSnapshot.totalDurationMs, canvasWidthPx, density.density, surface) {
+    LaunchedEffect(
+        timelineSnapshot.totalDurationMs,
+        canvasWidthPx,
+        density.density,
+        surface,
+        controller.hasActiveGesture,
+    ) {
         controller.viewport.contentDurationMs = timelineSnapshot.totalDurationMs.coerceAtLeast(1)
         controller.viewport.updateSurfaceMetrics(
             surface = surface,
             widthPx = canvasWidthPx.toFloat().coerceAtLeast(1f),
             surfaceDensity = density.density,
         )
+        if (!controller.hasActiveGesture) {
+            controller.viewport.applyStickyFitIfNeeded(surface)
+        }
     }
 
     val activeSceneIndex = controller.currentPresentedSceneIndex

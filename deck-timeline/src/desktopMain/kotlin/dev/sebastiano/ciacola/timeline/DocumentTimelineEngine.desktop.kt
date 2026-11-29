@@ -476,6 +476,7 @@ class DocumentTimelinePlannerCache {
         var globalStateIndex = 0
         var globalBeatIndex = 0
         val sharedLoopRowIndices = LinkedHashMap<String, Int>()
+        val activeSharedLoopRunStartMs = HashMap<String, Int>()
 
         // Associate every loop clock key with ALL slides that declare/reference it, so the
         // `Slide` scope shows a loop only on slides that actually use it.
@@ -496,6 +497,15 @@ class DocumentTimelinePlannerCache {
             val slideStartMs = (cursorMs - overlapInMs).coerceAtLeast(0)
             val trackSlideStartMs = cursorMs
             slideBeatPlansOut[slide.id] = entry.beatPlans
+
+            val slideSharedLoopIds = entry.loopDecls.asSequence()
+                .filter { !it.perNode }
+                .map { it.loopId }
+                .toHashSet()
+            activeSharedLoopRunStartMs.keys.retainAll(slideSharedLoopIds)
+            for (loopId in slideSharedLoopIds) {
+                activeSharedLoopRunStartMs.putIfAbsent(loopId, slideStartMs)
+            }
 
             // Match Animatic.buildStates: scenes after Scene 0 start with a Frame.Start boundary state.
             val sceneStartStateIdx: Int? = if (sceneIdx > 0) globalStateIndex++ else null
@@ -652,12 +662,43 @@ class DocumentTimelinePlannerCache {
                 }
             }
 
-            val holdEndMs = cursorMs
             val slideOverlapOutMs = if (sceneIdx < transitionEntries.size) {
                 transitionEntries[sceneIdx].segmentMs
             } else {
                 0
             }
+            val nextSlideSharedLoopIds = if (sceneIdx < slideEntries.lastIndex) {
+                slideEntries[sceneIdx + 1].loopDecls.asSequence()
+                    .filter { !it.perNode }
+                    .map { it.loopId }
+                    .toHashSet()
+            } else {
+                emptySet()
+            }
+            var loopHoldDeficitMs = 0
+            for (loop in entry.loopDecls) {
+                // Shared loops exempt intermediate slides (S_first .. S_last - 1) and expand only S_last.
+                if (!loop.perNode && loop.loopId in nextSlideSharedLoopIds) continue
+                val effectivePeriodMs = (document.loopPeriodsMs[loop.loopId] ?: loop.defaultPeriodMs)
+                    .coerceAtLeast(1L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt()
+                val runStartMs = if (loop.perNode) slideStartMs else (activeSharedLoopRunStartMs[loop.loopId] ?: slideStartMs)
+                val coveredSpanMs = (cursorMs + slideOverlapOutMs - runStartMs).coerceAtLeast(0)
+                val deficitMs = (effectivePeriodMs - coveredSpanMs).coerceAtLeast(0)
+                if (deficitMs > loopHoldDeficitMs) {
+                    loopHoldDeficitMs = deficitMs
+                }
+            }
+            if (loopHoldDeficitMs > 0) {
+                val lastHoldIdx = stateSpans.indexOfLast { it.sceneIndex == sceneIdx && it.isHold }
+                if (lastHoldIdx >= 0) {
+                    val lastHold = stateSpans[lastHoldIdx]
+                    stateSpans[lastHoldIdx] = lastHold.copy(durationMs = lastHold.durationMs + loopHoldDeficitMs)
+                    cursorMs += loopHoldDeficitMs
+                }
+            }
+            val holdEndMs = cursorMs
 
             // Emit specimen loop tracks spanning this slide + its incoming/outgoing transitions
             // (loops continue playing through transitions and merge seamlessly when shared across adjacent slides).

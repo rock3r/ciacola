@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -521,5 +522,272 @@ class TimelineUxPolishTest {
             rootBounds.right - toggleBounds.right >= 12f,
             "Expected 14dp scrollbar gutter on right edge; root=$rootBounds toggle=$toggleBounds",
         )
+    }
+
+    @Test
+    fun defaultBeatHoldIs1500msAndLoopSlidesExpandOnlySingleOrLastContiguousSlide() {
+        val registry = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("demo.local", label = "Local") {
+                loop(name = "pulse", label = "Local Pulse", periodMs = 4_000L, perNode = true)
+                content {}
+            }
+            specimen("demo.shared", label = "Shared") {
+                loop(name = "flow", label = "Shared Flow", periodMs = 5_000L, perNode = false)
+                content {}
+            }
+        }
+        val doc = DeckDocument(
+            id = "hold-and-loop-expansion",
+            slides = listOf(
+                // S0: no loops -> default 1_500ms hold.
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec()),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+                // S1: slide-local 4_000ms loop -> expands hold from 1_500ms to 4_000ms.
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "n1",
+                            frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload("demo.local"),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+                // S2, S3, S4: contiguous shared 5_000ms loop run -> S2 & S3 exempt (1_500ms each = 3_000ms),
+                // S4 expands by the remaining 500ms deficit (1_500 + 500 = 2_000ms) so S2..S4 span 5_000ms.
+                SlideSpec(
+                    id = "s2",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "n2",
+                            frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload("demo.shared"),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+                SlideSpec(
+                    id = "s3",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "n3",
+                            frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload("demo.shared"),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+                SlideSpec(
+                    id = "s4",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "n4",
+                            frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload("demo.shared"),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+                // S5: no loop (separates contiguous runs) -> default 1_500ms hold.
+                SlideSpec(
+                    id = "s5",
+                    beats = listOf(BeatSpec()),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+                // S6: second non-contiguous occurrence of shared 5_000ms loop -> expands to 5_000ms on its own!
+                SlideSpec(
+                    id = "s6",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "n6",
+                            frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload("demo.shared"),
+                        ),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.None),
+                ),
+            ),
+        )
+        val snapshot = DocumentTimelinePlannerCache().buildSnapshot(doc, specimens = registry).snapshot
+
+        assertEquals(1_500, CLICK_HOLD_MS)
+        val slideBars = snapshot.slides
+        assertEquals(1_500, slideBars[0].endMs - slideBars[0].startMs, "Non-looping slide must default to 1_500ms hold")
+        assertEquals(4_000, slideBars[1].endMs - slideBars[1].startMs, "Single-slide local loop must expand slide to 4_000ms")
+
+        // Intermediate shared-loop slides S2 and S3 must stay unexpanded (1_500ms each); only S4 expands (to 2_000ms)!
+        assertEquals(1_500, slideBars[2].endMs - slideBars[2].startMs, "Intermediate shared-loop slide S2 must be exempt")
+        assertEquals(1_500, slideBars[3].endMs - slideBars[3].startMs, "Intermediate shared-loop slide S3 must be exempt")
+        assertEquals(2_000, slideBars[4].endMs - slideBars[4].startMs, "Last slide S4 of shared run must expand by 500ms deficit")
+        assertEquals(5_000, slideBars[4].endMs - slideBars[2].startMs, "Contiguous shared run S2..S4 must cover full 5_000ms period")
+
+        // Non-contiguous run S6 expands independently to 5_000ms.
+        assertEquals(1_500, slideBars[5].endMs - slideBars[5].startMs)
+        assertEquals(5_000, slideBars[6].endMs - slideBars[6].startMs, "Non-contiguous shared-loop slide S6 must cover 5_000ms")
+
+        val sharedTrack = snapshot.tracks.first { it.trackId == "doc:loop:demo.shared/flow" }
+        assertEquals(2, sharedTrack.blocks.size, "Non-contiguous runs must produce 2 blocks")
+        assertEquals(5_000, sharedTrack.blocks[0].durationMs)
+        assertEquals(5_000, sharedTrack.blocks[1].durationMs)
+
+        // Last beat hold StateTimeSpan durations match slide expansions and remain contiguous with zero gaps.
+        val s1Hold = snapshot.stateSpans.last { it.sceneIndex == 1 && it.isHold }
+        assertEquals(4_000, s1Hold.durationMs)
+        val s4Hold = snapshot.stateSpans.last { it.sceneIndex == 4 && it.isHold }
+        assertEquals(2_000, s4Hold.durationMs)
+        for (i in 0 until snapshot.stateSpans.lastIndex) {
+            val cur = snapshot.stateSpans[i]
+            val next = snapshot.stateSpans[i + 1]
+            assertEquals(cur.startMs + cur.durationMs, next.startMs, "StateTimeSpans must stay contiguous after expansion")
+        }
+    }
+
+    @Test
+    fun repeatInspectorSupportsOnceCountTwoTo99AndInfiniteWithout1x() = runComposeUiTest {
+        val registry = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("demo.loopUi", label = "Loop UI") {
+                loop(name = "pulse", label = "Pulse", periodMs = 2_000L)
+                content {}
+            }
+        }
+        val doc = DeckDocument(
+            id = "repeat-ui-deck",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "spec1",
+                            frame = FrameSpec(100.0, 100.0, 400.0, 300.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload(ref = "demo.loopUi"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store, specimens = registry)
+        val loopRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+            .single()
+        controller.selectLoop(loopRef.loopId)
+
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(340.dp, 500.dp)) {
+                    DocumentTimelineRightInspector(controller = controller)
+                }
+            }
+        }
+        waitForIdle()
+
+        // Initially ∞: Once, Count, ∞ are visible; −/+ are hidden.
+        onNodeWithTag("ciacola-loop-repeat-once-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-loop-repeat-finite-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-loop-repeat-infinite-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // Clicking Once sets iterations = 1, displays "Once" in header caption, and keeps −/+ hidden.
+        onNodeWithTag("ciacola-loop-repeat-once-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(1, store.document.loopConfigs[loopRef.loopId]?.iterations)
+        onNodeWithText("Slide 1 · Once", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithText("1×", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // Clicking Count from Once switches to 2× and reveals − (disabled at 2) and +.
+        onNodeWithTag("ciacola-loop-repeat-finite-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(2, store.document.loopConfigs[loopRef.loopId]?.iterations)
+        onNodeWithText("2×", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-loop-repeat-plus-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(3, store.document.loopConfigs[loopRef.loopId]?.iterations)
+        onNodeWithText("3×", useUnmergedTree = true).assertIsDisplayed()
+
+        // Clicking − from 3 drops to 2, and clicking − again cannot go below 2.
+        onNodeWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(2, store.document.loopConfigs[loopRef.loopId]?.iterations)
+        onNodeWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(2, store.document.loopConfigs[loopRef.loopId]?.iterations)
+
+        // Clicking ∞ sets back to infinite.
+        onNodeWithTag("ciacola-loop-repeat-infinite-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(null, (controller.snapshot.trackRefsByTrackId[loopRef.trackId] as DocumentTimelineTrackRef.LoopTrackBar).effectiveIterations)
+    }
+
+    @Test
+    fun loopSubCompTimelineRendersHonestCycleTrackWithoutFakeSinusoids() = runComposeUiTest {
+        val registry = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("demo.subcomp", label = "SubComp") {
+                loop(name = "glow", label = "Ambient Glow", periodMs = 3_000L, pauseMs = 600L, iterations = 1)
+                content {}
+            }
+        }
+        val doc = DeckDocument(
+            id = "subcomp-honest-ui",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "spec1",
+                            frame = FrameSpec(100.0, 100.0, 400.0, 300.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload(ref = "demo.subcomp"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store, specimens = registry)
+        val loopRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+            .single()
+        controller.enterLoopSubComp(loopRef.loopId)
+
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 260.dp)) {
+                    DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
+                }
+            }
+        }
+        waitForIdle()
+
+        // Fake sinusoids are completely gone.
+        assertEquals(0, onAllNodesWithText("Phase sin(2πt)", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithText("Quadrature cos(2πt)", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithText("Harmonic 2×", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // Honest track row + "Once" repeat labeling + non-blank cycle canvas render cleanly.
+        onNodeWithTag("ciacola-subcomp-track-label", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("⟳ Ambient Glow", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("2400ms active · 600ms pause · Once", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-subcomp-canvas", useUnmergedTree = true).assertIsDisplayed()
+        val canvasPixels = onNodeWithTag("ciacola-subcomp-canvas", useUnmergedTree = true).captureToImage().toPixelMap()
+        val distinctColors = HashSet<Int>()
+        for (y in 0 until canvasPixels.height step 4) {
+            for (x in 0 until canvasPixels.width step 8) {
+                val c = canvasPixels[x, y]
+                distinctColors.add(((c.red * 255).toInt() shl 16) or ((c.green * 255).toInt() shl 8) or (c.blue * 255).toInt())
+            }
+        }
+        assertTrue(distinctColors.size >= 4, "Sub-comp canvas should draw header, cycle bar, pause band, and playhead")
     }
 }
