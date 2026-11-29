@@ -465,12 +465,12 @@ class RigidWorld(val config: RigidWorldConfig) {
                 return true
             }
             is BodyShape.Polygon -> {
-                if (shape.count < 3) return false
                 xfP.set(s.x[b], s.y[b], s.angle[b])
                 val dx = px - s.x[b]
                 val dy = py - s.y[b]
                 val lx = xfP.c * dx + xfP.s * dy
                 val ly = -xfP.s * dx + xfP.c * dy
+                if (shape.count == 2) return segmentPenetration(shape, lx, ly, pr)
                 var best = -Float.MAX_VALUE
                 var edge = 0
                 for (i in 0 until shape.count) {
@@ -487,6 +487,37 @@ class RigidWorld(val config: RigidWorldConfig) {
                 return true
             }
         }
+    }
+
+    /**
+     * Penetration of a particle at local ([lx], [ly]) into a two-sided segment: pushed away from the
+     * closest point on it, or along the segment's normal when the centre lies on the segment itself.
+     * Expects [xfP] to hold the segment body's transform.
+     */
+    private fun segmentPenetration(shape: BodyShape.Polygon, lx: Float, ly: Float, pr: Float): Boolean {
+        val ax = shape.x[0]
+        val ay = shape.y[0]
+        val ex = shape.x[1] - ax
+        val ey = shape.y[1] - ay
+        val len2 = ex * ex + ey * ey
+        val t = if (len2 > 0f) (((lx - ax) * ex + (ly - ay) * ey) / len2).coerceIn(0f, 1f) else 0f
+        val ox = lx - (ax + ex * t)
+        val oy = ly - (ay + ey * t)
+        val d = sqrt(ox * ox + oy * oy)
+        if (d >= pr) return false
+        var nx: Float
+        var ny: Float
+        if (d > 1e-6f) {
+            nx = ox / d
+            ny = oy / d
+        } else {
+            nx = shape.nx[0]
+            ny = shape.ny[0]
+        }
+        push[0] = xfP.rx(nx, ny)
+        push[1] = xfP.ry(nx, ny)
+        push[2] = pr - d
+        return true
     }
 
     private fun findArbiter(list: List<Arbiter>, key: Long): Arbiter? {

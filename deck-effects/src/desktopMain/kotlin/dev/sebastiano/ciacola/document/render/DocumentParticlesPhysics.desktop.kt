@@ -182,7 +182,8 @@ internal actual fun DrawScope.drawPhysicsBodies(bodies: RigidState, visuals: Phy
     val paint = bodyPaint.get()
     drawIntoCanvas { canvas ->
         val c = canvas.nativeCanvas
-        for (i in 0 until bodies.count) {
+        // The world appends its ground walls after the declared bodies; those are never drawn.
+        for (i in 0 until minOf(bodies.count, visuals.colors.size)) {
             val color = visuals.colors[i]
             if (color == 0) continue
             val shape = defs[i].shape

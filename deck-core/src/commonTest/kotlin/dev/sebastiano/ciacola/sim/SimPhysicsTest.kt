@@ -73,4 +73,21 @@ class SimPhysicsTest {
         val b = ParticleSimulation(config(particles = true), schedule()).stateAt(release + 500).contentHash()
         assertEquals(a, b)
     }
+
+    @Test
+    fun particlesLandOnAStaticPathSegment() {
+        val ledge = BodyDef(BodyShape.Polygon.segment(-200f, 0f, 200f, 0f), dynamic = false, x = 500f, y = 300f)
+        val config = SimConfig(
+            seed = 9,
+            maxParticles = 300,
+            lifespanSec = 20f,
+            gravityY = 1500f,
+            emitters = listOf(EmitterConfig(EmitterShape.Rect(450f, 100f, 100f, 20f), rate = 100f, speed = 0f, size = 8f)),
+            rigid = RigidWorldConfig(bodies = listOf(ledge), width = 1000f, height = 600f),
+            particlesCollide = true,
+        )
+        val p = ParticleSimulation(config, SimSchedule(emptyList())).stateAt(SimTime.ticksAt(1500.0)).particles
+        assertTrue(p.count > 50)
+        for (i in 0 until p.count) assertTrue(p.y[i] <= 300f, "particle $i fell through the ledge: ${p.y[i]}")
+    }
 }
