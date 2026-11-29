@@ -66,6 +66,20 @@ class RigidHitEventsTest {
     }
 
     @Test
+    fun smallHopsInsideTheSpeculativeMarginStillCountEachLanding() {
+        // A box resting on the ground is kicked up at 62 units/s by every collision. Under
+        // 1500 units/s² gravity it rises under 2 units: past SLOP but inside the speculative
+        // margin, so the contact is kept, yet each landing is an impact and a new collision.
+        val w = world(HitEvent(impulseY = -62f), y = 580f)
+        val s = w.initialState()
+        repeat(SimTime.STEP_HZ) {
+            w.step(s, SimTime.DT, 0f, 1500f)
+            assertTrue(s.arbiters.isNotEmpty(), "the hop left the speculative margin at step $it")
+        }
+        assertTrue(s.hits[0] >= 5, "only ${s.hits[0]} collisions")
+    }
+
+    @Test
     fun hitEventsReplayIdentically() {
         val a = run(world(HitEvent(impulseY = -400f, spinDegPerSec = 90f)), 2f)
         val b = run(world(HitEvent(impulseY = -400f, spinDegPerSec = 90f)), 2f)

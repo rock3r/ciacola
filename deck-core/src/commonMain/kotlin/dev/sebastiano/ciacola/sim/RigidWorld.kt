@@ -161,8 +161,14 @@ internal class Arbiter(val key: Long, val a: Int, val b: Int) {
     var friction = 0f
     var restitution = 0f
 
-    /** Whether this contact has already counted as a collision (it stays counted while it persists). */
+    /** Whether this contact has already counted as a collision (it stays counted while it touches). */
     var hit = false
+
+    /** Whether this contact counted, stopped touching, and so needs a real impact to count again. */
+    var rearmed = false
+
+    /** The fastest normal approach speed among touching points this step (negative when closing). */
+    var approach = 0f
     val px = FloatArray(2)
     val py = FloatArray(2)
     val sep = FloatArray(2)
@@ -181,6 +187,7 @@ internal class Arbiter(val key: Long, val a: Int, val b: Int) {
 
     fun copy(): Arbiter = Arbiter(key, a, b).also { c ->
         c.count = count; c.nx = nx; c.ny = ny; c.friction = friction; c.restitution = restitution; c.hit = hit
+        c.rearmed = rearmed; c.approach = approach
         px.copyInto(c.px); py.copyInto(c.py); sep.copyInto(c.sep); feature.copyInto(c.feature)
         pn.copyInto(c.pn); pt.copyInto(c.pt)
     }
@@ -284,17 +291,26 @@ class RigidWorld(val config: RigidWorldConfig) {
         }
         state.steps++
         // A touching contact that pushes for the first time is a new collision, in body-pair order.
-        // Speculative contacts push before the bodies meet, so they wait until a point is within the
-        // bounce threshold's SLOP, the same contact test restitution uses.
+        // Speculative contacts push before the bodies meet, so they wait until a point is within
+        // SLOP, the same contact test restitution uses. A contact that stops touching re-arms, even
+        // while a small hop keeps it inside the speculative margin, but then only a real impact
+        // (faster than BOUNCE_THRESHOLD, as for restitution) counts again: pushing a fast landing
+        // back out can lift a body just past SLOP, and settling back is not a new collision.
         for (arb in state.arbiters) {
-            if (arb.hit) continue
             var pn = 0f
             var touching = false
             for (k in 0 until arb.count) {
                 pn += arb.pn[k]
                 if (arb.sep[k] <= SLOP) touching = true
             }
-            if (pn <= 0f || !touching) continue
+            if (!touching) {
+                if (arb.hit) arb.rearmed = true
+                arb.hit = false
+                continue
+            }
+            if (arb.hit || pn <= 0f) continue
+            if (arb.rearmed && arb.approach >= -BOUNCE_THRESHOLD) continue
+            arb.rearmed = false
             arb.hit = true
             onHit(state, arb.a)
             onHit(state, arb.b)
@@ -663,6 +679,7 @@ class RigidWorld(val config: RigidWorldConfig) {
         val ny = arb.ny
         val tx = -ny
         val ty = nx
+        arb.approach = 0f
         for (k in 0 until arb.count) {
             val r1x = arb.px[k] - s.x[a]
             val r1y = arb.py[k] - s.y[a]
@@ -681,6 +698,7 @@ class RigidWorld(val config: RigidWorldConfig) {
             val dvx = s.vx[b] - s.w[b] * r2y - s.vx[a] + s.w[a] * r1y
             val dvy = s.vy[b] + s.w[b] * r2x - s.vy[a] - s.w[a] * r1x
             val vn = dvx * nx + dvy * ny
+            if (sep <= SLOP) arb.approach = min(arb.approach, vn)
             if (sep <= SLOP && vn < -BOUNCE_THRESHOLD) bias = max(bias, -arb.restitution * vn)
             arb.bias[k] = bias
         }
