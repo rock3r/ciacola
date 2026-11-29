@@ -58,6 +58,28 @@ class TimelineInteractionTest {
     }
 
     @Test
+    fun emptyTransitionHoverSpringSqueezesBothNeighborsAndBumpsTheirTitles() {
+        val restLeft = computeSlideHeaderVisualSpan(0f, 200f, leftSeamPop = 0f, rightSeamPop = 0f, halfGapPx = 10f, leftNeighborTitleBumpPx = 3f)
+        val restRight = computeSlideHeaderVisualSpan(200f, 400f, leftSeamPop = 0f, rightSeamPop = 0f, halfGapPx = 10f, leftNeighborTitleBumpPx = 3f)
+        assertEquals(200f, restLeft.rightX)
+        assertEquals(200f, restRight.leftX)
+        assertEquals(0f, restLeft.leftTitleNudgePx)
+        assertEquals(0f, restRight.leftTitleNudgePx)
+
+        // Hovering the seam at x=200 opens a 20px pocket and bumps both titles outward.
+        val popLeft = computeSlideHeaderVisualSpan(0f, 200f, leftSeamPop = 0f, rightSeamPop = 1f, halfGapPx = 10f, leftNeighborTitleBumpPx = 3f)
+        val popRight = computeSlideHeaderVisualSpan(200f, 400f, leftSeamPop = 1f, rightSeamPop = 0f, halfGapPx = 10f, leftNeighborTitleBumpPx = 3f)
+        assertEquals(190f, popLeft.rightX)
+        assertEquals(210f, popRight.leftX)
+        assertEquals(-3f, popLeft.leftTitleNudgePx)
+        assertEquals(20f, popRight.leftX - popLeft.rightX)
+
+        // Narrow slide clips never collapse past 4px width even when squeezed from both sides.
+        val narrow = computeSlideHeaderVisualSpan(100f, 110f, leftSeamPop = 1f, rightSeamPop = 1f, halfGapPx = 10f, leftNeighborTitleBumpPx = 3f)
+        assertTrue(narrow.rightX - narrow.leftX >= 4f, "Narrow slide collapsed: $narrow")
+    }
+
+    @Test
     fun allScopeGroupHeadersAndExcerptsReadAsPlainLanguage() {
         assertEquals("Slide 3", timelineSlideGroupLabel(null, 2))
         assertEquals("Web", TimelineDisplayNames.stripMarkdownPunctuation("**Web**"))

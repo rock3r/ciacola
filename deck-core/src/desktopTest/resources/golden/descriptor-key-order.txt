@@ -1,4 +1,5 @@
-DeckDocument: format, id, title, stage, themes, defaultTheme, fonts, palettes, loopPeriodsMs, slides
+DeckDocument: format, id, title, stage, themes, defaultTheme, fonts, palettes, loopPeriodsMs, loopConfigs, slides
+LoopConfigSpec: pauseMs, iterations
 StageSize: width, height
 DeckThemeSpec: preset, codeScheme, customCodeScheme, colors, typography, motion
 CodeSchemeSpec: id, name, appearance, background, foreground, selectionBackground, lineHighlightBackground, lineNumberForeground, diffInserted, diffDeleted, diffChanged, tokens, source
@@ -27,7 +28,7 @@ ConnectorPayload: from, to, fromAnchor, toAnchor, style, stroke, heads, gap
 SpecimenTrackOverride: beat, delayMs, durationMs, curve
 SpecimenPayload: ref, params, tracks
 ContainerPayload: children, gap, padding, alignItems, justify, surface, clip
-LoupePayload: children, target, zoom, diameter, align, lensFill
+LoupePayload: children, target, zoom, diameter, align, lensFill, mode, shape, cornerRadius, size, aspectRatio, anchor, maxZoom, bitmapSampling, thickness, ior, dispersion
 NodeSpec: id, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, builds
 Timing: delayMs, durationMs, curve
 Phases: exit, move, enter

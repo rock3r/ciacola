@@ -1,0 +1,293 @@
+package dev.sebastiano.ciacola.inspector.insights
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.exists
+
+/**
+ * Resolved authentication material for `/v1/systemone` calls.
+ */
+sealed interface CredentialResolution {
+    data object Keyless : CredentialResolution
+
+    data class BearerToken(
+        val token: String,
+        val sourceDescription: String,
+    ) : CredentialResolution {
+        override fun toString(): String =
+            "BearerToken(sourceDescription=$sourceDescription, token=<redacted>)"
+    }
+
+    data class MissingOrInvalid(
+        val message: String,
+    ) : CredentialResolution
+}
+
+/**
+ * Output of executing an external credential helper (`op read`, `!command`).
+ */
+data class InsightsCommandOutput(
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+)
+
+/**
+ * Process execution abstraction for credential resolution (`op://` and `!command`).
+ */
+fun interface InsightsCommandRunner {
+    fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput
+}
+
+/**
+ * Default [InsightsCommandRunner] using [ProcessBuilder] with bounded timeout and deadlock-free
+ * stderr capture via a temporary file (no extra unmanaged threads).
+ */
+object DefaultInsightsCommandRunner : InsightsCommandRunner {
+    override fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput {
+        val stdoutTmp = Files.createTempFile("ciacola-insights-cmd-", ".out")
+        val stderrTmp = Files.createTempFile("ciacola-insights-cmd-", ".err")
+        return try {
+            val process = ProcessBuilder(command)
+                .redirectOutput(stdoutTmp.toFile())
+                .redirectError(stderrTmp.toFile())
+                .start()
+            val finished = process.waitFor(timeoutMs.coerceAtLeast(100L), TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                process.waitFor(500L, TimeUnit.MILLISECONDS)
+                val stdout = runCatching { Files.readString(stdoutTmp, StandardCharsets.UTF_8) }.getOrDefault("")
+                val stderr = runCatching { Files.readString(stderrTmp, StandardCharsets.UTF_8) }.getOrDefault("")
+                InsightsCommandOutput(
+                    exitCode = -1,
+                    stdout = stdout,
+                    stderr = if (stderr.isBlank()) "Command timed out after ${timeoutMs}ms" else stderr,
+                )
+            } else {
+                val stdout = runCatching { Files.readString(stdoutTmp, StandardCharsets.UTF_8) }.getOrDefault("")
+                val stderr = runCatching { Files.readString(stderrTmp, StandardCharsets.UTF_8) }.getOrDefault("")
+                InsightsCommandOutput(
+                    exitCode = process.exitValue(),
+                    stdout = stdout,
+                    stderr = stderr,
+                )
+            }
+        } finally {
+            runCatching { Files.deleteIfExists(stdoutTmp) }
+            runCatching { Files.deleteIfExists(stderrTmp) }
+        }
+    }
+}
+
+/**
+ * Resolves `/v1/systemone` credentials without ever storing plaintext secrets in `.deck.json` or logs.
+ *
+ * Resolution precedence:
+ * 1. Explicit `config.apiKey` reference (`op://...`, `!command`, `$ENV` / `env:VAR`, key file path,
+ *    or literal token).
+ * 2. When `config.apiKey` is blank/null and the normalized endpoint is loopback (`127.0.0.1`,
+ *    `localhost`, `::1`), returns [CredentialResolution.Keyless].
+ * 3. When `config.apiKey` is blank/null on a non-loopback endpoint, checks provider-appropriate
+ *    environment variables before reporting [CredentialResolution.MissingOrInvalid].
+ */
+class InsightsCredentialResolver(
+    private val env: (String) -> String? = System::getenv,
+    private val userHome: Path = Path.of(System.getProperty("user.home", ".")),
+    private val commandRunner: InsightsCommandRunner = DefaultInsightsCommandRunner,
+    private val readFile: (Path) -> String = { Files.readString(it, StandardCharsets.UTF_8) },
+    private val isRegularFile: (Path) -> Boolean = Files::isRegularFile,
+    private val osName: String = System.getProperty("os.name", ""),
+    private val commandTimeoutMs: Long = DEFAULT_CREDENTIAL_COMMAND_TIMEOUT_MS,
+) {
+    fun resolve(config: InsightsConfig): CredentialResolution {
+        val endpoint = try {
+            config.resolvedEndpointUrl()
+        } catch (err: IllegalArgumentException) {
+            return CredentialResolution.MissingOrInvalid(err.message ?: "Invalid endpoint URL.")
+        }
+        val rawSpec = config.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (rawSpec == null) {
+            if (InsightsConfig.isLoopbackEndpoint(endpoint)) {
+                return CredentialResolution.Keyless
+            }
+            return resolveEnvFallback(config.provider)
+        }
+        return resolveExplicitSpec(rawSpec)
+    }
+
+    private fun resolveEnvFallback(provider: InsightsProviderKind): CredentialResolution {
+        val candidates = envFallbackVarsFor(provider)
+        for (varName in candidates) {
+            val value = env(varName)?.trim()?.takeIf { it.isNotEmpty() }
+            if (value != null) {
+                return CredentialResolution.BearerToken(
+                    token = value,
+                    sourceDescription = "env:$varName",
+                )
+            }
+        }
+        return CredentialResolution.MissingOrInvalid(
+            "No API key configured for ${provider.displayName}. Set an API key reference or one of: ${candidates.joinToString(", ")}.",
+        )
+    }
+
+    private fun resolveExplicitSpec(spec: String): CredentialResolution = when {
+        spec.startsWith("op://") -> resolveOnePassword(spec)
+        spec.startsWith("!") -> resolveShellCommand(spec.removePrefix("!").trim())
+        spec.startsWith("env:", ignoreCase = true) -> resolveExplicitEnvVar(spec.substring(4).trim())
+        spec.startsWith("\${") && spec.endsWith("}") && spec.length > 3 ->
+            resolveExplicitEnvVar(spec.substring(2, spec.length - 1).trim())
+        spec.startsWith("$") && spec.length > 1 && ENV_VAR_NAME_REGEX.matches(spec.substring(1)) ->
+            resolveExplicitEnvVar(spec.substring(1))
+        looksLikeFilePath(spec) -> resolveKeyFile(spec)
+        else -> CredentialResolution.BearerToken(
+            token = spec,
+            sourceDescription = "configured key",
+        )
+    }
+
+    private fun resolveOnePassword(reference: String): CredentialResolution {
+        if (reference.length <= "op://".length) {
+            return CredentialResolution.MissingOrInvalid("1Password reference 'op://' is incomplete.")
+        }
+        val output = try {
+            commandRunner.run(listOf("op", "read", reference), commandTimeoutMs)
+        } catch (err: Exception) {
+            return CredentialResolution.MissingOrInvalid(
+                "Failed to execute 1Password CLI ('op'): ${err.message ?: err::class.simpleName}",
+            )
+        }
+        if (output.exitCode != 0) {
+            val reason = output.stderr.trim().ifEmpty { "exit code ${output.exitCode}" }
+            return CredentialResolution.MissingOrInvalid("1Password CLI failed ($reason).")
+        }
+        val secret = output.stdout.trim()
+        if (secret.isEmpty()) {
+            return CredentialResolution.MissingOrInvalid("1Password CLI returned an empty credential.")
+        }
+        return CredentialResolution.BearerToken(
+            token = secret,
+            sourceDescription = "1Password (op://)",
+        )
+    }
+
+    private fun resolveShellCommand(command: String): CredentialResolution {
+        if (command.isEmpty()) {
+            return CredentialResolution.MissingOrInvalid("Credential shell command after '!' is empty.")
+        }
+        val shellCmd = if ("win" in osName.lowercase()) {
+            listOf("cmd.exe", "/c", command)
+        } else {
+            listOf("sh", "-c", command)
+        }
+        val output = try {
+            commandRunner.run(shellCmd, commandTimeoutMs)
+        } catch (err: Exception) {
+            return CredentialResolution.MissingOrInvalid(
+                "Credential command failed to start: ${err.message ?: err::class.simpleName}",
+            )
+        }
+        if (output.exitCode != 0) {
+            val reason = output.stderr.trim().ifEmpty { "exit code ${output.exitCode}" }
+            return CredentialResolution.MissingOrInvalid("Credential command failed ($reason).")
+        }
+        val secret = output.stdout.trim()
+        if (secret.isEmpty()) {
+            return CredentialResolution.MissingOrInvalid("Credential command returned empty output.")
+        }
+        return CredentialResolution.BearerToken(
+            token = secret,
+            sourceDescription = "command",
+        )
+    }
+
+    private fun resolveExplicitEnvVar(varName: String): CredentialResolution {
+        if (varName.isEmpty() || !ENV_VAR_NAME_REGEX.matches(varName)) {
+            return CredentialResolution.MissingOrInvalid("Invalid environment variable name '$varName'.")
+        }
+        val value = env(varName)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return CredentialResolution.MissingOrInvalid(
+                "Environment variable '$varName' is unset or blank.",
+            )
+        return CredentialResolution.BearerToken(
+            token = value,
+            sourceDescription = "env:$varName",
+        )
+    }
+
+    private fun resolveKeyFile(rawPath: String): CredentialResolution {
+        val resolved = try {
+            expandFilePath(rawPath)
+        } catch (err: Exception) {
+            return CredentialResolution.MissingOrInvalid(
+                "Invalid key file path '$rawPath': ${err.message ?: err::class.simpleName}",
+            )
+        }
+        if (!isRegularFile(resolved)) {
+            return CredentialResolution.MissingOrInvalid("Key file does not exist or is not a regular file: $resolved")
+        }
+        val content = try {
+            readFile(resolved).trim()
+        } catch (err: Exception) {
+            return CredentialResolution.MissingOrInvalid(
+                "Failed to read key file $resolved: ${err.message ?: err::class.simpleName}",
+            )
+        }
+        if (content.isEmpty()) {
+            return CredentialResolution.MissingOrInvalid("Key file is empty: $resolved")
+        }
+        return CredentialResolution.BearerToken(
+            token = content,
+            sourceDescription = "file:${resolved.fileName}",
+        )
+    }
+
+    private fun looksLikeFilePath(spec: String): Boolean {
+        if (spec.startsWith("~/") || spec.startsWith("~\\")) return true
+        if (spec == "~") return true
+        if (spec.startsWith("file://", ignoreCase = true)) return true
+        if (spec.startsWith("/") || spec.startsWith("./") || spec.startsWith("../")) return true
+        if (spec.startsWith(".\\") || spec.startsWith("..\\")) return true
+        if (WINDOWS_DRIVE_PREFIX_REGEX.containsMatchIn(spec)) return true
+        return runCatching {
+            val candidate = Path.of(spec)
+            candidate.exists() && isRegularFile(candidate)
+        }.getOrDefault(false)
+    }
+
+    private fun expandFilePath(rawPath: String): Path {
+        val normalizedHome = userHome.toAbsolutePath().normalize()
+        return when {
+            rawPath == "~" -> normalizedHome
+            rawPath.startsWith("~/") || rawPath.startsWith("~\\") -> {
+                val rel = rawPath.substring(2)
+                normalizedHome.resolve(rel).normalize()
+            }
+            rawPath.startsWith("file://", ignoreCase = true) -> {
+                Path.of(java.net.URI(rawPath)).toAbsolutePath().normalize()
+            }
+            else -> Path.of(rawPath).toAbsolutePath().normalize()
+        }
+    }
+
+    companion object {
+        const val DEFAULT_CREDENTIAL_COMMAND_TIMEOUT_MS: Long = 10_000L
+
+        private val ENV_VAR_NAME_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+        private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
+
+        fun envFallbackVarsFor(provider: InsightsProviderKind): List<String> = when (provider) {
+            InsightsProviderKind.Local -> listOf("OLLAMA_API_KEY", "SYSTEMONE_API_KEY", "CIACOLA_INSIGHTS_API_KEY")
+            InsightsProviderKind.TypeSafeJev -> listOf("TYPESAFE_API_KEY", "SYSTEMONE_API_KEY", "CIACOLA_INSIGHTS_API_KEY")
+            InsightsProviderKind.CloudflareWorkersAi -> listOf(
+                "CLOUDFLARE_API_TOKEN",
+                "CLOUDFLARE_AUTH_TOKEN",
+                "CF_API_TOKEN",
+                "CIACOLA_INSIGHTS_API_KEY",
+            )
+            InsightsProviderKind.Custom -> listOf("SYSTEMONE_API_KEY", "CIACOLA_INSIGHTS_API_KEY")
+        }
+    }
+}

@@ -10,6 +10,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.movableContentOf
@@ -155,6 +156,24 @@ internal fun DocumentSpecimenPayloadView(
         }
         Box(modifier = ghostMod)
         return
+    }
+
+    if (entry.loops.isNotEmpty() && ctx.session.purpose != RenderPurpose.Still) {
+        val mountedIds = remember(payload.ref, ctx.slide.id, nodeId, entry.loops) {
+            entry.loops.map { it.loopId(payload.ref, ctx.slide.id, nodeId) }
+        }
+        remember(ctx.session, mountedIds) {
+            mountedIds.forEach { ctx.session.onLoopMounted(it) }
+            object : RememberObserver {
+                override fun onRemembered() = Unit
+                override fun onForgotten() {
+                    mountedIds.forEach { ctx.session.onLoopUnmounted(it) }
+                }
+                override fun onAbandoned() {
+                    mountedIds.forEach { ctx.session.onLoopUnmounted(it) }
+                }
+            }
+        }
     }
 
     val keyboardController = ctx.config.keyboardController ?: LocalDocumentKeyboardController.current

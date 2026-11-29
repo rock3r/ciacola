@@ -260,8 +260,17 @@ internal fun DocumentTimelineTransportBar(
 
             if (activeSubLoopId != null) {
                 CompactTextButton("← Master", { controller.exitLoopSubComp() }, "ciacola-timeline-exit-subcomp")
+                val loopLabel = buildString {
+                    append("Loop · ${activeSubLoopRef?.label ?: activeSubLoopId}")
+                    if (activeSubLoopRef != null) {
+                        if (activeSubLoopRef.effectivePauseMs > 0L) {
+                            append(" (${activeSubLoopRef.effectivePauseMs}ms pause)")
+                        }
+                        append(activeSubLoopRef.effectiveIterations?.let { " · ${it}×" } ?: " · ∞")
+                    }
+                }
                 Text(
-                    text = "Loop · ${activeSubLoopRef?.label ?: activeSubLoopId}",
+                    text = loopLabel,
                     style = studioLabelStyle().copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -269,6 +278,26 @@ internal fun DocumentTimelineTransportBar(
                 )
                 ExpandToggle(isExpanded, onToggleExpanded)
                 return@Row
+            }
+
+            val showPlaybackTogglesInline = availableWidth >= TRANSPORT_BUTTONS_MIN_WIDTH && !narrowSearchActive
+            if (showPlaybackTogglesInline) {
+                Tooltip(tooltip = { Text("Play & scrub this slide only (prevents moving past into the next slide)") }) {
+                    CompactToggleChip(
+                        label = "This slide",
+                        selected = controller.playCurrentSlideOnly,
+                        onClick = { controller.playCurrentSlideOnly = !controller.playCurrentSlideOnly },
+                        tag = "ciacola-timeline-this-slide-only",
+                    )
+                }
+                Tooltip(tooltip = { Text("Preview ambient loops live on stage while in Edit mode") }) {
+                    CompactToggleChip(
+                        label = "Loops",
+                        selected = controller.previewLoopsLive,
+                        onClick = { controller.previewLoopsLive = !controller.previewLoopsLive },
+                        tag = "ciacola-timeline-preview-loops",
+                    )
+                }
             }
 
             Spacer(Modifier.weight(1f))
@@ -311,7 +340,16 @@ internal fun DocumentTimelineTransportBar(
                     tag = "ciacola-timeline-filter-all",
                 )
             }
-            TransportZoomControls(controller, effectiveZoomMode, canvasWidthPx, surface, nowMs, docSnapshot, effectiveScopeInMenu)
+            TransportZoomControls(
+                controller = controller,
+                mode = effectiveZoomMode,
+                canvasWidthPx = canvasWidthPx,
+                surface = surface,
+                nowMs = nowMs,
+                docSnapshot = docSnapshot,
+                scopeInMenu = effectiveScopeInMenu,
+                playbackTogglesInMenu = !showPlaybackTogglesInline,
+            )
             ExpandToggle(isExpanded, onToggleExpanded)
         }
     }
@@ -382,6 +420,7 @@ private fun TransportZoomControls(
     nowMs: Int,
     docSnapshot: DocumentTimelineSnapshot,
     scopeInMenu: Boolean = false,
+    playbackTogglesInMenu: Boolean = false,
 ) {
     val viewport = controller.viewport
     val isSlideScope = controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide
@@ -440,6 +479,17 @@ private fun TransportZoomControls(
                                 selected = !isSlideScope,
                                 onClick = { open = false; controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) },
                             ) { Text("Show all tracks", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-filter-all")) }
+                        }
+                        if (playbackTogglesInMenu) {
+                            passiveItem { Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
+                            selectableItem(
+                                selected = controller.playCurrentSlideOnly,
+                                onClick = { open = false; controller.playCurrentSlideOnly = !controller.playCurrentSlideOnly },
+                            ) { Text("Play & scrub this slide only", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-this-slide-only")) }
+                            selectableItem(
+                                selected = controller.previewLoopsLive,
+                                onClick = { open = false; controller.previewLoopsLive = !controller.previewLoopsLive },
+                            ) { Text("Preview loops live", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-preview-loops")) }
                         }
                     }
                 }

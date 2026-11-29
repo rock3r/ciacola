@@ -32,6 +32,7 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 | `fonts` | `List<DeckFontDeclaration>` | `[]` | Bundled or system font declarations with fallback families. |
 | `palettes` | `Map<String, SlidePaletteSpec>` | `{}` | Optional per-slide palette presets referenced by `slide.palette`. |
 | `loopPeriodsMs` | `Map<String, Long>` | `{}` | Loop clock periods in ms (`"<specimenRef>/time"` or `"<slideId>/<nodeId>/<name>"`). |
+| `loopConfigs` | `Map<String, LoopConfigSpec>` | `{}` | Optional per-loop `{ pauseMs, iterations }` overrides (`pauseMs < periodMs`, `iterations >= 1` or omitted for infinite). |
 | `slides` | `List<SlideSpec>` | `[]` | Ordered list of slides in the deck. |
 
 ### `DeckThemeSpec` & `SlidePaletteSpec`
@@ -136,7 +137,7 @@ Common layout/transform properties on `NodeSpec`:
 2. **`code` (`CodePayload`)**:
    - `value`: source string
    - `language`: e.g. `"kotlin"`, `"glsl"`, `"sksl"`, `"json"`
-   - `highlightLines`: `List<Int>` (1-based line numbers)
+   - `highlightLines`: `List<Int>` (0-based line indices)
    - `fit`: `"contain"` etc.
    - `surface`: `SurfaceSpec?`
 3. **`shape` (`ShapePayload`)**:
@@ -170,7 +171,17 @@ Common layout/transform properties on `NodeSpec`:
    - `surface`: `SurfaceSpec?`
    - `clip`: `Boolean` (default `false`)
 8. **`loupe` (`LoupePayload`)**:
-   - `children`: `List<NodeSpec>`, `target`: node ID to magnify, `zoom`: `Double` (default `2.0`), `diameter`: `Double?`, `align`: `String?`, `lensFill`: `Fill?`
+   - `children`: `List<NodeSpec>`, `target`: node ID to magnify, `zoom`: `Double` (default `2.0`), `lensFill`: `Fill?`
+   - `mode`: `"callout"` (default) or `"glass"`.
+     - **`callout`**: a circular lens off to the side (`align`, default `"centerEnd"`; `diameter`), joined to a pill around the target by dotted leaders.
+     - **`glass`**: an in-place lens centred over `anchor` (slide coordinates; default: the target's centre). The lens re-renders the slide at `zoom` around the anchor instead of upscaling pixels, so text and vectors stay sharp at every zoom and the anchor never moves. Glass-only fields:
+       - `shape`: `"circle"` (default) or `"roundedRect"`, with `cornerRadius` and `aspectRatio` (width / height, default `1.6`);
+       - `size`: lens width in slide units (the diameter of a circle; default: the theme's loupe diameter);
+       - `maxZoom`: zoom ceiling (default `8`); `zoom` above it renders at `maxZoom`;
+       - `thickness` (0..1, default `1`), `ior` (>= 1, default `1.5`) and `dispersion` (slide units, default `2.5`): the glass optics. The lens adds a slight barrel pull and a red/blue split only in a band along its rim (the outer 18% of its radius), plus a rim highlight and a soft contact shadow; away from the rim it shows the magnified slide untouched. `thickness: 0` is flat, invisible glass. Defaults come from the theme's `LoupeStyle`.
+       - Animating: `change` builds and magic moves interpolate `size`, `cornerRadius`, `aspectRatio`, `maxZoom` and `zoom`, starting from the default when a side omits one. The default `anchor` is the target's centre, which is only known at layout time, so to animate the anchor set it explicitly on both sides; between an omitted and an explicit anchor it switches at the midpoint.
+       - `bitmapSampling`: `"smooth"` (default, interpolated) or `"nearest"` (hard pixel blocks), for bitmaps inside the lens only. With `"nearest"` the lens redraws each `image` node over its magnified view, so keep content that must sit on top of a bitmap outside such a lens. The redraw keeps the clipping and the opacity and build visibility of the bitmap's containers; translucent bitmap pixels composite over their smooth copy, so `"nearest"` suits opaque bitmaps such as screenshots and pixel art.
+   - Lint: `INVALID_LOUPE_MODE` / `INVALID_LOUPE_SHAPE` / `INVALID_LOUPE_BITMAP_SAMPLING` for unknown values, `INVALID_LOUPE_GEOMETRY` for non-positive `size`, `aspectRatio` or `maxZoom`, `INVALID_LOUPE_OPTICS` for `thickness` outside 0..1, `ior` below 1 or negative `dispersion`, `LOUPE_FIELD_WRONG_MODE` for a field the loupe's mode or shape ignores (for example `align` on a glass loupe or `anchor` on a callout), and `LOUPE_ZOOM_ABOVE_MAX`. `lintDeck` also warns `LOUPE_BITMAP_UPSCALED` when a glass loupe's `maxZoom` (or, without one, the highest `zoom` it reaches through `change` builds) would show an `image` beyond its native resolution at the 1920×1080 reference output, naming the zoom at which it starts to soften.
 
 ---
 

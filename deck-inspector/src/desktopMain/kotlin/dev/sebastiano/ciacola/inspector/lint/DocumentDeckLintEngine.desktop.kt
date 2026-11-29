@@ -40,6 +40,7 @@ enum class DocumentLintSource {
     Provenance,
     TodoVideo,
     StructuralInsight,
+    CopyInsight,
 }
 
 @Immutable
@@ -56,6 +57,7 @@ data class DocumentLintIssue(
     val title: String,
     val detail: String,
     val stageBounds: Rect = Rect.Zero,
+    val evaluatedContentFingerprint: String? = null,
 )
 
 @Immutable
@@ -209,6 +211,7 @@ class DocumentDeckLintEngine(
         }
         collectTodoVideoIssues(slide, slideIndex, allIssues)
         DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
+        DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
         collectCrossSlideIssuesForNeighbor(document, slideIndex, allIssues)
         for (ext in externalEditWarnings) {
             if (ext.address.contains(slide.id)) {
@@ -436,6 +439,7 @@ class DocumentDeckLintEngine(
 
             collectTodoVideoIssues(slide, slideIndex, allIssues)
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
+            DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
             val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
             val seenStyleHashes = HashSet<String>()
             var recordedSlideSummary: CachedDeckWideSummary? = null
@@ -1052,6 +1056,9 @@ class DocumentDeckLintEngine(
 
     private fun collectTodoVideoIssues(slide: SlideSpec, slideIndex: Int, out: MutableMap<String, DocumentLintIssue>) =
         DocumentDeckLintAssets.collectTodoVideoIssues(slide, slideIndex, out)
+
+    private fun loupeImageProbe(deckId: String, deckDir: Path?, assetsDir: Path?): DocumentLoupeLint.SizeProbe =
+        DocumentLoupeLint.assetProbe(deckId) { src -> resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) }
 
     private fun clipAssetReader(deckId: String, deckDir: Path?, assetsDir: Path?): (String) -> DocumentClipLint.ClipSource =
         DocumentClipLint.assetProbe(deckId) { src -> resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) }

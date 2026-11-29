@@ -37,22 +37,44 @@ import org.jetbrains.skia.shaper.ShapingOptions
  * Bounded cache of Skia typeface clones at animated variable-axis coordinates.
  *
  * Axis animation never goes through Compose's `FontFamily` cache: each frame asks for a clone of the
- * piece's resting typeface at quantized coordinates (1/512 of each axis's range, well below what
- * the eye can tell apart). At most [CAPACITY] clones are kept in LRU order. Evicted clones are
- * closed only after [RETIRED_LIMIT] further evictions, so a clone fetched by a concurrent renderer
- * (for example a video export) is never freed while it is being drawn. Native handles therefore
- * stay bounded at `CAPACITY + RETIRED_LIMIT` however long a looping animation runs.
+ * piece's resting typeface at quantized coordinates. Every axis is split into [STEPS_PER_RANGE]
+ * buckets, which puts a 100 to 900 `wght` axis on 4 unit steps: below what the eye can tell apart
+ * at projector sizes, and few enough distinct values that a per-character wave keeps hitting the
+ * cache instead of cloning. Settled text never comes here (an offset that rounds to rest returns
+ * `null`, and callers draw the exact resting face).
+ *
+ * At most [CAPACITY] clones are kept in LRU order. Clones cost about 14 KB of native memory each and
+ * Skia does not return it when they are closed, so the cache is bounded rather than keyed by exact
+ * values; [CAPACITY] is sized above the distinct values one axis can take ([STEPS_PER_RANGE] + 1),
+ * because an LRU smaller than the set of values a wave cycles through misses on every lookup and
+ * re-clones every glyph every frame. Evicted clones are closed only after [RETIRED_LIMIT] further
+ * evictions, so a clone fetched by a concurrent renderer (for example a video export) is never freed
+ * while it is being drawn (a Skia `Font` keeps its typeface alive once created). Native handles
+ * therefore stay bounded at `CAPACITY + RETIRED_LIMIT` however long a looping animation runs.
  */
 internal object AxisVariationCache {
-    const val CAPACITY: Int = 256
+    const val CAPACITY: Int = 512
     const val RETIRED_LIMIT: Int = 64
-    private const val STEPS_PER_RANGE: Float = 512f
+    const val STEPS_PER_RANGE: Int = 200
 
     private data class Key(val restId: Int, val coordinates: List<Pair<String, Float>>)
 
     private val lock = Any()
     private val clones = LinkedHashMap<Key, SkiaTypeface>(64, 0.75f, true)
     private val retired = ArrayDeque<SkiaTypeface>()
+    private var hitCount = 0L
+    private var missCount = 0L
+
+    /** Lookups served from the cache since the last [clearForTests]. */
+    val hits: Long
+        get() = synchronized(lock) { hitCount }
+
+    /** Lookups that had to clone since the last [clearForTests]. */
+    val misses: Long
+        get() = synchronized(lock) { missCount }
+
+    /** The quantization step, in axis units, for an axis spanning [minValue] to [maxValue]. */
+    fun stepFor(minValue: Float, maxValue: Float): Float = ((maxValue - minValue) / STEPS_PER_RANGE).coerceAtLeast(1e-3f)
 
     /** Live native clones held by the cache, including retired ones not yet closed. */
     val liveCount: Int
@@ -76,8 +98,9 @@ internal object AxisVariationCache {
             val restValue = current[axis.tag] ?: axis.defaultValue
             val offset = offsets[axis.tag]
             val target = if (offset == null) restValue else (restValue + offset).coerceIn(axis.minValue, axis.maxValue)
-            val step = ((axis.maxValue - axis.minValue) / STEPS_PER_RANGE).coerceAtLeast(1e-3f)
-            val quantized = (target / step).roundToInt() * step
+            val step = stepFor(axis.minValue, axis.maxValue)
+            // Buckets start at the axis minimum, so an axis takes at most STEPS_PER_RANGE + 1 values.
+            val quantized = (axis.minValue + ((target - axis.minValue) / step).roundToInt() * step).coerceIn(axis.minValue, axis.maxValue)
             if (offset != null && (quantized - restValue).let { it > step / 2f || it < -step / 2f }) moved = true
             coordinates += axis.tag to quantized
         }
@@ -85,7 +108,11 @@ internal object AxisVariationCache {
 
         val key = Key(rest.uniqueId, coordinates)
         synchronized(lock) {
-            clones[key]?.let { return it }
+            clones[key]?.let {
+                hitCount++
+                return it
+            }
+            missCount++
         }
         val clone = try {
             rest.makeClone(coordinates.map { (tag, value) -> SkiaFontVariation(tag, value) }.toTypedArray(), 0)
@@ -117,6 +144,8 @@ internal object AxisVariationCache {
             clones.clear()
             retired.forEach { it.close() }
             retired.clear()
+            hitCount = 0
+            missCount = 0
         }
     }
 }
@@ -210,6 +239,49 @@ internal object AxisPiecePainter {
                 }
             }
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
+        }
+
+        // Only plain pieces skip shaping. Explicit font features can reposition a lone glyph (for
+        // example cpsp), which a cached glyph id cannot carry, and fonts with GSUB FeatureVariations
+        // (a dollar sign that drops its bar at heavy weights) pick glyphs by axis position: both
+        // keep shaping the varied face every frame.
+        val singleGlyph = if (
+            raw.length == 1 &&
+            !raw[0].isSurrogate() &&
+            style.fontFeatureSettings.isNullOrBlank() &&
+            !ScrambleGlyphs.hasFeatureVariations(rest)
+        ) {
+            ScrambleGlyphs.shapedSingleGlyph(raw, rest, sizePx, style.fontFeatureSettings, options)
+        } else {
+            null
+        }
+        if (singleGlyph != null) {
+            // Per-character delivery: the piece's glyph (with its default substitutions) is shaped
+            // once and cached, so a 48-glyph wave only looks up advances each frame. Variation
+            // clones share the resting face's glyph ids, and without FeatureVariations the axis
+            // position cannot change which glyph shaping picks.
+            return paint@{ canvas ->
+                val glyphs = shortArrayOf(singleGlyph)
+                val restAdvance = SkiaFont(rest, sizePx).use { font ->
+                    configure(font, raster)
+                    font.getWidths(glyphs)[0]
+                }
+                SkiaFont(varied, sizePx).use { font ->
+                    configure(font, raster)
+                    val advance = font.getWidths(glyphs)[0]
+                    val blob = TextBlob.makeFromPos(
+                        glyphs,
+                        arrayOf(Point((restAdvance - advance) / 2f, baselineLocal)),
+                        font,
+                    ) ?: return@paint
+                    SkiaPaint().use { paint ->
+                        paint.isAntiAlias = true
+                        paint.color = argb
+                        canvas.drawTextBlob(blob, 0f, 0f, paint)
+                    }
+                    blob.close()
+                }
+            }
         }
 
         return paint@{ canvas ->
@@ -493,6 +565,69 @@ internal object ScrambleGlyphs {
         }
         synchronized(lock) { oneToOne[key] = result }
         return result
+    }
+
+    private val featureVariations = object : LinkedHashMap<Int, Boolean>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Boolean>?): Boolean = size > CAPACITY
+    }
+
+    /**
+     * True when [typeface]'s GSUB table carries FeatureVariations (GSUB 1.1 with a non-zero
+     * `featureVariationsOffset`), so the glyphs shaping picks can depend on axis coordinates. An
+     * unreadable table counts as true, which keeps the always-correct per-frame shaping.
+     */
+    fun hasFeatureVariations(typeface: SkiaTypeface): Boolean {
+        synchronized(lock) { featureVariations[typeface.uniqueId]?.let { return it } }
+        val result = try {
+            val table = typeface.getTableData("GSUB")
+            if (table == null) {
+                false
+            } else {
+                val bytes = table.use { it.bytes }
+                fun u16(at: Int) = ((bytes[at].toInt() and 0xFF) shl 8) or (bytes[at + 1].toInt() and 0xFF)
+                when {
+                    bytes.size < 10 -> true
+                    u16(2) < 1 -> false
+                    bytes.size < 14 -> true
+                    else -> (0 until 4).any { bytes[10 + it].toInt() != 0 }
+                }
+            }
+        } catch (_: Throwable) {
+            true
+        }
+        synchronized(lock) { featureVariations[typeface.uniqueId] = result }
+        return result
+    }
+
+    private val singleGlyphs = object : LinkedHashMap<String, Short>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Short>?): Boolean = size > ONE_TO_ONE_CAPACITY
+    }
+    private const val NOT_SINGLE: Short = -1
+
+    /**
+     * The one glyph shaping [text] in [typeface] with [options] produces (honouring stylistic sets
+     * and other single substitutions), or `null` when it shapes to more or fewer glyphs. Cached per
+     * face, features and text, since every piece of a per-character build asks every frame.
+     */
+    fun shapedSingleGlyph(
+        text: String,
+        typeface: SkiaTypeface,
+        sizePx: Float,
+        featureSettings: String?,
+        options: ShapingOptions,
+    ): Short? {
+        val key = "${typeface.uniqueId}|${featureSettings.orEmpty()}|$text"
+        synchronized(lock) { singleGlyphs[key]?.let { return it.takeIf { g -> g != NOT_SINGLE } } }
+        val glyph = SkiaFont(typeface, sizePx).use { font ->
+            val shaper = Shaper.makeShapeDontWrapOrReorder()
+            try {
+                shaper.shapeLine(text, font, options).use { line -> line.glyphs.singleOrNull() }
+            } finally {
+                shaper.close()
+            }
+        }
+        synchronized(lock) { singleGlyphs[key] = glyph ?: NOT_SINGLE }
+        return glyph
     }
 
     fun available(font: SkiaFont, typeface: SkiaTypeface, characters: String): GlyphSet {

@@ -64,9 +64,10 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **`Animate` tab:** inspect and sculpt enter, exit, emphasis, and `change` builds, curves, stagger, and intra-text morph settings.
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). At a build beat the sliders author that beat's `change` patch. In `Animate`, a `change` build on that element shows `Axis targets`, and `axisWave` / `axisRise` builds show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
-### Timeline & Issues Dock (`F5` / `F6` / `F8`)
+### Timeline & Issues Dock (`F5` / `F6` / `F8`) & Insights
 - **`Timeline` (`F5`):** opens the bottom Timeline track editor (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**.
 - **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, and WCAG contrast across dark and light themes. Clicking an issue jumps straight to the slide, beat, and element.
+- **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, and logs under `CiacolaAppPaths.configDir/insights.json`.
 
 ### Deck Theme & Motion (`F7`)
 - **`Deck Theme` (`F7`):** opens the right-aligned Theme sheet to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`.
@@ -123,8 +124,15 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ### From the Command Line
 
 ```shell
-# Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true)
+# Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true / -Pciacola.insights=off|structure|all)
 ./gradlew :deck:lintDeck -Pciacola.deck=foundation
+
+# Verify that rewritten slide copy preserves technical rules and caveats
+./gradlew :deck:verifyRewrite -Pciacola.before=@before.txt -Pciacola.after=@after.txt -Pciacola.json=true
+
+# Manage <deckId>.insights-ignores.json suppressions headlessly
+./gradlew :deck:insightsIgnoreList -Pciacola.deck=foundation -Pciacola.json=true
+./gradlew :deck:insightsIgnoreAdd -Pciacola.deck=foundation -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06
 
 # Render PNG stills + manifest.json headlessly
 ./gradlew :deck:renderSlides -Pciacola.deck=foundation -Pciacola.out=build/stills

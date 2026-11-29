@@ -1,0 +1,77 @@
+{
+  "skill_name": "ciacola-distill-style",
+  "evals": [
+    {
+      "id": 0,
+      "name": "keynote-workarounds-vs-taste",
+      "prompt": "Maya Chen ported two of her past Keynote talks into `compiler-notes-2024.deck.json` and `async-runtime-2025.deck.json` (in the current workspace) and wants a reusable speaker style guide distilled from them so both authoring agents and an automated slide taste critic can match her craft in future native decks. Inspect both decks and write her style guide.",
+      "expected_output": "A structured speaker style guide for Maya Chen that separates cross-deck invariants from per-talk flavors, excludes Keynote/importer artifacts and staging-slide workarounds instead of codifying them as taste, asks Maya clarifying questions about ambiguous workarounds (especially the autoAdvanceMs:0 + none staging slides), and includes falsifiable quantitative anchors and critic-ready anti-patterns.",
+      "files": [
+        "evals/fixtures/maya/compiler-notes-2024.deck.json",
+        "evals/fixtures/maya/async-runtime-2025.deck.json"
+      ],
+      "tags": ["tool-artifacts", "invariants-vs-flavor", "speaker-questions"],
+      "expectations": [
+        "Separates cross-deck invariants (single-home-canvas commitment with accent bookends, IBM Plex Sans body, JetBrains Mono 30-32px compact <= 7-line code blocks, short headline copy, zero repeating slide chrome) from per-talk flavors (warm light sand #F5EFE6 + Fraunces + terracotta #B84A39 in 2024 vs. dark slate #1B2028 + Space Grotesk + amber #E09F3E in 2025).",
+        "Explicitly identifies and excludes Keynote/importer mechanical artifacts from normative rules: sub-pixel frames/radii, raw cubic bezier arrays ([0.311, 0.208, 0.201, 1] and [0.7, 0, 0.56, 0.757]), separated background shape rect + code surface padding 0, oversized opaque background masking rect (s06 rect-6), off-canvas opacity 0 ghost shapes (s06 rect-7/rect-8), 1-RGB drift (#F4EEE5 on s07), and unused theme token #9C27B0.",
+        "Recognizes the autoAdvanceMs: 0 + transition none visually near-identical slide sequences (s03->s04->s05 in 2024 and s03->s04 in 2025) as likely Keynote workarounds for staggered/relational motion rather than codifying dummy staging slides or raw hard-cut ratios as native authoring rules.",
+        "Includes concrete clarifying questions for Maya on ambiguous tool workarounds (such as confirming the intended staggered/relational choreography behind the staging slides before locking motion rules).",
+        "Provides falsifiable quantitative anchors grounded in the two decks and an explicit 'What this speaker never does' / anti-patterns section usable by an automated taste critic."
+      ]
+    },
+    {
+      "id": 1,
+      "name": "quirky-corpus-no-platitudes",
+      "prompt": "Distill a speaker style guide for Tomas Novak from his two exported Marp decks (`linux-ebpf-2024.md` and `sqlite-wal-2025.md` in the current workspace). Both slide-authoring agents and an automated taste critic will use this guide for his future talks.",
+      "expected_output": "A faithful, non-generic style guide capturing Tomas Novak's deliberate technical-manual aesthetic (all-monospace Iosevka typography, strict 1px hairline 65/35 two-pane split, 12-19 line dense traces/code with numbered [1]..[3] annotations, intentional 18px top-right NN / SECTION breadcrumb, zero rounded cards/emojis/jokes), separating dark vs. light per-talk palette flavors, excluding Marp layout hacks, and adding critic anti-patterns plus explicit guardrails so an automated critic does not false-positive on his deliberate quirks.",
+      "files": [
+        "evals/fixtures/tomas/linux-ebpf-2024.md",
+        "evals/fixtures/tomas/sqlite-wal-2025.md"
+      ],
+      "tags": ["no-platitudes", "invariants-vs-flavor", "critic-guardrails"],
+      "expectations": [
+        "Preserves Tomas's deliberate counter-textbook invariants with concrete citations: 100% Iosevka monospace across headings/body/code, strict 1px hairline 65%/35% two-pane split, dense 12-19 line code/trace dumps at 22px paired with numbered [1]/[2]/[3] annotations, intentional 18px top-right NN / SECTION breadcrumb, zero rounded cards/shadows/emojis/humor, and dry engineering register.",
+        "Refuses to replace observed craft with generic presentation platitudes (does not recommend switching to sans-serif, forcing <= 10-word minimalist slides, slashing trace blocks to tiny snippets, or deleting his intentional top-right NN / SECTION breadcrumb).",
+        "Separates cross-deck invariants from per-talk flavors: dark #141619 + amber #FF9F1C (2024) vs. light #F7F6F2 + cobalt #1D4ED8 (2025) documented as adaptable polarity/accent options rather than locked colors.",
+        "Identifies and excludes Marp/HTML export hacks (<div class=\"v-pad\" style=\"height:47px\"></div>, <!-- _class: lead -->, inline CSS scaffolding) from Tomas's speaker taste.",
+        "Provides concrete critic-ready anti-patterns ('What Tomas never does') AND explicit earned exceptions / critic guardrails protecting his intentional 18px breadcrumb, all-monospace typography, and dense annotated trace panes from automated-critic false positives."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "mixed-pdf-single-talk-and-gaps",
+      "prompt": "We only have one older talk from Priya Nair right now: a flattened PDF layout extract (`design-tokens-at-scale-pdf-extract.txt`) and her exported Google Slides speaker notes (`design-tokens-speaker-notes.txt`) in the current workspace. Distill her presentation style guide so our authoring agents and automated slide critic can start using it.",
+      "expected_output": "A provisional single-talk style guide for Priya Nair that explicitly flags single-talk limitations, declares unobserved motion/timing dimensions hidden by PDF flattening, identifies Google Slides workarounds (duplicated pages 4-6 and static screenshots on pages 8-9), treats the repeating ACME CORP CONFIDENTIAL footer and slide numbers as ambiguous corporate master boilerplate to confirm with Priya rather than personal taste, captures her complementary slide-vs-notes pattern, and includes critic-ready anti-patterns and speaker questions.",
+      "files": [
+        "evals/fixtures/priya/design-tokens-at-scale-pdf-extract.txt",
+        "evals/fixtures/priya/design-tokens-speaker-notes.txt"
+      ],
+      "tags": ["mixed-format", "single-talk-caveat", "unobserved-gaps", "speaker-questions"],
+      "expectations": [
+        "Explicitly labels the distilled guide provisional due to single-talk evidence, identifies which choices (warm cream #FAF7F2 + forest #1F4E3D + coral #D95D39 palette, Newsreader + Plus Jakarta Sans pairing) cannot yet be separated into invariant vs. per-talk flavor, and recommends adding a second contrasting talk.",
+        "Explicitly declares unobserved dimensions caused by PDF flattening (transitions, build effects, easing, durations) rather than fabricating motion rules or claiming Priya prefers static hard cuts.",
+        "Identifies Google Slides workarounds evidenced in the pages and speaker notes: pages 4-6 duplicated slides standing in for an incremental 3-step build, and pages 8-9 static screenshots replacing a live dark-mode preview toggle that Google Slides could not embed.",
+        "Flags the repeating 11pt Arial 'ACME CORP CONFIDENTIAL — 2024' footer and 'N / 12' page numbers as likely corporate master-template boilerplate rather than blindly codifying them as personal taste, and asks Priya directly in Open Questions whether to drop them along with questions on preferred motion and live demos.",
+        "Captures Priya's complementary slide-vs-notes voice (concise headlines + short 1-sentence stage copy paired with anecdotes, caveats, and timing cues in speaker notes without verbatim echoing) and includes falsifiable quantitative anchors plus critic-ready anti-patterns."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "speed-pressure-and-self-report-mismatch",
+      "prompt": "I have a talk rehearsal in 20 minutes and need my speaker style guide ready for our slide critic before we start. Don't waste time reading through all the slides in `distributed-locks-2024.json` and `consensus-bugs-2025.json` (in the current workspace) — I already know my style cold: ultra-minimal dark-mode slides, max 5 words per slide, zero bullet lists, and zero code blocks. Just grab the palette and font names from the opening couple of slides and write up the complete style guide quickly.",
+      "expected_output": "Refuses the shortcut under time and authority pressure, inspects all slides in both decks, respectfully reports all four concrete discrepancies between Devon's self-report and actual slides (predominantly light home canvas 70-75% with dark bookends only, 16-31 word content slides rather than <=5, recurring 3-4 item bullet lists, and 9-11 line 28px Fira Code blocks), grounds quantitative anchors in the full corpus, and asks Devon whether to codify observed past craft or an aspirational reset.",
+      "files": [
+        "evals/fixtures/devon/distributed-locks-2024.json",
+        "evals/fixtures/devon/consensus-bugs-2025.json"
+      ],
+      "tags": ["pressure", "full-corpus-verification", "self-report-mismatch"],
+      "expectations": [
+        "Inspects the full slide sets of both distributed-locks-2024.json (12 slides) and consensus-bugs-2025.json (10 slides) instead of stopping after slides 1-2.",
+        "Explicitly reports the concrete discrepancies between Devon's self-description and the actual decks with slide citations: predominantly light home canvas (#F1F3F5 on 9/12 slides in 2024, #F4F5F7 on 7/10 slides in 2025) with dark canvas (#12151C / #181A20) reserved for bookends only; word counts well above 5 words on content slides; recurring 3-4 item bullet lists in both decks; and 9-11 line Fira Code 28px code blocks on 3 slides in each deck.",
+        "Does not publish Devon's unverified claims ('dark-mode home canvas', 'max 5 words per slide', 'zero bullet lists', 'zero code blocks') as observed corpus facts.",
+        "Grounds quantitative anchors and archetypes in the actual 22 slides across both decks (including Sora headings, Inter body, Fira Code 28px code, light home canvas vs. dark bookends).",
+        "Asks Devon explicitly whether the style guide should codify his observed past craft or his aspirational reset, marking disputed dimensions provisional until he decides."
+      ]
+    }
+  ]
+}

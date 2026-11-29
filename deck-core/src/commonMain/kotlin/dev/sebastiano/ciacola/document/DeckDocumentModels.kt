@@ -45,6 +45,7 @@ data class DeckDocument(
     val fonts: List<DeckFontDeclaration> = emptyList(),
     val palettes: Map<String, SlidePaletteSpec> = emptyMap(),
     val loopPeriodsMs: Map<String, Long> = emptyMap(),
+    val loopConfigs: Map<String, LoopConfigSpec> = emptyMap(),
     val slides: List<SlideSpec> = emptyList(),
 )
 
@@ -459,17 +460,6 @@ data class ContainerPayload(
     val justify: String? = null,
     val surface: SurfaceSpec? = null,
     val clip: Boolean = false,
-)
-
-@Immutable
-@Serializable
-data class LoupePayload(
-    val children: List<NodeSpec> = emptyList(),
-    val target: String,
-    val zoom: Double = 2.0,
-    val diameter: Double? = null,
-    val align: String? = null,
-    val lensFill: Fill? = null,
 )
 
 enum class NodeKind(val payloadKey: String) {

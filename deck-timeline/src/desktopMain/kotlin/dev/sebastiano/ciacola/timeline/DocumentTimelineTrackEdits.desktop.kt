@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
 
 /**
@@ -28,13 +29,33 @@ internal object DocumentTimelineTrackEdits {
             is DocumentTimelineTrackRef.SlideBuildTrack -> if (ref.isUnsequenced) {
                 val phaseDelay = DocumentTimelineMutationSupport.phaseDelayForBuild(doc, ref)
                 val buildDelay = DocumentTimelineMutationSupport.findBuildDelayMs(doc, ref)
-                c.setBeatNodeManualDelay(
-                    slideId = ref.slideId,
-                    beatIndex = ref.beatIndex,
-                    nodeId = ref.nodeId,
-                    delayMs = (clamped - phaseDelay - buildDelay).coerceAtLeast(0),
-                    useActiveGesture = useActiveGesture,
-                )
+                if (buildDelay > 0 && clamped < phaseDelay + buildDelay) {
+                    val newBuildDelay = (clamped - phaseDelay).coerceAtLeast(0)
+                    c.applyDocumentMutation("Move ${ref.nodeId} start", useActiveGesture) { d ->
+                        val withBuild = DocumentTimelineMutationSupport.updateBuildTimingDoc(
+                            doc = d,
+                            slideId = ref.slideId,
+                            nodeId = ref.nodeId,
+                            buildIndex = ref.buildIndex,
+                            delayMs = newBuildDelay,
+                            durationMs = null,
+                            curve = null,
+                        )
+                        DocumentTimelineMutationSupport.updateBeatSpec(withBuild, ref.slideId, ref.beatIndex) { beat ->
+                            val prev = beat.stagger ?: Stagger()
+                            val nextManual = LinkedHashMap(prev.manual).apply { put(ref.nodeId, 0) }
+                            beat.copy(stagger = prev.copy(manual = nextManual))
+                        }
+                    }
+                } else {
+                    c.setBeatNodeManualDelay(
+                        slideId = ref.slideId,
+                        beatIndex = ref.beatIndex,
+                        nodeId = ref.nodeId,
+                        delayMs = (clamped - phaseDelay - buildDelay).coerceAtLeast(0),
+                        useActiveGesture = useActiveGesture,
+                    )
+                }
             } else {
                 val depEndMs = DocumentTimelineMutationSupport.dependencyEndMsForSequencedBuild(c.snapshot, ref)
                 c.updateBuildTiming(

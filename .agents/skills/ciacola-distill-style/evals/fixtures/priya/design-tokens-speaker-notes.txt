@@ -1,0 +1,37 @@
+Google Slides Speaker Notes — Design Tokens at Scale (Priya Nair)
+
+[Page 1]
+Start with a quick show of hands: who here has shipped a "tiny color tweak" that accidentally missed iOS dark mode? Keep this opener warm and conversational, ~45 seconds.
+
+[Page 2]
+Tell the story of our 2023 audit: we ran a grep across Web, iOS, Android, and Checkout and found 11 nearly identical blues — nobody chose them maliciously, each team just eyedropped from a different Figma frame.
+
+[Page 3]
+Transition beat. Pause 2 seconds after the green divider lands before explaining the three-tier split.
+
+[Page 4]
+Click through the 3 token layers one by one (duplicated pages 4-6 in Google Slides because Slides kept botching arrow ordering on grouped builds). Start with primitives: raw palette values that product engineers should almost never reference directly.
+
+[Page 5]
+Next click: semantic tokens encode purpose — action.primary, surface.elevated, text.muted. This is the contract boundary.
+
+[Page 6]
+Final click: component tokens are an escape hatch, not a default. Warn the room: creating 400 component tokens on day one will drown your design-system team in bikeshedding.
+
+[Page 7]
+Second chapter divider. Mention that dark mode was the real stress test that forced us to fix our naming.
+
+[Page 8]
+Normally I'd toggle dark mode live here; Google Slides wouldn't let me embed the live preview so showing before/after PNGs. Point to the left card elevation surface before clicking.
+
+[Page 9]
+Same component code, zero PR changes in the mobile apps — only the semantic binding map swapped. Watch out for borders: pure white hairlines in dark mode look harsh, drop to 12% alpha.
+
+[Page 10]
+Share the real rebrand anecdote: our 2022 "emerald-cta" token survived two rebrands into purple buttons and confused every new hire for 18 months.
+
+[Page 11]
+Highlight the CI contrast gate — WCAG AA checks run automatically on every semantic pair before merge so designers and engineers catch contrast regressions in 10 seconds instead of QA week.
+
+[Page 12]
+Wrap up with the open-source starter repo link and invite questions about incremental migration on legacy apps.

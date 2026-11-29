@@ -35,7 +35,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF0E1017)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.TRIPPY_KALEIDOSCOPE,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     params = mapOf("folds" to folds()),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },
@@ -62,7 +62,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF281812)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.JOURNEY_DUNES,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     params = mapOf("shimmer" to shimmer()),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },
@@ -82,7 +82,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF121620)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.HAZE_SCROLL_HEADER,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },
                 )
@@ -101,7 +101,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF101824)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.LIQUID_GLASS_LENS,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },
                 )
@@ -127,7 +127,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF0E141E)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.RAINDROPS_WINDOW,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     params = mapOf("intensity" to intensity()),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },
@@ -199,7 +199,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF202040)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.LIVE_UV_ANIMATED,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     params = mapOf("speed" to speed()),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },
@@ -320,7 +320,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
             ProvideSurfaceBackground(Color(0xFF0A0D18)) {
                 RenderShadersSpecimen(
                     ref = ShadersSpecimenIds.PLAID_HYPERSPACE_STARFIELD,
-                    loopMillis = if (reducedMotion) 0L else time(),
+                    loopMillis = if (reducedMotion) 0L else time.declaredLoopMillis(),
                     params = mapOf("uPlaidMix" to uPlaidMix()),
                     isInteractive = isPresent,
                     modifier = Modifier.fillMaxSize().let { if (isPresent) it.stageHitRegion() else it },

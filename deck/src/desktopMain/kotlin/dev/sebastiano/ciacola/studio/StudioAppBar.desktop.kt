@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -77,8 +78,8 @@ import org.jetbrains.jewel.ui.typography
 /** Height of the single full-width Studio application bar. */
 val StudioAppBarHeight: Dp = 36.dp
 
-/** Below this bar width the right-hand buttons collapse to icon-only. */
-private val CompactAppBarWidth: Dp = 1200.dp
+/** Below this bar width the right-hand buttons collapse to icon-only so Hector + · ⓘ never clip Presenter. */
+private val CompactAppBarWidth: Dp = 1320.dp
 
 /** Below this bar width secondary controls move into the overflow (`⋯`) menu so core actions never clip. */
 private val NarrowAppBarWidth: Dp = 840.dp
@@ -105,6 +106,12 @@ data class StudioAppBarModel(
     val ambientLoopsPaused: Boolean = false,
     val isExporting: Boolean = false,
     val issuesAudited: Boolean = true,
+    val insightsLevel: InsightsLevel = InsightsLevel.Off,
+    val insightCount: Int = 0,
+    val insightsModelConfigured: Boolean = false,
+    val insightsSettingsOpen: Boolean = false,
+    val isCheckingInsights: Boolean = false,
+    val copyInsightsError: String? = null,
 )
 
 /** Callbacks invoked by the App Bar controls. */
@@ -127,6 +134,11 @@ class StudioAppBarActions(
     val onExportVideo: (() -> Unit)? = null,
     val onToggleReducedMotion: (() -> Unit)? = null,
     val onToggleAmbientLoopsPaused: (() -> Unit)? = null,
+    val onSelectInsightsLevel: ((InsightsLevel) -> Unit)? = null,
+    val onCheckDeckInsights: (() -> Unit)? = null,
+    val onCheckSlideInsights: (() -> Unit)? = null,
+    val onShowInsightsInIssues: (() -> Unit)? = null,
+    val onOpenInsightsSettings: (() -> Unit)? = null,
 )
 
 /**
@@ -160,8 +172,18 @@ private val BreadcrumbQuoteChars = charArrayOf('"', '\u201C', '\u201D', '\u201E'
 @Composable
 fun studioChromeBackground(): Color = JewelTheme.globalColors.panelBackground
 
-/** `52 · 270` issues badge copy (errors · warnings). */
-fun formatIssuesBadge(errorCount: Int, warningCount: Int): String = "$errorCount · $warningCount"
+/**
+ * `52 · 270` issues badge copy (or `52 · 270 · 4` when Insights is active and checked).
+ */
+fun formatIssuesBadge(
+    errorCount: Int,
+    warningCount: Int,
+    insightCount: Int? = null,
+): String = if (insightCount != null) {
+    "$errorCount · $warningCount · $insightCount"
+} else {
+    "$errorCount · $warningCount"
+}
 
 /**
  * Single 36dp full-width Studio application bar:
@@ -191,7 +213,10 @@ fun StudioAppBar(
         val narrow = maxWidth < NarrowAppBarWidth
         val showBreadcrumb = maxWidth >= BreadcrumbMinWidth
         Row(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = if (narrow) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -218,14 +243,14 @@ fun StudioAppBar(
             StudioModeSegmentedControl(
                 mode = model.mode,
                 onSelectMode = actions.onSelectMode,
-                segmentWidth = if (narrow) 58.dp else 64.dp,
-                modifier = Modifier.padding(horizontal = if (narrow) 6.dp else 12.dp),
+                segmentWidth = if (narrow) 54.dp else 64.dp,
+                modifier = Modifier.padding(horizontal = if (narrow) 4.dp else 12.dp),
             )
 
             Row(
                 modifier = Modifier.weight(1f).testTag("ciacola-app-bar-right"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 4.dp, Alignment.End),
             ) {
                 if (!narrow) {
                     // Save state sits left of Undo/Redo so its width changes never shift the buttons.
@@ -260,11 +285,23 @@ fun StudioAppBar(
                         onClick = actions.onToggleTheme,
                     )
                 }
+                HectorAppBarButton(
+                    model = model,
+                    actions = actions,
+                    onRestoreStageFocus = actions.onRestoreStageFocus,
+                )
                 IssuesBadgeButton(
                     errorCount = model.errorCount,
                     warningCount = model.warningCount,
+                    insightCount = if (model.issuesAudited && model.insightsLevel != InsightsLevel.Off) {
+                        model.insightCount
+                    } else {
+                        null
+                    },
                     audited = model.issuesAudited,
+                    copyInsightsError = if (model.insightsLevel == InsightsLevel.All) model.copyInsightsError else null,
                     toggled = model.issuesOpen,
+                    compact = narrow,
                     onRestoreStageFocus = actions.onRestoreStageFocus,
                     onClick = actions.onToggleIssues,
                 )
@@ -661,8 +698,11 @@ private fun SaveStateIndicator(state: StudioSaveState) {
 private fun IssuesBadgeButton(
     errorCount: Int,
     warningCount: Int,
+    insightCount: Int?,
     audited: Boolean,
+    copyInsightsError: String? = null,
     toggled: Boolean,
+    compact: Boolean = false,
     onRestoreStageFocus: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -678,12 +718,21 @@ private fun IssuesBadgeButton(
         hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
         else -> Color.Transparent
     }
+    val hasCopyError = copyInsightsError != null
     val description = if (audited) {
-        "$errorCount errors, $warningCount warnings (F8)"
+        if (insightCount != null) {
+            if (hasCopyError) {
+                "$errorCount errors, $warningCount warnings, $insightCount insights — copy check failed: $copyInsightsError (F8)"
+            } else {
+                "$errorCount errors, $warningCount warnings, $insightCount insights (F8)"
+            }
+        } else {
+            "$errorCount errors, $warningCount warnings (F8)"
+        }
     } else {
         "Not yet checked — open Issues and click Check deck (F8)"
     }
-    val tooltipText = if (audited) "Issues: $description" else "Issues: $description"
+    val tooltipText = "Issues: $description"
     Tooltip(tooltip = { Text(tooltipText) }) {
         Row(
             modifier = Modifier
@@ -700,13 +749,13 @@ private fun IssuesBadgeButton(
                     onClick = { activation.run(onClick, onRestoreStageFocus, restoreBefore = false) },
                 )
                 .semantics {
-                    contentDescription = "Issues: $description"
+                    contentDescription = tooltipText
                     stateDescription = if (toggled) "Open" else "Closed"
                 }
-                .padding(horizontal = 7.dp)
+                .padding(horizontal = if (compact) 5.dp else 7.dp)
                 .testTag("ciacola-app-bar-issues"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
         ) {
             if (audited) {
                 Icon(key = AllIconsKeys.General.Error, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -724,6 +773,24 @@ private fun IssuesBadgeButton(
                     color = globalColors.text.normal,
                     modifier = Modifier.testTag("ciacola-app-bar-issues-warnings"),
                 )
+                if (insightCount != null) {
+                    val isDark = JewelTheme.isDark
+                    val insightErrorColor = if (isDark) Color(0xFFF28B82) else Color(0xFFC62828)
+                    val neutralInsightTint = if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
+                    Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
+                    Icon(
+                        key = AllIconsKeys.General.ShowInfos,
+                        contentDescription = null,
+                        tint = if (hasCopyError) insightErrorColor else neutralInsightTint,
+                        modifier = Modifier.size(14.dp).testTag("ciacola-app-bar-issues-insights-icon"),
+                    )
+                    Text(
+                        text = if (hasCopyError) "$insightCount!" else insightCount.toString(),
+                        style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
+                        color = if (hasCopyError) insightErrorColor else globalColors.text.normal,
+                        modifier = Modifier.testTag("ciacola-app-bar-issues-insights"),
+                    )
+                }
             } else {
                 Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
                 Text(

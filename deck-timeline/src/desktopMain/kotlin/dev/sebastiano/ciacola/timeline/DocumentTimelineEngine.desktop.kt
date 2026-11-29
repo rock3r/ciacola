@@ -100,6 +100,10 @@ sealed interface DocumentTimelineTrackRef {
         val perNode: Boolean,
         /** Every active slide (scene index) whose nodes declare or reference this loop's clock key. */
         val sceneIndices: Set<Int> = setOf(sceneIndex),
+        val defaultPauseMs: Long = 0L,
+        val effectivePauseMs: Long = defaultPauseMs,
+        val defaultIterations: Int? = null,
+        val effectiveIterations: Int? = defaultIterations,
     ) : DocumentTimelineTrackRef
 }
 
@@ -192,16 +196,6 @@ data class DocumentTimelineSnapshot(
  * `N-1 -> N` and `N -> N+1`, then recomputes master-timeline offsets as an O(S) prefix sum.
  */
 class DocumentTimelinePlannerCache {
-
-    private data class CachedLoopDecl(
-        val loopId: String,
-        val specimenRef: String,
-        val nodeId: String,
-        val loopName: String,
-        val label: String,
-        val defaultPeriodMs: Long,
-        val perNode: Boolean,
-    )
 
     private sealed interface CachedBeatTrackTemplate {
         val trackId: String
@@ -481,7 +475,7 @@ class DocumentTimelinePlannerCache {
         var cursorMs = 0
         var globalStateIndex = 0
         var globalBeatIndex = 0
-        val seenSharedLoops = LinkedHashSet<String>()
+        val sharedLoopRowIndices = LinkedHashMap<String, Int>()
 
         // Associate every loop clock key with ALL slides that declare/reference it, so the
         // `Slide` scope shows a loop only on slides that actually use it.
@@ -659,49 +653,26 @@ class DocumentTimelinePlannerCache {
             }
 
             val holdEndMs = cursorMs
-
-            // Emit specimen loop tracks declared on this slide.
-            for (loop in entry.loopDecls) {
-                if (!loop.perNode && !seenSharedLoops.add(loop.loopId)) continue
-                val effectivePeriod = document.loopPeriodsMs[loop.loopId] ?: loop.defaultPeriodMs
-                val trackId = "doc:loop:${loop.loopId}"
-                val blockId = "$trackId#0"
-                val ref = DocumentTimelineTrackRef.LoopTrackBar(
-                    trackId = trackId,
-                    loopId = loop.loopId,
-                    specimenRef = loop.specimenRef,
-                    slideId = slide.id,
-                    sceneIndex = sceneIdx,
-                    nodeId = loop.nodeId,
-                    loopName = loop.loopName,
-                    label = loop.label,
-                    defaultPeriodMs = loop.defaultPeriodMs,
-                    effectivePeriodMs = effectivePeriod,
-                    perNode = loop.perNode,
-                    sceneIndices = loopSceneIndices[loop.loopId]?.toSet() ?: setOf(sceneIdx),
-                )
-                val spanMs = (holdEndMs - trackSlideStartMs).coerceAtLeast(effectivePeriod.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                val block = TimelineBlockBar(
-                    id = blockId,
-                    trackId = trackId,
-                    label = "${loop.label} (${effectivePeriod}ms)",
-                    category = TrackCategory.LoopSubComp,
-                    sceneIndex = sceneIdx,
-                    triggerBeatInScene = 0,
-                    startMs = trackSlideStartMs,
-                    durationMs = spanMs,
-                    loopId = loop.loopId,
-                    loopPeriodMs = effectivePeriod,
-                )
-                trackRows += TimelineTrackRow(
-                    trackId = trackId,
-                    label = "Loop · ${loop.label}",
-                    category = TrackCategory.LoopSubComp,
-                    sceneIndex = if (loop.perNode) sceneIdx else null,
-                    blocks = listOf(block),
-                )
-                trackRefsByTrackId[trackId] = ref
+            val slideOverlapOutMs = if (sceneIdx < transitionEntries.size) {
+                transitionEntries[sceneIdx].segmentMs
+            } else {
+                0
             }
+
+            // Emit specimen loop tracks spanning this slide + its incoming/outgoing transitions
+            // (loops continue playing through transitions and merge seamlessly when shared across adjacent slides).
+            appendSlideLoopTracks(
+                document = document,
+                slide = slide,
+                sceneIdx = sceneIdx,
+                loopDecls = entry.loopDecls,
+                loopStartMs = slideStartMs,
+                loopEndMs = holdEndMs + slideOverlapOutMs,
+                loopSceneIndices = loopSceneIndices,
+                sharedLoopRowIndices = sharedLoopRowIndices,
+                trackRows = trackRows,
+                trackRefsByTrackId = trackRefsByTrackId,
+            )
 
             // Cross-slide transition to next active slide (Animatic Frame.End -> next Frame.Start).
             var overlapOutMs = 0
@@ -955,11 +926,16 @@ class DocumentTimelinePlannerCache {
     ) : AbstractMap<String, DocumentTimelineTrackRef>() {
         override val size: Int get() = byTrackId.size
 
-        override fun containsKey(key: String): Boolean =
-            key.endsWith("#0") && byTrackId.containsKey(key.substring(0, key.length - 2))
+        override fun containsKey(key: String): Boolean = get(key) != null
 
-        override fun get(key: String): DocumentTimelineTrackRef? =
-            if (key.endsWith("#0")) byTrackId[key.substring(0, key.length - 2)] else null
+        override fun get(key: String): DocumentTimelineTrackRef? {
+            val hash = key.lastIndexOf('#')
+            if (hash <= 0 || hash == key.lastIndex) return null
+            for (i in hash + 1 until key.length) {
+                if (key[i] !in '0'..'9') return null
+            }
+            return byTrackId[key.substring(0, hash)]
+        }
 
         override val entries: Set<Map.Entry<String, DocumentTimelineTrackRef>>
             get() = byTrackId.entries.mapTo(LinkedHashSet(byTrackId.size * 2)) { (trackId, ref) ->
@@ -996,30 +972,6 @@ class DocumentTimelinePlannerCache {
             }
         }
         visit(roots)
-        return out
-    }
-
-    private fun collectSlideLoops(
-        slide: SlideSpec,
-        nodesById: Map<String, NodeSpec>,
-        specimens: DeckSpecimenRegistry,
-    ): List<CachedLoopDecl> {
-        val out = mutableListOf<CachedLoopDecl>()
-        for (node in nodesById.values) {
-            val sp = node.specimen ?: continue
-            val decl = specimens.find(sp.ref) ?: continue
-            for (loop in decl.loops) {
-                out += CachedLoopDecl(
-                    loopId = loop.loopId(sp.ref, slide.id, node.id),
-                    specimenRef = sp.ref,
-                    nodeId = node.id,
-                    loopName = loop.name,
-                    label = loop.label,
-                    defaultPeriodMs = loop.periodMs,
-                    perNode = loop.perNode,
-                )
-            }
-        }
         return out
     }
 

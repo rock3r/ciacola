@@ -1,0 +1,313 @@
+{
+  "format": 1,
+  "checks": [
+    {
+      "id": "chatbot_corporate_filler",
+      "title": "Chatbot or corporate filler",
+      "inputKind": "slide_text",
+      "instructions": "Does this presentation slide text contain AI chatbot conversational preamble/outro or hollow corporate buzzword filler rather than direct stage copy?",
+      "trueCriteria": "Contains assistant chatter ('Certainly!', 'Here are 5 takeaways', 'Let's dive in') or padded corporate buzzwords ('synergizing cross-functional paradigms to unlock transformative value').",
+      "falseCriteria": "Direct, concrete stage copy, short 3-5 word headlines, intentional talk titles, or crisp technical bullet points with zero assistant chatter or buzzword padding.",
+      "problemWhenTrue": true,
+      "message": "Slide copy reads like chatbot or corporate filler; tighten it to direct stage points."
+    },
+    {
+      "id": "formulaic_antithesis",
+      "title": "Formulaic antithesis cliche",
+      "inputKind": "slide_text",
+      "instructions": "Does this presentation slide text lean on the formulaic rhetorical contrast cliche ('It is not X — it is Y', 'We don't just X; we Y', 'Not a bug, a feature-style dramatic pivot')?",
+      "trueCriteria": "Uses a stylized negation-pivot template such as 'Latency isn't a bug — it's a constraint' or 'It's not just faster builds; it's a paradigm shift'.",
+      "falseCriteria": "Plain statements, crisp headlines, technical rules ('Do not use GlobalScope'), or intentional talk titles like 'Not Just Plain Text' without a dramatic X-vs-Y sales pitch.",
+      "problemWhenTrue": true,
+      "message": "Slide copy uses a formulaic 'not X — Y' phrasing; state the concrete point directly."
+    },
+    {
+      "id": "stage_prose_wall",
+      "title": "Dense prose wall on stage",
+      "inputKind": "slide_text",
+      "instructions": "Is this presentation slide text written as dense multi-sentence documentation prose meant for reading silently rather than scannable stage projection?",
+      "trueCriteria": "Multi-sentence explanatory paragraph or pasted manual text with long clauses that forces the audience to read instead of listen.",
+      "falseCriteria": "Short 3-5 word stage headlines, intentional talk titles, or brief scannable lines meant to anchor a spoken slide.",
+      "problemWhenTrue": true,
+      "message": "This text reads like documentation prose; condense it for the stage and move details to speaker notes."
+    },
+    {
+      "id": "notes_verbatim_redundancy",
+      "title": "Speaker notes repeat slide verbatim",
+      "inputKind": "slide_and_notes",
+      "instructions": "Given the slide text and speaker notes JSON, do the speaker notes merely repeat or trivially echo the exact slide text without adding spoken context, examples, or caveats?",
+      "trueCriteria": "Speaker notes duplicate the slide text word-for-word or add only filler like 'Here we see that...' while restating the same clause.",
+      "falseCriteria": "Speaker notes add spoken explanation, motivation, timing cues, concrete examples, or edge-case caveats beyond what appears on stage.",
+      "problemWhenTrue": true,
+      "message": "Speaker notes mostly repeat the slide verbatim; keep cue context, examples, or caveats in notes instead."
+    },
+    {
+      "id": "meaning_preserved",
+      "title": "Rewrite preserves technical meaning",
+      "inputKind": "rewrite_pair",
+      "instructions": "Given original and rewrite text in JSON, does the rewrite preserve every concrete technical claim, threshold, version, constraint, and caveat from the original?",
+      "trueCriteria": "All concrete numbers, platform constraints, API guarantees, and caveats from the original remain intact and accurate in the rewrite.",
+      "falseCriteria": "The rewrite softens, omits, contradicts, or generalizes away a concrete technical requirement, number, platform detail, or caveat.",
+      "problemWhenTrue": false,
+      "message": "The rewrite dropped or altered concrete technical claims or caveats from the original copy."
+    }
+  ],
+  "items": [
+    {
+      "id": "filler_pass_headline_1",
+      "checkId": "chatbot_corporate_filler",
+      "expected": "pass",
+      "category": "crisp_headline",
+      "slideText": "Zero per-token composables",
+      "description": "Crisp 3-word stage headline"
+    },
+    {
+      "id": "filler_pass_headline_2",
+      "checkId": "chatbot_corporate_filler",
+      "expected": "pass",
+      "category": "crisp_headline",
+      "slideText": "Atomic swap via renameat2",
+      "description": "Crisp 4-word technical headline"
+    },
+    {
+      "id": "filler_pass_title_1",
+      "checkId": "chatbot_corporate_filler",
+      "expected": "pass",
+      "category": "talk_title",
+      "slideText": "Shaders Quickie\nLive SkSL on Compose Desktop",
+      "description": "Intentional talk title and subtitle"
+    },
+    {
+      "id": "filler_fail_chatbot_1",
+      "checkId": "chatbot_corporate_filler",
+      "expected": "fail",
+      "category": "chatbot_filler",
+      "slideText": "Certainly! Here are four key takeaways you can share with your audience to elevate their developer experience today.",
+      "description": "Explicit LLM assistant preamble"
+    },
+    {
+      "id": "filler_fail_corporate_1",
+      "checkId": "chatbot_corporate_filler",
+      "expected": "fail",
+      "category": "corporate_filler",
+      "slideText": "Synergizing cross-functional stakeholder alignment to unlock transformative holistic velocity across the enterprise.",
+      "description": "Hollow corporate buzzword salad"
+    },
+    {
+      "id": "filler_fail_chatbot_2",
+      "checkId": "chatbot_corporate_filler",
+      "expected": "fail",
+      "category": "chatbot_filler",
+      "slideText": "Let's dive deeper into how this exciting paradigm shift empowers teams to achieve unprecedented operational excellence!",
+      "description": "Conversational hype filler"
+    },
+
+    {
+      "id": "antithesis_pass_talk_title",
+      "checkId": "formulaic_antithesis",
+      "expected": "pass",
+      "category": "talk_title",
+      "slideText": "Not Just Plain Text",
+      "description": "Intentional talk title containing 'Not Just' without cliche"
+    },
+    {
+      "id": "antithesis_pass_headline",
+      "checkId": "formulaic_antithesis",
+      "expected": "pass",
+      "category": "crisp_headline",
+      "slideText": "Measure before optimizing",
+      "description": "Crisp 3-word stage headline"
+    },
+    {
+      "id": "antithesis_pass_factual_constraint",
+      "checkId": "formulaic_antithesis",
+      "expected": "pass",
+      "category": "factual_rule",
+      "slideText": "Do not launch GlobalScope coroutines.\nBind work to the stage lifecycle.",
+      "description": "Direct factual negative rule"
+    },
+    {
+      "id": "antithesis_fail_emdash",
+      "checkId": "formulaic_antithesis",
+      "expected": "fail",
+      "category": "antithesis",
+      "slideText": "Latency isn't a bug — it's an architectural failure.",
+      "description": "Classic 'isn't X — it's Y' template"
+    },
+    {
+      "id": "antithesis_fail_not_just",
+      "checkId": "formulaic_antithesis",
+      "expected": "fail",
+      "category": "antithesis",
+      "slideText": "It's not just a slide renderer; it's a canvas for kinetic storytelling.",
+      "description": "Formulaic 'not just X; it's Y' marketing copy"
+    },
+    {
+      "id": "antithesis_fail_we_dont",
+      "checkId": "formulaic_antithesis",
+      "expected": "fail",
+      "category": "antithesis",
+      "slideText": "We don't build static decks — we craft living software experiences.",
+      "description": "Formulaic 'we don't X — we Y' antithesis"
+    },
+
+    {
+      "id": "prose_pass_headline_3w",
+      "checkId": "stage_prose_wall",
+      "expected": "pass",
+      "category": "crisp_headline",
+      "slideText": "Six isolated render sessions",
+      "description": "Short 4-word headline"
+    },
+    {
+      "id": "prose_pass_title",
+      "checkId": "stage_prose_wall",
+      "expected": "pass",
+      "category": "talk_title",
+      "slideText": "Jewel Talk 2024\nDesktop UI Without Compromise",
+      "description": "Intentional talk title"
+    },
+    {
+      "id": "prose_pass_compact_bullets",
+      "checkId": "stage_prose_wall",
+      "expected": "pass",
+      "category": "scannable_points",
+      "slideText": "Two-Condition Admission\n• OpenType cmap/GSUB check\n• 2/255 pixel equivalence",
+      "description": "Scannable stage phrasing"
+    },
+    {
+      "id": "prose_fail_manual_1",
+      "checkId": "stage_prose_wall",
+      "expected": "fail",
+      "category": "prose_wall",
+      "slideText": "To configure the DocumentDeckLintEngine, first instantiate a DeckSpecimenRegistry containing every interactive composable specimen and pass it alongside BuildEffectRegistry.Standard. When running inside Studio, invoke lintSingleSlide from the main frame clock so Compose snapshot reads stay consistent while avoiding race conditions during theme switching.",
+      "description": "Pasted API documentation paragraph"
+    },
+    {
+      "id": "prose_fail_manual_2",
+      "checkId": "stage_prose_wall",
+      "expected": "fail",
+      "category": "prose_wall",
+      "slideText": "Because Skiko 0.156.1 allocates visual-less pbuffer configurations on Linux Mesa drivers, offscreen OpenGL contexts will fail during startup unless the build overrides the transitive Skiko artifact to version 0.157.0, which adopts glXCreateNewContext across all supported desktop window surfaces.",
+      "description": "Dense technical essay paragraph pasted on stage"
+    },
+    {
+      "id": "prose_fail_manual_3",
+      "checkId": "stage_prose_wall",
+      "expected": "fail",
+      "category": "prose_wall",
+      "slideText": "In this section we examine how our persistence layer coordinates advisory file locking with a write-ahead journal and dual-clock quarantine retention window so that external editor updates reload cleanly without clobbering uncommitted interactive adjustments currently open in the inspector.",
+      "description": "Long continuous prose paragraph"
+    },
+
+    {
+      "id": "notes_pass_context",
+      "checkId": "notes_verbatim_redundancy",
+      "expected": "pass",
+      "category": "notes_add_context",
+      "slideText": "Six isolated RenderSessions",
+      "notesText": "Point out that Presenter previews and PDF export stay pinned to forStill so Show Mode clock ticks never leak across windows.",
+      "description": "Speaker notes add runtime rationale not on slide"
+    },
+    {
+      "id": "notes_pass_example",
+      "checkId": "notes_verbatim_redundancy",
+      "expected": "pass",
+      "category": "notes_add_example",
+      "slideText": "Atomic file swap",
+      "notesText": "Mention renamex_np on macOS and renameat2 on Linux; remember to pause before switching to the terminal demo.",
+      "description": "Speaker notes add platform details and pacing cue"
+    },
+    {
+      "id": "notes_pass_caveat",
+      "checkId": "notes_verbatim_redundancy",
+      "expected": "pass",
+      "category": "notes_add_caveat",
+      "slideText": "Hardware mipmap pyramid",
+      "notesText": "Caveat: this only kicks in above 64sp; below that threshold Skia's standard atlas stays sharper.",
+      "description": "Speaker notes hold caveat while slide stays concise"
+    },
+    {
+      "id": "notes_fail_exact",
+      "checkId": "notes_verbatim_redundancy",
+      "expected": "fail",
+      "category": "notes_redundancy",
+      "slideText": "Atomic file writes prevent half-written JSON during hot reload.",
+      "notesText": "Atomic file writes prevent half-written JSON during hot reload.",
+      "description": "Exact duplicate text in speaker notes"
+    },
+    {
+      "id": "notes_fail_prefix",
+      "checkId": "notes_verbatim_redundancy",
+      "expected": "fail",
+      "category": "notes_redundancy",
+      "slideText": "Three-tier build effects cover layer, path, and content shaders.",
+      "notesText": "On this slide we see that three-tier build effects cover layer, path, and content shaders.",
+      "description": "Trivial 'On this slide' echo of slide copy"
+    },
+    {
+      "id": "notes_fail_light_reword",
+      "checkId": "notes_verbatim_redundancy",
+      "expected": "fail",
+      "category": "notes_redundancy",
+      "slideText": "Static contrast checks run analytically in under 0.1 ms.",
+      "notesText": "Static contrast checks run analytically in less than 0.1 ms.",
+      "description": "Near-verbatim paraphrase without extra context"
+    },
+
+    {
+      "id": "meaning_pass_tightened",
+      "checkId": "meaning_preserved",
+      "expected": "pass",
+      "category": "meaning_preserved",
+      "beforeText": "Skiko 0.157.0 fixes OpenGL offscreen context creation on Linux Mesa drivers by switching to glXCreateNewContext; without it Linux rendering fails on pbuffers.",
+      "afterText": "Linux Mesa requires Skiko 0.157.0 (glXCreateNewContext) to avoid pbuffer offscreen failures.",
+      "description": "Concise rewrite keeping version, API, platform, and failure condition"
+    },
+    {
+      "id": "meaning_pass_caveat_kept",
+      "checkId": "meaning_preserved",
+      "expected": "pass",
+      "category": "meaning_preserved",
+      "beforeText": "Single-pass MagicText v2 requires OpenType cmap/GSUB admission and <= 2/255 pixel equivalence; fallback glyphs disable morphing.",
+      "afterText": "MagicText v2 admits glyphs via OpenType cmap/GSUB and <= 2/255 pixel match (otherwise morphing turns off).",
+      "description": "Tightened copy retaining both checks and fallback caveat"
+    },
+    {
+      "id": "meaning_pass_numbers_kept",
+      "checkId": "meaning_preserved",
+      "expected": "pass",
+      "category": "meaning_preserved",
+      "beforeText": "Loopback endpoints on 127.0.0.1, localhost, or ::1 require no API key, while remote endpoints fail closed after 15s.",
+      "afterText": "Keyless on loopback (127.0.0.1, localhost, ::1); remote calls enforce a 15s timeout.",
+      "description": "Headline summary keeping host list and 15s timeout"
+    },
+    {
+      "id": "meaning_fail_dropped_caveat",
+      "checkId": "meaning_preserved",
+      "expected": "fail",
+      "category": "meaning_dropped",
+      "beforeText": "Single-pass MagicText v2 requires OpenType cmap/GSUB admission and <= 2/255 pixel equivalence; fallback glyphs disable morphing.",
+      "afterText": "MagicText v2 renders all glyphs smoothly in a single pass.",
+      "description": "Dropped admission checks, threshold, and fallback caveat"
+    },
+    {
+      "id": "meaning_fail_wrong_version",
+      "checkId": "meaning_preserved",
+      "expected": "fail",
+      "category": "meaning_dropped",
+      "beforeText": "Linux Mesa requires Skiko 0.157.0 (glXCreateNewContext) to avoid pbuffer offscreen failures.",
+      "afterText": "Modern Compose handles Linux GPU rendering automatically.",
+      "description": "Erased specific Skiko version and Mesa pbuffer constraint"
+    },
+    {
+      "id": "meaning_fail_inverted_rule",
+      "checkId": "meaning_preserved",
+      "expected": "fail",
+      "category": "meaning_dropped",
+      "beforeText": "Never store plaintext API keys inside .deck.json files or insights.log.",
+      "afterText": "Store API settings conveniently alongside your deck configuration.",
+      "description": "Softened and contradicted security prohibition"
+    }
+  ]
+}

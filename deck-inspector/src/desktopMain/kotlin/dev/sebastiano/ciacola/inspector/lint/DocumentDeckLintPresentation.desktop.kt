@@ -118,7 +118,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
         "CODE_NATURAL_SIZE_EXCEEDS_BOX" -> "The code in $name doesn\u2019t fit inside its box."
         "TODO_VIDEO" -> "$name is still a video placeholder; replace it with a live specimen."
         else -> {
-            val body = if (issue.source == DocumentLintSource.StructuralInsight) {
+            val body = if (issue.source == DocumentLintSource.StructuralInsight || issue.source == DocumentLintSource.CopyInsight) {
                 issue.detail.trim()
             } else {
                 issue.detail.substringAfter(": ", issue.detail).trim()
@@ -186,4 +186,46 @@ internal fun lintFixPatch(issue: DocumentLintIssue, document: DeckDocument): Jso
         }
         else -> null
     }
+}
+
+/**
+ * Canonical content fingerprint for a [DocumentLintSource.CopyInsight] issue on [document], or
+ * `null` when the targeted slide/beat/node/notes no longer resolves to visible evaluable copy.
+ * Used to retain unchanged CopyInsight findings across structural re-lints while automatically
+ * invalidating findings whose underlying slide copy or speaker notes changed or were removed.
+ */
+internal fun copyInsightContentFingerprint(
+    document: DeckDocument,
+    issue: DocumentLintIssue,
+): String? {
+    val slide = document.slides.firstOrNull { it.id == issue.slideId } ?: return null
+    if (slide.skipped) return null
+    val beatCount = slide.beats.size.coerceAtLeast(1)
+    if (issue.beatIndex !in 0 until beatCount) return null
+    val themeName = DocumentThemeResolver.resolveActiveThemeName(document)
+    val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, themeName)
+    val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(
+        slide = slide,
+        beat = issue.beatIndex,
+        document = document,
+        themeSpec = themeSpec,
+    )
+    val visibleTextEntries = laidOut.filter { entry ->
+        val text = entry.node.text ?: return@filter false
+        text.value.plainText.isNotBlank() &&
+            DocumentDeckLintLayout.hasVisibleTextColor(text, slide, document, themeSpec)
+    }
+    val nodeId = issue.nodeId
+    if (nodeId != null) {
+        val entry = visibleTextEntries.firstOrNull { it.node.id == nodeId } ?: return null
+        val text = entry.node.text?.value?.plainText?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        return "node:$nodeId:${text}\u0000bounds:${entry.bounds.left},${entry.bounds.top},${entry.bounds.right},${entry.bounds.bottom}"
+    }
+    val beatNotes = slide.beats.getOrNull(issue.beatIndex)?.notes?.trim().orEmpty()
+    val beatSlideText = visibleTextEntries
+        .mapNotNull { it.node.text?.value?.plainText?.trim()?.takeIf(String::isNotEmpty) }
+        .joinToString("\n")
+    if (beatNotes.isEmpty() || beatSlideText.isEmpty()) return null
+    return "notes:$beatNotes\u0000slide:$beatSlideText"
 }

@@ -12,7 +12,7 @@ primitive alongside the three full Keynote talk replications.
 
 | Module | Role | Direct `:deck*` dependencies |
 |---|---|---|
-| `:deck-core` | `DeckDocument` schema & validation, `CanonicalJson`, `DeckDocumentStore` (explicit `EditTransaction` + unified undo/redo), crash-safe `DeckFileSync` (atomic file exchange + journal + quarantine), `StudioSessionStore`, pure analytical `SegmentPlanner` & `CrossSlideGeometry`, `DeckClock` & `RenderSession`, `DeckSpecimenRegistry`, `FontTableInspector` & `DeckFontResolver`, `DeckTheme`, `StageInspectionRegistry`, `SpeakerNotes`, review runtime contracts, Jewel theme/button helpers | — |
+| `:deck-core` | `DeckDocument` schema & validation, `CanonicalJson`, `DeckDocumentStore` (explicit `EditTransaction` + unified undo/redo), crash-safe `DeckFileSync` (atomic file exchange + journal + quarantine), `StudioSessionStore`, pure analytical `SegmentPlanner` & `CrossSlideGeometry`, `DeckClock` & `RenderSession`, `DeckSpecimenRegistry`, `FontTableInspector` & `DeckFontResolver`, `DeckTheme`, `StageInspectionRegistry`, `SpeakerNotes`, review runtime contracts, `InsightsIgnoreStore`, `/v1/systemone` decision-model client (`SystemOneClient`, `SystemOneInsightsEvaluator`, `InsightsConfigStore`, `InsightsCredentialResolver`, `InsightsVerdictCache`), Jewel theme/button helpers | — |
 | `:deck-effects` | `DocumentStoryboardHost`, `DocumentNodeRenderer`, `DocumentMotionEvaluator`, `MagicText v2` (`dev.sebastiano.ciacola.text.v2`) bound behind `DeckTextRenderer`, 3-tier `BuildEffects` (`Layer`, `Path`, `Content` SkSL) + 15 Apple `KeynoteCurves` + all 9 slide transitions (`SlideTransitions.kt`), `WarpCodeAdapter` & `DeckWarpCodeCard`, `DeckSkslShader`, `ElementConnector`, `AnimatedMeshBackdrop`, `MagnifierLoupeStage`, Skia `trimMultiContourPath` | `:deck-core` |
 | `:deck-presenter` | `PresenterWindow`, `PresenterController`, dashboard, top bar, stage curtains & quick jump | `:deck-core` |
 | `:deck-review` | `SlideReviewWindow`, `ReviewStageCoordinator`, `ReviewCommentStore`, anchored popups & feed cards | `:deck-core` |
@@ -40,7 +40,11 @@ App-wide state lives outside the workspace in OS-native directories resolved by 
 | Linux (XDG) | `$XDG_CONFIG_HOME/ciacola` (`~/.config/ciacola`) | `$XDG_CACHE_HOME/ciacola` (`~/.cache/ciacola`) | `$XDG_STATE_HOME/ciacola/logs` (`~/.local/state/ciacola/logs`) | `$XDG_DATA_HOME/ciacola` (`~/.local/share/ciacola`) |
 | Windows | `%APPDATA%\Ciacola` | `%LOCALAPPDATA%\Ciacola\cache` | `%LOCALAPPDATA%\Ciacola\logs` | `%LOCALAPPDATA%\Ciacola\data` |
 
-`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies. Overrides, highest
+`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies. Insights stores
+provider/model settings in `<configDir>/insights.json`, disk-backed calibrated verdict cache entries
+in `<cacheDir>/insights-verdicts/`, and calibration/abstain logs in `<logDir>/insights.log`
+(credentials are resolved via loopback keyless mode, `op://`, key file paths, `!command`, or
+environment variables and never written to decks or logs). Overrides, highest
 precedence first: per-directory `-Dciacola.config.dir`, `-Dciacola.cache.dir`, `-Dciacola.log.dir`,
 `-Dciacola.data.dir`, and `-Dciacola.recovery.dir`; then `-Dciacola.home.dir=<root>`, which places
 every directory under `<root>/{config,cache,logs,data}`; then the OS default. Tests and custom

@@ -19,6 +19,10 @@ kotlin {
             api(compose.desktop.currentOs)
             api(libs.jewel.int.ui.standalone)
             api(libs.intellij.icons)
+            implementation(libs.ktor.client)
+            implementation(libs.ktor.client.contentNegotiation)
+            implementation(libs.ktor.client.engine.okhttp)
+            implementation(libs.ktor.serialization.json)
         }
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)

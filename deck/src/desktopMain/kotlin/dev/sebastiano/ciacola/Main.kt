@@ -90,7 +90,11 @@ import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
+import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
+import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
+import dev.sebastiano.ciacola.studio.bindLintWindowInsights
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
@@ -393,6 +397,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
         workspaceHolder = it
     }
+    val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)
     LaunchedEffect(timelineController, effectiveReducedMotion, resolvedThemeName, studioWorkspace.isTimelineBackgroundSyncPaused) {
         if (!studioWorkspace.isTimelineBackgroundSyncPaused) timelineController.refreshSnapshot()
     }
@@ -402,35 +407,31 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
 
-    // Free-running ambient loop clock for Show Mode (paused under reducedMotion, user pause, or Studio scrub).
-    var freeClockMs by remember(activeDeck.id) { mutableLongStateOf(0L) }
-    val animateFreeLoops = !ambientLoopsPaused && !effectiveReducedMotion && !studioWorkspace.isStudioOpen
-    LaunchedEffect(activeDeck.id, animateFreeLoops) {
-        if (!animateFreeLoops) return@LaunchedEffect
-        var prevNanos = -1L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (prevNanos >= 0L) {
-                    freeClockMs += ((nanos - prevNanos) / 1_000_000L).coerceAtLeast(0L)
-                }
-                prevNanos = nanos
-            }
-        }
-    }
+    // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview.
+    val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)
+    val freeClockState = rememberFreeLoopClockMillis(
+        deckKey = activeDeck.id,
+        animate = !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive),
+    )
 
     // Isolated RenderSessions #1 (Live Stage) and #2a/#2b (Presenter Current & Next previews).
     // Keyed only on (store, activeDeck.id) so mid-drag tx.update frames never rebuild them.
     fun newPresentSession(): RenderSession = RenderSession.forPresent(
         store = store,
-        freeClockMillis = { freeClockMs },
+        freeClockMillis = { freeClockState.longValue },
         masterPlayheadMillis = {
-            if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
+            if (isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)) {
+                null
+            } else if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
                 timelineController.playheadMs.toLong()
             } else {
                 null
             }
         },
         subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
+        loopActivationOriginMillis = { loopId, rawMs ->
+            timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
+        },
     )
     val presenterVisible = presenterWindowHolder?.visible == true
     val liveSession = remember(store, activeDeck.id) { newPresentSession() }
@@ -740,7 +741,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
     studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
     studioWorkspace.inlineEditBlockedProvider = {
-        studioWorkspace.themeSheetOpen || reviewStageCoordinator.inspectModeEnabled ||
+        studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
             reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
     }
     studioWorkspace.onTogglePresenter = {
@@ -814,6 +815,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false) },
         auditScope = appScope,
     ).also {
+        bindLintWindowInsights(it, insightsController, studioWorkspace)
         if (lintWindowHolder != null && lintWindowHolder !== it) {
             it.visible = prevLintVisible
         }
@@ -1009,6 +1011,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                     onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced)
                 },
                 onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
+                insightsScope = appScope,
                 deckSwitcher = {
                     DeckSwitcherDropdown(
                         activeDeck = activeDeck,
@@ -1022,16 +1025,13 @@ private fun ApplicationScope.CiacolaStudioApplication(
             )
         },
         themeSheet = {
-            StudioThemeSheet(
-                workspace = studioWorkspace,
-                onPickDeckFileToCopyThemes = ::pickDeckFileForCopyThemes,
-                onPickCodeSchemeFile = ::pickCodeSchemeFile,
-            )
+            StudioThemeSheet(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
         },
-        issuesDock = if (timelineWindow.dockedInStoryWindow) {
-            null
-        } else {
-            { StudioIssuesDock(workspace = studioWorkspace, animatic = animatic, scope = appScope) }
+        insightsSheet = {
+            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(insightsController, appScope, { studioWorkspace.closeInsightsSettings() })
+        },
+        issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
+            { StudioIssuesDock(studioWorkspace, animatic, appScope) }
         },
     )
 

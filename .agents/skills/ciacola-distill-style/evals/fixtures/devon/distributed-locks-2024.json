@@ -1,0 +1,171 @@
+{
+  "deck": "distributed-locks-2024",
+  "speaker": "Devon Brooks",
+  "slides": [
+    {
+      "id": "s01",
+      "background": "#12151C",
+      "fonts": { "heading": "Sora", "body": "Inter", "code": "Fira Code" },
+      "elements": [
+        { "kind": "text", "role": "title", "size": 96, "color": "#F8FAFC", "text": "Distributed Locks Fail" },
+        { "kind": "text", "role": "subtitle", "size": 36, "color": "#94A3B8", "text": "Devon Brooks · 2024" }
+      ]
+    },
+    {
+      "id": "s02",
+      "background": "#12151C",
+      "elements": [
+        { "kind": "text", "role": "statement", "size": 84, "color": "#38BDF8", "text": "Clocks lie." }
+      ]
+    },
+    {
+      "id": "s03",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 58, "color": "#0F172A", "text": "Why TTL leases overlap in production" },
+        { "kind": "text", "role": "body", "size": 32, "color": "#334155", "text": "A 15-second GC pause lets the lease expire while the holder still thinks it owns the write slot." }
+      ]
+    },
+    {
+      "id": "s04",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "Three failure modes we hit in Q3" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "JVM stop-the-world pauses longer than lease TTL",
+          "Asymmetric network partitions delaying heartbeats",
+          "NTP backward clock jumps extending expirations",
+          "Client retries racing after timeout errors"
+        ] }
+      ]
+    },
+    {
+      "id": "s05",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 54, "color": "#0F172A", "text": "Attach a monotonic fencing token" },
+        {
+          "kind": "code",
+          "language": "go",
+          "font": "Fira Code",
+          "size": 28,
+          "lines": [
+            "func (s *Store) Write(req WriteReq) error {",
+            "  s.mu.Lock()",
+            "  defer s.mu.Unlock()",
+            "  if req.FenceToken < s.lastToken {",
+            "    return ErrStaleFenceToken",
+            "  }",
+            "  s.lastToken = req.FenceToken",
+            "  return s.persist(req.Key, req.Value)",
+            "}",
+            "// Storage enforces exclusivity, not the client"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s06",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "What fencing tokens actually require" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Consensus-backed strictly increasing sequence number",
+          "Storage layer rejects any write with older token",
+          "Clients pass token through every downstream RPC"
+        ] }
+      ]
+    },
+    {
+      "id": "s07",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 54, "color": "#0F172A", "text": "Conditional SQL guard on the write path" },
+        {
+          "kind": "code",
+          "language": "sql",
+          "font": "Fira Code",
+          "size": 28,
+          "lines": [
+            "UPDATE ledger_accounts",
+            "SET balance = $1,",
+            "    fence_token = $2,",
+            "    updated_at = NOW()",
+            "WHERE account_id = $3",
+            "  AND fence_token < $2",
+            "RETURNING account_id;",
+            "-- 0 rows updated means a newer holder already won",
+            "-- Retry from scratch or abort the job cleanly",
+            "-- Never assume lock acquisition implies write safety",
+            "-- Tested at 12k writes/sec on Postgres 16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s08",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "When a plain lease is still fine" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Efficiency locks avoiding duplicate cache warms",
+          "Idempotent batch jobs where double-runs only waste CPU",
+          "Best-effort leader hints with no correctness impact"
+        ] }
+      ]
+    },
+    {
+      "id": "s09",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 54, "color": "#0F172A", "text": "Compare-and-swap lease renewal in etcd" },
+        {
+          "kind": "code",
+          "language": "go",
+          "font": "Fira Code",
+          "size": 28,
+          "lines": [
+            "resp, err := client.Txn(ctx).",
+            "  If(v3.Compare(v3.ModRevision(key), \"=\", rev)).",
+            "  Then(v3.OpPut(key, val, v3.WithLease(leaseID))).",
+            "  Commit()",
+            "if err != nil || !resp.Succeeded {",
+            "  return ErrLostLeadership",
+            "}",
+            "// ModRevision doubles as a monotonic fencing token",
+            "// Reject stale writes at every storage boundary",
+            "// Never swallow Succeeded == false"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s10",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "Production checklist before shipping locks" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Classify every lock as efficiency vs correctness",
+          "Inject synthetic 30s SIGSTOP pauses in staging",
+          "Verify storage rejects stale fencing tokens"
+        ] }
+      ]
+    },
+    {
+      "id": "s11",
+      "background": "#F1F3F5",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "Correctness lives at the storage boundary" },
+        { "kind": "text", "role": "body", "size": 34, "color": "#334155", "text": "A lock service can nominate a leader, but only the resource being mutated can enforce safety." }
+      ]
+    },
+    {
+      "id": "s12",
+      "background": "#12151C",
+      "elements": [
+        { "kind": "text", "role": "title", "size": 88, "color": "#F8FAFC", "text": "Questions?" },
+        { "kind": "text", "role": "subtitle", "size": 34, "color": "#38BDF8", "text": "@devonbrooks · devonbrooks.io" }
+      ]
+    }
+  ]
+}

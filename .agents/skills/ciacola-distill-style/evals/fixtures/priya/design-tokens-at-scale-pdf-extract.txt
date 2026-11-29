@@ -1,0 +1,88 @@
+PDF EXTRACT — Design Tokens at Scale (Priya Nair)
+Source: Exported PDF (12 pages, 1920x1080 landscape, no embedded animation or transition metadata)
+
+--- PAGE 1 ---
+Background: #1F4E3D (solid fill)
+Text [Newsreader Bold, 72pt, #FAF7F2, left x=120 y=320]: Design Tokens at Scale
+Text [Plus Jakarta Sans Regular, 28pt, #DCE8E2, left x=120 y=430]: Shipping one visual language across Web, iOS, and Android
+Text [Plus Jakarta Sans Regular, 24pt, #FAF7F2, left x=120 y=680]: Priya Nair · Principal Design Systems Engineer
+Footer [Arial Regular, 11pt, #A6B8B0, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #A6B8B0, right x=1820 y=1030]: 1 / 12
+
+--- PAGE 2 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 60pt, #1D2420, left x=120 y=140]: Four apps, eleven shades of blue
+Text [Plus Jakarta Sans Regular, 28pt, #3C4740, left x=120 y=260]: Every team hardcoded hex values and drifted within two quarters.
+Visual: 11 flat color swatches in one horizontal row, zero drop shadows, crisp hex labels [Plus Jakarta Sans 22pt]
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 2 / 12
+
+--- PAGE 3 ---
+Background: #1F4E3D (solid fill)
+Text [Newsreader Bold, 68pt, #FAF7F2, center x=960 y=480]: Part 1 — Three Token Tiers
+Footer [Arial Regular, 11pt, #A6B8B0, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #A6B8B0, right x=1820 y=1030]: 3 / 12
+
+--- PAGE 4 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=120]: Primitives -> Semantic -> Component
+Diagram [1 of 3 visible]: Box "Primitive: blue.500 = #2463EB" [border #1F4E3D, fill #FAF7F2]
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 4 / 12
+
+--- PAGE 5 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=120]: Primitives -> Semantic -> Component
+Diagram [2 of 3 visible]: Box "Primitive: blue.500 = #2463EB" -> arrow [#D95D39] -> Box "Semantic: action.primary"
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 5 / 12
+
+--- PAGE 6 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=120]: Primitives -> Semantic -> Component
+Diagram [3 of 3 visible]: Box "Primitive: blue.500" -> arrow [#D95D39] -> Box "Semantic: action.primary" -> arrow [#D95D39] -> Box "Component: button.bg"
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 6 / 12
+
+--- PAGE 7 ---
+Background: #1F4E3D (solid fill)
+Text [Newsreader Bold, 68pt, #FAF7F2, center x=960 y=480]: Part 2 — Dark Mode Without Rewrites
+Footer [Arial Regular, 11pt, #A6B8B0, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #A6B8B0, right x=1820 y=1030]: 7 / 12
+
+--- PAGE 8 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=110]: Swap semantic bindings, keep components untouched
+Visual: [Embedded raster image: Figma Tokens plugin window — Light theme, 1420x680]
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 8 / 12
+
+--- PAGE 9 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=110]: Swap semantic bindings, keep components untouched
+Visual: [Embedded raster image: Figma Tokens plugin window — Dark theme, 1420x680]
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 9 / 12
+
+--- PAGE 10 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=120]: Name by intent, never by hex or hue
+Text [Plus Jakarta Sans Regular, 28pt, #3C4740, left x=120 y=250]: Calling a token "brand-green" breaks the day marketing rebrands to plum.
+Visual: Two flat pill rows comparing "green.surface" (crossed out in #D95D39) vs "surface.accent" (checked in #1F4E3D)
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 10 / 12
+
+--- PAGE 11 ---
+Background: #FAF7F2 (solid fill)
+Text [Newsreader Bold, 56pt, #1D2420, left x=120 y=120]: One JSON source compiles to CSS, Swift, and Kotlin
+Text [Plus Jakarta Sans Regular, 28pt, #3C4740, left x=120 y=240]: Style Dictionary runs in CI; broken contrast blocks the PR.
+Visual: Minimal 3-arrow fan diagram from "tokens.json" to "CSS / Swift / Kotlin" [flat stroked boxes, zero gradients]
+Footer [Arial Regular, 11pt, #8A8A82, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #8A8A82, right x=1820 y=1030]: 11 / 12
+
+--- PAGE 12 ---
+Background: #1F4E3D (solid fill)
+Text [Newsreader Bold, 68pt, #FAF7F2, left x=120 y=380]: Thank you
+Text [Plus Jakarta Sans Regular, 26pt, #DCE8E2, left x=120 y=500]: priya.nair.dev/tokens · @priyanair
+Footer [Arial Regular, 11pt, #A6B8B0, left x=60 y=1030]: ACME CORP CONFIDENTIAL — 2024
+Footer [Arial Regular, 11pt, #A6B8B0, right x=1820 y=1030]: 12 / 12

@@ -332,6 +332,22 @@ data class LoupeStyle(
     val defaultZoom: Float = 3.2f,
     val connectorDashOn: Dp = 4.dp,
     val connectorDashOff: Dp = 5.dp,
+    /** Glass mode: width / height of a `roundedRect` lens when the deck does not set one. */
+    val glassAspectRatio: Float = 1.6f,
+    /** Glass mode: corner radius of a `roundedRect` lens when the deck does not set one. */
+    val glassCornerRadius: Dp = 28.dp,
+    /** Glass mode: zoom ceiling when the deck does not set `maxZoom`. */
+    val glassMaxZoom: Float = 8f,
+    /** Glass mode: resting glass thickness (0 = flat, invisible glass). */
+    val glassThickness: Float = 1f,
+    /** Glass mode: index of refraction for edge bending and the Fresnel rim. */
+    val glassIor: Float = 1.5f,
+    /** Glass mode: red/blue split at the rim, in pixels. */
+    val glassDispersion: Float = 2.5f,
+    /** Glass mode: contact shadow strength (0 hides it). */
+    val glassShadowStrength: Float = 1f,
+    /** Glass mode: colour of the Fresnel rim highlight; its alpha scales the highlight. */
+    val glassRimColor: Color = Color.White.copy(alpha = 0.9f),
 )
 
 @Immutable

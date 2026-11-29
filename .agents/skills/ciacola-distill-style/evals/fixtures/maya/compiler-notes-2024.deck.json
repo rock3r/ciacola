@@ -1,0 +1,151 @@
+{
+  "format": 1,
+  "id": "compiler-notes-2024",
+  "title": "Writing a Bytecode VM in a Weekend",
+  "stage": { "width": 1920, "height": 1080 },
+  "defaultTheme": "light",
+  "themes": {
+    "light": {
+      "colors": {
+        "background": "#F5EFE6",
+        "foreground": "#1E1B18",
+        "muted": "#6E655D",
+        "accent": "#B84A39",
+        "accentAlt": "#9C27B0"
+      },
+      "typography": {
+        "display": "Fraunces",
+        "body": "IBM Plex Sans",
+        "code": "JetBrains Mono"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "title": "Title",
+      "background": "#B84A39",
+      "beats": [{ "notes": "Welcome everyone — let's build a small bytecode VM from scratch." }],
+      "nodes": [
+        { "id": "text-1", "frame": { "x": 142.37, "y": 324.18, "w": 1420.5, "h": 196.4 }, "text": { "value": "Writing a Bytecode VM", "font": "Fraunces", "size": 124, "weight": 700, "color": "#F5EFE6", "lineHeight": 148 } },
+        { "id": "text-2", "frame": { "x": 142.37, "y": 548.92, "w": 840.2, "h": 68.1 }, "text": { "value": "Maya Chen · @mayachen", "font": "IBM Plex Sans", "size": 42, "weight": 400, "color": "#F5EFE6" } }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s02",
+      "title": "Core Loop",
+      "background": "#F5EFE6",
+      "beats": [
+        { "notes": "An interpreter is just fetch, decode, dispatch." },
+        { "notes": "Let's look at the dispatch loop." }
+      ],
+      "nodes": [
+        { "id": "text-3", "frame": { "x": 142.37, "y": 148.64, "w": 1120.8, "h": 92.3 }, "text": { "value": "Fetch, decode, dispatch", "font": "Fraunces", "size": 76, "weight": 700, "color": "#1E1B18" } },
+        { "id": "rect-1", "frame": { "x": 142.37, "y": 298.41, "w": 1180.6, "h": 424.5 }, "shape": { "kind": "rect", "fill": "#23201D", "cornerRadius": 18.5 } },
+        {
+          "id": "code-1",
+          "frame": { "x": 176.12, "y": 330.88, "w": 1112.4, "h": 360.2 },
+          "surface": { "padding": 0 },
+          "code": {
+            "language": "rust",
+            "font": "JetBrains Mono",
+            "size": 32,
+            "value": "loop {\n  match self.read_byte() {\n    Op::Add => self.bin_op(|a, b| a + b),\n    Op::Sub => self.bin_op(|a, b| a - b),\n    Op::Return => return self.pop(),\n  }\n}"
+          },
+          "builds": [{ "kind": "enter", "beat": 1, "effect": "fadeMove", "direction": "up", "distance": 46.7, "durationMs": 400, "curve": [0.311, 0.208, 0.201, 1] }]
+        }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s03",
+      "title": "Operand stack pushes",
+      "background": "#F5EFE6",
+      "beats": [
+        { "notes": "Watch what happens when a new constant enters the operand stack." },
+        { "autoAdvanceMs": 0, "notes": "" }
+      ],
+      "nodes": [
+        { "id": "text-4", "frame": { "x": 142.37, "y": 148.64, "w": 920.1, "h": 88.2 }, "text": { "value": "Operand stack pushes", "font": "Fraunces", "size": 72, "weight": 700, "color": "#1E1B18" } },
+        { "id": "rect-2", "frame": { "x": 620.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.5 } },
+        { "id": "text-5", "frame": { "x": 670.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x04", "font": "JetBrains Mono", "size": 36, "color": "#1E1B18" } },
+        { "id": "rect-3", "frame": { "x": 880.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.5 } },
+        { "id": "text-6", "frame": { "x": 930.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x0A", "font": "JetBrains Mono", "size": 36, "color": "#1E1B18" } },
+        { "id": "rect-4", "frame": { "x": 1140.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#B84A39", "cornerRadius": 16.5 }, "builds": [{ "kind": "enter", "beat": 1, "effect": "fadeMove", "direction": "left", "distance": 62.4, "durationMs": 350, "curve": [0.311, 0.208, 0.201, 1] }] }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s04",
+      "title": "Operand stack pushes",
+      "background": "#F5EFE6",
+      "beats": [
+        { "autoAdvanceMs": 0, "notes": "" }
+      ],
+      "nodes": [
+        { "id": "text-4", "frame": { "x": 142.37, "y": 148.64, "w": 920.1, "h": 88.2 }, "text": { "value": "Operand stack pushes", "font": "Fraunces", "size": 72, "weight": 700, "color": "#1E1B18" } },
+        { "id": "rect-2", "frame": { "x": 480.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.5 }, "builds": [{ "kind": "change", "beat": 0, "delayMs": 120, "durationMs": 300, "curve": [0.311, 0.208, 0.201, 1] }] },
+        { "id": "text-5", "frame": { "x": 530.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x04", "font": "JetBrains Mono", "size": 36, "color": "#1E1B18" } },
+        { "id": "rect-3", "frame": { "x": 740.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.5 }, "builds": [{ "kind": "change", "beat": 0, "delayMs": 60, "durationMs": 300, "curve": [0.311, 0.208, 0.201, 1] }] },
+        { "id": "text-6", "frame": { "x": 790.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x0A", "font": "JetBrains Mono", "size": 36, "color": "#1E1B18" } },
+        { "id": "rect-4", "frame": { "x": 1000.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#B84A39", "cornerRadius": 16.5 } }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s05",
+      "title": "Operand stack pushes",
+      "background": "#F5EFE6",
+      "beats": [{ "notes": "Now ADD pops the top two and writes the sum." }],
+      "nodes": [
+        { "id": "text-4", "frame": { "x": 142.37, "y": 148.64, "w": 920.1, "h": 88.2 }, "text": { "value": "Operand stack pushes", "font": "Fraunces", "size": 72, "weight": 700, "color": "#1E1B18" } },
+        { "id": "rect-2", "frame": { "x": 480.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.5 } },
+        { "id": "text-5", "frame": { "x": 530.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x04", "font": "JetBrains Mono", "size": 36, "color": "#1E1B18" } },
+        { "id": "rect-3", "frame": { "x": 740.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.5 } },
+        { "id": "text-6", "frame": { "x": 790.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x0A", "font": "JetBrains Mono", "size": 36, "color": "#1E1B18" } },
+        { "id": "rect-4", "frame": { "x": 1000.44, "y": 460.15, "w": 220.0, "h": 120.0 }, "shape": { "kind": "rect", "fill": "#B84A39", "cornerRadius": 16.5 } },
+        { "id": "text-7", "frame": { "x": 1050.11, "y": 496.22, "w": 120.0, "h": 48.0 }, "text": { "value": "0x0E", "font": "JetBrains Mono", "size": 36, "color": "#F5EFE6" } }
+      ],
+      "transition": { "type": "magicMove", "durationMs": 550, "curve": "easeInOut" }
+    },
+    {
+      "id": "s06",
+      "title": "Flat constant pool",
+      "background": "#F5EFE6",
+      "beats": [
+        { "notes": "Constants stay in a flat side table." },
+        { "notes": "Reveal the right half of the diagram." }
+      ],
+      "nodes": [
+        { "id": "text-8", "frame": { "x": 142.37, "y": 148.64, "w": 960.0, "h": 88.2 }, "text": { "value": "Flat constant pool", "font": "Fraunces", "size": 72, "weight": 700, "color": "#1E1B18" } },
+        { "id": "rect-5", "frame": { "x": 142.37, "y": 320.0, "w": 1620.0, "h": 420.0 }, "shape": { "kind": "rect", "fill": "#E7DFD3", "cornerRadius": 16.0 } },
+        { "id": "rect-6", "frame": { "x": 960.0, "y": -200.0, "w": 2400.0, "h": 1600.0 }, "shape": { "kind": "rect", "fill": "#F5EFE6" }, "builds": [{ "kind": "exit", "beat": 1, "effect": "fadeMove", "direction": "right", "distance": 980.3, "durationMs": 450, "curve": [0.7, 0, 0.56, 0.757] }] },
+        { "id": "rect-7", "frame": { "x": -84.0, "y": 40.0, "w": 50.0, "h": 50.0 }, "opacity": 0.0, "shape": { "kind": "rect", "fill": "#000000" } },
+        { "id": "rect-8", "frame": { "x": -84.0, "y": 120.0, "w": 50.0, "h": 50.0 }, "opacity": 0.0, "shape": { "kind": "rect", "fill": "#000000" } }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s07",
+      "title": "Benchmarks",
+      "background": "#F4EEE5",
+      "beats": [{ "notes": "3x faster than tree-walking AST eval." }],
+      "nodes": [
+        { "id": "text-9", "frame": { "x": 142.37, "y": 360.5, "w": 1400.0, "h": 180.0 }, "text": { "value": "3.4x faster than tree-walking", "font": "Fraunces", "size": 96, "weight": 700, "color": "#1E1B18" } },
+        { "id": "text-10", "frame": { "x": 142.37, "y": 568.2, "w": 1100.0, "h": 72.0 }, "text": { "value": "Measured on 10k-node expressions", "font": "IBM Plex Sans", "size": 44, "weight": 400, "color": "#6E655D" } }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s08",
+      "title": "Closing",
+      "background": "#B84A39",
+      "beats": [{ "notes": "Thanks! Code is on GitHub." }],
+      "nodes": [
+        { "id": "text-11", "frame": { "x": 142.37, "y": 420.0, "w": 900.0, "h": 140.0 }, "text": { "value": "Thank you", "font": "Fraunces", "size": 118, "weight": 700, "color": "#F5EFE6" } },
+        { "id": "text-12", "frame": { "x": 142.37, "y": 590.0, "w": 840.0, "h": 60.0 }, "text": { "value": "github.com/mayachen/mini-vm", "font": "JetBrains Mono", "size": 32, "color": "#F5EFE6" } }
+      ]
+    }
+  ]
+}
