@@ -1,0 +1,289 @@
+package dev.sebastiano.ciacola.sim
+
+/**
+ * Where one slide is on the deck's beat timeline, as seen by a simulation on that slide.
+ * Mirrors the document clock's segments from the slide's point of view.
+ */
+sealed interface SimSegment {
+    /** Resting before the slide's beat-0 entrance. */
+    data object AtStart : SimSegment
+
+    /** Resting on [beat]. */
+    data class Rest(val beat: Int) : SimSegment
+
+    /** The beat-0 entrance segment. */
+    data object Entrance : SimSegment
+
+    /** The segment between [fromBeat] and `fromBeat + 1`. */
+    data class Beat(val fromBeat: Int) : SimSegment
+
+    /** A cross-slide transition bringing this slide in (or, played backward, taking it out). */
+    data object Arriving : SimSegment
+
+    /** A cross-slide transition taking this slide out after [lastBeat] (or, backward, bringing it back). */
+    data class Leaving(val lastBeat: Int) : SimSegment
+}
+
+/** How a [SimClock] advances. */
+enum class SimClockMode {
+    /** Show mode and export: rests run in real (or export) time and history is recorded. */
+    Live,
+
+    /** Live, but rests do not advance (ambient loops paused). */
+    Paused,
+
+    /**
+     * Stills, PDF, reduced motion and Timeline scrubbing: a pure function of the segment with
+     * canonical beat timings, no history.
+     */
+    Canonical,
+}
+
+/**
+ * Maps the beat timeline onto simulation time (milliseconds since the slide appeared, before
+ * pre-roll) so stepping through beats is scrubbable and repeatable.
+ *
+ * - Builds on beat `b` fire at `segmentStartMs(b) + delayMs`: the moment the step into `b` began.
+ * - Resting on a beat runs the simulation in real time; a forward step continues from there.
+ * - Stepping backward rewinds the simulation during the beat segment and lands exactly on the state
+ *   the audience saw when they first entered the earlier beat (the beat-entry state).
+ * - Jumps, stills and scrubbing use canonical timings: [beatMs] per beat after the last beat whose
+ *   timing was recorded live, and stills show the state [stillMs] into a beat.
+ *
+ * Instances are mutable and meant to be retained per slide and node for one render session.
+ */
+class SimClock(
+    private val beatMs: Double = DEFAULT_BEAT_MS,
+    private val stillMs: Double = DEFAULT_STILL_MS,
+) {
+    /** Recorded live start times (slide ms) of the segment entering each beat; -1 is the slide start. */
+    private val segmentStarts = HashMap<Int, Double>()
+
+    /** Recorded live arrival times (slide ms) at each beat's rest. */
+    private val restEntries = HashMap<Int, Double>()
+
+    private var lastSegment: SimSegment? = null
+    private var lastT: Float = 0f
+    private var lastNowMs: Double? = null
+    private var forward: Boolean = true
+
+    /** Anchor of the current animated segment: forward = sim at t 0; backward = sim when rewinding began. */
+    private var anchorMs: Double = 0.0
+    private var rewindFromT: Float = 1f
+    private var rewindTargetMs: Double = 0.0
+
+    /** Current simulation time in slide milliseconds. */
+    var simMs: Double = 0.0
+        private set
+
+    /** Highest beat whose builds belong in the schedule now (-1 = none). */
+    var scheduledThroughBeat: Int = -1
+        private set
+
+    /**
+     * Advances the clock to [segment] at canonical segment time [t] (of [effMs]) and frame time
+     * [nowMs], and returns the simulation time to show.
+     */
+    fun update(segment: SimSegment, t: Float, effMs: Float, nowMs: Double, mode: SimClockMode): Double {
+        if (mode == SimClockMode.Canonical) {
+            simMs = canonicalTime(segment, t)
+            scheduledThroughBeat = canonicalScheduledThrough(segment)
+            lastSegment = null
+            lastNowMs = null
+            return simMs
+        }
+        val previous = lastSegment
+        val elapsed = lastNowMs?.let { (nowMs - it).coerceIn(0.0, MAX_FRAME_GAP_MS) } ?: 0.0
+        lastNowMs = nowMs
+        when (segment) {
+            is SimSegment.Rest -> rest(segment.beat, previous, elapsed, mode)
+            SimSegment.AtStart -> {
+                simMs = 0.0
+                scheduledThroughBeat = -1
+            }
+            SimSegment.Entrance -> animated(
+                segment, previous, t, effMs,
+                fromEnd = { it == SimSegment.AtStart || it == SimSegment.Arriving },
+                toEnd = { it == SimSegment.Rest(0) },
+                enteringBeat = 0,
+                rewindTarget = { 0.0 },
+            )
+            is SimSegment.Beat -> animated(
+                segment, previous, t, effMs,
+                fromEnd = { it == SimSegment.Rest(segment.fromBeat) },
+                toEnd = { it == SimSegment.Rest(segment.fromBeat + 1) },
+                enteringBeat = segment.fromBeat + 1,
+                rewindTarget = { restEntryMs(segment.fromBeat) },
+            )
+            SimSegment.Arriving -> arriving(previous, t, effMs)
+            is SimSegment.Leaving -> leaving(segment, previous, elapsed, mode)
+        }
+        lastSegment = segment
+        lastT = t
+        return simMs
+    }
+
+    /** Start time (slide ms) of the segment entering [beat]: recorded live, else canonical. */
+    fun segmentStartMs(beat: Int): Double {
+        if (beat < 0) return 0.0
+        segmentStarts[beat]?.let { return it }
+        if (beat == 0) return 0.0
+        // Continue canonically from the latest earlier beat with a recorded timing.
+        for (k in beat - 1 downTo 0) {
+            val known = restEntries[k] ?: segmentStarts[k] ?: continue
+            return known + (beat - k) * beatMs
+        }
+        return beat * beatMs
+    }
+
+    /** Arrival time (slide ms) at [beat]'s rest: recorded live, else the canonical segment start. */
+    fun restEntryMs(beat: Int): Double = restEntries[beat] ?: segmentStartMs(beat)
+
+    /** Forgets every recorded timing (a slide re-entered from elsewhere starts fresh). */
+    fun reset() {
+        segmentStarts.clear()
+        restEntries.clear()
+        lastSegment = null
+        lastNowMs = null
+        simMs = 0.0
+        scheduledThroughBeat = -1
+    }
+
+    private fun rest(beat: Int, previous: SimSegment?, elapsed: Double, mode: SimClockMode) {
+        scheduledThroughBeat = beat
+        val continuing = previous == SimSegment.Rest(beat)
+        val arrivedForward = (previous == SimSegment.Beat(beat - 1) && forward) ||
+            (beat == 0 && previous == SimSegment.Entrance && forward)
+        val arrivedBackward = previous == SimSegment.Beat(beat) && !forward
+        when {
+            continuing -> Unit
+            arrivedForward -> {
+                restEntries[beat] = simMs
+                forgetAfter(beat, keepSegmentStartOf = beat)
+            }
+            arrivedBackward -> simMs = restEntryMs(beat)
+            previous is SimSegment.Leaving && !forward -> simMs = restEntryMs(beat)
+            else -> simMs = restEntryMs(beat)
+        }
+        if (mode == SimClockMode.Live && (continuing || arrivedForward || arrivedBackward)) simMs += elapsed
+    }
+
+    private fun animated(
+        segment: SimSegment,
+        previous: SimSegment?,
+        t: Float,
+        effMs: Float,
+        fromEnd: (SimSegment) -> Boolean,
+        toEnd: (SimSegment) -> Boolean,
+        enteringBeat: Int,
+        rewindTarget: () -> Double,
+    ) {
+        if (previous == segment) {
+            when {
+                t > lastT && !forward -> {
+                    // Reversed back to forward mid-flight: continue forward from here.
+                    forward = true
+                    anchorMs = simMs - t
+                }
+                t < lastT && forward -> {
+                    forward = false
+                    startRewind(lastT.coerceAtLeast(t), rewindTarget())
+                }
+            }
+        } else if (previous != null && toEnd(previous)) {
+            forward = false
+            startRewind(if (effMs > 0f) effMs else t, rewindTarget())
+        } else if (previous != null && fromEnd(previous)) {
+            forward = true
+            anchorMs = simMs
+            segmentStarts[enteringBeat] = anchorMs
+            forgetAfter(enteringBeat - 1, keepSegmentStartOf = enteringBeat)
+        } else {
+            // Jumped or scrubbed into the middle of a segment: canonical placement, nothing recorded.
+            forward = true
+            anchorMs = segmentStartMs(enteringBeat)
+        }
+        scheduledThroughBeat = enteringBeat
+        simMs = if (forward) {
+            anchorMs + t
+        } else {
+            val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
+            rewindTargetMs + (anchorMs - rewindTargetMs) * f
+        }
+    }
+
+    private fun startRewind(fromT: Float, target: Double) {
+        anchorMs = simMs
+        rewindFromT = fromT
+        rewindTargetMs = target
+    }
+
+    private fun arriving(previous: SimSegment?, t: Float, effMs: Float) {
+        // This slide is the destination of a cross-slide transition. Played backward from one of
+        // its beats, the simulation rewinds to the slide start; otherwise it waits at the start.
+        if (previous == SimSegment.Arriving) {
+            if (!forward) {
+                val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
+                simMs = anchorMs * f
+            }
+        } else if (previous != null && previous != SimSegment.AtStart) {
+            forward = false
+            anchorMs = simMs
+            rewindFromT = if (effMs > 0f) effMs else t
+            val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
+            simMs = anchorMs * f
+        } else {
+            forward = true
+            simMs = 0.0
+            scheduledThroughBeat = -1
+        }
+    }
+
+    private fun leaving(segment: SimSegment.Leaving, previous: SimSegment?, elapsed: Double, mode: SimClockMode) {
+        val lastBeat = segment.lastBeat
+        if (previous == segment) {
+            if (forward && mode == SimClockMode.Live) simMs += elapsed
+        } else if (previous == SimSegment.Rest(lastBeat)) {
+            forward = true
+            scheduledThroughBeat = lastBeat
+            if (mode == SimClockMode.Live) simMs += elapsed
+        } else {
+            // Coming back to this slide from the next one: wait on the last beat's entry state.
+            forward = false
+            scheduledThroughBeat = lastBeat
+            simMs = restEntryMs(lastBeat)
+        }
+    }
+
+    private fun forgetAfter(beat: Int, keepSegmentStartOf: Int) {
+        segmentStarts.keys.removeAll { it > beat && it != keepSegmentStartOf }
+        restEntries.keys.removeAll { it > beat }
+    }
+
+    private fun canonicalTime(segment: SimSegment, t: Float): Double = when (segment) {
+        SimSegment.AtStart, SimSegment.Arriving -> 0.0
+        is SimSegment.Rest -> restEntryMs(segment.beat) + stillMs
+        SimSegment.Entrance -> t.toDouble()
+        is SimSegment.Beat -> segmentStartMs(segment.fromBeat + 1) + t
+        is SimSegment.Leaving -> restEntryMs(segment.lastBeat) + stillMs
+    }
+
+    private fun canonicalScheduledThrough(segment: SimSegment): Int = when (segment) {
+        SimSegment.AtStart, SimSegment.Arriving -> -1
+        is SimSegment.Rest -> segment.beat
+        SimSegment.Entrance -> 0
+        is SimSegment.Beat -> segment.fromBeat + 1
+        is SimSegment.Leaving -> segment.lastBeat
+    }
+
+    companion object {
+        /** Canonical length of a beat for jumps and stills. */
+        const val DEFAULT_BEAT_MS: Double = 2000.0
+
+        /** How far into a beat stills sample the simulation. */
+        const val DEFAULT_STILL_MS: Double = 1000.0
+
+        /** Longest frame gap counted as elapsed time (a stalled window does not fast-forward). */
+        const val MAX_FRAME_GAP_MS: Double = 250.0
+    }
+}

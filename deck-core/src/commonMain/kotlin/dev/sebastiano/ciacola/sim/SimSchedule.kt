@@ -1,0 +1,126 @@
+package dev.sebastiano.ciacola.sim
+
+/**
+ * A scripted change to a simulation at simulation step [tick]. Events come from beat builds, so
+ * they are known before the simulation reaches them and replay identically.
+ */
+sealed interface SimEvent {
+    val tick: Long
+
+    /** Turns emitter [emitter] on or off. */
+    data class EmitterSwitch(override val tick: Long, val emitter: Int, val on: Boolean) : SimEvent
+
+    /** Spawns [count] particles from emitter [emitter] at once. */
+    data class Burst(override val tick: Long, val emitter: Int, val count: Int) : SimEvent
+
+    /**
+     * Tweens force [force]'s strength multiplier from its value at [tick] to [to] over
+     * [durationTicks] steps, eased by [ease] (a pure `0..1 -> 0..1` function, identity by default).
+     */
+    data class ForceStrength(
+        override val tick: Long,
+        val force: Int,
+        val to: Float,
+        val durationTicks: Long = 0L,
+        val easeKey: String = "linear",
+        val ease: (Float) -> Float = { it },
+    ) : SimEvent {
+        // The lambda is described by easeKey, so it does not take part in equality.
+        override fun equals(other: Any?): Boolean =
+            other is ForceStrength && other.tick == tick && other.force == force && other.to == to &&
+                other.durationTicks == durationTicks && other.easeKey == easeKey
+
+        override fun hashCode(): Int = ((tick.hashCode() * 31 + force) * 31 + to.hashCode()) * 31 + easeKey.hashCode()
+    }
+
+    /** Freezes ([frozen] = true) or resumes the whole simulation. */
+    data class Freeze(override val tick: Long, val frozen: Boolean) : SimEvent
+}
+
+/** An ordered list of [SimEvent]s. Events on the same tick apply in list order. */
+class SimSchedule(events: List<SimEvent> = emptyList()) {
+    val events: List<SimEvent> = events.withIndex().sortedWith(compareBy({ it.value.tick }, { it.index })).map { it.value }
+
+    private val forceTweens: Map<Int, List<SimEvent.ForceStrength>> =
+        this.events.filterIsInstance<SimEvent.ForceStrength>().groupBy { it.force }
+
+    /** Events on exactly [tick], in order. */
+    fun eventsAt(tick: Long): List<SimEvent> {
+        var lo = 0
+        var hi = events.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (events[mid].tick < tick) lo = mid + 1 else hi = mid
+        }
+        if (lo >= events.size || events[lo].tick != tick) return emptyList()
+        var end = lo
+        while (end < events.size && events[end].tick == tick) end++
+        return events.subList(lo, end)
+    }
+
+    /** Strength multiplier of force [force] at [tick], starting from [initial]. */
+    fun forceStrengthAt(force: Int, tick: Long, initial: Float): Float {
+        val tweens = forceTweens[force] ?: return initial
+        var value = initial
+        for (tween in tweens) {
+            if (tween.tick > tick) break
+            val from = value
+            val end = tween.tick + tween.durationTicks
+            value = if (tween.durationTicks <= 0L || tick >= end) {
+                tween.to
+            } else {
+                val f = (tick - tween.tick).toFloat() / tween.durationTicks.toFloat()
+                from + (tween.to - from) * tween.ease(f)
+            }
+        }
+        return value
+    }
+
+    /**
+     * The earliest tick at which this schedule and [other] differ, or `null` when they are equal.
+     * Simulation states at or before that tick are still valid for both.
+     */
+    fun firstDifference(other: SimSchedule): Long? {
+        val a = events
+        val b = other.events
+        val n = minOf(a.size, b.size)
+        for (i in 0 until n) {
+            if (a[i] != b[i]) return minOf(a[i].tick, b[i].tick)
+        }
+        return when {
+            a.size > n -> a[n].tick
+            b.size > n -> b[n].tick
+            else -> null
+        }
+    }
+
+    override fun equals(other: Any?): Boolean = other is SimSchedule && other.events == events
+
+    override fun hashCode(): Int = events.hashCode()
+
+    companion object {
+        val EMPTY: SimSchedule = SimSchedule()
+    }
+}
+
+/**
+ * A simulation event declared on a beat: it fires [delayMs] after the step into [beat] began.
+ * [event] builds the concrete [SimEvent] for the resolved simulation step.
+ */
+class BeatSimEvent(val beat: Int, val delayMs: Int = 0, val event: (tick: Long) -> SimEvent)
+
+/** Resolves [BeatSimEvent]s against a [SimClock]'s beat timings. */
+object SimScript {
+    /**
+     * The schedule for [events] given [clock]'s recorded timings: only beats the clock has reached
+     * ([SimClock.scheduledThroughBeat]) contribute, so future beats never leak into the past.
+     */
+    fun schedule(events: List<BeatSimEvent>, clock: SimClock, preRollMs: Double): SimSchedule {
+        val through = clock.scheduledThroughBeat
+        if (events.isEmpty() || through < 0) return SimSchedule.EMPTY
+        val resolved = events.filter { it.beat <= through }.map { e ->
+            e.event(SimTime.ticksAt(clock.segmentStartMs(e.beat) + e.delayMs + preRollMs))
+        }
+        return SimSchedule(resolved)
+    }
+}
