@@ -130,6 +130,9 @@ fun DocumentElementInspectorUi(
                         if (resolvedNode.loupe != null) {
                             DocumentLoupeSection(controller = controller, node = resolvedNode)
                         }
+                        if (resolvedNode.particles != null) {
+                            DocumentParticlesSection(controller = controller, node = resolvedNode)
+                        }
                         DocumentLayoutSection(controller = controller, targets = targets)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = resolvedNode)
                         if (resolvedNode.text != null) {
