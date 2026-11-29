@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -171,5 +172,34 @@ class DeterministicEaselScrubAndLoopTest {
         }
         assertTrue(diffZeroQuarter > 10, "Scrubbing masterPlayheadMillis 0 -> 1500ms must move ambient mesh")
         assertEquals(0, diffZeroReturn, "Scrubbing masterPlayheadMillis back to 0ms must reproduce exact frame")
+    }
+
+    @Test
+    fun rememberFreeLoopClockMillis_advancesRememberedRenderSessionWithoutRecreatingIt() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val store = createLoadedTestDeckStore()
+        var sessionCreations = 0
+        var liveSession: RenderSession? = null
+
+        setContent {
+            val freeClockState = rememberFreeLoopClockMillis(deckKey = "deck-a", animate = true)
+            liveSession = remember(store) {
+                sessionCreations++
+                RenderSession.forPresent(
+                    store = store,
+                    freeClockMillis = { freeClockState.longValue },
+                )
+            }
+        }
+
+        mainClock.advanceTimeByFrame()
+        val session = requireNotNull(liveSession)
+        assertEquals(0L, session.loopMillis("demo/loop", declaredPeriodMs = 5_000L))
+
+        mainClock.advanceTimeBy(300L)
+        mainClock.advanceTimeByFrame()
+        val elapsed = session.loopMillis("demo/loop", declaredPeriodMs = 5_000L)
+        assertTrue(elapsed >= 200L, "Remembered RenderSession must observe live free-clock ticks, got ${elapsed}ms")
+        assertEquals(1, sessionCreations, "Advancing the free clock must not recreate the RenderSession")
     }
 }

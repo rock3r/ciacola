@@ -407,7 +407,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview.
     val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)
-    val freeClockMs = rememberFreeLoopClockMillis(
+    val freeClockState = rememberFreeLoopClockMillis(
         deckKey = activeDeck.id,
         animate = !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive),
     )
@@ -416,7 +416,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Keyed only on (store, activeDeck.id) so mid-drag tx.update frames never rebuild them.
     fun newPresentSession(): RenderSession = RenderSession.forPresent(
         store = store,
-        freeClockMillis = { freeClockMs },
+        freeClockMillis = { freeClockState.longValue },
         masterPlayheadMillis = {
             if (isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)) {
                 null
