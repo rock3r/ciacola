@@ -74,8 +74,11 @@ class TimelineHeaderBandTest {
         ),
     )
 
+    // The 1.5dp playhead lands on fractional x positions, so at 1x density no pixel may be fully
+    // covered (a stroke centred on an integer x covers each neighbouring pixel by 75%). Match coral
+    // ink blended with the band background rather than only the pure 0xFFFF6B57 stroke colour.
     private fun isPlayheadCoralRed(c: Color): Boolean =
-        c.alpha > 0.8f && c.red > 0.85f && c.green in 0.25f..0.60f && c.blue in 0.20f..0.50f && (c.red - c.blue) > 0.40f
+        c.alpha > 0.8f && c.red > 0.70f && (c.red - c.green) > 0.30f && (c.red - c.blue) > 0.30f
 
     private fun colorsClose(a: Color, b: Color, tolerance: Float = 0.04f): Boolean =
         abs(a.red - b.red) <= tolerance &&
@@ -128,11 +131,14 @@ class TimelineHeaderBandTest {
                 .fetchSemanticsNode().boundsInRoot
             val pillInnerRightX = (transitionBounds.right - bandBounds.left - 4f).roundToInt()
                 .coerceIn(0, pixels.width - 1)
+            // Sample rows inside the slide/transition row only: when the deck is wider than the viewport,
+            // the viewport scrubber takes the bottom of the band and the pills shrink to the remaining height.
+            val segmentsHeight = transitionBounds.height.roundToInt().coerceAtMost(pixels.height)
             val pillSampleFill = pixels[(transitionBounds.center.x - bandBounds.left).roundToInt(), 3]
-            val bandBg = pixels[2, pixels.height - 1]
+            val bandBg = pixels[2, segmentsHeight - 1]
             // Right edge interior inside the pill (away from centered "Magic Move" text) should match pill fill,
             // never incoming title ink.
-            for (y in 5..(pixels.height - 6)) {
+            for (y in 5..(segmentsHeight - 6)) {
                 val c = pixels[pillInnerRightX, y]
                 assertTrue(
                     colorsClose(c, pillSampleFill, tolerance = 0.14f),
@@ -145,7 +151,7 @@ class TimelineHeaderBandTest {
             var foundTitleInkAfterPill = false
             val incomingClipFill = pixels[(transitionBounds.right - bandBounds.left + 4f).roundToInt(), 3]
             for (x in titleStartX..titleEndX) {
-                for (y in 4..(pixels.height - 5)) {
+                for (y in 4..(segmentsHeight - 5)) {
                     if (!colorsClose(pixels[x, y], incomingClipFill, tolerance = 0.10f)) {
                         foundTitleInkAfterPill = true
                         break
@@ -164,7 +170,7 @@ class TimelineHeaderBandTest {
             val pillBorderRightX = (transitionBounds.right - bandBounds.left).roundToInt()
                 .coerceIn(0, selectedBeatPixels.width - 1)
             val expectedAccent = if (isDark) Color(0xFFA77BFF) else Color(0xFF7A4CE0)
-            val rightBorderPx = selectedBeatPixels[pillBorderRightX, selectedBeatPixels.height - 4]
+            val rightBorderPx = selectedBeatPixels[pillBorderRightX, segmentsHeight - 4]
             assertTrue(
                 colorsClose(rightBorderPx, expectedAccent, tolerance = 0.25f) ||
                     colorsClose(rightBorderPx, pillSampleFill, tolerance = 0.14f) ||
@@ -245,7 +251,7 @@ class TimelineHeaderBandTest {
             val narrowPillLeft = (narrowTr.left - narrowBandBounds.left + 2f).roundToInt().coerceAtLeast(0)
             val narrowPillRight = (narrowTr.right - narrowBandBounds.left - 2f).roundToInt().coerceAtMost(narrowPixels.width - 1)
             for (x in narrowPillLeft..narrowPillRight) {
-                val px = narrowPixels[x, narrowPixels.height - 4]
+                val px = narrowPixels[x, narrowTr.height.roundToInt().coerceAtMost(narrowPixels.height) - 4]
                 // Interior of the 12dp pill may only contain purple pill fill/hatch or dark/light bowtie ink,
                 // never blue beat-tick ink (blue channel >> red channel).
                 assertFalse(
@@ -292,12 +298,15 @@ class TimelineHeaderBandTest {
             val trNode = onNodeWithTag("ciacola-header-transition-s001-s002", useUnmergedTree = true)
             val trBounds = trNode.fetchSemanticsNode().boundsInRoot
             val seamX = (trBounds.center.x - bandBounds.left).roundToInt()
+            // Rows below the slide/transition row belong to the viewport scrubber when the deck overflows.
+            val segmentsHeight = trBounds.height.roundToInt()
 
-            // At rest, playhead coral-red line is visible right at seamX.
+            // At rest, the coral-red playhead is visible at the seam (within the 1.5dp stroke's antialiased span).
             val restPixels = bandNode.captureToImage().toPixelMap()
+            val restCandidates = (seamX - 1..seamX + 1).map { restPixels[it, 4] }
             assertTrue(
-                isPlayheadCoralRed(restPixels[seamX, 4]),
-                "isDark=$isDark: expected coral-red playhead at rest at seamX=$seamX, got ${restPixels[seamX, 4]}",
+                restCandidates.any(::isPlayheadCoralRed),
+                "isDark=$isDark: expected coral-red playhead at rest around seamX=$seamX, got $restCandidates",
             )
 
             // Hover the empty seam so the translucent `+` squircle pops open over the playhead and beat-0 tick.
@@ -310,7 +319,7 @@ class TimelineHeaderBandTest {
             val expectedAccent = if (isDark) Color(0xFFA77BFF) else Color(0xFF7A4CE0)
             // Inside the squircle body (around seamX, away from top/bottom 2px margin), neither coral-red
             // playhead nor beat-0 tick color may bleed through.
-            for (y in 4..(hoveredPixels.height - 4)) {
+            for (y in 4..(segmentsHeight - 4)) {
                 for (dx in -4..4) {
                     val px = hoveredPixels[seamX + dx, y]
                     assertFalse(
@@ -320,10 +329,10 @@ class TimelineHeaderBandTest {
                 }
             }
             // The center of the hovered squircle displays the purple '+' cross.
-            val centerPx = hoveredPixels[seamX, hoveredPixels.height / 2]
+            val centerPx = hoveredPixels[seamX, segmentsHeight / 2]
             assertTrue(
                 colorsClose(centerPx, expectedAccent, tolerance = 0.12f),
-                "isDark=$isDark hovered: expected '+' glyph accent $expectedAccent at center ($seamX, ${hoveredPixels.height / 2}), got $centerPx",
+                "isDark=$isDark hovered: expected '+' glyph accent $expectedAccent at center ($seamX, ${segmentsHeight / 2}), got $centerPx",
             )
 
             // Also verify selected state (solid purple squircle with white '+' cross) renders above playhead & beat tick.
@@ -331,7 +340,7 @@ class TimelineHeaderBandTest {
             controller.seekToMs(seamMs, allowCrossSlide = true)
             waitForIdle()
             val selectedPixels = bandNode.captureToImage().toPixelMap()
-            for (y in 4..(selectedPixels.height - 4)) {
+            for (y in 4..(segmentsHeight - 4)) {
                 for (dx in -4..4) {
                     val px = selectedPixels[seamX + dx, y]
                     assertFalse(
@@ -340,16 +349,16 @@ class TimelineHeaderBandTest {
                     )
                 }
             }
-            val selectedCenter = selectedPixels[seamX, selectedPixels.height / 2]
+            val selectedCenter = selectedPixels[seamX, segmentsHeight / 2]
             assertTrue(
                 colorsClose(selectedCenter, Color.White, tolerance = 0.08f),
                 "isDark=$isDark selected: expected white '+' glyph at center, got $selectedCenter",
             )
             // Beat-0 tick box at bottom must also not draw over the bottom of the squircle.
-            val bottomInteriorPx = selectedPixels[seamX, selectedPixels.height - 3]
+            val bottomInteriorPx = selectedPixels[seamX, segmentsHeight - 3]
             assertTrue(
                 colorsClose(bottomInteriorPx, expectedAccent, tolerance = 0.16f),
-                "isDark=$isDark selected: expected squircle fill/border at bottom interior y=${selectedPixels.height - 3}, got $bottomInteriorPx",
+                "isDark=$isDark selected: expected squircle fill/border at bottom interior y=${segmentsHeight - 3}, got $bottomInteriorPx",
             )
         }
     }
