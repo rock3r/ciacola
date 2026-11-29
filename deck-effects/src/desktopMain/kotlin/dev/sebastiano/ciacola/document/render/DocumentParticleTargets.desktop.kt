@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas as SkiaCanvas
 
@@ -28,8 +29,7 @@ internal actual fun particleTextTargets(
     // Measure in slide units: one unit per pixel at density 1.
     val density = Density(1f, 1f)
     val padding = payload.surface?.padding
-    val maxWidth = ((frame?.w ?: ctx.stageSize.width.toDouble()) - (padding?.let { it.left + it.right } ?: 0.0))
-        .coerceAtLeast(1.0)
+    val maxWidth = textContentMaxWidth(textNode, ctx)
     val layout = measureDocumentTextLayoutForAudit(
         payload = payload,
         document = ctx.document,
@@ -51,6 +51,17 @@ internal actual fun particleTextTargets(
     val offsetX = (textX + (padding?.left ?: 0.0) - systemX).toFloat()
     val offsetY = (textY + (padding?.top ?: 0.0) - systemY).toFloat()
     return sampleGlyphs(layout, (field.spacing ?: DEFAULT_SPACING).toFloat().coerceAtLeast(1f), offsetX, offsetY)
+}
+
+/**
+ * The width [textNode]'s text wraps at on stage, in slide units: its frame width, or what the stage
+ * leaves right of its `x` (as [resolveStackChildMaxWidthPx] gives a stage child), less its surface
+ * padding.
+ */
+internal fun textContentMaxWidth(textNode: NodeSpec, ctx: DocumentNodeRenderContext): Double {
+    val padding = textNode.text?.surface?.padding
+    val outer = resolveStackChildMaxWidthPx(textNode, ctx.stageSize.width.roundToInt()).toDouble()
+    return (outer - (padding?.let { it.left + it.right } ?: 0.0)).coerceAtLeast(1.0)
 }
 
 /**
