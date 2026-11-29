@@ -5,11 +5,13 @@ import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SimClockMode
 import dev.sebastiano.ciacola.sim.SimScript
 import dev.sebastiano.ciacola.sim.SimSegment
+import dev.sebastiano.ciacola.sim.SimState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * The 4-beat fixture of #79 (burst, release, attractor on, settle): stepping back lands on the
@@ -30,7 +32,7 @@ class SimBeatFixtureTest {
                   "frame": { "x": 0, "y": 0, "w": 800, "h": 600 },
                   "particles": {
                     "seed": 9,
-                    "lifespanMs": 4000,
+                    "lifespanMs": 8000,
                     "gravity": { "strength": 900, "direction": 90 },
                     "emitters": [ { "id": "pop", "at": { "x": 400, "y": 200 }, "active": false, "radial": true, "speed": 300 } ],
                     "fields": [ { "id": "pull", "kind": "attractor", "at": { "x": 400, "y": 300 }, "force": 2, "strength": 0 } ],
@@ -56,7 +58,8 @@ class SimBeatFixtureTest {
         }
     """.trimIndent()
 
-    private class Show(text: String) {
+    /** The fixture played through the beat clock; [skipBuild] leaves out that build to compare against. */
+    private class Show(text: String, skipBuild: Int? = null) {
         val node: NodeSpec
         val payload: ParticlesPayload
         val mapping: PhysicsMapping
@@ -71,13 +74,21 @@ class SimBeatFixtureTest {
             payload = assertNotNull(node.particles)
             mapping = ParticlesPhysicsMapping.map(assertNotNull(payload.physics), payload.seed, 800f, 600f)
             sim = ParticleSimulation(ParticlesSimMapping.config(payload, 800f, 600f, { null }, -1, physics = mapping))
-            events = ParticlesSimMapping.beatEvents(payload, node.builds, mapping)
+            val builds = node.builds.filterIndexed { i, _ -> i != skipBuild }
+            events = ParticlesSimMapping.beatEvents(payload, builds, mapping)
         }
 
         fun frame(segment: SimSegment, t: Float, effMs: Float, mode: SimClockMode = SimClockMode.Live): Long {
             clock.update(segment, t, effMs, now, mode)
             sim.schedule = SimScript.schedule(events, clock, sim.config.preRollMs)
             return sim.stateAtMs(clock.simMs).contentHash()
+        }
+
+        /** The canonical still of [beat]: the state stills, PDF and jumps show. */
+        fun still(beat: Int): SimState {
+            clock.update(SimSegment.Rest(beat), 1f, 400f, now, SimClockMode.Canonical)
+            sim.schedule = SimScript.schedule(events, clock, sim.config.preRollMs)
+            return sim.stateAtMs(clock.simMs)
         }
 
         fun rest(beat: Int, forMs: Double): Long {
@@ -127,13 +138,39 @@ class SimBeatFixtureTest {
     }
 
     @Test
-    fun `canonical playback of the fixture is repeatable and the builds change it`() {
+    fun `canonical playback of the fixture is repeatable`() {
         fun canonical(beat: Int, t: Float): Long {
             val show = Show(text)
             return show.frame(if (t >= 1f) SimSegment.Rest(beat) else SimSegment.Beat(beat - 1), t, 400f, SimClockMode.Canonical)
         }
         for (beat in 1..3) assertEquals(canonical(beat, 1f), canonical(beat, 1f), "beat $beat")
-        assertNotEquals(canonical(1, 1f), canonical(2, 1f))
-        assertNotEquals(canonical(2, 1f), canonical(3, 1f))
+    }
+
+    @Test
+    fun `each build changes its beat's still against the same show without it`() {
+        // Builds are, in order: the beat 1 burst, the beat 2 release and the beat 3 strength tween.
+        // Each pair is sampled at the same tick, so only the build can make the difference.
+        val burst = Show(text).still(1)
+        val noBurst = Show(text, skipBuild = 0).still(1)
+        assertEquals(burst.tick, noBurst.tick)
+        assertTrue(burst.particles.count > 0, "the burst emits")
+        assertEquals(0, noBurst.particles.count)
+
+        val released = assertNotNull(Show(text).still(2).bodies)
+        val held = Show(text, skipBuild = 1).still(2)
+        val heldBodies = assertNotNull(held.bodies)
+        assertEquals(Show(text).still(2).tick, held.tick)
+        val start = assertNotNull(Show(text).still(1).bodies)
+        for (i in 0 until 2) {
+            assertEquals(start.y[i], heldBodies.y[i], "body $i stays held without the release")
+            assertTrue(released.y[i] > start.y[i] + 50f, "body $i falls once released: ${start.y[i]} to ${released.y[i]}")
+        }
+
+        val pulled = Show(text).still(3)
+        val unpulled = Show(text, skipBuild = 2).still(3)
+        assertEquals(pulled.tick, unpulled.tick)
+        assertTrue(pulled.particles.count > 0, "the burst is still alive at beat 3")
+        assertEquals(unpulled.particles.count, pulled.particles.count)
+        assertNotEquals(unpulled.particles.contentHash(), pulled.particles.contentHash(), "the attractor moves the particles")
     }
 }
