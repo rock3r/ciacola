@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.inspector.lint.LintSeverity
+import dev.sebastiano.ciacola.inspector.lint.copyInsightContentFingerprint
 import java.awt.Desktop
 import java.io.IOException
 import java.net.ConnectException
@@ -229,6 +230,7 @@ class StudioInsightsController(
             testRunId++
             testJob?.cancel()
             testJob = null
+            cancelCopyCheck()
             testConnectionState = InsightsTestConnectionState.Idle
             copyInsightsError = null
             evaluatorHolder?.clearSessionCalibrationCache()
@@ -462,7 +464,8 @@ class StudioInsightsController(
         isRunningCopyInsights = true
         copyInsightsError = null
         val activeConfig = config.normalized()
-        val doc = lintController.store.document
+        val expectedConfigKey = credentialCacheKeyFor(activeConfig)
+        val (doc, snapshotRevision) = lintController.store.committedSnapshot()
         val activeThemeName = DocumentThemeResolver.resolveActiveThemeName(
             document = doc,
             requestedTheme = spec.themeNames.firstOrNull(),
@@ -489,7 +492,16 @@ class StudioInsightsController(
                         .getOrDefault(cacheEntryCount)
                     issues to updatedCacheCount
                 }
-                if (copyRunId == runId && !isPaused && !closed) {
+                val configMatches = credentialCacheKeyFor(config.normalized()) == expectedConfigKey
+                val (_, liveRevision) = lintController.store.committedSnapshot()
+                if (
+                    copyRunId == runId &&
+                    !isPaused &&
+                    !closed &&
+                    configMatches &&
+                    liveRevision == snapshotRevision &&
+                    lintController.store.document === doc
+                ) {
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(collected)
                     } else {
@@ -506,7 +518,8 @@ class StudioInsightsController(
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                if (copyRunId == runId && !isPaused && !closed) {
+                val configMatches = credentialCacheKeyFor(config.normalized()) == expectedConfigKey
+                if (copyRunId == runId && !isPaused && !closed && configMatches) {
                     val msg = formatConnectionErrorMessage(t, activeConfig)
                     copyInsightsError = msg
                     if (spec.fullDeck) {
@@ -720,7 +733,7 @@ class StudioInsightsController(
                         )
                         if (verdict.isVisibleToUser) {
                             val check = evaluator.battery.checkById(checkId)
-                            collected += DocumentLintIssue(
+                            val draft = DocumentLintIssue(
                                 id = "copy-insight:${slide.id}:$beatIndex:${node.id}:$checkId",
                                 code = checkId,
                                 severity = LintSeverity.Insight,
@@ -732,6 +745,9 @@ class StudioInsightsController(
                                 title = check?.title ?: "Copy feedback",
                                 detail = check?.message ?: "Review this slide copy.",
                                 stageBounds = entry.bounds,
+                            )
+                            collected += draft.copy(
+                                evaluatedContentFingerprint = copyInsightContentFingerprint(doc, draft),
                             )
                         }
                     }
@@ -751,7 +767,7 @@ class StudioInsightsController(
                     )
                     if (verdict.isVisibleToUser) {
                         val check = evaluator.battery.checkById(checkId)
-                        collected += DocumentLintIssue(
+                        val draft = DocumentLintIssue(
                             id = "copy-insight:${slide.id}:$beatIndex:speaker-notes:$checkId",
                             code = checkId,
                             severity = LintSeverity.Insight,
@@ -763,6 +779,9 @@ class StudioInsightsController(
                             title = check?.title ?: "Speaker notes feedback",
                             detail = check?.message ?: "Speaker notes closely repeat slide text.",
                             stageBounds = Rect.Zero,
+                        )
+                        collected += draft.copy(
+                            evaluatedContentFingerprint = copyInsightContentFingerprint(doc, draft),
                         )
                     }
                 }

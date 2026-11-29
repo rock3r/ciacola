@@ -899,4 +899,250 @@ class StudioInsightsControllerTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `changing backend settings cancels in-flight copy check and prevents findings or errors from previous backend`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-copy-config-race-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Here is filler copy."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = object : SystemOneDecisionClient {
+                            private val delegate = FakeDecisionClient(
+                                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+                            )
+
+                            override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse =
+                                delegate.ask(config, request)
+
+                            override suspend fun askAveraged(
+                                config: InsightsConfig,
+                                state: JsonElement,
+                                questionId: String,
+                                question: SystemOneQuestion,
+                                samples: Int,
+                            ): AveragedAnswer {
+                                started.complete(Unit)
+                                gate.await()
+                                return delegate.askAveraged(config, state, questionId, question, samples)
+                            }
+
+                            override fun close() = delegate.close()
+                        },
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = "http://127.0.0.1:18080/v1/systemone",
+                model = "old-model",
+            )
+            controller.selectLevel(InsightsLevel.All)
+
+            controller.checkDeck(this)
+            started.await()
+            assertTrue(controller.isRunningCopyInsights)
+
+            // Switch backend settings mid-flight -> old copy check must stop and never publish results/errors.
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Custom,
+                endpoint = "http://127.0.0.1:19090/v1/systemone",
+                model = "new-model",
+            )
+            gate.complete(Unit)
+            controller.awaitCopyCheckForTest()
+
+            assertFalse(controller.isRunningCopyInsights)
+            assertNull(controller.copyInsightsError)
+            assertTrue(
+                lint.issues.none { it.source == DocumentLintSource.CopyInsight },
+                "Stale copy check from previous backend must not publish CopyInsight issues",
+            )
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `editing flagged copy invalidates its CopyInsight on re-lint while in-flight obsolete copy check does not republish`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-content-invalidation-")
+        try {
+            val paths = testPaths(tmp)
+            val twoSlideDoc = DeckDocument(
+                id = "invalidation-doc",
+                title = "Invalidation Doc",
+                slides = listOf(
+                    SlideSpec(
+                        id = "s1",
+                        title = "Slide 1",
+                        beats = listOf(BeatSpec()),
+                        nodes = listOf(
+                            NodeSpec(
+                                id = "n1",
+                                frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                                text = TextPayload(
+                                    value = RichTextValue.Plain("Certainly! Filler on slide 1."),
+                                    style = "body",
+                                ),
+                            ),
+                        ),
+                    ),
+                    SlideSpec(
+                        id = "s2",
+                        title = "Slide 2",
+                        beats = listOf(BeatSpec()),
+                        nodes = listOf(
+                            NodeSpec(
+                                id = "n2",
+                                frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                                text = TextPayload(
+                                    value = RichTextValue.Plain("Certainly! Filler on slide 2."),
+                                    style = "body",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val store = DeckDocumentStore(twoSlideDoc, initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val client = FakeDecisionClient(
+                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+            )
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            controller.checkDeck(this)
+            controller.awaitCopyCheckForTest()
+
+            assertTrue(lint.issues.any { it.slideId == "s1" && it.source == DocumentLintSource.CopyInsight })
+            assertTrue(lint.issues.any { it.slideId == "s2" && it.source == DocumentLintSource.CopyInsight })
+
+            // Edit flagged node text on slide 1 and re-lint slide 1 -> s1 CopyInsight is invalidated, s2 preserved.
+            assertTrue(
+                store.edit("Rewrite slide 1 copy") { doc ->
+                    doc.copy(
+                        slides = doc.slides.map { s ->
+                            if (s.id != "s1") s
+                            else s.copy(
+                                nodes = s.nodes.map { n ->
+                                    if (n.id != "n1") n
+                                    else n.copy(text = n.text?.copy(value = RichTextValue.Plain("Direct concrete phrasing.")))
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+            lint.lintSlideNow(slideIndex = 0)
+            assertTrue(
+                lint.issues.none { it.slideId == "s1" && it.source == DocumentLintSource.CopyInsight },
+                "Changed copy on slide 1 must invalidate its stale CopyInsight after lintSlideNow",
+            )
+            assertTrue(
+                lint.issues.any { it.slideId == "s2" && it.source == DocumentLintSource.CopyInsight },
+                "Unchanged copy on slide 2 should stay preserved across slide 1 re-lint",
+            )
+
+            // Also verify an in-flight copy check started before a document edit cannot publish obsolete findings.
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val racingController = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = object : SystemOneDecisionClient {
+                            private val delegate = FakeDecisionClient(
+                                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+                            )
+
+                            override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse =
+                                delegate.ask(config, request)
+
+                            override suspend fun askAveraged(
+                                config: InsightsConfig,
+                                state: JsonElement,
+                                questionId: String,
+                                question: SystemOneQuestion,
+                                samples: Int,
+                            ): AveragedAnswer {
+                                started.complete(Unit)
+                                gate.await()
+                                return delegate.askAveraged(config, state, questionId, question, samples)
+                            }
+
+                            override fun close() = delegate.close()
+                        },
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            racingController.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            racingController.selectLevel(InsightsLevel.All)
+            racingController.checkSlide(this, slideIndex = 1)
+            started.await()
+
+            // Remove slide 2's flagged node before the in-flight copy check completes.
+            assertTrue(
+                store.edit("Delete flagged node on slide 2") { doc ->
+                    doc.copy(
+                        slides = doc.slides.map { s ->
+                            if (s.id != "s2") s else s.copy(nodes = emptyList())
+                        },
+                    )
+                },
+            )
+            lint.lintSlideNow(slideIndex = 1)
+            assertTrue(lint.issues.none { it.slideId == "s2" && it.source == DocumentLintSource.CopyInsight })
+
+            gate.complete(Unit)
+            racingController.awaitCopyCheckForTest()
+
+            assertTrue(
+                lint.issues.none { it.slideId == "s2" && it.source == DocumentLintSource.CopyInsight },
+                "In-flight copy check from obsolete document revision must not republish findings for deleted text",
+            )
+
+            racingController.close()
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 }

@@ -57,6 +57,7 @@ data class DocumentLintIssue(
     val title: String,
     val detail: String,
     val stageBounds: Rect = Rect.Zero,
+    val evaluatedContentFingerprint: String? = null,
 )
 
 @Immutable
