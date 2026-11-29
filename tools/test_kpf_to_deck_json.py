@@ -274,6 +274,97 @@ class EffectsAndBuildsTests(unittest.TestCase):
         )
         self.assertEqual(ld_non_shape["effect"], "wipe")
 
+    def test_whole_turn_rotation_maps_to_spin_emphasis(self) -> None:
+        def rotation(delta_deg: float, acceleration: int | None = None) -> Dict[str, Any]:
+            ef: Dict[str, Any] = {
+                "type": "actionBuild",
+                "name": "apple:action-rotation",
+                "duration": 0.9,
+                "baseLayer": {
+                    "animations": [
+                        {
+                            "property": "transform.rotation.z",
+                            "from": {"scalar": math.radians(30.0)},
+                            "to": {"scalar": math.radians(30.0 + delta_deg)},
+                            "duration": 0.9,
+                        }
+                    ]
+                },
+            }
+            if acceleration:
+                ef["attributes"] = {"sfx-action-acceleration": acceleration}
+            return ef
+
+        st = NodeAnimState(x=0, y=0, w=200, h=100, rotation_deg=30.0)
+        cw = map_single_effect(rotation(720.0), "text", st, beat=2)
+        self.assertEqual(cw["kind"], "emphasis")
+        self.assertEqual(cw["effect"], "spin")
+        self.assertEqual(cw["args"], {"turns": 2, "clockwise": True})
+        self.assertEqual(cw["durationMs"], 900)
+        self.assertIn(cw["effect"], VALID_EFFECTS)
+        self.assertEqual(st.rotation_deg, 30.0, "a whole turn leaves the resting pose alone")
+
+        ccw = map_single_effect(rotation(-360.0), "shape", st, beat=3)
+        self.assertEqual(ccw["args"], {"turns": 1, "clockwise": False})
+        self.assertNotIn("curve", ccw)
+
+        # Keynote's acceleration drives the turn linearly through the preset's rotation channel.
+        eased = map_single_effect(rotation(360.0, acceleration=3), "text", st, beat=3)
+        self.assertEqual(eased["curve"], "easeInOut")
+        self.assertEqual(eased["channels"], {"rotation": {"curve": "linear"}})
+
+        # Alongside another simultaneous action it stays a change, so the two can merge.
+        merged = map_single_effect(rotation(360.0), "text", st, beat=3, allow_spin=False)
+        self.assertEqual(merged["kind"], "change")
+        self.assertEqual(merged["set"], {"rotation": 390})
+        st.rotation_deg = 30.0
+
+        # A partial turn is still a change of pose.
+        partial = map_single_effect(rotation(90.0), "text", st, beat=4)
+        self.assertEqual(partial["kind"], "change")
+        self.assertEqual(partial["set"], {"rotation": 120})
+        self.assertEqual(st.rotation_deg, 120.0)
+
+    def test_simultaneous_whole_turn_rotation_merges_with_other_action(self) -> None:
+        node: Dict[str, Any] = {
+            "id": "actor",
+            "frame": {"x": 100, "y": 200, "w": 80, "h": 80},
+            "text": {"value": "X", "font": "Noto Emoji", "size": 48, "color": "#000000"},
+        }
+        move = {
+            "type": "actionBuild",
+            "name": "apple:action-motion-path",
+            "objectID": "A",
+            "beginTime": 0.0,
+            "duration": 0.9,
+            "baseLayer": {
+                "animations": [
+                    {"property": "position", "from": {"pointX": 140, "pointY": 240}, "to": {"pointX": 240, "pointY": 240}, "duration": 0.9}
+                ]
+            },
+        }
+        spin = {
+            "type": "actionBuild",
+            "name": "apple:action-rotation",
+            "objectID": "A",
+            "beginTime": 0.0,
+            "duration": 0.9,
+            "baseLayer": {
+                "animations": [
+                    {"property": "transform.rotation.z", "from": {"scalar": 0.0}, "to": {"scalar": math.radians(360.0)}, "duration": 0.9}
+                ]
+            },
+        }
+        for effects in ([move, spin], [spin, move]):
+            node.pop("builds", None)
+            state = NodeAnimState(x=100, y=200, w=80, h=80)
+            attach_event_effects({"effects": effects}, 1, {"A": node}, {"A": "text"}, {"A": state}, {"A": 1})
+            builds = node["builds"]
+            # One change build keeps the move and the whole turn in parallel.
+            self.assertEqual([b["kind"] for b in builds], ["change"])
+            self.assertEqual(builds[0]["set"], {"frame": {"x": 200, "y": 200}, "rotation": 360})
+            self.assertEqual(builds[0]["durationMs"], 900)
+
     def test_build_stack_merged_actions_curved_path_and_after_chain(self) -> None:
         # Simulate enter + simultaneous motion+rotation + curved motion + opacity + jiggle + exit + after chain
         node_a: Dict[str, Any] = {

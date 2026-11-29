@@ -849,7 +849,7 @@ object DocumentMotionEvaluator {
         onChildDelivery: (String, ChildDeliveryOverride) -> Unit,
     ) {
         if (track == null) return
-        val args = buildEffectArgs(rawArgs, direction, colorResolver, channels)
+        val args = buildEffectArgs(rawArgs, direction, colorResolver, channels).withThemeTint(effectId, colorResolver)
         val curveV2 = curve?.toCurveV2()
         val startMs = track.startMs
         val rawDurMs = track.durationMs

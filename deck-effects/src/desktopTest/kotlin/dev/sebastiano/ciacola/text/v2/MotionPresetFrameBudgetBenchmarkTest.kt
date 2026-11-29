@@ -69,11 +69,28 @@ class MotionPresetFrameBudgetBenchmarkTest {
     @Test
     fun liquid() = benchmark(MotionPresetDeclarations.LIQUID, cpuBudgeted = false)
 
+    @Test
+    fun pulse() = benchmark(MotionPresetDeclarations.PULSE, kind = TextBuildKind.Action)
+
+    @Test
+    fun spin() = benchmark(MotionPresetDeclarations.SPIN, kind = TextBuildKind.Action)
+
+    @Test
+    fun shake() = benchmark(MotionPresetDeclarations.SHAKE, EffectArgs(mapOf("shape" to "noise")), kind = TextBuildKind.Action)
+
+    @Test
+    fun colorPulse() = benchmark(MotionPresetDeclarations.COLOR_PULSE, kind = TextBuildKind.Action)
+
     /**
      * Renders [effectId] on a 300-word body paragraph by word and on a large headline by character,
      * with every piece animating at once, and checks the p95 frame time against the budget.
      */
-    private fun benchmark(effectId: String, args: EffectArgs = EffectArgs.Empty, cpuBudgeted: Boolean = true) {
+    private fun benchmark(
+        effectId: String,
+        args: EffectArgs = EffectArgs.Empty,
+        cpuBudgeted: Boolean = true,
+        kind: TextBuildKind = TextBuildKind.In,
+    ) {
         MagicTextV2TestSupport.ensureComposeRegistered()
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val density = Density(2f)
@@ -90,8 +107,8 @@ class MotionPresetFrameBudgetBenchmarkTest {
             maxWidth = 1820f,
         )
         val fixtures = listOf(
-            Fixture("300 words", buildFrames(bodyText, DeliveryBy.Word, effectId, args)),
-            Fixture("headline chars", buildFrames(headlineText, DeliveryBy.Character, effectId, args)),
+            Fixture("300 words", buildFrames(bodyText, DeliveryBy.Word, effectId, args, kind)),
+            Fixture("headline chars", buildFrames(headlineText, DeliveryBy.Character, effectId, args, kind)),
         )
 
         val osName = System.getProperty("os.name").orEmpty()
@@ -148,6 +165,7 @@ class MotionPresetFrameBudgetBenchmarkTest {
         by: DeliveryBy,
         effectId: String,
         args: EffectArgs,
+        kind: TextBuildKind,
     ): Array<TextContent> {
         val durationMs = 900
         val slots = TextTokenizer.tokenizeForDelivery(text.text.text, by).map { token ->
@@ -160,7 +178,7 @@ class MotionPresetFrameBudgetBenchmarkTest {
                 text = text,
                 by = by,
                 effect = effect,
-                kind = TextBuildKind.In,
+                kind = kind,
                 schedule = schedule,
                 localMs = (f + 1f) / (FRAMES + 1f) * durationMs,
             )

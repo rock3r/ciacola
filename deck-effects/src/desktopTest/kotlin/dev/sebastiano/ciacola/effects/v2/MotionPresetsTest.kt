@@ -604,4 +604,192 @@ class MotionPresetsTest {
         }
         assertNull(MotionPresets.resolve(BuildEffects.DISSOLVE, EffectBuildKind.Enter, EffectArgs.Empty))
     }
+
+    // ── Emphasis presets: pulse, spin, shake, colorPulse ────────────────────────────────────────
+
+    private val emphasisPresets = listOf(
+        MotionPresetDeclarations.PULSE,
+        MotionPresetDeclarations.SPIN,
+        MotionPresetDeclarations.SHAKE,
+        MotionPresetDeclarations.COLOR_PULSE,
+    )
+
+    @Test
+    fun `emphasis presets start and end at rest`() {
+        for (id in emphasisPresets) {
+            for (p in listOf(0f, 1f)) {
+                for (index in 0 until 3) {
+                    val state = eval(id, EffectBuildKind.Emphasis, p, ctx = context(index = index, count = 3))
+                    assertEquals(0f, state.translationX, eps, "$id translationX at $p")
+                    assertEquals(0f, state.translationY, eps, "$id translationY at $p")
+                    assertEquals(1f, state.scaleX, eps, "$id scaleX at $p")
+                    assertEquals(0f, state.rotationZ % 360f, eps, "$id rotation at $p")
+                    assertNull(state.colorMatrix, "$id tint at $p")
+                    assertEquals(1f, state.alpha, eps, "$id alpha at $p")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `pulse swells to one plus amount at the middle of each cycle`() {
+        val peak = eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.5f)
+        assertEquals(1.15f, peak.scaleX, eps)
+        assertEquals(1.15f, peak.scaleY, eps)
+        val twice = EffectArgs.of("amount" to 0.4f, "cycles" to 2f)
+        assertEquals(1.4f, eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.25f, twice).scaleX, eps)
+        assertEquals(1f, eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.5f, twice).scaleX, eps)
+        assertEquals(1.4f, eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.75f, twice).scaleX, eps)
+        val shrink = eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("amount" to -0.3f))
+        assertEquals(0.7f, shrink.scaleX, eps)
+    }
+
+    @Test
+    fun `spin turns whole turns in the chosen direction`() {
+        val half = eval(MotionPresetDeclarations.SPIN, EffectBuildKind.Emphasis, 0.5f)
+        assertEquals(180f, half.rotationZ, eps)
+        assertEquals(360f, eval(MotionPresetDeclarations.SPIN, EffectBuildKind.Emphasis, 1f).rotationZ, eps)
+        val ccw = EffectArgs.of("turns" to 2f, "clockwise" to false)
+        assertEquals(-720f, eval(MotionPresetDeclarations.SPIN, EffectBuildKind.Emphasis, 1f, ccw).rotationZ, eps)
+        assertEquals(-360f, eval(MotionPresetDeclarations.SPIN, EffectBuildKind.Emphasis, 0.5f, ccw).rotationZ, eps)
+        // Fractional turns round, so the text always lands upright.
+        val rounded = EffectArgs.of("turns" to 1.4f)
+        assertEquals(360f, eval(MotionPresetDeclarations.SPIN, EffectBuildKind.Emphasis, 1f, rounded).rotationZ, eps)
+        // The in-out curve starts slowly.
+        assertTrue(eval(MotionPresetDeclarations.SPIN, EffectBuildKind.Emphasis, 0.1f).rotationZ < 36f)
+    }
+
+    @Test
+    fun `shake jitters along the chosen axis within its amplitude`() {
+        val args = EffectArgs.of("fade" to 0f)
+        // Five cycles: the first peak is at a twentieth of the build.
+        assertEquals(0.08f * em, eval(MotionPresetDeclarations.SHAKE, EffectBuildKind.Emphasis, 0.05f, args).translationX, eps)
+        var maxX = 0f
+        for (i in 0..100) {
+            val s = eval(MotionPresetDeclarations.SHAKE, EffectBuildKind.Emphasis, i / 100f)
+            assertEquals(0f, s.translationY, eps)
+            maxX = maxOf(maxX, abs(s.translationX))
+        }
+        assertTrue(maxX <= 0.08f * em + eps && maxX > 0.05f * em, "$maxX")
+        val vertical = eval(MotionPresetDeclarations.SHAKE, EffectBuildKind.Emphasis, 0.05f, EffectArgs.of("fade" to 0f, "axis" to "vertical"))
+        assertEquals(0f, vertical.translationX, eps)
+        assertEquals(0.08f * em, vertical.translationY, eps)
+    }
+
+    @Test
+    fun `shake noise is seeded and deterministic`() {
+        fun noise(seed: Int) = EffectArgs.of("shape" to "noise", "seed" to seed)
+        val samples = listOf(0.13f, 0.37f, 0.61f, 0.88f)
+        fun run(seed: Int) = samples.map { eval(MotionPresetDeclarations.SHAKE, EffectBuildKind.Emphasis, it, noise(seed)) }
+        assertEquals(run(7), run(7))
+        assertTrue(run(7).map { it.translationX } != run(8).map { it.translationX })
+    }
+
+    @Test
+    fun `emphasis presets are pure functions of progress, piece and args`() {
+        for (id in emphasisPresets) {
+            for (p in listOf(0.1f, 0.33f, 0.5f, 0.71f, 0.9f)) {
+                for (index in 0 until 4) {
+                    val ctx = context(index = index, count = 4)
+                    assertEquals(eval(id, EffectBuildKind.Emphasis, p, ctx = ctx), eval(id, EffectBuildKind.Emphasis, p, ctx = ctx), "$id at $p")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `color pulse lerps rgb towards the tint and keeps alpha`() {
+        val red = androidx.compose.ui.graphics.Color(0xFFFF0000)
+        val peak = eval(MotionPresetDeclarations.COLOR_PULSE, EffectBuildKind.Emphasis, 0.5f, EffectArgs.of("color" to red))
+        val m = assertNotNull(peak.colorMatrix)
+        // Full strength at the peak: RGB becomes the tint, alpha passes through.
+        assertEquals(0f, m[0], eps)
+        assertEquals(1f, m[4], eps)
+        assertEquals(0f, m[9], eps)
+        assertEquals(0f, m[14], eps)
+        assertEquals(1f, m[18], eps)
+        assertEquals(0f, m[19], eps)
+        val half = eval(
+            MotionPresetDeclarations.COLOR_PULSE,
+            EffectBuildKind.Emphasis,
+            0.5f,
+            EffectArgs.of("color" to red, "strength" to 0.5f),
+        )
+        val h = assertNotNull(half.colorMatrix)
+        assertEquals(0.5f, h[0], eps)
+        assertEquals(0.5f, h[4], eps)
+        // Without a colour it falls back to the default tint.
+        val fallback = assertNotNull(eval(MotionPresetDeclarations.COLOR_PULSE, EffectBuildKind.Emphasis, 0.5f).colorMatrix)
+        assertEquals(MotionPresets.DEFAULT_TINT.red, fallback[4], eps)
+    }
+
+    @Test
+    fun `emphasis presets rest under reduced motion`() {
+        for (id in emphasisPresets) {
+            for (p in listOf(0f, 0.5f, 1f)) {
+                val state = eval(id, EffectBuildKind.Emphasis, p, ctx = context(reducedMotion = true))
+                assertTrue(state.isIdentity, "$id at $p: $state")
+            }
+        }
+    }
+
+    @Test
+    fun `emphasis preset channels can be overridden`() {
+        val pulse = eval(
+            MotionPresetDeclarations.PULSE,
+            EffectBuildKind.Emphasis,
+            0.5f,
+            EffectArgs.of(MotionPresets.CHANNELS_ARG to mapOf("rotation" to MotionChannelSpec(from = 0.0, to = 20.0))),
+        )
+        assertEquals(1.15f, pulse.scaleX, eps)
+        assertEquals(10f, pulse.rotationZ, eps)
+        val spin = eval(
+            MotionPresetDeclarations.SPIN,
+            EffectBuildKind.Emphasis,
+            0.5f,
+            EffectArgs.of(MotionPresets.CHANNELS_ARG to mapOf("rotation" to MotionChannelSpec(curve = Curve.Linear))),
+        )
+        assertEquals(180f, spin.rotationZ, eps)
+        // A tint channel on another preset uses the default tint colour.
+        val tinted = eval(
+            MotionPresetDeclarations.SHAKE,
+            EffectBuildKind.Emphasis,
+            0.5f,
+            EffectArgs.of(MotionPresets.CHANNELS_ARG to mapOf("tint" to MotionChannelSpec(from = 0.0, to = 1.0))),
+        )
+        assertEquals(MotionPresets.DEFAULT_TINT.green * 0.5f, assertNotNull(tinted.colorMatrix)[9], eps)
+    }
+
+    @Test
+    fun `phased and fractional swells settle at rest`() {
+        val phased = EffectArgs.of("amount" to 0.12f, "phasePerPiece" to 0.2f)
+        for (index in 0 until 4) {
+            val ctx = context(index = index, count = 4)
+            for (p in listOf(0f, 1f)) {
+                val state = eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, p, phased, ctx)
+                assertEquals(1f, state.scaleX, eps, "piece $index at $p")
+            }
+        }
+        val half = EffectArgs.of("cycles" to 0.5f)
+        for (p in listOf(0f, 1f)) {
+            assertEquals(null, eval(MotionPresetDeclarations.COLOR_PULSE, EffectBuildKind.Emphasis, p, half).colorMatrix, "at $p")
+            assertEquals(1f, eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, p, half).scaleX, eps, "at $p")
+        }
+    }
+
+    @Test
+    fun `emphasis presets play per word and per character piece`() {
+        // A travelling pulse: each piece peaks at its own time.
+        val args = EffectArgs.of("phasePerPiece" to 0.25f)
+        val first = eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.5f, args, context(index = 0, count = 4))
+        val second = eval(MotionPresetDeclarations.PULSE, EffectBuildKind.Emphasis, 0.5f, args, context(index = 1, count = 4))
+        assertEquals(1.15f, first.scaleX, eps)
+        assertTrue(second.scaleX < first.scaleX)
+        for (id in emphasisPresets) {
+            val decl = assertNotNull(MotionPresetDeclarations.all.firstOrNull { it.id == id })
+            assertTrue(decl.supportsPieceDelivery && decl.isEmphasis, id)
+            val registered = assertNotNull(BuildEffects.declarations[id], id)
+            assertEquals(setOf(EffectBuildKind.Emphasis), registered.supportedKinds)
+        }
+    }
 }

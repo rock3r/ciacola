@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document
 
+import androidx.compose.ui.graphics.Color
+
 /**
  * Metadata for the motion presets: typographic build effects built on per-piece motion channels
  * (see [MotionChannelSpec]).
@@ -20,6 +22,13 @@ object MotionPresetDeclarations {
     const val DRUM: String = "drum"
     const val FLIP: String = "flip"
     const val LIQUID: String = "liquid"
+    const val PULSE: String = "pulse"
+    const val SPIN: String = "spin"
+    const val SHAKE: String = "shake"
+    const val COLOR_PULSE: String = "colorPulse"
+
+    /** Default `colorPulse` tint when the build gives none and no theme accent is at hand. */
+    const val COLOR_PULSE_FALLBACK_HEX: String = "#FF9F0A"
 
     val WAVE_SHAPES: List<String> = listOf("sine", "triangle", "square", "saw", "noise")
 
@@ -37,6 +46,7 @@ object MotionPresetDeclarations {
 
     private val RISE_DIRECTIONS: Set<String> = setOf("up", "down", "left", "right")
     private val DRUM_DIRECTIONS: Set<String> = setOf("up", "down")
+    val SHAKE_AXES: List<String> = listOf("horizontal", "vertical")
 
     val all: List<BuildEffectDeclaration> = listOf(
         BuildEffectDeclaration(
@@ -206,6 +216,62 @@ object MotionPresetDeclarations {
                 ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
             ),
             defaultDurationMs = 1200,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = PULSE,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            isEmphasis = true,
+            args = listOf(
+                ParamSpec.FloatParam("amount", label = "Swell", defaultValue = 0.15f, range = -0.9f..3f, step = 0.01f),
+                ParamSpec.FloatParam("cycles", label = "Pulses", defaultValue = 1f, range = 0f..50f, step = 0.25f),
+                ParamSpec.FloatParam("phasePerPiece", label = "Phase per piece", defaultValue = 0f, range = -1f..1f, step = 0.01f),
+            ),
+            defaultDurationMs = 600,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = SPIN,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            isEmphasis = true,
+            args = listOf(
+                ParamSpec.FloatParam("turns", label = "Turns (whole)", defaultValue = 1f, range = 0f..20f, step = 1f),
+                ParamSpec.BooleanParam("clockwise", label = "Clockwise", defaultValue = true),
+            ),
+            defaultDurationMs = 900,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = SHAKE,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            isEmphasis = true,
+            args = listOf(
+                ParamSpec.FloatParam("amplitude", label = "Amplitude (em)", defaultValue = 0.08f, range = 0f..2f, step = 0.01f),
+                ParamSpec.FloatParam("cycles", label = "Shakes", defaultValue = 5f, range = 0f..50f, step = 0.25f),
+                ParamSpec.ChoiceParam("axis", label = "Axis", defaultValue = "horizontal", choices = SHAKE_AXES),
+                ParamSpec.ChoiceParam("shape", label = "Shape", defaultValue = "sine", choices = WAVE_SHAPES),
+                ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = 0..9999),
+                ParamSpec.FloatParam("phasePerPiece", label = "Phase per piece", defaultValue = 0f, range = -1f..1f, step = 0.01f),
+                ParamSpec.FloatParam("fade", label = "Fade in/out share", defaultValue = 0.1f, range = 0f..0.5f, step = 0.01f),
+            ),
+            defaultDurationMs = 600,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = COLOR_PULSE,
+            tier = EffectTier.Layer,
+            supportsPieceDelivery = true,
+            isEmphasis = true,
+            args = listOf(
+                // Unset means the theme accent; this default only shows where no theme is at hand.
+                ParamSpec.ColorParam("color", label = "Tint colour", defaultValue = Color(0xFFFF9F0A)),
+                ParamSpec.FloatParam("strength", label = "Strength", defaultValue = 1f, range = 0f..1f, step = 0.05f),
+                ParamSpec.FloatParam("cycles", label = "Pulses", defaultValue = 1f, range = 0f..50f, step = 0.25f),
+            ),
+            defaultDurationMs = 800,
             defaultCurve = Curve.Linear,
         ),
     )
