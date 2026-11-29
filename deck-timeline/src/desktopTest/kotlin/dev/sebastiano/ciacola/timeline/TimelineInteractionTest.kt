@@ -80,6 +80,63 @@ class TimelineInteractionTest {
     }
 
     @Test
+    fun activeTransitionReservesHalfPillWidthSoNeighborsAndAddBeatButtonDoNotOverlap() {
+        val pillW = 80f
+        val gap = 2f
+        val reserve = pillW / 2f + gap // 42f around seam at x=300
+        val pillLeft = 300f - pillW / 2f // 260f
+        val pillRight = 300f + pillW / 2f // 340f
+
+        val outSpan = computeSlideHeaderVisualSpan(
+            baseLeftX = 0f,
+            baseRightX = 300f,
+            leftSeamPop = 0f,
+            rightSeamPop = 0f,
+            halfGapPx = 10f,
+            leftNeighborTitleBumpPx = 3f,
+            rightFixedReservePx = reserve,
+        )
+        val inSpan = computeSlideHeaderVisualSpan(
+            baseLeftX = 300f,
+            baseRightX = 600f,
+            leftSeamPop = 0f,
+            rightSeamPop = 0f,
+            halfGapPx = 10f,
+            leftNeighborTitleBumpPx = 3f,
+            leftFixedReservePx = reserve,
+        )
+        assertEquals(pillLeft - gap, outSpan.rightX)
+        assertEquals(pillRight + gap, inSpan.leftX)
+        assertEquals(0f, outSpan.leftTitleNudgePx)
+
+        val btn = 16f
+        val addLeft = assertNotNull(
+            addBeatButtonLeft(
+                startX = outSpan.leftX,
+                endX = outSpan.rightX,
+                widthPx = 1000f,
+                btnPx = btn,
+                minSlackPx = 8f,
+            ),
+        )
+        assertTrue(addLeft + btn <= pillLeft - gap, "Add-beat button [$addLeft..${addLeft + btn}] overlapped pillLeft=$pillLeft")
+
+        // Very narrow slide cannot host an add-beat button or collapse below 4px.
+        val tinySpan = computeSlideHeaderVisualSpan(
+            baseLeftX = 290f,
+            baseRightX = 300f,
+            leftSeamPop = 0f,
+            rightSeamPop = 0f,
+            halfGapPx = 10f,
+            leftNeighborTitleBumpPx = 3f,
+            leftFixedReservePx = reserve,
+            rightFixedReservePx = reserve,
+        )
+        assertTrue(tinySpan.rightX - tinySpan.leftX >= 4f)
+        assertNull(addBeatButtonLeft(tinySpan.leftX, tinySpan.rightX, widthPx = 1000f, btnPx = btn, minSlackPx = 8f))
+    }
+
+    @Test
     fun allScopeGroupHeadersAndExcerptsReadAsPlainLanguage() {
         assertEquals("Slide 3", timelineSlideGroupLabel(null, 2))
         assertEquals("Web", TimelineDisplayNames.stripMarkdownPunctuation("**Web**"))

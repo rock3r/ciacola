@@ -37,7 +37,6 @@ import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
-import dev.sebastiano.ciacola.decks.resolveAppDataRecoveryRoot
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
@@ -104,7 +103,6 @@ import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.installDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
-import dev.sebastiano.ciacola.studio.openInitialDeckSession
 import dev.sebastiano.ciacola.studio.openRecoveryCopyIntoStore
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
@@ -121,7 +119,6 @@ import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
-import dev.sebastiano.ciacola.studio.resolveInitialDeckId
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.saveSpeakerNote
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
@@ -138,46 +135,33 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.JewelFlags
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private class VideoExportSessionHolder {
-    @Volatile
-    var session: RenderSession? = null
-}
-
+@OptIn(ExperimentalJewelApi::class)
 fun main() {
     val smokeDirectory = System.getenv("DECK_VISUAL_SMOKE_DIR")
+    // Enable native JDialog popups only for real desktop Studio/sidecar windows, not the
+    // plain Compose smoke-capture window where LocalPopupRenderer stays DefaultPopupRenderer.
+    if (smokeDirectory == null) {
+        JewelFlags.useCustomPopupRenderer = true
+    }
     // Decode + lock the initial deck before any composition exists: the store's snapshot state must
     // live in the global snapshot, never be created mid-composition from another thread.
-    val launch = if (smokeDirectory == null) StudioLaunch.resolve() else null
-    ciacolaApplication(smokeDirectory, launch)
-}
-
-private class StudioLaunch(
-    val workspaceRoot: Path,
-    val rootStoryboardDir: Path,
-    val recoveryRootDir: Path,
-    val initialSession: ActiveDeckSession,
-) {
-    companion object {
-        fun resolve(): StudioLaunch {
-            val workspaceRoot = resolveStoryboardWorkspaceRoot()
-            val rootStoryboardDir = workspaceRoot.resolve(".storyboard")
-            val recoveryRootDir = resolveAppDataRecoveryRoot()
-            val initialEntry = DeckCatalog.byId(resolveInitialDeckId(rootStoryboardDir))
-            return StudioLaunch(
-                workspaceRoot = workspaceRoot,
-                rootStoryboardDir = rootStoryboardDir,
-                recoveryRootDir = recoveryRootDir,
-                initialSession = openInitialDeckSession(initialEntry, recoveryRootDir),
-            )
-        }
+    val launch = if (smokeDirectory == null) {
+        val workspaceRoot = resolveStoryboardWorkspaceRoot()
+        StudioLaunch.resolve(workspaceRoot, workspaceRoot.resolve(".storyboard"))
+    } else {
+        null
     }
+    ciacolaApplication(smokeDirectory, launch)
 }
 
 private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) = application {
@@ -1090,6 +1074,14 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         videoExportStoryboardProvider = videoExportStoryboardProvider,
                         holdDurationForState = videoHoldDurationForState,
                         onRegisterExportActions = { exportActionsHolder = it },
+                        windowHost = { onClose, state, title, content ->
+                            CiacolaJewelWindow(
+                                onCloseRequest = onClose,
+                                state = state,
+                                title = title,
+                                content = content,
+                            )
+                        },
                     )
                 }
             }

@@ -21,18 +21,55 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.FrameWindowScope
+import androidx.compose.ui.window.WindowState
+import androidx.compose.ui.window.rememberWindowState
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.theme.contrastRatio
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.JewelFlags
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.styling.default
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.intui.standalone.theme.darkThemeDefinition
 import org.jetbrains.jewel.intui.standalone.theme.default
 import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
+import org.jetbrains.jewel.intui.standalone.window.Window as JewelStandaloneWindow
 import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
+
+/**
+ * Opens a Compose Desktop window backed by Jewel's standalone [JewelStandaloneWindow], which
+ * provides `LocalComponent` and `JDialogRenderer` (`LocalPopupRenderer`) per window, and enables
+ * [JewelFlags.useCustomPopupRenderer] so Jewel `PopupMenu`, `Dropdown`, and `Tooltip` popups
+ * render in native `JDialog` surfaces instead of being clipped to the parent window's Skiko canvas.
+ *
+ * Headless Compose UI tests (`runComposeUiTest` / `runDesktopComposeUiTest`) do not open a
+ * [CiacolaJewelWindow], so `LocalPopupRenderer` remains Jewel's default in-canvas renderer there.
+ */
+@OptIn(ExperimentalJewelApi::class)
+@Composable
+fun CiacolaJewelWindow(
+    onCloseRequest: () -> Unit,
+    state: WindowState = rememberWindowState(),
+    visible: Boolean = true,
+    title: String = "Untitled",
+    content: @Composable FrameWindowScope.() -> Unit,
+) {
+    remember {
+        JewelFlags.useCustomPopupRenderer = true
+        true
+    }
+    JewelStandaloneWindow(
+        onCloseRequest = onCloseRequest,
+        state = state,
+        visible = visible,
+        title = title,
+        content = content,
+    )
+}
 
 /**
  * Applies standalone JetBrains Jewel Int UI theming for Ciacola's desktop chrome, popups,
