@@ -163,6 +163,7 @@ internal object DeckLoupeValidation {
             }
         }
         val maxZoom = loupe.maxZoom
+        val zoom = loupe.zoom
         if (maxZoom != null && maxZoom > 0.0 && zoom != null && zoom > maxZoom) {
             issues += lintWarning(
                 "LOUPE_ZOOM_ABOVE_MAX",
