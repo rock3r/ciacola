@@ -60,4 +60,20 @@ class ParticleTextTargetsTest {
         kotlin.test.assertEquals(20.0 to 5.0, slideOrigin(nodes, "sys"))
         kotlin.test.assertEquals(null, slideOrigin(nodes, "missing"))
     }
+
+    @Test
+    fun centredTextIsSampledWhereItIsDrawn() {
+        val density = Density(1f, 1f)
+        val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
+        val style = TextStyle(fontSize = 60.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        val layout = measurer.measure(
+            "Hi",
+            style,
+            constraints = androidx.compose.ui.unit.Constraints(minWidth = 1000, maxWidth = 1000),
+        )
+        val xs = sampleGlyphs(layout, spacing = 3f, dx = 0f, dy = 0f).filterIndexed { i, _ -> i % 2 == 0 }
+        assertTrue(xs.isNotEmpty())
+        // Centred in a 1000-wide frame, not packed at the left edge.
+        assertTrue(xs.minOrNull()!! > 400f && xs.maxOrNull()!! < 600f, "x from ${xs.minOrNull()} to ${xs.maxOrNull()}")
+    }
 }

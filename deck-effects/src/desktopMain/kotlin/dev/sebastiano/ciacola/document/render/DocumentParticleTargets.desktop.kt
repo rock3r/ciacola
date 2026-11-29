@@ -39,6 +39,8 @@ internal actual fun particleTextTargets(
         density = density,
         measurer = TextMeasurer(resolver, density, LayoutDirection.Ltr, cacheSize = 0),
         maxWidthPx = ceil(maxWidth).toInt(),
+        // An explicit width is also the layout's minimum on stage, which places aligned lines.
+        minWidthPx = if (frame?.w != null) ceil(maxWidth).toInt() else 0,
     )
     val text = layout.layoutInput.text.text
     if (text.isEmpty()) return FloatArray(0)
