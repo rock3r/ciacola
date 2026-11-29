@@ -78,11 +78,18 @@ class ParticleTextTargetsTest {
     }
 
     @Test
-    fun runBackgroundsAreNotSampled() {
+    fun runBackgroundsAndDecorationsAreNotSampled() {
         val density = Density(1f, 1f)
         val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
         val text = androidx.compose.ui.text.buildAnnotatedString {
-            pushStyle(androidx.compose.ui.text.SpanStyle(background = androidx.compose.ui.graphics.Color.Yellow))
+            pushStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    background = androidx.compose.ui.graphics.Color.Yellow,
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.combine(
+                        listOf(androidx.compose.ui.text.style.TextDecoration.Underline, androidx.compose.ui.text.style.TextDecoration.LineThrough),
+                    ),
+                ),
+            )
             append("O  O")
             pop()
         }

@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
@@ -73,7 +75,7 @@ internal fun textContentMaxWidth(textNode: NodeSpec, ctx: DocumentNodeRenderCont
  * stay empty.
  */
 internal fun sampleGlyphs(source: TextLayoutResult, spacing: Float, dx: Float, dy: Float): FloatArray {
-    val layout = withoutBackgrounds(source)
+    val layout = glyphsOnly(source)
     val w = ceil(layout.size.width.toDouble()).toInt()
     val h = ceil(layout.size.height.toDouble()).toInt()
     if (w <= 0 || h <= 0) return FloatArray(0)
@@ -103,19 +105,23 @@ internal fun sampleGlyphs(source: TextLayoutResult, spacing: Float, dx: Float, d
 
 private const val COVERAGE_THRESHOLD = 128
 
-/** [layout] measured again without run or style backgrounds, which would otherwise fill their boxes; the same layout when it has none. */
-private fun withoutBackgrounds(layout: TextLayoutResult): TextLayoutResult {
+/**
+ * [layout] measured again without backgrounds, decorations (underline, strikethrough) and shadows,
+ * which would otherwise paint where there are no letters; the same layout when it has none.
+ */
+private fun glyphsOnly(layout: TextLayoutResult): TextLayoutResult {
     val input = layout.layoutInput
     val spans = input.text.spanStyles
-    if (spans.none { it.item.background.isSpecified } && !input.style.background.isSpecified) return layout
+    fun SpanStyle.paintsBeyondGlyphs() = background.isSpecified || (textDecoration != null && textDecoration != TextDecoration.None) || shadow != null
+    if (spans.none { it.item.paintsBeyondGlyphs() } && !input.style.toSpanStyle().paintsBeyondGlyphs()) return layout
     val text = AnnotatedString(
         text = input.text.text,
-        spanStyles = spans.map { AnnotatedString.Range(it.item.copy(background = Color.Unspecified), it.start, it.end) },
+        spanStyles = spans.map { AnnotatedString.Range(it.item.copy(background = Color.Unspecified, textDecoration = TextDecoration.None, shadow = null), it.start, it.end) },
         paragraphStyles = input.text.paragraphStyles,
     )
     return TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection, cacheSize = 0).measure(
         text = text,
-        style = input.style.copy(background = Color.Unspecified),
+        style = input.style.copy(background = Color.Unspecified, textDecoration = TextDecoration.None, shadow = null),
         overflow = input.overflow,
         softWrap = input.softWrap,
         maxLines = input.maxLines,
