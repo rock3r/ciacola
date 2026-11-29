@@ -37,8 +37,11 @@ import dev.sebastiano.ciacola.inspector.element.snapSliderValue
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintSeverityFilter
+import dev.sebastiano.ciacola.inspector.lint.compactLintFilterLabel
+import dev.sebastiano.ciacola.inspector.lint.humanInsightRuleTitle
 import dev.sebastiano.ciacola.inspector.lint.humanLintFilterLabel
 import dev.sebastiano.ciacola.inspector.lint.humanLintSourceLabel
+import dev.sebastiano.ciacola.inspector.lint.humanSuppressScopeLabel
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.util.Locale
 import kotlin.math.abs
@@ -265,8 +268,14 @@ class InspectorUxPolishTest {
         assertEquals("All (5)", humanLintFilterLabel(LintSeverityFilter.All, 5, 2, 3))
         assertEquals("Errors Only (2)", humanLintFilterLabel(LintSeverityFilter.ErrorsOnly, 5, 2, 3))
         assertEquals("Warnings Only (3)", humanLintFilterLabel(LintSeverityFilter.WarningsOnly, 5, 2, 3))
+        assertEquals("Insights Only (4)", humanLintFilterLabel(LintSeverityFilter.InsightsOnly, 9, 2, 3, 4))
+        assertEquals("Insights 4", compactLintFilterLabel(LintSeverityFilter.InsightsOnly, 9, 2, 3, 4))
         assertEquals("Contrast", humanLintSourceLabel(DocumentLintSource.StaticContrast))
         assertEquals("Pixel Contrast", humanLintSourceLabel(DocumentLintSource.PixelContrast480x270))
+        assertEquals("Card styling overused", humanInsightRuleTitle("CARDITIS"))
+        assertEquals("This element", humanSuppressScopeLabel(dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope.Element))
+        assertEquals("This slide", humanSuppressScopeLabel(dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope.Slide))
+        assertEquals("Whole deck", humanSuppressScopeLabel(dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope.Deck))
     }
 
     @Test

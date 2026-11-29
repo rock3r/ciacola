@@ -245,6 +245,8 @@ fun StudioBottomIssuesDockBody(
     animatic: Animatic,
     scope: CoroutineScope,
     modifier: Modifier = Modifier,
+    onSendToReview: ((DocumentLintIssue, editBeforeSending: Boolean) -> Unit)? = null,
+    onRestoreStageFocus: (() -> Unit)? = workspace.onRestoreStageFocus,
 ) {
     Box(
         modifier = modifier
@@ -272,6 +274,8 @@ fun StudioBottomIssuesDockBody(
             isCheckingCopyInsights = workspace.insightsController?.isRunningCopyInsights == true,
             copyInsightsError = workspace.insightsController?.copyInsightsError,
             onOpenInsightsSettings = workspace.insightsController?.let { { workspace.openInsightsSettings() } },
+            onSendToReview = onSendToReview,
+            onRestoreStageFocus = onRestoreStageFocus,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -287,6 +291,8 @@ fun StudioIssuesDock(
     animatic: Animatic,
     scope: CoroutineScope,
     modifier: Modifier = Modifier,
+    onSendToReview: ((DocumentLintIssue, editBeforeSending: Boolean) -> Unit)? = null,
+    onRestoreStageFocus: (() -> Unit)? = workspace.onRestoreStageFocus,
 ) {
     var heightDp by rememberSaveable { mutableFloatStateOf(DEFAULT_ISSUES_DOCK_HEIGHT_DP) }
     val globalColors = JewelTheme.globalColors
@@ -327,6 +333,8 @@ fun StudioIssuesDock(
                 isCheckingCopyInsights = workspace.insightsController?.isRunningCopyInsights == true,
                 copyInsightsError = workspace.insightsController?.copyInsightsError,
                 onOpenInsightsSettings = workspace.insightsController?.let { { workspace.openInsightsSettings() } },
+                onSendToReview = onSendToReview,
+                onRestoreStageFocus = onRestoreStageFocus,
                 modifier = Modifier.fillMaxSize(),
             )
         }

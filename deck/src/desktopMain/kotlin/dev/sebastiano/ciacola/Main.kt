@@ -24,6 +24,7 @@ import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.application
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopEasel
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
@@ -447,6 +448,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Isolated RenderSession #6 holder: Video Export (Video @ 60 fps).
     val videoExportSessionHolder = remember(activeDeck.id) { VideoExportSessionHolder() }
 
+    val animaticRef = remember { arrayOfNulls<Animatic>(1) }
     val directEditStageDecorator = remember(
         elementController,
         timelineController,
@@ -479,6 +481,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         activeBeatIndex = timelineController.currentPresentedBeatIndex,
                         isInspectionVisible = studioWorkspace.isLinterVisible,
                         stageFormatSize = IntSize(stageSpec.width, stageSpec.height),
+                        onSelectIssue = { issue ->
+                            dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animaticRef[0], studioWorkspace, store.document, appScope)
+                        },
                     )
                     StageShortcutToastOverlay(
                         toast = studioWorkspace.lastShortcutToast,
@@ -553,6 +558,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             storyboard = { liveStoryboard },
         )
     }
+    animaticRef[0] = animatic
 
     TimelineAnimaticSyncEffects(
         timelineController = timelineController,
@@ -762,42 +768,34 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onPickCodeSchemeFile = ::pickCodeSchemeFile,
     )
 
+    val sendIssueToReview: (dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue, Boolean) -> Unit = { issue, edit ->
+        dev.sebastiano.ciacola.studio.handleIssueSendToReview(
+            issue, edit, studioWorkspace, animatic, reviewStore, reviewStageCoordinator,
+            activeDeck.specimens, assetsRootDir, deckFontsDir, activeDeck.id, resolvedDeckFilePath, appScope,
+        )
+    }
+
     var lintWindowHolder by remember { mutableStateOf<DocumentDeckLintWindow?>(null) }
     val prevLintVisible = lintWindowHolder?.visible == true
     val lintWindow = rememberDocumentDeckLintWindow(
         controller = lintController,
         isDarkProvider = { isDarkTheme },
         currentSlideIndexProvider = {
-            val slides = store.document.slides
-            val targetId = activeSlideId
-            if (targetId != null) {
-                slides.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
-            } else {
-                animatic.presentedLocation().first
-            }
+            activeSlideId?.let { id -> store.document.slides.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+                ?: animatic.presentedLocation().first
         },
         onJumpToIssue = { issue ->
-            val targetSceneIndex = store.document.slides
-                .filterNot { it.skipped }
-                .indexOfFirst { it.id == issue.slideId }
-                .takeIf { it >= 0 }
-            studioWorkspace.openNodeInElementInspector(
-                nodeId = issue.nodeId,
-                animatic = animatic,
-                scope = appScope,
-                sceneIndex = targetSceneIndex,
-                beatIndex = issue.beatIndex,
-            )
+            dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animatic, studioWorkspace, store.document, appScope)
         },
         isLinterShownProvider = { studioWorkspace.isLinterVisible },
         onToggleLinter = { studioWorkspace.toggleDeckLinter() },
         onPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false) },
         auditScope = appScope,
+        onSendToReview = sendIssueToReview,
+        onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() } },
     ).also {
         bindLintWindowInsights(it, insightsController, studioWorkspace)
-        if (lintWindowHolder != null && lintWindowHolder !== it) {
-            it.visible = prevLintVisible
-        }
+        if (lintWindowHolder != null && lintWindowHolder !== it) it.visible = prevLintVisible
         lintWindowHolder = it
     }
 
@@ -859,7 +857,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             null
         },
         alternateBottomContent = if (studioWorkspace.issuesDockOpen) {
-            { StudioBottomIssuesDockBody(workspace = studioWorkspace, animatic = animatic, scope = appScope) }
+            { StudioBottomIssuesDockBody(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }
         } else {
             null
         },
@@ -1007,10 +1005,13 @@ private fun ApplicationScope.CiacolaStudioApplication(
             StudioThemeSheet(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
         },
         insightsSheet = {
-            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(insightsController, appScope, { studioWorkspace.closeInsightsSettings() })
+            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(
+                insightsController, appScope, { studioWorkspace.closeInsightsSettings() },
+                currentSlideIndexProvider = { activeSlideId?.let { id -> store.document.slides.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: animatic.presentedIndex.sceneIndex.coerceAtLeast(0) },
+            )
         },
         issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
-            { StudioIssuesDock(studioWorkspace, animatic, appScope) }
+            { StudioIssuesDock(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }
         },
     )
 
