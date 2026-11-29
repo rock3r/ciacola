@@ -412,9 +412,12 @@ fun GlassLoupeStage(
             lensLayer.record(size = layerSize) {
                 translate(-origin.x, -origin.y) {
                     clipPath(lensPath) {
-                        drawRect(color = effectiveBg)
+                        // Explicit bounds: the layer is lens-sized but drawn in stage coordinates.
+                        val lensTopLeft = geometry.lensRect.topLeft
+                        val lensSize = geometry.lensRect.size
+                        drawRect(color = effectiveBg, topLeft = lensTopLeft, size = lensSize)
                         if (lensBackgroundColor != Color.Unspecified) {
-                            drawRect(color = lensBackgroundColor)
+                            drawRect(color = lensBackgroundColor, topLeft = lensTopLeft, size = lensSize)
                         }
                         withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
                             drawLayer(specimenLayer)
