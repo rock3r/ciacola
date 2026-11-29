@@ -1,0 +1,633 @@
+package dev.sebastiano.ciacola.sim
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * One rigid body. Positions are in slide units (y down), angles in degrees, velocities per second.
+ *
+ * @property density mass per unit of area (only ratios matter).
+ * @property friction Coulomb friction, mixed between two bodies as `sqrt(a * b)`.
+ * @property restitution bounciness `0..1`; the larger of two bodies' values wins.
+ * @property linearDamping / angularDamping per-second velocity decay (Forge's position and
+ *   rotation damping).
+ * @property category / mask collision groups: two bodies collide when each one's category is in
+ *   the other's mask.
+ * @property held a held body stays where it is and takes no part in the simulation until a
+ *   [SimEvent.Release] lets it go (with its starting velocity and spin).
+ */
+data class BodyDef(
+    val shape: BodyShape,
+    val dynamic: Boolean = true,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val angleDeg: Float = 0f,
+    val vx: Float = 0f,
+    val vy: Float = 0f,
+    val spinDegPerSec: Float = 0f,
+    val density: Float = 1f,
+    val friction: Float = 0.4f,
+    val restitution: Float = 0.1f,
+    val linearDamping: Float = 0f,
+    val angularDamping: Float = 0f,
+    val maxSpeed: Float = Float.POSITIVE_INFINITY,
+    val category: Int = 1,
+    val mask: Int = -1,
+    val held: Boolean = false,
+)
+
+/** A constraint between bodies (Forge's Pin and Distance constraints). */
+sealed interface JointDef {
+    /** Pins body [body]'s local point ([localX], [localY]) to where it starts in the world. */
+    data class Pin(val body: Int, val localX: Float = 0f, val localY: Float = 0f) : JointDef
+
+    /**
+     * Keeps body [a]'s local anchor and body [b]'s local anchor (or, with `b = -1`, the world point
+     * ([bx], [by])) at their starting distance.
+     */
+    data class Distance(
+        val a: Int,
+        val b: Int,
+        val ax: Float = 0f,
+        val ay: Float = 0f,
+        val bx: Float = 0f,
+        val by: Float = 0f,
+    ) : JointDef
+}
+
+/** Forge's Ground Mode. */
+enum class GroundMode { Off, Bottom, Edges }
+
+/**
+ * A rigid-body world: [bodies] in declaration order (which is also the deterministic solve order),
+ * plus ground walls for [ground] around a [width] × [height] frame.
+ */
+data class RigidWorldConfig(
+    val bodies: List<BodyDef> = emptyList(),
+    val joints: List<JointDef> = emptyList(),
+    val ground: GroundMode = GroundMode.Off,
+    val width: Float = 1920f,
+    val height: Float = 1080f,
+    val groundFriction: Float = 0.6f,
+    val groundRestitution: Float = 0.1f,
+    val velocityIterations: Int = 8,
+)
+
+/** Mutable state of a [RigidWorld]: body poses and velocities, plus the warm-start contact cache. */
+class RigidState internal constructor(val count: Int) {
+    val x = FloatArray(count)
+    val y = FloatArray(count)
+
+    /** Angle in radians. */
+    val angle = FloatArray(count)
+    val vx = FloatArray(count)
+    val vy = FloatArray(count)
+
+    /** Angular velocity in radians per second. */
+    val w = FloatArray(count)
+    val held = BooleanArray(count)
+    internal val arbiters = ArrayList<Arbiter>()
+
+    internal fun copyFrom(o: RigidState) {
+        o.x.copyInto(x); o.y.copyInto(y); o.angle.copyInto(angle)
+        o.vx.copyInto(vx); o.vy.copyInto(vy); o.w.copyInto(w); o.held.copyInto(held)
+        arbiters.clear()
+        for (a in o.arbiters) arbiters += a.copy()
+    }
+
+    /** Order-sensitive hash of every pose, velocity and cached impulse, for determinism tests. */
+    fun contentHash(): Long {
+        var h = count.toLong()
+        fun mix(v: Float) {
+            h = h * 1_000_003L + v.toRawBits()
+        }
+        for (i in 0 until count) {
+            mix(x[i]); mix(y[i]); mix(angle[i]); mix(vx[i]); mix(vy[i]); mix(w[i])
+            h = h * 31 + if (held[i]) 1 else 0
+        }
+        for (a in arbiters) {
+            h = h * 31 + a.key
+            for (k in 0 until a.count) {
+                mix(a.pn[k]); mix(a.pt[k])
+            }
+        }
+        return h
+    }
+}
+
+/** Contact cache entry between two bodies, keeping accumulated impulses for warm starting. */
+internal class Arbiter(val key: Long, val a: Int, val b: Int) {
+    var count = 0
+    var nx = 0f
+    var ny = 0f
+    var friction = 0f
+    var restitution = 0f
+    val px = FloatArray(2)
+    val py = FloatArray(2)
+    val sep = FloatArray(2)
+    val feature = IntArray(2)
+    val pn = FloatArray(2)
+    val pt = FloatArray(2)
+
+    // Per-step solver data.
+    val massN = FloatArray(2)
+    val massT = FloatArray(2)
+    val bias = FloatArray(2)
+    val r1x = FloatArray(2)
+    val r1y = FloatArray(2)
+    val r2x = FloatArray(2)
+    val r2y = FloatArray(2)
+
+    fun copy(): Arbiter = Arbiter(key, a, b).also { c ->
+        c.count = count; c.nx = nx; c.ny = ny; c.friction = friction; c.restitution = restitution
+        px.copyInto(c.px); py.copyInto(c.py); sep.copyInto(c.sep); feature.copyInto(c.feature)
+        pn.copyInto(c.pn); pt.copyInto(c.pt)
+    }
+}
+
+/**
+ * Deterministic 2D rigid-body solver: sequential impulses with warm starting and Baumgarte
+ * position correction (after Box2D Lite), stepped at the simulation's fixed rate. Bodies are solved
+ * in declaration order and contacts in body-pair order, so the same inputs always give
+ * bit-identical results.
+ */
+class RigidWorld(val config: RigidWorldConfig) {
+    /** Declared bodies followed by the ground walls. */
+    val bodies: List<BodyDef> = config.bodies + groundWalls(config)
+    val count: Int = bodies.size
+    private val invMass = FloatArray(count)
+    private val invInertia = FloatArray(count)
+    private val collide = Collide()
+    private val manifold = Manifold()
+    private val xfA = Xf()
+    private val xfB = Xf()
+    private val minX = FloatArray(count)
+    private val maxX = FloatArray(count)
+    private val minY = FloatArray(count)
+    private val maxY = FloatArray(count)
+    private var order = IntArray(count) { it }
+    private val joints: List<JointRuntime>
+    private val carryN = FloatArray(2)
+    private val carryT = FloatArray(2)
+    private val nextArbiters = ArrayList<Arbiter>()
+
+    init {
+        for ((i, b) in bodies.withIndex()) {
+            if (b.dynamic && b.shape.area > 0f) {
+                val m = b.shape.area * b.density.coerceAtLeast(1e-6f)
+                invMass[i] = 1f / m
+                invInertia[i] = 1f / (b.shape.areaInertia * b.density.coerceAtLeast(1e-6f)).coerceAtLeast(1e-6f)
+            }
+        }
+        joints = config.joints.map { JointRuntime(it) }
+    }
+
+    /** The starting state: every body at its declared pose. */
+    fun initialState(): RigidState {
+        val s = RigidState(count)
+        for ((i, b) in bodies.withIndex()) {
+            s.x[i] = b.x
+            s.y[i] = b.y
+            s.angle[i] = b.angleDeg * DEG
+            s.held[i] = b.held
+            if (!b.held) {
+                s.vx[i] = b.vx
+                s.vy[i] = b.vy
+                s.w[i] = b.spinDegPerSec * DEG
+            }
+        }
+        for (j in joints) j.capture(s)
+        return s
+    }
+
+    fun snapshot(state: RigidState): RigidState = RigidState(count).also { it.copyFrom(state) }
+
+    /** Lets held body [index] go with its declared starting velocity and spin. */
+    fun release(state: RigidState, index: Int) {
+        if (index !in 0 until count || !state.held[index]) return
+        val b = bodies[index]
+        state.held[index] = false
+        state.vx[index] = b.vx
+        state.vy[index] = b.vy
+        state.w[index] = b.spinDegPerSec * DEG
+    }
+
+    private fun simulated(state: RigidState, i: Int): Boolean = !state.held[i]
+
+    private fun moving(state: RigidState, i: Int): Boolean = invMass[i] > 0f && !state.held[i]
+
+    /** Advances [state] by [dt] seconds under gravity ([gx], [gy]). */
+    fun step(state: RigidState, dt: Float, gx: Float, gy: Float) {
+        if (count == 0) return
+        val invDt = 1f / dt
+        findContacts(state)
+        // Integrate forces.
+        for (i in 0 until count) {
+            if (!moving(state, i)) continue
+            val b = bodies[i]
+            state.vx[i] += gx * dt
+            state.vy[i] += gy * dt
+            if (b.linearDamping > 0f) {
+                val f = 1f / (1f + dt * b.linearDamping)
+                state.vx[i] *= f
+                state.vy[i] *= f
+            }
+            if (b.angularDamping > 0f) state.w[i] *= 1f / (1f + dt * b.angularDamping)
+        }
+        for (arb in state.arbiters) preStep(state, arb, invDt)
+        for (arb in state.arbiters) warmStart(state, arb)
+        for (j in joints) j.preStep(state, invDt)
+        repeat(config.velocityIterations.coerceAtLeast(1)) {
+            for (j in joints) j.apply(state)
+            for (arb in state.arbiters) applyImpulse(state, arb)
+        }
+        for (i in 0 until count) {
+            if (!moving(state, i)) continue
+            val limit = bodies[i].maxSpeed
+            if (limit.isFinite()) {
+                val sp = sqrt(state.vx[i] * state.vx[i] + state.vy[i] * state.vy[i])
+                if (sp > limit) {
+                    state.vx[i] *= limit / sp
+                    state.vy[i] *= limit / sp
+                }
+            }
+            state.x[i] += state.vx[i] * dt
+            state.y[i] += state.vy[i] * dt
+            state.angle[i] += state.w[i] * dt
+        }
+    }
+
+    private fun findContacts(state: RigidState) {
+        var n = 0
+        for (i in 0 until count) {
+            if (!simulated(state, i)) continue
+            val r = bodies[i].shape.boundingRadius + Collide.SPECULATIVE
+            minX[i] = state.x[i] - r
+            maxX[i] = state.x[i] + r
+            minY[i] = state.y[i] - r
+            maxY[i] = state.y[i] + r
+            order[n++] = i
+        }
+        // Sweep and prune along x. Insertion sort keeps nearly sorted orders cheap and is stable.
+        for (k in 1 until n) {
+            val v = order[k]
+            var j = k - 1
+            while (j >= 0 && (minX[order[j]] > minX[v] || (minX[order[j]] == minX[v] && order[j] > v))) {
+                order[j + 1] = order[j]
+                j--
+            }
+            order[j + 1] = v
+        }
+        val previous = state.arbiters
+        val next = nextArbiters
+        next.clear()
+        for (p in 0 until n) {
+            val i = order[p]
+            for (q in p + 1 until n) {
+                val j = order[q]
+                if (minX[j] > maxX[i]) break
+                if (minY[j] > maxY[i] || maxY[j] < minY[i]) continue
+                if (invMass[i] == 0f && invMass[j] == 0f) continue
+                val a = min(i, j)
+                val b = max(i, j)
+                val ba = bodies[a]
+                val bb = bodies[b]
+                if (ba.category and bb.mask == 0 || bb.category and ba.mask == 0) continue
+                xfA.set(state.x[a], state.y[a], state.angle[a])
+                xfB.set(state.x[b], state.y[b], state.angle[b])
+                if (!collide.shapes(ba.shape, xfA, bb.shape, xfB, manifold)) continue
+                val key = a.toLong() * count + b
+                val old = findArbiter(previous, key)
+                // Carry accumulated impulses over to matching contact points (warm starting).
+                for (k in 0 until manifold.count) {
+                    var pn = 0f
+                    var pt = 0f
+                    if (old != null) {
+                        for (o in 0 until old.count) {
+                            if (old.feature[o] == manifold.feature[k]) {
+                                pn = old.pn[o]
+                                pt = old.pt[o]
+                            }
+                        }
+                    }
+                    carryN[k] = pn
+                    carryT[k] = pt
+                }
+                // Reuse the old entry to avoid garbage every step.
+                val arb = old ?: Arbiter(key, a, b)
+                arb.count = manifold.count
+                arb.nx = manifold.normalX
+                arb.ny = manifold.normalY
+                arb.friction = sqrt(ba.friction * bb.friction)
+                arb.restitution = max(ba.restitution, bb.restitution)
+                for (k in 0 until manifold.count) {
+                    arb.px[k] = manifold.px[k]
+                    arb.py[k] = manifold.py[k]
+                    arb.sep[k] = manifold.separation[k]
+                    arb.feature[k] = manifold.feature[k]
+                    arb.pn[k] = carryN[k]
+                    arb.pt[k] = carryT[k]
+                }
+                next += arb
+            }
+        }
+        next.sortBy { it.key }
+        previous.clear()
+        previous.addAll(next)
+        next.clear()
+    }
+
+    private fun findArbiter(list: List<Arbiter>, key: Long): Arbiter? {
+        var lo = 0
+        var hi = list.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val k = list[mid].key
+            when {
+                k < key -> lo = mid + 1
+                k > key -> hi = mid - 1
+                else -> return list[mid]
+            }
+        }
+        return null
+    }
+
+    private fun preStep(s: RigidState, arb: Arbiter, invDt: Float) {
+        val a = arb.a
+        val b = arb.b
+        val ima = if (moving(s, a)) invMass[a] else 0f
+        val imb = if (moving(s, b)) invMass[b] else 0f
+        val iia = if (moving(s, a)) invInertia[a] else 0f
+        val iib = if (moving(s, b)) invInertia[b] else 0f
+        val nx = arb.nx
+        val ny = arb.ny
+        val tx = -ny
+        val ty = nx
+        for (k in 0 until arb.count) {
+            val r1x = arb.px[k] - s.x[a]
+            val r1y = arb.py[k] - s.y[a]
+            val r2x = arb.px[k] - s.x[b]
+            val r2y = arb.py[k] - s.y[b]
+            arb.r1x[k] = r1x; arb.r1y[k] = r1y; arb.r2x[k] = r2x; arb.r2y[k] = r2y
+            val rn1 = r1x * ny - r1y * nx
+            val rn2 = r2x * ny - r2y * nx
+            arb.massN[k] = 1f / (ima + imb + iia * rn1 * rn1 + iib * rn2 * rn2).coerceAtLeast(1e-12f)
+            val rt1 = r1x * ty - r1y * tx
+            val rt2 = r2x * ty - r2y * tx
+            arb.massT[k] = 1f / (ima + imb + iia * rt1 * rt1 + iib * rt2 * rt2).coerceAtLeast(1e-12f)
+            val sep = arb.sep[k]
+            var bias = if (sep > 0f) -sep * invDt else -BIAS_FACTOR * invDt * min(0f, sep + SLOP)
+            // Bounce: aim for the reflected approach speed.
+            val dvx = s.vx[b] - s.w[b] * r2y - s.vx[a] + s.w[a] * r1y
+            val dvy = s.vy[b] + s.w[b] * r2x - s.vy[a] - s.w[a] * r1x
+            val vn = dvx * nx + dvy * ny
+            if (sep <= SLOP && vn < -BOUNCE_THRESHOLD) bias = max(bias, -arb.restitution * vn)
+            arb.bias[k] = bias
+        }
+    }
+
+    /**
+     * Re-applies last step's impulses. Runs after every contact's [preStep], so the bounce targets
+     * above see the velocities before any warm starting.
+     */
+    private fun warmStart(s: RigidState, arb: Arbiter) {
+        val a = arb.a
+        val b = arb.b
+        val ima = if (moving(s, a)) invMass[a] else 0f
+        val imb = if (moving(s, b)) invMass[b] else 0f
+        val iia = if (moving(s, a)) invInertia[a] else 0f
+        val iib = if (moving(s, b)) invInertia[b] else 0f
+        val tx = -arb.ny
+        val ty = arb.nx
+        for (k in 0 until arb.count) {
+            val px = arb.pn[k] * arb.nx + arb.pt[k] * tx
+            val py = arb.pn[k] * arb.ny + arb.pt[k] * ty
+            s.vx[a] -= ima * px; s.vy[a] -= ima * py; s.w[a] -= iia * (arb.r1x[k] * py - arb.r1y[k] * px)
+            s.vx[b] += imb * px; s.vy[b] += imb * py; s.w[b] += iib * (arb.r2x[k] * py - arb.r2y[k] * px)
+        }
+    }
+
+    private fun applyImpulse(s: RigidState, arb: Arbiter) {
+        val a = arb.a
+        val b = arb.b
+        val ima = if (moving(s, a)) invMass[a] else 0f
+        val imb = if (moving(s, b)) invMass[b] else 0f
+        val iia = if (moving(s, a)) invInertia[a] else 0f
+        val iib = if (moving(s, b)) invInertia[b] else 0f
+        val nx = arb.nx
+        val ny = arb.ny
+        val tx = -ny
+        val ty = nx
+        for (k in 0 until arb.count) {
+            val r1x = arb.r1x[k]
+            val r1y = arb.r1y[k]
+            val r2x = arb.r2x[k]
+            val r2y = arb.r2y[k]
+            var dvx = s.vx[b] - s.w[b] * r2y - s.vx[a] + s.w[a] * r1y
+            var dvy = s.vy[b] + s.w[b] * r2x - s.vy[a] - s.w[a] * r1x
+            val vn = dvx * nx + dvy * ny
+            var dPn = arb.massN[k] * (-vn + arb.bias[k])
+            val pn0 = arb.pn[k]
+            arb.pn[k] = max(pn0 + dPn, 0f)
+            dPn = arb.pn[k] - pn0
+            var px = dPn * nx
+            var py = dPn * ny
+            s.vx[a] -= ima * px; s.vy[a] -= ima * py; s.w[a] -= iia * (r1x * py - r1y * px)
+            s.vx[b] += imb * px; s.vy[b] += imb * py; s.w[b] += iib * (r2x * py - r2y * px)
+
+            dvx = s.vx[b] - s.w[b] * r2y - s.vx[a] + s.w[a] * r1y
+            dvy = s.vy[b] + s.w[b] * r2x - s.vy[a] - s.w[a] * r1x
+            val vt = dvx * tx + dvy * ty
+            var dPt = arb.massT[k] * -vt
+            val maxPt = arb.friction * arb.pn[k]
+            val pt0 = arb.pt[k]
+            arb.pt[k] = (pt0 + dPt).coerceIn(-maxPt, maxPt)
+            dPt = arb.pt[k] - pt0
+            px = dPt * tx
+            py = dPt * ty
+            s.vx[a] -= ima * px; s.vy[a] -= ima * py; s.w[a] -= iia * (r1x * py - r1y * px)
+            s.vx[b] += imb * px; s.vy[b] += imb * py; s.w[b] += iib * (r2x * py - r2y * px)
+        }
+    }
+
+    /** Solver state of one joint. World anchors are captured from the starting state. */
+    private inner class JointRuntime(val def: JointDef) {
+        private var anchorX = 0f
+        private var anchorY = 0f
+        private var length = 0f
+        private var r1x = 0f
+        private var r1y = 0f
+        private var r2x = 0f
+        private var r2y = 0f
+        private var ux = 0f
+        private var uy = 0f
+        private var mass = 0f
+        private var k11 = 0f
+        private var k12 = 0f
+        private var k22 = 0f
+        private var biasX = 0f
+        private var biasY = 0f
+        private var bias = 0f
+
+        fun capture(s: RigidState) {
+            when (def) {
+                is JointDef.Pin -> {
+                    val xf = Xf().apply { set(s.x[def.body], s.y[def.body], s.angle[def.body]) }
+                    anchorX = xf.px(def.localX, def.localY)
+                    anchorY = xf.py(def.localX, def.localY)
+                }
+                is JointDef.Distance -> {
+                    val (pax, pay) = worldAnchor(s, def.a, def.ax, def.ay)
+                    val (pbx, pby) = worldAnchor(s, def.b, def.bx, def.by)
+                    length = sqrt((pbx - pax) * (pbx - pax) + (pby - pay) * (pby - pay))
+                }
+            }
+        }
+
+        private fun worldAnchor(s: RigidState, body: Int, lx: Float, ly: Float): Pair<Float, Float> {
+            if (body < 0) return lx to ly
+            val xf = Xf().apply { set(s.x[body], s.y[body], s.angle[body]) }
+            return xf.px(lx, ly) to xf.py(lx, ly)
+        }
+
+        fun preStep(s: RigidState, invDt: Float) {
+            when (def) {
+                is JointDef.Pin -> {
+                    val i = def.body
+                    if (!moving(s, i)) return
+                    val xf = Xf().apply { set(s.x[i], s.y[i], s.angle[i]) }
+                    r1x = xf.rx(def.localX, def.localY)
+                    r1y = xf.ry(def.localX, def.localY)
+                    val im = invMass[i]
+                    val ii = invInertia[i]
+                    k11 = im + ii * r1y * r1y
+                    k12 = -ii * r1x * r1y
+                    k22 = im + ii * r1x * r1x
+                    biasX = -BIAS_FACTOR * invDt * (s.x[i] + r1x - anchorX)
+                    biasY = -BIAS_FACTOR * invDt * (s.y[i] + r1y - anchorY)
+                }
+                is JointDef.Distance -> {
+                    val a = def.a
+                    val b = def.b
+                    val xa = Xf().apply { set(s.x[a], s.y[a], s.angle[a]) }
+                    r1x = xa.rx(def.ax, def.ay)
+                    r1y = xa.ry(def.ax, def.ay)
+                    val pax = s.x[a] + r1x
+                    val pay = s.y[a] + r1y
+                    val pbx: Float
+                    val pby: Float
+                    if (b >= 0) {
+                        val xb = Xf().apply { set(s.x[b], s.y[b], s.angle[b]) }
+                        r2x = xb.rx(def.bx, def.by)
+                        r2y = xb.ry(def.bx, def.by)
+                        pbx = s.x[b] + r2x
+                        pby = s.y[b] + r2y
+                    } else {
+                        r2x = 0f; r2y = 0f
+                        pbx = def.bx
+                        pby = def.by
+                    }
+                    val dx = pbx - pax
+                    val dy = pby - pay
+                    val d = sqrt(dx * dx + dy * dy)
+                    if (d > 1e-6f) {
+                        ux = dx / d; uy = dy / d
+                    } else {
+                        ux = 1f; uy = 0f
+                    }
+                    val ima = if (moving(s, a)) invMass[a] else 0f
+                    val iia = if (moving(s, a)) invInertia[a] else 0f
+                    val imb = if (b >= 0 && moving(s, b)) invMass[b] else 0f
+                    val iib = if (b >= 0 && moving(s, b)) invInertia[b] else 0f
+                    val cra = r1x * uy - r1y * ux
+                    val crb = r2x * uy - r2y * ux
+                    val k = ima + imb + iia * cra * cra + iib * crb * crb
+                    mass = if (k > 0f) 1f / k else 0f
+                    bias = -BIAS_FACTOR * invDt * (d - length)
+                }
+            }
+        }
+
+        fun apply(s: RigidState) {
+            when (def) {
+                is JointDef.Pin -> {
+                    val i = def.body
+                    if (!moving(s, i)) return
+                    val cvx = s.vx[i] - s.w[i] * r1y
+                    val cvy = s.vy[i] + s.w[i] * r1x
+                    val rx = biasX - cvx
+                    val ry = biasY - cvy
+                    val det = k11 * k22 - k12 * k12
+                    if (abs(det) < 1e-12f) return
+                    val ix = (k22 * rx - k12 * ry) / det
+                    val iy = (-k12 * rx + k11 * ry) / det
+                    s.vx[i] += invMass[i] * ix
+                    s.vy[i] += invMass[i] * iy
+                    s.w[i] += invInertia[i] * (r1x * iy - r1y * ix)
+                }
+                is JointDef.Distance -> {
+                    if (mass == 0f) return
+                    val a = def.a
+                    val b = def.b
+                    val va = Pair(s.vx[a] - s.w[a] * r1y, s.vy[a] + s.w[a] * r1x)
+                    val vbx = if (b >= 0) s.vx[b] - s.w[b] * r2y else 0f
+                    val vby = if (b >= 0) s.vy[b] + s.w[b] * r2x else 0f
+                    val cdot = (vbx - va.first) * ux + (vby - va.second) * uy
+                    val impulse = mass * (bias - cdot)
+                    val px = impulse * ux
+                    val py = impulse * uy
+                    if (moving(s, a)) {
+                        s.vx[a] -= invMass[a] * px; s.vy[a] -= invMass[a] * py
+                        s.w[a] -= invInertia[a] * (r1x * py - r1y * px)
+                    }
+                    if (b >= 0 && moving(s, b)) {
+                        s.vx[b] += invMass[b] * px; s.vy[b] += invMass[b] * py
+                        s.w[b] += invInertia[b] * (r2x * py - r2y * px)
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val DEG = (kotlin.math.PI / 180.0).toFloat()
+
+        /** Penetration allowed before position correction kicks in (slide units). */
+        const val SLOP: Float = 0.5f
+
+        /** Fraction of the remaining penetration corrected per step. */
+        const val BIAS_FACTOR: Float = 0.2f
+
+        /** Approach speed (units/s) below which contacts do not bounce, so resting bodies settle. */
+        const val BOUNCE_THRESHOLD: Float = 60f
+
+        /** Thickness of ground walls, so fast bodies cannot pass through in one step. */
+        const val WALL: Float = 400f
+
+        fun groundWalls(c: RigidWorldConfig): List<BodyDef> {
+            fun wall(cx: Float, cy: Float, w: Float, h: Float) = BodyDef(
+                shape = BodyShape.Polygon.box(w, h),
+                dynamic = false,
+                x = cx,
+                y = cy,
+                friction = c.groundFriction,
+                restitution = c.groundRestitution,
+            )
+            val w = c.width
+            val h = c.height
+            val span = w + 2 * WALL
+            return when (c.ground) {
+                GroundMode.Off -> emptyList()
+                GroundMode.Bottom -> listOf(wall(w / 2f, h + WALL / 2f, span * 4f, WALL))
+                GroundMode.Edges -> listOf(
+                    wall(w / 2f, h + WALL / 2f, span, WALL),
+                    wall(-WALL / 2f, h / 2f, WALL, h + 2 * WALL),
+                    wall(w + WALL / 2f, h / 2f, WALL, h + 2 * WALL),
+                    wall(w / 2f, -WALL / 2f, span, WALL),
+                )
+            }
+        }
+    }
+}
