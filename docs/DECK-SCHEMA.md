@@ -136,7 +136,7 @@ Common layout/transform properties on `NodeSpec`:
 2. **`code` (`CodePayload`)**:
    - `value`: source string
    - `language`: e.g. `"kotlin"`, `"glsl"`, `"sksl"`, `"json"`
-   - `highlightLines`: `List<Int>` (1-based line numbers)
+   - `highlightLines`: `List<Int>` (0-based line indices)
    - `fit`: `"contain"` etc.
    - `surface`: `SurfaceSpec?`
 3. **`shape` (`ShapePayload`)**:

@@ -9,6 +9,7 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
 
 ## Core References
 
+- Presentation craft, visual invariants, pacing, and anti-pattern checklist (read before authoring or critiquing slides): [docs/STYLE-GUIDE.md](../../../docs/STYLE-GUIDE.md)
 - Full JSON schema, themes, builds, curves, effects, and specimen catalog: [docs/DECK-SCHEMA.md](../../../docs/DECK-SCHEMA.md)
 - Quick effect & specimen cheat sheet: [references/effects-and-specimens.md](references/effects-and-specimens.md)
 
