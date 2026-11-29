@@ -163,6 +163,9 @@ data class GsubParserLimits(
 
 /**
  * A single variation axis declared in a variable font's OpenType `fvar` table.
+ *
+ * [flags] and [nameId] are the record's raw `flags` and `axisNameID` fields; [name] is the
+ * English `name` table string for [nameId], when the font has one.
  */
 @Immutable
 data class VariationAxisRange(
@@ -170,12 +173,24 @@ data class VariationAxisRange(
     val minValue: Float,
     val defaultValue: Float,
     val maxValue: Float,
+    val flags: Int = 0,
+    val nameId: Int = 0,
+    val name: String? = null,
 ) {
+    /** `true` when the font asks for the axis not to be exposed in user interfaces (`HIDDEN_AXIS`). */
+    val isHidden: Boolean
+        get() = (flags and HIDDEN_AXIS_FLAG) != 0
+
     val minWeightInt: Int
         get() = ceil(minValue.toDouble()).toInt().coerceIn(1, 1000)
 
     val maxWeightInt: Int
         get() = floor(maxValue.toDouble()).toInt().coerceIn(1, 1000)
+
+    companion object {
+        /** `fvar` VariationAxisRecord flag: the axis should not be exposed directly in user interfaces. */
+        const val HIDDEN_AXIS_FLAG: Int = 0x0001
+    }
 }
 
 /**

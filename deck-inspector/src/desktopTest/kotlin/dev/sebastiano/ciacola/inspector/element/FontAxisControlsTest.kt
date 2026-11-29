@@ -1,0 +1,158 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class FontAxisControlsTest {
+
+    /** Google Sans' `fvar` axes as the font declares them (name IDs 265-267: Size, Weight, Grade). */
+    private val googleSansAxes = listOf(
+        VariationAxisRange("opsz", 17f, 18f, 18f, nameId = 265, name = "Size"),
+        VariationAxisRange("wght", 400f, 400f, 700f, nameId = 266, name = "Weight"),
+        VariationAxisRange("GRAD", -50f, 0f, 200f, nameId = 267, name = "Grade"),
+    )
+
+    private val catalog = FontAxisCatalog { family, _ -> if (family == "Google Sans") googleSansAxes else emptyList() }
+
+    @Test
+    fun `slider models use human labels, font ranges and defaults and skip hidden axes`() {
+        val axes = googleSansAxes + VariationAxisRange("XTRA", 300f, 400f, 500f, flags = VariationAxisRange.HIDDEN_AXIS_FLAG)
+        val models = fontAxisSliderModels(axes, values = mapOf("GRAD" to 120.0, "wght" to 900.0), modifiedTags = setOf("GRAD"))
+
+        assertEquals(listOf("Optical size", "Weight", "Grade"), models.map { it.label })
+        assertEquals(listOf(18.0, 700.0, 120.0), models.map { it.value }, "Missing axes show the default; values clamp to the range")
+        assertEquals(listOf(false, false, true), models.map { it.modified })
+        assertEquals(listOf(2, 0, 0), models.map { it.decimals })
+        assertEquals(17f..18f, models[0].range)
+        assertEquals(17.5, models[0].snap(17.4999f))
+        assertEquals(-50.0, models[2].snap(-80f))
+        assertTrue(models[2].tooltip.contains("'GRAD'"), "The raw tag lives in the tooltip")
+    }
+
+    @Test
+    fun `theme Type section shows the role face's axes and commits one undo step per drag`() = runComposeUiTest {
+        val store = DeckDocumentStore(
+            themeDoc(TextStyleOverride(font = "Google Sans", size = 60.0)),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        val controller = DocumentThemeInspectorController(store).apply {
+            fontAxisCatalog = catalog
+            selectedTypographyRole = "title"
+        }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1400.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-tab-typography", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithText("Optical size", useUnmergedTree = true).assertExists()
+        onNodeWithText("Grade", useUnmergedTree = true).assertExists()
+
+        onNodeWithTag("ciacola-doc-theme-typo-axis-GRAD-slider", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(150f) }
+        waitForIdle()
+        runOnIdle { if (controller.hasActiveTransaction) controller.commitGesture() }
+
+        val grad = store.document.themes.getValue("dark").typography.getValue("title").axes["GRAD"]
+        assertNotNull(grad)
+        assertTrue(grad in 140.0..160.0, "Expected GRAD near 150, got $grad")
+        runOnIdle { store.undo() }
+        assertTrue(store.document.themes.getValue("dark").typography.getValue("title").axes.isEmpty())
+        assertFalse(store.canUndo, "One drag must be one undo step")
+    }
+
+    @Test
+    fun `theme Type section shows no axis controls for a static font`() = runComposeUiTest {
+        val store = DeckDocumentStore(
+            themeDoc(TextStyleOverride(font = "Static Sans")),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        val controller = DocumentThemeInspectorController(store).apply {
+            fontAxisCatalog = catalog
+            selectedTypographyRole = "title"
+        }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1400.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-tab-typography", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-typography-section", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-theme-typo-axes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `design Text section edits node axes and resets them`() = runComposeUiTest {
+        val doc = arrangeTestDocument().let { d ->
+            d.copy(
+                slides = d.slides.map { slide ->
+                    slide.copy(nodes = slide.nodes.map { n -> if (n.id == "a") n.copy(text = n.text?.copy(font = "Google Sans")) else n })
+                },
+            )
+        }
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store).apply { fontAxisCatalog = catalog }
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-text-axes", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-text-axis-wght-slider", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(650f) }
+        waitForIdle()
+        runOnIdle { if (c.hasActiveTransaction) c.commitGesture() }
+
+        fun nodeAxes() = store.document.slides.first().nodes.first { it.id == "a" }.text?.axes.orEmpty()
+        val wght = nodeAxes()["wght"]
+        assertNotNull(wght)
+        assertTrue(wght in 640.0..660.0, "Expected wght near 650, got $wght")
+
+        // The Text section sits below the test window's visible area, so trigger the dot's click through semantics.
+        onNodeWithTag("ciacola-doc-text-axis-wght-modified-dot", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        assertFalse("wght" in nodeAxes(), "Reset removes the node's own coordinate")
+    }
+
+    private fun themeDoc(title: TextStyleOverride) = DeckDocument(
+        id = "axes-doc",
+        title = "Axes",
+        defaultTheme = "dark",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("title" to title))),
+        slides = listOf(SlideSpec(id = "s1")),
+    )
+}

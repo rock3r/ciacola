@@ -255,7 +255,29 @@ data class DeckTypography(
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
     ),
-)
+) {
+    /**
+     * The style of typography role [name] as documents name it (case-insensitive, with the
+     * `headline`/`subtitle` and `label` aliases); `body` for `null` or unknown names.
+     */
+    fun roleStyle(name: String?): TextStyle = when (name?.lowercase()) {
+        "hero" -> hero
+        "title" -> title
+        "heading", "headline", "subtitle" -> heading
+        "subheading" -> subheading
+        "bodyemphasis" -> bodyEmphasis
+        "callout" -> callout
+        "eyebrow" -> eyebrow
+        "code" -> code
+        "codeemphasis" -> codeEmphasis
+        "codecompact" -> codeCompact
+        "stamp" -> stamp
+        "cardtitle" -> cardTitle
+        "cardbody" -> cardBody
+        "caption", "label" -> caption
+        else -> body
+    }
+}
 
 @Immutable
 data class CodeCardStyle(
@@ -395,6 +417,11 @@ data class DeckTheme(
 }
 
 object DeckThemes {
+    private val defaultTypography: DeckTypography by lazy { buildTypography() }
+
+    /** The weight typography role [style] has by default, before any theme override. */
+    fun defaultRoleWeight(style: String?): Int? = defaultTypography.roleStyle(style).fontWeight?.weight
+
     private val DarkCodeCardPalette: DeckCodePalette
         get() = DeckCodePalette.fromScheme(SyntaxColorSchemes.IntelliJIslandsDark)
 

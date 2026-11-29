@@ -16,6 +16,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -63,6 +64,9 @@ class DocumentTimelineController(
     },
 ) {
     val plannerCache: DocumentTimelinePlannerCache = DocumentTimelinePlannerCache()
+
+    /** Looks up the `fvar` axes of a text node's font for the Animate inspector's axis controls. */
+    var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
 
     var snapshot: DocumentTimelineSnapshot by mutableStateOf(DocumentTimelineSnapshot.Empty, referentialEqualityPolicy())
         private set

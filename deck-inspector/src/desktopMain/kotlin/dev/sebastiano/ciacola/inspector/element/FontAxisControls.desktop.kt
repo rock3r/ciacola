@@ -1,0 +1,129 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
+import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
+import java.nio.file.Path
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToLong
+
+/**
+ * A [FontAxisCatalog] backed by the same shared font resolver the renderer uses for the document
+ * [document] returns and the deck directory [deckDir] returns. Both are read on every lookup, so
+ * the catalog follows font declaration edits and deck switches.
+ */
+fun documentFontAxisCatalog(document: () -> DeckDocument, deckDir: () -> Path?): FontAxisCatalog =
+    FontAxisCatalog { familyName, italic ->
+        if (familyName.isNullOrBlank()) {
+            emptyList()
+        } else {
+            createDocumentFontResolver(document(), deckDir()?.toAbsolutePath()?.toString())
+                ?.variationAxes(familyName, italic)
+                .orEmpty()
+        }
+    }
+
+/** One axis slider: the axis, its label and tooltip, the value it shows, and its snapping. */
+@Immutable
+internal data class FontAxisSliderModel(
+    val axis: VariationAxisRange,
+    val label: String,
+    val tooltip: String,
+    val value: Double,
+    val modified: Boolean,
+    val decimals: Int,
+) {
+    val tag: String get() = axis.tag
+    val range: ClosedFloatingPointRange<Float> get() = minOf(axis.minValue, axis.maxValue)..maxOf(axis.minValue, axis.maxValue)
+
+    /** Snaps a raw slider position to this axis's display precision, inside its range. */
+    fun snap(raw: Float): Double {
+        val scale = 10.0.pow(decimals)
+        val clamped = raw.coerceIn(range.start, range.endInclusive).toDouble()
+        return (clamped * scale).roundToLong() / scale
+    }
+
+    fun format(value: Double): String = String.format(Locale.US, "%.${decimals}f", value)
+}
+
+/**
+ * Slider rows for the editable [axes] of a face. [values] holds the coordinates in effect (an axis
+ * missing from it shows the font's default) and [modifiedTags] the tags set at the level being
+ * edited, which get a reset dot.
+ */
+internal fun fontAxisSliderModels(
+    axes: List<VariationAxisRange>,
+    values: Map<String, Double>,
+    modifiedTags: Set<String>,
+): List<FontAxisSliderModel> = FontAxes.editableAxes(axes).map { axis ->
+    val span = abs(axis.maxValue - axis.minValue)
+    val decimals = when {
+        span >= 100f -> 0
+        span >= 10f -> 1
+        else -> 2
+    }
+    val lo = minOf(axis.minValue, axis.maxValue).toDouble()
+    val hi = maxOf(axis.minValue, axis.maxValue).toDouble()
+    val fmt = { v: Float -> String.format(Locale.US, "%.${decimals}f", v) }
+    FontAxisSliderModel(
+        axis = axis,
+        label = FontAxes.displayName(axis),
+        tooltip = "Axis '${axis.tag.trimEnd()}': ${fmt(axis.minValue)} to ${fmt(axis.maxValue)}, default ${fmt(axis.defaultValue)}",
+        value = (values[axis.tag] ?: axis.defaultValue.toDouble()).coerceIn(lo, hi),
+        modified = axis.tag in modifiedTags,
+        decimals = decimals,
+    )
+}
+
+/**
+ * Font-driven axis sliders: one row per axis the selected face exposes, labelled for humans with
+ * the raw tag in a tooltip. Renders nothing for static fonts. Each drag runs inside one gesture
+ * ([onGestureStart] / [onGestureEnd]) so it commits as a single undo step.
+ */
+@Composable
+internal fun FontAxisSliders(
+    axes: List<VariationAxisRange>,
+    values: Map<String, Double>,
+    modifiedTags: Set<String>,
+    tagPrefix: String,
+    onGestureStart: (tag: String, label: String) -> Unit,
+    onChange: (tag: String, value: Double) -> Unit,
+    onGestureEnd: () -> Unit,
+    onReset: (tag: String) -> Unit,
+) {
+    val models = fontAxisSliderModels(axes, values, modifiedTags)
+    if (models.isEmpty()) return
+    Column(Modifier.fillMaxWidth().testTag("ciacola-$tagPrefix-axes")) {
+        for (model in models) {
+            val tag = model.tag.trimEnd()
+            InspectorTooltip(model.tooltip) {
+                CompactSliderRow(
+                    label = model.label,
+                    value = model.value.toFloat(),
+                    valueRange = model.range,
+                    valueText = model.format(model.value),
+                    tagPrefix = "$tagPrefix-axis-$tag",
+                    modified = model.modified,
+                    onReset = { onReset(model.tag) },
+                    onGestureStart = { onGestureStart(model.tag, model.label) },
+                    onChange = { raw ->
+                        val snapped = model.snap(raw)
+                        if (snapped != model.value) onChange(model.tag, snapped)
+                    },
+                    onGestureEnd = onGestureEnd,
+                )
+            }
+        }
+    }
+}

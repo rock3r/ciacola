@@ -59,6 +59,7 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.ColorSwatch
 import dev.sebastiano.ciacola.inspector.element.CompactSliderRow
+import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
 import dev.sebastiano.ciacola.inspector.element.ModifiedDot
 import dev.sebastiano.ciacola.syntax.SyntaxHighlighter
 import dev.sebastiano.ciacola.syntax.SyntaxLanguage
@@ -587,6 +588,26 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
             )
             Text("Italic", style = inspectorBodyStyle())
         }
+        // Only the axes the role's face declares in `fvar`; static fonts show none.
+        val roleOverride = themeSpec.typography[role]
+        val roleFamily = roleOverride?.font
+        val roleAxes = remember(roleFamily, resolved.italic, controller.store.document.fonts) {
+            controller.fontAxisCatalog.axesFor(roleFamily, resolved.italic)
+        }
+        val ownAxes = roleOverride?.axes.orEmpty()
+        FontAxisSliders(
+            axes = roleAxes,
+            // Without an explicit `wght`, the weight picks the instance, so show that.
+            values = mapOf("wght" to resolved.weight.toDouble()) + ownAxes,
+            modifiedTags = ownAxes.keys,
+            tagPrefix = "doc-theme-typo",
+            onGestureStart = { _, label -> controller.beginGesture("Adjust typography $role $label") },
+            onChange = { tag, value ->
+                controller.updateTypographyRole(role, useActiveGesture = true) { it.copy(axes = it.axes + (tag to value)) }
+            },
+            onGestureEnd = { controller.commitGesture() },
+            onReset = { tag -> controller.updateTypographyRole(role) { it.copy(axes = it.axes - tag) } },
+        )
     }
 }
 

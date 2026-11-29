@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -19,6 +20,7 @@ import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -104,6 +106,64 @@ class DocumentAxisChangeTest {
         val midState = frameAt(beat, 200f).textState
         assertIs<DocumentTextRenderState.Rest>(midState)
         assertEquals(mapOf("wght" to 500.0, "wdth" to 100.0), midState.payload.axes)
+    }
+
+    @Test
+    fun `a target for an axis the node leaves unset starts from the coordinate it renders at`() {
+        val roboto = DeckFontDeclaration(family = "Roboto", src = "Roboto-VariableFont_wdth_wght.ttf", variable = true)
+        val doc = DeckDocument(
+            id = "axis-implicit",
+            stage = compactStage(400, 240),
+            fonts = listOf(roboto),
+            themes = mapOf("t" to DeckThemeSpec()),
+            defaultTheme = "t",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "word",
+                            frame = FrameSpec(x = 20.0, y = 20.0, w = 300.0, h = 80.0),
+                            text = TextPayload(value = RichTextValue.Plain("Variable"), font = "Roboto", size = 48.0),
+                            builds = listOf(
+                                Build.Change(
+                                    beat = 1,
+                                    durationMs = 400,
+                                    curve = Curve.Linear,
+                                    set = buildJsonObject {
+                                        putJsonObject("text") {
+                                            putJsonObject("axes") {
+                                                put("wght", 800.0)
+                                                put("wdth", 75.0)
+                                            }
+                                        }
+                                    },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val slide = doc.slides[0]
+        val colorResolver = DocumentColorResolver(
+            themeSpec = doc.themes["t"],
+            baseTheme = resolveDeckTheme(doc, "t"),
+            fontResolverHandle = assertNotNull(createDocumentFontResolver(doc, bundledFontsDirPath())),
+        )
+        val axes = DocumentMotionEvaluator.evaluateNode(
+            rawNode = slide.nodes[0],
+            slide = slide,
+            clock = DeckClock(DocSegment.Beat("s0", 0), t = 100f, effMs = 400f),
+            segmentPlan = SegmentPlanner.planSegment(doc, "s0", beat = 1),
+            stageSize = Size(400f, 240f),
+            densityValue = 1f,
+            colorResolver = colorResolver,
+            reducedMotion = false,
+        ).resolvedNode.text!!.axes
+        // wght starts at the body role's 400 weight and wdth at Roboto's default of 100.
+        assertEquals(mapOf("wght" to 500.0, "wdth" to 93.75), axes)
     }
 
     @Test

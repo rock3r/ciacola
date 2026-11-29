@@ -353,6 +353,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             reducedMotionProvider = { latestReducedMotion },
         )
     }
+    WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController)
 
     val reviewStageCoordinator = rememberReviewStageCoordinator()
     val keyboardController = remember(activeDeck.id) { DocumentKeyboardCaptureController() }

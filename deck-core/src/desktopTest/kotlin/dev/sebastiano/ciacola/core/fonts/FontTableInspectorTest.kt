@@ -40,6 +40,21 @@ class FontTableInspectorTest {
     }
 
     @Test
+    fun `fvar axes carry their flags and English names from the name table`() {
+        val dir = bundledFontsDir()
+        val googleSans = FontTableInspector.inspect(File(dir, "GoogleSans-VariableFont_GRAD_opsz_wght.ttf").readBytes(), useCache = false)
+        assertEquals(
+            listOf(Triple("opsz", 265, "Size"), Triple("wght", 266, "Weight"), Triple("GRAD", 267, "Grade")),
+            googleSans.variationAxes.map { Triple(it.tag, it.nameId, it.name) },
+        )
+        assertTrue(googleSans.variationAxes.none { it.isHidden })
+        assertEquals(listOf("Optical size", "Weight", "Grade"), googleSans.variationAxes.map(FontAxes::displayName))
+
+        val roboto = FontTableInspector.inspect(File(dir, "Roboto-VariableFont_wdth_wght.ttf").readBytes(), useCache = false)
+        assertEquals(listOf("Weight", "Width"), roboto.variationAxes.map { it.name })
+    }
+
+    @Test
     fun `real bundled variable fonts report exact fvar wght axes and cmap coverage`() {
         val dir = bundledFontsDir()
 
@@ -391,9 +406,9 @@ class FontTableInspectorTest {
         )
         val inspection = FontTableInspector.inspect(bytes, useCache = false)
         assertNull(inspection.parseError)
-        assertEquals(VariationAxisRange("wght", 100f, 400f, 900f), inspection.weightAxis)
-        assertEquals(VariationAxisRange("ital", 0f, 0f, 1f), inspection.italicAxis)
-        assertEquals(VariationAxisRange("slnt", -12f, 0f, 0f), inspection.slantAxis)
+        assertEquals(VariationAxisRange("wght", 100f, 400f, 900f), inspection.weightAxis?.copy(nameId = 0, name = null))
+        assertEquals(VariationAxisRange("ital", 0f, 0f, 1f), inspection.italicAxis?.copy(nameId = 0, name = null))
+        assertEquals(VariationAxisRange("slnt", -12f, 0f, 0f), inspection.slantAxis?.copy(nameId = 0, name = null))
     }
 
     @Test

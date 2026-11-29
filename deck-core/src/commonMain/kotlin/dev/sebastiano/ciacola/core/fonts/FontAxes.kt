@@ -78,9 +78,50 @@ object FontAxes {
         )
     }
 
+    /**
+     * Human-readable label for [axis] in editing UIs. Registered OpenType axes use their
+     * conventional English names (the `fvar` spec recommends this over the font's own string);
+     * other axes use the font's `name` table string, then a known name, then the raw tag.
+     */
+    fun displayName(axis: VariationAxisRange): String =
+        REGISTERED_AXIS_NAMES[axis.tag]
+            ?: axis.name?.takeIf { it.isNotBlank() }
+            ?: KNOWN_AXIS_NAMES[axis.tag]
+            ?: axis.tag.trimEnd()
+
+    /** Axes an editing UI should offer: everything the font does not flag as hidden, in `fvar` order. */
+    fun editableAxes(axes: List<VariationAxisRange>): List<VariationAxisRange> = axes.filterNot { it.isHidden }
+
+    /** Names for the registered axis tags in the OpenType design-variation axis registry. */
+    private val REGISTERED_AXIS_NAMES: Map<String, String> = mapOf(
+        "ital" to "Italic",
+        "opsz" to "Optical size",
+        "slnt" to "Slant",
+        "wdth" to "Width",
+        "wght" to "Weight",
+    )
+
+    /** Fallbacks for common foundry axes, used only when the font's `name` table has no string. */
+    private val KNOWN_AXIS_NAMES: Map<String, String> = mapOf(
+        "GRAD" to "Grade",
+    )
+
     /** Stable textual key for [coordinates], used in font identities and cache keys. */
     fun cacheKey(coordinates: Map<String, Float>): String =
         coordinates.entries.sortedBy { it.key }.joinToString(",") { (tag, value) -> "$tag=$value" }
+}
+
+/**
+ * Looks up the `fvar` axes of a deck font family, for editing UIs that only show controls for the
+ * axes a face actually has.
+ */
+fun interface FontAxisCatalog {
+    /** Axes of [familyName]'s face for [italic], or an empty list for static or unknown fonts. */
+    fun axesFor(familyName: String?, italic: Boolean): List<VariationAxisRange>
+
+    companion object {
+        val Empty: FontAxisCatalog = FontAxisCatalog { _, _ -> emptyList() }
+    }
 }
 
 /** A requested axis value that fell outside the face's `fvar` range and was clamped. */

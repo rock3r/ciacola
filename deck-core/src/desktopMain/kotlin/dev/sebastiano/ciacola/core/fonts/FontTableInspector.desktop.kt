@@ -131,8 +131,8 @@ object FontTableInspector {
             0
         }
 
-        // Parse fvar (optional).
-        val variationAxes: List<VariationAxisRange> = tables["fvar"]?.let { range ->
+        // Parse fvar (optional), then label its axes from the name table.
+        val parsedAxes: List<VariationAxisRange> = tables["fvar"]?.let { range ->
             val parsed = parseFvar(reader, range)
             if (parsed.error != null) {
                 recordError(parsed.error)
@@ -141,6 +141,10 @@ object FontTableInspector {
                 parsed.value
             }
         } ?: emptyList()
+        val variationAxes: List<VariationAxisRange> = tables["name"]?.let { range ->
+            val names = parseNameStrings(bytes, reader, range, parsedAxes.mapTo(HashSet()) { it.nameId })
+            parsedAxes.map { axis -> names[axis.nameId]?.let { axis.copy(name = it) } ?: axis }
+        } ?: parsedAxes
 
         // Parse OS/2 (optional).
         var os2WeightClass: Int? = null
@@ -282,10 +286,67 @@ object FontTableInspector {
                     "Corrupted fvar axis '$tag': min=$minVal, default=$defVal, max=$maxVal.",
                 )
             }
-            axes += VariationAxisRange(tag = tag, minValue = minVal, defaultValue = defVal, maxValue = maxVal)
+            val flags = reader.u16(pos + 16L)
+            val nameId = reader.u16(pos + 18L)
+            axes += VariationAxisRange(
+                tag = tag,
+                minValue = minVal,
+                defaultValue = defVal,
+                maxValue = maxVal,
+                flags = flags,
+                nameId = nameId,
+            )
         }
         return ParseResult(axes, null)
     }
+
+    /**
+     * Reads English strings for [nameIds] from the `name` table. Windows Unicode records
+     * (platform 3, encoding 1 or 10) in US English win, then Unicode-platform records (platform 0),
+     * then any other Windows Unicode language, then Macintosh Roman (platform 1, encoding 0) in
+     * English. Malformed records are skipped; a malformed table yields no names.
+     */
+    private fun parseNameStrings(
+        bytes: ByteArray,
+        reader: BigEndianReader,
+        table: TableRange,
+        nameIds: Set<Int>,
+    ): Map<Int, String> {
+        if (nameIds.isEmpty() || table.length < 6L) return emptyMap()
+        val base = table.offset
+        val count = reader.u16(base + 2L)
+        val storage = base + reader.u16(base + 4L).toLong()
+        val recordsEnd = 6L + count.toLong() * 12L
+        if (recordsEnd > table.length) return emptyMap()
+        val tableEnd = base + table.length
+        val best = HashMap<Int, Pair<Int, String>>()
+        for (i in 0 until count) {
+            val pos = base + 6L + i.toLong() * 12L
+            val nameId = reader.u16(pos + 6L)
+            if (nameId !in nameIds) continue
+            val platformId = reader.u16(pos)
+            val encodingId = reader.u16(pos + 2L)
+            val languageId = reader.u16(pos + 4L)
+            val rank = when {
+                platformId == 3 && (encodingId == 1 || encodingId == 10) && languageId == 0x0409 -> 0
+                platformId == 0 -> 1
+                platformId == 3 && (encodingId == 1 || encodingId == 10) -> 2
+                platformId == 1 && encodingId == 0 && languageId == 0 -> 3
+                else -> continue
+            }
+            if ((best[nameId]?.first ?: Int.MAX_VALUE) <= rank) continue
+            val length = reader.u16(pos + 8L)
+            val start = storage + reader.u16(pos + 10L).toLong()
+            if (start < base || start + length > tableEnd) continue
+            val charset = if (platformId == 1) MAC_ROMAN else Charsets.UTF_16BE
+            val value = String(bytes, start.toInt(), length, charset).trim()
+            if (value.isNotEmpty()) best[nameId] = rank to value
+        }
+        return best.mapValues { it.value.second }
+    }
+
+    private val MAC_ROMAN: java.nio.charset.Charset =
+        runCatching { java.nio.charset.Charset.forName("x-MacRoman") }.getOrDefault(Charsets.ISO_8859_1)
 
     private fun parseCmap(reader: BigEndianReader, table: TableRange): ParseResult<CmapCoverage?> {
         if (table.length < 4L) {

@@ -1,0 +1,234 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
+import dev.sebastiano.ciacola.document.Build
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToLong
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Dropdown
+import org.jetbrains.jewel.ui.component.Slider
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
+
+// ── Controller edits ─────────────────────────────────────────────────────────────────────────────
+
+internal fun DocumentTimelineController.setChangeAxisTarget(
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+    tag: String,
+    value: Double?,
+    useActiveGesture: Boolean = false,
+): Boolean = applyDocumentMutation(if (value == null) "Reset axis $tag target" else "Set axis $tag target", useActiveGesture) { doc ->
+    DocumentTimelineAxisEdits.setChangeAxisTarget(doc, ref.slideId, ref.nodeId, ref.buildIndex, tag, value)
+}
+
+internal fun DocumentTimelineController.setAxisPresetArg(
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+    name: String,
+    value: JsonPrimitive?,
+    useActiveGesture: Boolean = false,
+): Boolean = applyDocumentMutation(if (value == null) "Reset $name" else "Set $name", useActiveGesture) { doc ->
+    DocumentTimelineAxisEdits.setEffectArg(doc, ref.slideId, ref.nodeId, ref.buildIndex, name, value)
+}
+
+// ── UI ───────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * `Axes` section of the Animate inspector for a build on a text node whose face has variable axes:
+ * per-axis targets for a `change` build, or the driven axis and its axis-unit range for `axisWave`
+ * and `axisRise`. Shows nothing for static fonts or other builds.
+ */
+@Composable
+internal fun BuildAxesInspectorSection(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+) {
+    val doc = controller.store.document
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return
+    val build = node.builds.getOrNull(ref.buildIndex) ?: return
+    val isChange = build is Build.Change
+    val effect = DocumentTimelineAxisEdits.effectOf(build)
+    if (!isChange && !DocumentTimelineAxisEdits.isAxisPreset(effect)) return
+    val themeName = controller.activeThemeName
+    val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex)) ?: return
+    val allAxes = remember(family, italic, doc.fonts) { controller.fontAxisCatalog.axesFor(family, italic) }
+    val axes = FontAxes.editableAxes(allAxes)
+    if (axes.isEmpty()) return
+    val readOnly = controller.store.isReadOnly
+
+    if (build is Build.Change) {
+        val targets = DocumentTimelineAxisEdits.changeAxisTargets(build)
+        val before = DocumentTimelineAxisEdits.axesBefore(doc, themeName, node, ref.buildIndex)
+        TimelineFlatSection(title = "Axis targets", tag = "track-axes") {
+            for (axis in axes) {
+                val target = targets[axis.tag]
+                AxisSliderRow(
+                    axis = axis,
+                    label = FontAxes.displayName(axis),
+                    value = target ?: before[axis.tag] ?: axis.defaultValue.toDouble(),
+                    valueRange = minOf(axis.minValue, axis.maxValue)..maxOf(axis.minValue, axis.maxValue),
+                    modified = target != null,
+                    enabled = !readOnly,
+                    tag = "track-axis-${axis.tag.trimEnd()}",
+                    onBegin = { controller.beginGesture("Animate ${FontAxes.displayName(axis)}") },
+                    onChange = { v -> controller.setChangeAxisTarget(ref, axis.tag, v, useActiveGesture = true) },
+                    onCommit = { controller.commitActiveGesture() },
+                    onReset = { controller.setChangeAxisTarget(ref, axis.tag, null) },
+                )
+            }
+            Text(
+                text = "Set targets interpolate along this build's curve from the coordinates in effect before it.",
+                style = studioCaptionStyle(),
+                color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
+            )
+        }
+        return
+    }
+
+    val effectId = effect ?: return
+    val axisTag = DocumentTimelineAxisEdits.presetAxis(build)
+    val driven = axes.firstOrNull { it.tag == axisTag }
+    TimelineFlatSection(title = "Axis", tag = "track-axis-preset") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Axis", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+            Dropdown(
+                modifier = Modifier.width(160.dp).testTag("ciacola-track-axis-dropdown"),
+                menuContent = {
+                    for (axis in axes) {
+                        selectableItem(
+                            selected = axis.tag == axisTag,
+                            onClick = { if (!readOnly) controller.setAxisPresetArg(ref, "axis", JsonPrimitive(axis.tag)) },
+                        ) { Text(FontAxes.displayName(axis), style = studioLabelStyle()) }
+                    }
+                },
+            ) {
+                Text(
+                    text = driven?.let { FontAxes.displayName(it) } ?: "$axisTag (not in this font)",
+                    style = studioLabelStyle(),
+                )
+            }
+        }
+        if (driven != null) {
+            for (name in DocumentTimelineAxisEdits.axisUnitArgs(effectId)) {
+                val spec = DocumentTimelineAxisEdits.argSpec(effectId, name)
+                val raw = (build as? Build.Enter)?.args?.get(name)
+                    ?: (build as? Build.Exit)?.args?.get(name)
+                    ?: (build as? Build.Emphasis)?.args?.get(name)
+                AxisSliderRow(
+                    axis = driven,
+                    label = spec?.label ?: name,
+                    value = DocumentTimelineAxisEdits.numericArg(build, name),
+                    valueRange = DocumentTimelineAxisEdits.axisUnitRange(driven),
+                    modified = raw != null,
+                    enabled = !readOnly,
+                    tag = "track-axis-arg-$name",
+                    onBegin = { controller.beginGesture("Adjust ${spec?.label ?: name}") },
+                    onChange = { v -> controller.setAxisPresetArg(ref, name, JsonPrimitive(v), useActiveGesture = true) },
+                    onCommit = { controller.commitActiveGesture() },
+                    onReset = { controller.setAxisPresetArg(ref, name, null) },
+                )
+            }
+        }
+    }
+}
+
+/** Slider + value readout for one axis quantity, snapped to the axis's display precision, with the raw tag in a tooltip. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AxisSliderRow(
+    axis: VariationAxisRange,
+    label: String,
+    value: Double,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modified: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onBegin: () -> Unit,
+    onChange: (Double) -> Unit,
+    onCommit: () -> Unit,
+    onReset: () -> Unit,
+) {
+    var dragging by remember(tag) { mutableStateOf(false) }
+    val span = abs(axis.maxValue - axis.minValue)
+    val decimals = when {
+        span >= 100f -> 0
+        span >= 10f -> 1
+        else -> 2
+    }
+    val scale = 10.0.pow(decimals)
+    fun fmt(v: Double): String = String.format(Locale.US, "%.${decimals}f", v)
+    Tooltip(
+        tooltip = {
+            Text("Axis '${axis.tag.trimEnd()}': ${fmt(axis.minValue.toDouble())} to ${fmt(axis.maxValue.toDouble())}, default ${fmt(axis.defaultValue.toDouble())}")
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("ciacola-$tag"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = if (modified) "• $label" else label,
+                style = studioLabelStyle(),
+                color = JewelTheme.globalColors.text.normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(88.dp),
+            )
+            Slider(
+                value = value.toFloat().coerceIn(valueRange.start, valueRange.endInclusive),
+                valueRange = valueRange,
+                enabled = enabled,
+                onValueChange = { raw ->
+                    if (!dragging) {
+                        dragging = true
+                        onBegin()
+                    }
+                    val snapped = (raw.coerceIn(valueRange.start, valueRange.endInclusive) * scale).roundToLong() / scale
+                    if (snapped != value) onChange(snapped)
+                },
+                onValueChangeFinished = {
+                    if (dragging) {
+                        dragging = false
+                        onCommit()
+                    }
+                },
+                modifier = Modifier.weight(1f).testTag("ciacola-$tag-slider"),
+            )
+            Text(
+                text = fmt(value),
+                style = studioLabelStyle(),
+                color = JewelTheme.globalColors.text.normal,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.width(44.dp).testTag("ciacola-$tag-value"),
+            )
+            if (modified && enabled) {
+                CompactTextButton("Reset", onReset, "ciacola-$tag-reset")
+            }
+        }
+    }
+}

@@ -693,11 +693,13 @@ private fun DocumentSlideSceneBody(
     val doc = session.document
     val theme = LocalDeckTheme.current
     val activeThemeSpec = renderCache.activeThemeSpec
-    val colorResolver = remember(activeThemeSpec, theme, slide.palette, doc.palettes) {
+    val fontResolverHandle = rememberDocumentFontResolverHandle(doc, config.fontsDir)
+    val colorResolver = remember(activeThemeSpec, theme, slide.palette, doc.palettes, fontResolverHandle) {
         DocumentColorResolver(
             themeSpec = activeThemeSpec,
             baseTheme = theme,
             slidePaletteSpec = slide.palette?.let { doc.palettes[it] },
+            fontResolverHandle = fontResolverHandle,
         )
     }
     val slidePalette = remember(slide.palette, doc.palettes, colorResolver) {
@@ -706,7 +708,6 @@ private fun DocumentSlideSceneBody(
     val effectiveSolidBg = remember(slide.background, colorResolver) {
         resolveEffectiveSolidBackground(slide, colorResolver)
     }
-    val fontResolverHandle = rememberDocumentFontResolverHandle(doc, config.fontsDir)
     val anchorRegistry = remember(slide.id) { StageAnchorRegistry() }
     val stageSize = Size(doc.stage.width.toFloat(), doc.stage.height.toFloat())
 

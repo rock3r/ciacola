@@ -609,6 +609,16 @@ private fun parseConnectorStyle(raw: String?): ConnectorStyle = when (raw?.lower
     else -> ConnectorStyle.Arrow
 }
 
+actual fun documentFontAxisDefaults(
+    fontResolverHandle: Any?,
+    familyName: String?,
+    italic: Boolean,
+): Map<String, Double> {
+    val fontResolver = fontResolverHandle as? DeckFontResolver ?: return emptyMap()
+    if (familyName.isNullOrBlank()) return emptyMap()
+    return fontResolver.variationAxes(familyName, italic).associate { it.tag to it.defaultValue.toDouble() }
+}
+
 actual fun resolveDocumentFontStyle(
     fontResolverHandle: Any?,
     familyName: String?,

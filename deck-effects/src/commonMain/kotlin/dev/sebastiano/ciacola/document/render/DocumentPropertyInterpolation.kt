@@ -96,7 +96,13 @@ internal fun interpolateDocumentNodeProperties(
             size = lerpNullableDouble(fromText.size, toText.size, td),
             color = interpolateColorString(fromText.color, toText.color, clampedT, colorResolver),
             surface = interpolateSurface(fromText.surface, toText.surface, clampedT, colorResolver),
-            axes = interpolateAxes(fromText.axes, toText.axes, td),
+            axes = interpolateAxes(
+                a = fromText.axes,
+                b = toText.axes,
+                progress = td,
+                implicitA = { tag -> colorResolver.implicitAxisCoordinate(fromText, tag) },
+                implicitB = { tag -> colorResolver.implicitAxisCoordinate(toText, tag) },
+            ),
         )
     } else {
         if (clampedT >= 0.5f) toText else fromText
@@ -498,25 +504,33 @@ internal fun restPayloadAlongMove(
 }
 
 /**
- * Interpolates per-tag variable font axis coordinates. A tag set on both sides moves smoothly; a
- * tag set on one side only has no known other end (the face's default lives in the font), so it
+ * Interpolates per-tag variable font axis coordinates. A tag set on one side only moves from (or
+ * to) the coordinate the other side renders at without it, which [implicitA] / [implicitB] supply
+ * (theme role axes, the weight for `wght`, the font's default); when that is unknown too, the tag
  * switches at the midpoint like other unpaired properties. Progress snaps to 1/[AXIS_PROGRESS_STEPS]
  * and values round to 1/100 of an axis unit, so the same time always yields the same coordinates
  * and one change derives at most `AXIS_PROGRESS_STEPS + 1` fonts however it is scrubbed: each
  * axis-derived font holds a native copy of the font file for the rest of the session.
  */
-internal fun interpolateAxes(a: Map<String, Double>, b: Map<String, Double>, progress: Double): Map<String, Double> {
+internal fun interpolateAxes(
+    a: Map<String, Double>,
+    b: Map<String, Double>,
+    progress: Double,
+    implicitA: (tag: String) -> Double? = { null },
+    implicitB: (tag: String) -> Double? = { null },
+): Map<String, Double> {
     if (a == b) return b
     if (a.isEmpty() && b.isEmpty()) return b
     val t = kotlin.math.round(progress * AXIS_PROGRESS_STEPS) / AXIS_PROGRESS_STEPS
     val out = LinkedHashMap<String, Double>(a.size + b.size)
     for (tag in a.keys + b.keys) {
-        val from = a[tag]
-        val to = b[tag]
+        // A tag one side leaves out starts (or ends) at the coordinate that side renders at anyway.
+        val from = a[tag] ?: implicitA(tag)
+        val to = b[tag] ?: implicitB(tag)
         val value = when {
             from != null && to != null -> kotlin.math.round(lerpDouble(from, to, t) * 100.0) / 100.0
-            t >= 0.5 -> to
-            else -> from
+            t >= 0.5 -> b[tag]
+            else -> a[tag]
         } ?: continue
         out[tag] = value
     }
