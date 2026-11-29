@@ -201,12 +201,26 @@ class RenderSession private constructor(
         return (override ?: declaredPeriodMs).coerceAtLeast(1L)
     }
 
+    /** Effective trailing pause in ms, honouring `document.loopConfigs[loopId].pauseMs` overrides. */
+    fun effectiveLoopPauseMs(
+        loopId: String,
+        declaredPauseMs: Long,
+        effectivePeriodMs: Long,
+    ): Long {
+        val raw = document.loopConfigs[loopId]?.pauseMs ?: declaredPauseMs
+        return raw.coerceIn(0L, (effectivePeriodMs - 1L).coerceAtLeast(0L))
+    }
+
+    /** Effective loop repetition count (`null` = infinite), honouring `document.loopConfigs[loopId].iterations`. */
+    fun effectiveLoopIterations(loopId: String, declaredIterations: Int?): Int? =
+        document.loopConfigs[loopId]?.iterations ?: declaredIterations
+
     /**
      * Single loop-time producer. Pure calculation: reading never launches a frame loop or
      * mutates shared state.
      *
      * - [RenderPurpose.Present]: `subCompositionScrubMillis ?: masterPlayheadMillis ?: freeClockMillis`,
-     *   modulo effective period.
+     *   modulo effective period (or clamped to the settled end after [declaredIterations] cycles).
      * - [RenderPurpose.Still]: fixed at `effectivePeriod / 4` (25 % of period).
      * - [RenderPurpose.Video]: `emittedFrameIndex * 1000 / exportFps` modulo effective period
      *   (returns `0L` during measurement passes where `emittedFrameIndex == null`).
@@ -216,8 +230,23 @@ class RenderSession private constructor(
         declaredPeriodMs: Long,
         emittedFrameIndex: Long? = null,
         exportFps: Int? = null,
+        declaredPauseMs: Long = 0L,
+        declaredIterations: Int? = null,
     ): Long {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
+        val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
+        val iterations = effectiveLoopIterations(loopId, declaredIterations)
+
+        fun resolveCycleMs(rawMs: Long, applyIterationCap: Boolean): Long {
+            if (applyIterationCap && iterations != null && iterations > 0 && rawMs >= 0L) {
+                val maxTotalMs = period * iterations.toLong()
+                if (rawMs >= maxTotalMs) {
+                    return if (pause > 0L) (period - pause).coerceIn(0L, period - 1L) else (period - 1L).coerceAtLeast(0L)
+                }
+            }
+            return positiveMod(rawMs, period)
+        }
+
         return when (purpose) {
             RenderPurpose.Still -> period / 4L
             RenderPurpose.Video -> {
@@ -225,15 +254,18 @@ class RenderSession private constructor(
                     0L
                 } else {
                     val rawMs = (emittedFrameIndex * 1000L) / exportFps.toLong()
-                    positiveMod(rawMs, period)
+                    resolveCycleMs(rawMs, applyIterationCap = true)
                 }
             }
 
             RenderPurpose.Present -> {
-                val rawMs = subCompositionScrubMillis()
-                    ?: masterPlayheadMillis()
-                    ?: freeClockMillis()
-                positiveMod(rawMs, period)
+                val subScrub = subCompositionScrubMillis()
+                if (subScrub != null) {
+                    subScrub.coerceIn(0L, period)
+                } else {
+                    val rawMs = masterPlayheadMillis() ?: freeClockMillis()
+                    resolveCycleMs(rawMs, applyIterationCap = true)
+                }
             }
         }
     }
@@ -244,9 +276,11 @@ class RenderSession private constructor(
         declaredPeriodMs: Long,
         emittedFrameIndex: Long? = null,
         exportFps: Int? = null,
+        declaredPauseMs: Long = 0L,
+        declaredIterations: Int? = null,
     ): Float {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
-        val ms = loopMillis(loopId, declaredPeriodMs, emittedFrameIndex, exportFps)
+        val ms = loopMillis(loopId, declaredPeriodMs, emittedFrameIndex, exportFps, declaredPauseMs, declaredIterations)
         return ((ms.toDouble() / period.toDouble()) * 2.0 * PI).toFloat()
     }
 
@@ -393,6 +427,8 @@ class DocumentSpecimenScope(
             declaredPeriodMs = periodMs,
             emittedFrameIndex = emittedFrameIndex,
             exportFps = exportFps,
+            declaredPauseMs = pauseMs,
+            declaredIterations = iterations,
         )
     }
 
@@ -403,7 +439,24 @@ class DocumentSpecimenScope(
             declaredPeriodMs = periodMs,
             emittedFrameIndex = emittedFrameIndex,
             exportFps = exportFps,
+            declaredPauseMs = pauseMs,
+            declaredIterations = iterations,
         )
+    }
+
+    override fun LoopHandle.effectivePeriodMs(): Long {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.effectiveLoopPeriodMs(id, periodMs)
+    }
+
+    override fun LoopHandle.effectivePauseMs(): Long {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.effectiveLoopPauseMs(id, pauseMs, session.effectiveLoopPeriodMs(id, periodMs))
+    }
+
+    override fun LoopHandle.effectiveIterations(): Int? {
+        val id = loopId(specimenRef = specimenRef, slideId = slideId, nodeId = nodeId)
+        return session.effectiveLoopIterations(id, iterations)
     }
 
     @Composable

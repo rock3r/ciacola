@@ -90,6 +90,8 @@ import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
+import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
@@ -402,21 +404,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
 
-    // Free-running ambient loop clock for Show Mode (paused under reducedMotion, user pause, or Studio scrub).
-    var freeClockMs by remember(activeDeck.id) { mutableLongStateOf(0L) }
-    val animateFreeLoops = !ambientLoopsPaused && !effectiveReducedMotion && !studioWorkspace.isStudioOpen
-    LaunchedEffect(activeDeck.id, animateFreeLoops) {
-        if (!animateFreeLoops) return@LaunchedEffect
-        var prevNanos = -1L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (prevNanos >= 0L) {
-                    freeClockMs += ((nanos - prevNanos) / 1_000_000L).coerceAtLeast(0L)
-                }
-                prevNanos = nanos
-            }
-        }
-    }
+    // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview.
+    val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)
+    val freeClockMs = rememberFreeLoopClockMillis(
+        deckKey = activeDeck.id,
+        animate = !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive),
+    )
 
     // Isolated RenderSessions #1 (Live Stage) and #2a/#2b (Presenter Current & Next previews).
     // Keyed only on (store, activeDeck.id) so mid-drag tx.update frames never rebuild them.
@@ -424,7 +417,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         store = store,
         freeClockMillis = { freeClockMs },
         masterPlayheadMillis = {
-            if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
+            if (isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)) {
+                null
+            } else if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
                 timelineController.playheadMs.toLong()
             } else {
                 null

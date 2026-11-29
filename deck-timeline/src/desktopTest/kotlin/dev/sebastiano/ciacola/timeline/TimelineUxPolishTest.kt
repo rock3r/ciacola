@@ -206,6 +206,118 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun fitCurrentScopeZoomsIntoShortSingleBeatSlideWithoutThousandMsFloor() {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.viewport.updateSurfaceMetrics(TimelineSurface.Docked, widthPx = 800f, surfaceDensity = 1f)
+        // slide-static is a single 350ms hold slide with no outgoing animation overlap.
+        controller.updatePresentedLocation("slide-static", sceneIndex = 1, beatIndex = 0)
+        controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+
+        // Zoom far out first, then press Fit.
+        controller.viewport.zoomToFit(TimelineSurface.Docked)
+        val zoomedOutDpPerMs = controller.viewport.dpPerMs
+        controller.fitCurrentScope(TimelineSurface.Docked)
+        val fittedDpPerMs = controller.viewport.dpPerMs
+
+        val (startMs, endMs) = controller.activeSlideTimeRange()!!
+        val slideSpanMs = (endMs - startMs).coerceAtLeast(1)
+        val renderedWidthDp = slideSpanMs * fittedDpPerMs
+        assertTrue(fittedDpPerMs > zoomedOutDpPerMs, "Fit must zoom in from deck-fit")
+        assertTrue(
+            renderedWidthDp >= 450f,
+            "Fit on short ${slideSpanMs}ms slide should fill most of 800dp viewport, got ${renderedWidthDp}dp (dpPerMs=$fittedDpPerMs)",
+        )
+    }
+
+    @Test
+    fun playCurrentSlideOnlyLocksScrubbingAndSteppingInsideActiveSlideWhileAllowingExplicitSlideJumps() {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 0)
+        val ownRange = controller.activeSlideOwnTimeRange()!!
+
+        controller.playCurrentSlideOnly = true
+        // Scrubbing far past slide 0's end must stay strictly inside slide 0!
+        controller.seekToMs(ownRange.second + 5_000)
+        assertEquals(0, controller.currentPresentedSceneIndex, "Locked scrub must not cross into slide 1")
+        assertEquals(ownRange.second, controller.playheadMs)
+
+        // Stepping forward repeatedly must stop on slide 0's last beat without advancing to slide 1.
+        repeat(5) { controller.stepBeat(+1) }
+        assertEquals(0, controller.currentPresentedSceneIndex)
+        assertEquals(1, controller.currentPresentedBeatIndex)
+
+        // Explicit slide jump (e.g., clicking another slide header) still switches slides cleanly.
+        val slide1Start = controller.snapshot.beatHeader("slide-static", 0)!!.startMs
+        controller.seekToMs(slide1Start, allowCrossSlide = true)
+        assertEquals(1, controller.currentPresentedSceneIndex)
+    }
+
+    @Test
+    fun loopPauseAndIterationsOverridesPersistClampAndResetUndoably() {
+        val controller = TimelineFixtures.controller()
+        val loopRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+            .first()
+        val loopId = loopRef.loopId
+
+        assertTrue(controller.setLoopPauseMs(loopId, 1_500L))
+        assertEquals(1_500L, controller.store.document.loopConfigs[loopId]?.pauseMs)
+        assertTrue(controller.setLoopIterations(loopId, 3))
+        assertEquals(3, controller.store.document.loopConfigs[loopId]?.iterations)
+
+        val updatedRef = controller.snapshot.trackRefsByTrackId[loopRef.trackId] as DocumentTimelineTrackRef.LoopTrackBar
+        assertEquals(1_500L, updatedRef.effectivePauseMs)
+        assertEquals(3, updatedRef.effectiveIterations)
+
+        // Shrinking period below pause automatically clamps pause < period so the document stays valid.
+        assertTrue(controller.setLoopPeriodMs(loopId, 1_000L))
+        assertEquals(1_000L, controller.store.document.loopPeriodsMs[loopId])
+        val clampedPause = controller.store.document.loopConfigs[loopId]?.pauseMs ?: -1L
+        assertTrue(clampedPause in 0L until 1_000L, "Pause $clampedPause must stay strictly less than period 1000ms")
+
+        // Reset clears both period and loopConfig overrides cleanly.
+        assertTrue(controller.resetLoopConfig(loopId))
+        assertTrue(loopId !in controller.store.document.loopPeriodsMs)
+        assertTrue(loopId !in controller.store.document.loopConfigs)
+    }
+
+    @Test
+    fun animateTabShowsOutgoingSlideTransitionWhenNothingIsSelectedAndUpdatesDirectionAndDuration() = runComposeUiTest {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 0)
+        controller.clearSelection()
+
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 600.dp)) {
+                    DocumentTimelineRightInspector(controller = controller)
+                }
+            }
+        }
+        waitForIdle()
+
+        // Second entry point: outgoing slide transition editor renders immediately when nothing is selected!
+        onNodeWithTag("ciacola-animate-transition-header", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-transition-type-dropdown", useUnmergedTree = true).assertIsDisplayed()
+
+        // Switch to Push and verify direction + duration controls mutate the slide cleanly and undoably.
+        runOnIdle {
+            assertTrue(controller.updateTransitionType("slide-motion", TransitionType.Push))
+            assertTrue(controller.updateTransitionDirection("slide-motion", "up"))
+            assertTrue(controller.updateTransitionDuration("slide-motion", 650))
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-transition-direction-dropdown", useUnmergedTree = true).assertIsDisplayed()
+        val tr = store.document.slides[0].transition!!
+        assertEquals(TransitionType.Push, tr.type)
+        assertEquals("up", tr.direction)
+        assertEquals(650, tr.durationMs)
+    }
+
+    @Test
     fun singleAxisPhaseUpdatePreservesResolvedCurveWithoutFlickeringToDefault() {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)

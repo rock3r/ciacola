@@ -9,10 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,9 +58,12 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import java.awt.Cursor
+import kotlin.math.abs
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -109,6 +109,7 @@ internal fun DocumentTrackRowItem(
     document: DeckDocument,
     surface: TimelineSurface,
     isExpandedText: Boolean,
+    onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -257,18 +258,23 @@ internal fun DocumentTrackRowItem(
         // Pointer drag is attached to this STATIONARY lane Box (keyed ONLY on stable `row.trackId`,
         // NEVER `pxPerMs` or `totalDurationMs`) so moving/resizing a bar past `segmentMs` never
         // self-cancels or suffers layout-shift coordinate feedback.
+        val isLoopRow = ref is DocumentTimelineTrackRef.LoopTrackBar
         val block = row.blocks.firstOrNull()
         val pxPerMs = controller.viewport.pxPerMs(surface)
         val barLeftPx = if (block != null) controller.viewport.xForTime(block.startMs.toFloat(), surface) else 0f
         val barWidthPx = if (block != null) (block.durationMs * pxPerMs).coerceAtLeast(18f) else 0f
-        val resizeHandlePx = with(density) { 7.dp.toPx() }
+        val resizeHandleDp = 8.dp
+        val resizeHandlePx = with(density) { resizeHandleDp.toPx() }
+        val dragSlopPx = with(density) { 3.dp.toPx() }
+        val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
-        val latestPxPerMs by rememberUpdatedState(pxPerMs)
+        var activeDragMode by remember(row.trackId) { mutableIntStateOf(0) }
         val latestBlock by rememberUpdatedState(block)
         val latestRef by rememberUpdatedState(ref)
         val latestRow by rememberUpdatedState(row)
         val latestBarLeftPx by rememberUpdatedState(barLeftPx)
         val latestBarWidthPx by rememberUpdatedState(barWidthPx)
+        val latestOnDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
 
         Box(
             modifier = Modifier
@@ -276,7 +282,15 @@ internal fun DocumentTrackRowItem(
                 .fillMaxHeight()
                 .clipToBounds()
                 .padding(vertical = 4.dp)
-                .pointerInput(row.trackId) {
+                .pointerHoverIcon(
+                    icon = when (activeDragMode) {
+                        2 -> resizeCursor
+                        1 -> PointerIcon.Hand
+                        else -> PointerIcon.Default
+                    },
+                    overrideDescendants = activeDragMode != 0,
+                )
+                .pointerInput(row.trackId, surface) {
                     var gestureOpen = false
                     try {
                         awaitEachGesture {
@@ -284,10 +298,12 @@ internal fun DocumentTrackRowItem(
                             val b = latestBlock ?: return@awaitEachGesture
                             val r = latestRow
                             val rf = latestRef ?: return@awaitEachGesture
+                            // Loop bars span their declaring slide(s); period is edited in Animate or Loop sub-comp.
+                            if (rf is DocumentTimelineTrackRef.LoopTrackBar) return@awaitEachGesture
                             val left = latestBarLeftPx
                             val width = latestBarWidthPx
                             val right = left + width
-                            val effectiveHandleW = resizeHandlePx.coerceAtMost(width * 0.3f)
+                            val effectiveHandleW = resizeHandlePx.coerceAtMost(width * 0.35f)
                             val resizeStart = right - effectiveHandleW
                             val dragMode = when {
                                 down.position.x in resizeStart..(right + 4f) -> 2
@@ -296,49 +312,76 @@ internal fun DocumentTrackRowItem(
                             }
                             if (dragMode == 0) return@awaitEachGesture
 
-                            val dragBaseRelMs = b.delayMs
-                            val resizeBaseDur = b.durationMs
-                            var dragAccumPx = 0f
+                            val baseStartMs = b.startMs
+                            val baseBeatOriginMs = b.startMs - b.delayMs
+                            val grabOffsetFromLeftPx = down.position.x - left
+                            val grabOffsetFromRightPx = right - down.position.x
+                            val dragCursor = if (dragMode == 2) resizeCursor else PointerIcon.Hand
 
-                            val slopChange = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                                change.consume()
-                                dragAccumPx = over
-                            }
-                            if (slopChange == null) {
-                                return@awaitEachGesture
+                            // Wait for a small desktop threshold (3dp) without discarding the initial travel.
+                            var started = false
+                            var lastX = down.position.x
+                            while (!started) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: return@awaitEachGesture
+                                if (!change.pressed) return@awaitEachGesture
+                                lastX = change.position.x
+                                if (abs(lastX - down.position.x) >= dragSlopPx) {
+                                    change.consume()
+                                    started = true
+                                }
                             }
 
+                            activeDragMode = dragMode
+                            latestOnDragCursorChange(dragCursor)
                             controller.selectTrack(r.trackId, b.id)
                             gestureOpen = true
                             controller.beginGesture(
                                 if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",
                             )
 
-                            fun applyAccum() {
+                            fun applyAt(pointerX: Float) {
                                 val currentRef = latestRef ?: return
-                                val deltaMs = (dragAccumPx / latestPxPerMs.coerceAtLeast(0.0001f)).roundToInt()
                                 if (dragMode == 1) {
+                                    val targetLeftPx = pointerX - grabOffsetFromLeftPx
+                                    val targetAbsMs = controller.viewport.timeForX(targetLeftPx, surface).roundToInt()
+                                    val newRelStartMs = (targetAbsMs - baseBeatOriginMs).coerceAtLeast(0)
                                     controller.dragTrackBarStart(
                                         ref = currentRef,
-                                        newRelativeStartMs = (dragBaseRelMs + deltaMs).coerceAtLeast(0),
+                                        newRelativeStartMs = newRelStartMs,
                                         useActiveGesture = true,
                                     )
                                 } else {
+                                    val targetRightPx = pointerX + grabOffsetFromRightPx
+                                    val targetEndMs = controller.viewport.timeForX(targetRightPx, surface).roundToInt()
+                                    val newDurationMs = (targetEndMs - baseStartMs).coerceAtLeast(0)
                                     controller.resizeTrackBarDuration(
                                         ref = currentRef,
-                                        newDurationMs = (resizeBaseDur + deltaMs).coerceAtLeast(0),
+                                        newDurationMs = newDurationMs,
                                         useActiveGesture = true,
                                     )
                                 }
                             }
 
-                            applyAccum()
-                            val completed = horizontalDrag(slopChange.id) { change ->
-                                val dx = change.positionChange().x
+                            applyAt(lastX)
+                            var completed = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    completed = true
+                                    break
+                                }
                                 change.consume()
-                                dragAccumPx += dx
-                                applyAccum()
+                                applyAt(change.position.x)
                             }
+                            activeDragMode = 0
+                            latestOnDragCursorChange(null)
                             if (completed) {
                                 gestureOpen = false
                                 controller.commitActiveGesture()
@@ -348,6 +391,8 @@ internal fun DocumentTrackRowItem(
                             }
                         }
                     } finally {
+                        activeDragMode = 0
+                        latestOnDragCursorChange(null)
                         if (gestureOpen) {
                             gestureOpen = false
                             controller.cancelActiveGesture()
@@ -355,7 +400,7 @@ internal fun DocumentTrackRowItem(
                     }
                 },
         ) {
-            if (block != null && ref != null) {
+            if (ref != null && row.blocks.isNotEmpty()) {
                 val barColor = when (row.category) {
                     TrackCategory.MagicText -> Color(0xFF4FB3D9)
                     TrackCategory.WarpCode -> Color(0xFFD59BF6)
@@ -364,28 +409,44 @@ internal fun DocumentTrackRowItem(
                     else -> Color(0xFF7B93DB)
                 }
 
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(barLeftPx.roundToInt(), 0) }
-                        .width(with(density) { barWidthPx.roundToInt().toDp() })
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(barColor.copy(alpha = if (isSelected) 0.95f else 0.72f))
-                        .border(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) Color.White else globalColors.borders.normal,
-                            shape = RoundedCornerShape(3.dp),
-                        )
-                        .testTag("ciacola-doc-track-bar-${row.trackId}"),
-                ) {
+                row.blocks.forEachIndexed { idx, b ->
+                    val bLeftPx = controller.viewport.xForTime(b.startMs.toFloat(), surface)
+                    val bWidthPx = (b.durationMs * pxPerMs).coerceAtLeast(18f)
+                    val barTag = if (idx == 0) {
+                        "ciacola-doc-track-bar-${row.trackId}"
+                    } else {
+                        "ciacola-doc-track-bar-${row.trackId}-${b.sceneIndex}"
+                    }
                     Box(
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(7.dp)
+                            .offset { IntOffset(bLeftPx.roundToInt(), 0) }
+                            .width(with(density) { bWidthPx.roundToInt().toDp() })
                             .fillMaxHeight()
-                            .background(Color.White.copy(alpha = 0.3f))
-                            .testTag("ciacola-doc-track-resize-${row.trackId}"),
-                    )
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(barColor.copy(alpha = if (isSelected) 0.95f else 0.72f))
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) Color.White else globalColors.borders.normal,
+                                shape = RoundedCornerShape(3.dp),
+                            )
+                            .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                            .testTag(barTag),
+                    ) {
+                        if (!isLoopRow) {
+                            val handleWidthDp = with(density) {
+                                resizeHandlePx.coerceAtMost(bWidthPx * 0.35f).toDp()
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .width(handleWidthDp)
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.3f))
+                                    .pointerHoverIcon(resizeCursor, overrideDescendants = true)
+                                    .testTag("ciacola-doc-track-resize-${row.trackId}"),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -405,6 +466,7 @@ internal fun InlineExpandedTextTrackSubRows(
     row: TimelineTrackRow,
     ref: DocumentTimelineTrackRef,
     surface: TimelineSurface,
+    onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -493,13 +555,16 @@ internal fun InlineExpandedTextTrackSubRows(
                 duplicateCountForBaseToken = baseTokenCounts[baseToken] ?: 1,
             )
             val tickAbsStartMs = trackAbsStartMs + slot.startMs
-            val leftPx = controller.viewport.xForTime(tickAbsStartMs.toFloat(), surface).roundToInt()
-            val widthPx = (slot.durationMs * pxPerMs).roundToInt().coerceAtLeast(16)
+            val leftPx = controller.viewport.xForTime(tickAbsStartMs.toFloat(), surface)
+            val widthPx = (slot.durationMs * pxPerMs).coerceAtLeast(16f)
+            val dragSlopPx = with(density) { 3.dp.toPx() }
 
-            val latestPxPerMs by rememberUpdatedState(pxPerMs)
             val latestRef by rememberUpdatedState(ref)
             val latestSlot by rememberUpdatedState(slot)
-            val latestManualMs by rememberUpdatedState(manualMs)
+            val latestTrackAbsStartMs by rememberUpdatedState(trackAbsStartMs)
+            val latestLeftPx by rememberUpdatedState(leftPx)
+            val latestWidthPx by rememberUpdatedState(widthPx)
+            val latestOnDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
 
             Row(
                 modifier = Modifier
@@ -540,59 +605,95 @@ internal fun InlineExpandedTextTrackSubRows(
                         .weight(1f)
                         .fillMaxHeight()
                         .clipToBounds()
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 4.dp)
+                        // Stationary lane drag keyed ONLY on stable (trackId, address, surface).
+                        .pointerInput(row.trackId, slot.address, surface) {
+                            var gestureOpen = false
+                            try {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val left = latestLeftPx
+                                    val right = left + latestWidthPx
+                                    if (down.position.x !in (left - 4f)..(right + 4f)) return@awaitEachGesture
+
+                                    val s = latestSlot
+                                    val baseOriginMs = latestTrackAbsStartMs
+                                    val grabOffsetFromLeftPx = down.position.x - left
+
+                                    var started = false
+                                    var lastX = down.position.x
+                                    while (!started) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                            ?: return@awaitEachGesture
+                                        if (!change.pressed) return@awaitEachGesture
+                                        lastX = change.position.x
+                                        if (abs(lastX - down.position.x) >= dragSlopPx) {
+                                            change.consume()
+                                            started = true
+                                        }
+                                    }
+
+                                    latestOnDragCursorChange(PointerIcon.Hand)
+                                    controller.selectedFragmentAddress = s.address
+                                    gestureOpen = true
+                                    controller.beginGesture("Drag fragment ${s.address}")
+
+                                    fun applyAt(pointerX: Float) {
+                                        val targetLeftPx = pointerX - grabOffsetFromLeftPx
+                                        val targetAbsMs = controller.viewport.timeForX(targetLeftPx, surface).roundToInt()
+                                        val nextMs = (targetAbsMs - baseOriginMs).coerceAtLeast(0)
+                                        controller.setFragmentManualDelay(
+                                            ref = latestRef,
+                                            fragmentAddress = latestSlot.address,
+                                            delayMs = nextMs,
+                                            useActiveGesture = true,
+                                        )
+                                    }
+
+                                    applyAt(lastX)
+                                    var completed = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                            ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            completed = true
+                                            break
+                                        }
+                                        change.consume()
+                                        applyAt(change.position.x)
+                                    }
+                                    latestOnDragCursorChange(null)
+                                    if (completed) {
+                                        gestureOpen = false
+                                        controller.commitActiveGesture()
+                                    } else {
+                                        gestureOpen = false
+                                        controller.cancelActiveGesture()
+                                    }
+                                }
+                            } finally {
+                                latestOnDragCursorChange(null)
+                                if (gestureOpen) {
+                                    gestureOpen = false
+                                    controller.cancelActiveGesture()
+                                }
+                            }
+                        },
                 ) {
                     Tooltip(tooltip = { Text(formatted.tooltipText(slot.startMs, slot.endMs)) }) {
                         Box(
                             modifier = Modifier
-                                .offset { IntOffset(leftPx, 0) }
-                                .width(with(density) { widthPx.toDp() })
+                                .offset { IntOffset(leftPx.roundToInt(), 0) }
+                                .width(with(density) { widthPx.roundToInt().toDp() })
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(if (isManual) Color(0xFFF5A623).copy(alpha = 0.85f) else accent.copy(alpha = 0.78f))
-                                // Keyed ONLY on stable (trackId, address).
-                                .pointerInput(row.trackId, slot.address) {
-                                    var baseDelay = 0
-                                    var accumPx = 0f
-                                    var gestureOpen = false
-                                    try {
-                                        detectHorizontalDragGestures(
-                                            onDragStart = {
-                                                val s = latestSlot
-                                                baseDelay = latestManualMs ?: s.startMs
-                                                accumPx = 0f
-                                                controller.selectedFragmentAddress = s.address
-                                                gestureOpen = true
-                                                controller.beginGesture("Drag fragment ${s.address}")
-                                            },
-                                            onDragEnd = {
-                                                gestureOpen = false
-                                                controller.commitActiveGesture()
-                                            },
-                                            onDragCancel = {
-                                                gestureOpen = false
-                                                controller.cancelActiveGesture()
-                                            },
-                                            onHorizontalDrag = { change, dragAmount ->
-                                                change.consume()
-                                                accumPx += dragAmount
-                                                val deltaMs = (accumPx / latestPxPerMs.coerceAtLeast(0.0001f)).roundToInt()
-                                                val nextMs = (baseDelay + deltaMs).coerceAtLeast(0)
-                                                controller.setFragmentManualDelay(
-                                                    ref = latestRef,
-                                                    fragmentAddress = latestSlot.address,
-                                                    delayMs = nextMs,
-                                                    useActiveGesture = true,
-                                                )
-                                            },
-                                        )
-                                    } finally {
-                                        if (gestureOpen) {
-                                            gestureOpen = false
-                                            controller.cancelActiveGesture()
-                                        }
-                                    }
-                                }
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .testTag("ciacola-timeline-fragment-tick-${slot.address}"),
                         )
                     }

@@ -796,6 +796,50 @@ internal object DeckValidationHelpers {
         }
     }
 
+    fun validateLoopSettings(
+        document: DeckDocument,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        for ((loopId, period) in document.loopPeriodsMs) {
+            if (period <= 0L) {
+                issues += loadError(
+                    "INVALID_LOOP_PERIOD",
+                    "<root>/loopPeriodsMs/$loopId",
+                    "Loop period for '$loopId' must be > 0, got $period.",
+                )
+            }
+        }
+        for ((loopId, cfg) in document.loopConfigs) {
+            val pause = cfg.pauseMs
+            if (pause != null) {
+                if (pause < 0L) {
+                    issues += loadError(
+                        "INVALID_LOOP_PAUSE",
+                        "<root>/loopConfigs/$loopId/pauseMs",
+                        "Loop pause for '$loopId' must be >= 0, got $pause.",
+                    )
+                } else {
+                    val period = document.loopPeriodsMs[loopId]
+                    if (period != null && period > 0L && pause >= period) {
+                        issues += loadError(
+                            "INVALID_LOOP_PAUSE",
+                            "<root>/loopConfigs/$loopId/pauseMs",
+                            "Loop pause for '$loopId' ($pause ms) must be strictly less than period ($period ms).",
+                        )
+                    }
+                }
+            }
+            val iterations = cfg.iterations
+            if (iterations != null && iterations <= 0) {
+                issues += loadError(
+                    "INVALID_LOOP_ITERATIONS",
+                    "<root>/loopConfigs/$loopId/iterations",
+                    "Loop iterations for '$loopId' must be >= 1 or omitted for infinite, got $iterations.",
+                )
+            }
+        }
+    }
+
     private fun loadError(code: String, address: String, message: String) =
         DocumentIssue(IssueSeverity.LoadError, code, address, message)
 

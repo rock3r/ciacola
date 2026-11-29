@@ -338,4 +338,95 @@ class DocumentTimelinePointerDragTest {
         assertEquals(0, resolved.enter.delayMs)
         assertEquals(500, resolved.exit.durationMs)
     }
+
+    @Test
+    fun resizingTrackBarTracksPointerOneToOneWithoutTouchSlopLag() = runComposeUiTest {
+        val store = DeckDocumentStore()
+        store.loadInitial(twoSlideDeck())
+        val controller = DocumentTimelineController(store = store, specimens = testSpecimens())
+
+        val cardARef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.slideId == "s1" && it.nodeId == "card-a" }
+
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 620.dp)) {
+                    DocumentTimelineStudioPanel(controller = controller)
+                }
+            }
+        }
+        waitForIdle()
+
+        // Zoom in so card-a's 300ms bar has plenty of pixels for both shrinking and growing.
+        controller.viewport.zoomToRange(0, 1_500, paddingFraction = 0.05f, surface = TimelineSurface.Docked)
+        waitForIdle()
+
+        val pxPerMs = controller.viewport.pxPerMs(TimelineSurface.Docked)
+        val initialDur = (store.document.slides[0].nodes[1].builds[0] as Build.Enter).durationMs!!
+        val shrinkPx = 40f
+        val growPx = 100f
+        val shrunkExpectedDur = initialDur - kotlin.math.round(shrinkPx / pxPerMs).toInt()
+        val netDeltaMs = kotlin.math.round((growPx - shrinkPx) / pxPerMs).toInt()
+        assertTrue(shrunkExpectedDur in 50 until initialDur, "Test setup should produce an interior shrink target, got $shrunkExpectedDur (pxPerMs=$pxPerMs)")
+
+        // Drag the right resize handle LEFT first (shrinking), verify 1:1 tracking while still held,
+        // then drag RIGHT (growing past start) and verify 1:1 tracking without 18dp touch-slop loss!
+        onNodeWithTag("ciacola-doc-track-resize-${cardARef.trackId}", useUnmergedTree = true)
+            .performMouseInput {
+                moveTo(center)
+                press()
+                moveBy(Offset(-shrinkPx * 0.5f, 0f))
+                moveBy(Offset(-shrinkPx * 0.5f, 0f))
+            }
+        waitForIdle()
+
+        val midDragDur = (store.document.slides[0].nodes[1].builds[0] as Build.Enter).durationMs!!
+        assertTrue(
+            kotlin.math.abs(midDragDur - shrunkExpectedDur) <= 5,
+            "Mid-drag shrink must track pointer 1:1 without slop lag: expected ~${shrunkExpectedDur}ms (initial=${initialDur}ms, pxPerMs=$pxPerMs), got ${midDragDur}ms",
+        )
+
+        onNodeWithTag("ciacola-doc-track-resize-${cardARef.trackId}", useUnmergedTree = true)
+            .performMouseInput {
+                moveBy(Offset(growPx * 0.5f, 0f))
+                moveBy(Offset(growPx * 0.5f, 0f))
+                release()
+            }
+        waitForIdle()
+
+        val resizedDur = (store.document.slides[0].nodes[1].builds[0] as Build.Enter).durationMs!!
+        val expectedDur = initialDur + netDeltaMs
+        assertTrue(
+            kotlin.math.abs(resizedDur - expectedDur) <= 5,
+            "Resize must track pointer 1:1 after direction reversal: expected ~${expectedDur}ms (initial=${initialDur}ms + ${netDeltaMs}ms at $pxPerMs px/ms), got ${resizedDur}ms",
+        )
+    }
+
+    @Test
+    fun draggingDelayOffsetUnsequencedBuildLeftReducesBuildDelayCleanly() {
+        val base = twoSlideDeck()
+        val withDelay = base.copy(
+            slides = listOf(
+                base.slides[0].copy(
+                    nodes = base.slides[0].nodes.map { n ->
+                        if (n.id == "card-a") {
+                            n.copy(builds = listOf(Build.Enter(beat = 1, id = "enter-a", effect = "fadeMove", delayMs = 600, durationMs = 300)))
+                        } else {
+                            n
+                        }
+                    },
+                ),
+            ) + base.slides.drop(1),
+        )
+        val store = DeckDocumentStore(withDelay, initialLoad = dev.sebastiano.ciacola.document.DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store, specimens = testSpecimens())
+        val cardARef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.slideId == "s1" && it.nodeId == "card-a" }
+
+        assertTrue(controller.dragTrackBarStart(cardARef, newRelativeStartMs = 250))
+        val updatedRef = controller.snapshot.trackRefsByTrackId[cardARef.trackId] as DocumentTimelineTrackRef.SlideBuildTrack
+        assertEquals(250, updatedRef.trackPlan.startMs)
+    }
 }

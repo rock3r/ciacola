@@ -36,6 +36,13 @@ internal fun DocumentTimelineRightInspector(
         DocumentTimelineSelection.None -> {
             // A node selected on stage with no specific track: show that node's builds.
             val nodeRef = stageNodeTrackRef(controller)
+            val outgoingTransition = if (nodeRef == null && controller.highlightedNodeId == null) {
+                controller.snapshot.transitionHeaders.firstOrNull {
+                    it.fromSceneIndex == controller.currentPresentedSceneIndex
+                }
+            } else {
+                null
+            }
             when {
                 nodeRef != null -> SelectedTrackInspectorSection(controller = controller, ref = nodeRef)
                 controller.highlightedNodeId != null -> Text(
@@ -43,6 +50,13 @@ internal fun DocumentTimelineRightInspector(
                     style = studioLabelStyle(),
                     color = JewelTheme.globalColors.text.normal,
                     modifier = Modifier.testTag("ciacola-animate-node-no-builds"),
+                )
+                outgoingTransition != null -> DocumentMotionStaggerInspector(
+                    controller = controller,
+                    selection = DocumentTimelineSelection.TransitionHeader(
+                        fromSlideId = outgoingTransition.fromSlideId,
+                        toSlideId = outgoingTransition.toSlideId,
+                    ),
                 )
                 else -> Text(
                     text = "Select an element on stage, or a build, transition or track in the timeline, to edit its motion.",
@@ -121,12 +135,22 @@ private fun LoopPeriodInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.LoopTrackBar,
 ) {
-    var dragging by remember(ref.loopId) { mutableStateOf(false) }
-    val overridden = ref.loopId in controller.store.document.loopPeriodsMs
+    var draggingPeriod by remember(ref.loopId) { mutableStateOf(false) }
+    var draggingPause by remember(ref.loopId) { mutableStateOf(false) }
+    val doc = controller.store.document
+    val overridden = ref.loopId in doc.loopPeriodsMs || ref.loopId in doc.loopConfigs
     val slideList = ref.sceneIndices.sorted().joinToString(", ") { "${it + 1}" }
+    val slideScopeText = if (ref.sceneIndices.size > 1) "Slides $slideList" else "Slide $slideList"
+    val pauseText = if (ref.effectivePauseMs > 0L) {
+        val activeMs = (ref.effectivePeriodMs - ref.effectivePauseMs).coerceAtLeast(0L)
+        " · ${activeMs}ms + ${ref.effectivePauseMs}ms pause"
+    } else {
+        ""
+    }
+    val repeatText = ref.effectiveIterations?.let { " · ${it}×" } ?: " · ∞"
     AnimateInspectorHeader(
         title = "Loop · ${ref.label}",
-        caption = if (ref.sceneIndices.size > 1) "Ambient loop on slides $slideList" else "Ambient loop on slide $slideList",
+        caption = "$slideScopeText$pauseText$repeatText",
         rawId = ref.loopId,
         tag = "ciacola-animate-loop-header",
     )
@@ -137,16 +161,16 @@ private fun LoopPeriodInspectorSection(
                 value = ref.effectivePeriodMs.toFloat().coerceIn(200f, 20_000f),
                 valueRange = 200f..20_000f,
                 onValueChange = { raw ->
-                    if (!dragging) {
-                        dragging = true
+                    if (!draggingPeriod) {
+                        draggingPeriod = true
                         controller.beginGesture("Adjust loop period ${ref.label}")
                     }
                     val snapped = ((raw / 50f).roundToInt() * 50L).coerceAtLeast(200L)
                     controller.setLoopPeriodMs(ref.loopId, snapped, useActiveGesture = true)
                 },
                 onValueChangeFinished = {
-                    if (dragging) {
-                        dragging = false
+                    if (draggingPeriod) {
+                        draggingPeriod = false
                         controller.commitActiveGesture()
                     }
                 },
@@ -164,6 +188,77 @@ private fun LoopPeriodInspectorSection(
                 onCommitGesture = { controller.commitActiveGesture() },
             )
         }
+        val maxPauseMs = (ref.effectivePeriodMs - 50L).coerceAtLeast(0L)
+        val pauseSliderMax = maxPauseMs.coerceAtLeast(50L).toFloat()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Pause", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+            Slider(
+                value = ref.effectivePauseMs.toFloat().coerceIn(0f, pauseSliderMax),
+                valueRange = 0f..pauseSliderMax,
+                enabled = maxPauseMs > 0L,
+                onValueChange = { raw ->
+                    if (!draggingPause) {
+                        draggingPause = true
+                        controller.beginGesture("Adjust loop pause ${ref.label}")
+                    }
+                    val snapped = ((raw / 50f).roundToInt() * 50L).coerceIn(0L, maxPauseMs)
+                    controller.setLoopPauseMs(ref.loopId, snapped, useActiveGesture = true)
+                },
+                onValueChangeFinished = {
+                    if (draggingPause) {
+                        draggingPause = false
+                        controller.commitActiveGesture()
+                    }
+                },
+                modifier = Modifier.weight(1f).testTag("ciacola-loop-pause-slider-${ref.loopId}"),
+            )
+            ScrubbableMsField(
+                label = "",
+                labelWidth = 0.dp,
+                value = ref.effectivePauseMs.toInt(),
+                step = 50,
+                range = 0..maxPauseMs.toInt(),
+                tag = "loop-pause",
+                onValueChange = { v, inGesture -> controller.setLoopPauseMs(ref.loopId, v.toLong(), useActiveGesture = inGesture) },
+                onBeginGesture = { controller.beginGesture("Adjust loop pause ${ref.label}") },
+                onCommitGesture = { controller.commitActiveGesture() },
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Repeat", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+            val isInfinite = ref.effectiveIterations == null
+            CompactToggleChip(
+                label = "∞",
+                selected = isInfinite,
+                onClick = { controller.setLoopIterations(ref.loopId, null) },
+                tag = "ciacola-loop-repeat-infinite-${ref.loopId}",
+            )
+            CompactToggleChip(
+                label = if (isInfinite) "Count" else "${ref.effectiveIterations}×",
+                selected = !isInfinite,
+                onClick = {
+                    if (isInfinite) {
+                        controller.setLoopIterations(ref.loopId, ref.defaultIterations ?: 1)
+                    }
+                },
+                tag = "ciacola-loop-repeat-finite-${ref.loopId}",
+            )
+            if (!isInfinite) {
+                val count = ref.effectiveIterations ?: 1
+                CompactTextButton(
+                    label = "−",
+                    onClick = { controller.setLoopIterations(ref.loopId, (count - 1).coerceAtLeast(1)) },
+                    tag = "ciacola-loop-repeat-minus-${ref.loopId}",
+                    enabled = count > 1,
+                )
+                CompactTextButton(
+                    label = "+",
+                    onClick = { controller.setLoopIterations(ref.loopId, (count + 1).coerceAtMost(99)) },
+                    tag = "ciacola-loop-repeat-plus-${ref.loopId}",
+                    enabled = count < 99,
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (controller.activeSubCompLoopId != ref.loopId) {
                 CompactTextButton("Open loop timeline", { controller.enterLoopSubComp(ref.loopId) }, "ciacola-loop-open-subcomp-${ref.loopId}")
@@ -172,8 +267,8 @@ private fun LoopPeriodInspectorSection(
             }
             if (overridden) {
                 CompactTextButton(
-                    "Reset to ${ref.defaultPeriodMs} ms",
-                    { controller.resetLoopPeriodMs(ref.loopId) },
+                    "Reset defaults",
+                    { controller.resetLoopConfig(ref.loopId) },
                     "ciacola-loop-period-reset-${ref.loopId}",
                 )
             }

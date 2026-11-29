@@ -911,6 +911,7 @@ class CanonicalJsonAndValidationTest {
     fun goldenDescriptorKeyOrderAndCanonicalFixtureOutput() {
         val descriptors: List<Pair<String, SerialDescriptor>> = listOf(
             "DeckDocument" to DeckDocument.serializer().descriptor,
+            "LoopConfigSpec" to LoopConfigSpec.serializer().descriptor,
             "StageSize" to StageSize.serializer().descriptor,
             "DeckThemeSpec" to DeckThemeSpec.serializer().descriptor,
             "CodeSchemeSpec" to CodeSchemeSpec.serializer().descriptor,
@@ -1250,5 +1251,44 @@ class CanonicalJsonAndValidationTest {
         val customIssues = DeckDocumentCodec.validate(badCustomDoc)
         assertTrue(customIssues.any { it.code == "INVALID_CUSTOM_CODE_SCHEME" && it.severity == IssueSeverity.LintError })
         assertNull(badCustomDoc.themes["dark"]?.customCodeScheme?.toSyntaxColorSchemeOrNull())
+    }
+
+    @Test
+    fun loopConfigsRoundTripValidateAndDriveRenderSessionFiniteIterations() {
+        val doc = DeckDocument(
+            id = "loop-cfg",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            loopPeriodsMs = mapOf("demo/time" to 5_000L),
+            loopConfigs = mapOf("demo/time" to LoopConfigSpec(pauseMs = 1_500L, iterations = 2)),
+            slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec()))),
+        )
+        val printed = CanonicalJson.print(doc)
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed))
+        assertEquals(doc.loopConfigs, decoded.document.loopConfigs)
+        assertEquals(printed, CanonicalJson.print(decoded.document))
+
+        // Invalid pauseMs (negative or >= period) and invalid iterations (<= 0) report load errors.
+        val badPause = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(pauseMs = 5_000L)))
+        assertTrue(DeckDocumentCodec.validate(badPause).any { it.code == "INVALID_LOOP_PAUSE" })
+        val negPause = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(pauseMs = -1L)))
+        assertTrue(DeckDocumentCodec.validate(negPause).any { it.code == "INVALID_LOOP_PAUSE" })
+        val badIter = doc.copy(loopConfigs = mapOf("demo/time" to LoopConfigSpec(iterations = 0)))
+        assertTrue(DeckDocumentCodec.validate(badIter).any { it.code == "INVALID_LOOP_ITERATIONS" })
+
+        // RenderSession honors pauseMs and finite iterations: clamps to active end (3500ms) after 2 cycles (10000ms).
+        var clockMs = 1_200L
+        var scrubMs: Long? = null
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val session = RenderSession.forPresent(
+            store = store,
+            freeClockMillis = { clockMs },
+            subCompositionScrubMillis = { scrubMs },
+        )
+        assertEquals(1_200L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        clockMs = 12_345L // past 2 * 5_000ms -> clamped to active end (5000 - 1500 = 3500ms)
+        assertEquals(3_500L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
+        // Sub-composition scrub still lets authors inspect every millisecond including the pause band.
+        scrubMs = 4_200L
+        assertEquals(4_200L, session.loopMillis("demo/time", declaredPeriodMs = 8_000L))
     }
 }

@@ -52,6 +52,8 @@ class TimelineUiTest {
         "ciacola-timeline-play",
         "ciacola-timeline-next-beat",
         "ciacola-doc-timeline-playhead-readout",
+        "ciacola-timeline-this-slide-only",
+        "ciacola-timeline-preview-loops",
         "ciacola-doc-timeline-search",
         "ciacola-doc-timeline-search-toggle",
         "ciacola-timeline-filter-current",

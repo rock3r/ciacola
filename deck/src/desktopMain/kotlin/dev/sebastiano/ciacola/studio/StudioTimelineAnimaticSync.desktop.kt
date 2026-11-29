@@ -4,14 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.timeline.scrubStepIsInPlace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -49,13 +52,30 @@ internal fun TimelineAnimaticSyncEffects(
             playbackJob?.cancel()
             playbackJob = null
             timelineController.isPlaying = false
-            val direction = if (delta >= 0) AdvanceDirection.Forward else AdvanceDirection.Backward
-            appScope.launch {
-                animatic.advance(direction)
+            val cur = animatic.currentIndex
+            val canStep = if (!timelineController.playCurrentSlideOnly) {
+                true
+            } else if (delta >= 0) {
+                val maxBeat = animatic.storyboard.indices
+                    .filter { it.sceneIndex == cur.sceneIndex }
+                    .maxOfOrNull { it.frameIndex } ?: cur.frameIndex
+                cur.frameIndex < maxBeat
+            } else {
+                cur.frameIndex > 0
+            }
+            if (canStep) {
+                val direction = if (delta >= 0) AdvanceDirection.Forward else AdvanceDirection.Backward
+                appScope.launch {
+                    animatic.advance(direction)
+                }
             }
         }
         timelineController.onTogglePlayback = {
-            if (timelineController.isPlaying) {
+            if (timelineController.activeSubCompLoopId != null) {
+                playbackJob?.cancel()
+                playbackJob = null
+                timelineController.isPlaying = !timelineController.isPlaying
+            } else if (timelineController.isPlaying) {
                 playbackJob?.cancel()
                 playbackJob = null
                 timelineController.isPlaying = false
@@ -64,13 +84,45 @@ internal fun TimelineAnimaticSyncEffects(
                 playbackJob?.cancel()
                 playbackJob = appScope.launch {
                     try {
-                        while (timelineController.isPlaying) {
-                            val indices = animatic.storyboard.indices
-                            if (indices.isEmpty() || animatic.currentIndex == indices.last()) {
-                                break
+                        if (timelineController.playCurrentSlideOnly) {
+                            val targetScene = animatic.currentIndex.sceneIndex
+                            val slideIndices = animatic.storyboard.indices.filter { it.sceneIndex == targetScene }
+                            if (slideIndices.size <= 1) {
+                                // Single-beat slide: preview any ambient loops on this slide instead of advancing away.
+                                val hasLoops = timelineController.snapshot.trackRefsByTrackId.values
+                                    .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+                                    .any { targetScene in it.sceneIndices }
+                                if (hasLoops) {
+                                    timelineController.previewLoopsLive = true
+                                }
+                                return@launch
                             }
-                            animatic.advance(AdvanceDirection.Forward)
-                            delay(350)
+                            if (animatic.currentIndex == slideIndices.last()) {
+                                val startState = animatic.stateDescriptors.firstOrNull {
+                                    it.sceneIndex == targetScene && !it.isBoundaryStart && !it.isBoundaryEnd && it.frameIndex == 0
+                                }
+                                if (startState != null) {
+                                    animatic.seekToSegment(startState.stateIndex, 0f, rebuildScene = false)
+                                    delay(120)
+                                }
+                            }
+                            while (timelineController.isPlaying) {
+                                val cur = animatic.currentIndex
+                                if (cur.sceneIndex != targetScene || cur == slideIndices.last()) {
+                                    break
+                                }
+                                animatic.advance(AdvanceDirection.Forward)
+                                delay(350)
+                            }
+                        } else {
+                            while (timelineController.isPlaying) {
+                                val indices = animatic.storyboard.indices
+                                if (indices.isEmpty() || animatic.currentIndex == indices.last()) {
+                                    break
+                                }
+                                animatic.advance(AdvanceDirection.Forward)
+                                delay(350)
+                            }
                         }
                     } finally {
                         timelineController.isPlaying = false
@@ -130,4 +182,35 @@ internal fun TimelineAnimaticSyncEffects(
                 }
             }
     }
+}
+
+internal fun isLiveLoopPreviewActive(
+    isStudioOpen: Boolean,
+    timelineController: DocumentTimelineController,
+): Boolean =
+    isStudioOpen &&
+        timelineController.previewLoopsLive &&
+        !timelineController.isScrubbingRuler &&
+        !timelineController.hasActiveGesture &&
+        timelineController.activeSubCompLoopId == null
+
+@Composable
+internal fun rememberFreeLoopClockMillis(
+    deckKey: String,
+    animate: Boolean,
+): Long {
+    var freeClockMs by remember(deckKey) { mutableLongStateOf(0L) }
+    LaunchedEffect(deckKey, animate) {
+        if (!animate) return@LaunchedEffect
+        var prevNanos = -1L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (prevNanos >= 0L) {
+                    freeClockMs += ((nanos - prevNanos) / 1_000_000L).coerceAtLeast(0L)
+                }
+                prevNanos = nanos
+            }
+        }
+    }
+    return freeClockMs
 }

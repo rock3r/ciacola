@@ -32,6 +32,7 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 | `fonts` | `List<DeckFontDeclaration>` | `[]` | Bundled or system font declarations with fallback families. |
 | `palettes` | `Map<String, SlidePaletteSpec>` | `{}` | Optional per-slide palette presets referenced by `slide.palette`. |
 | `loopPeriodsMs` | `Map<String, Long>` | `{}` | Loop clock periods in ms (`"<specimenRef>/time"` or `"<slideId>/<nodeId>/<name>"`). |
+| `loopConfigs` | `Map<String, LoopConfigSpec>` | `{}` | Optional per-loop `{ pauseMs, iterations }` overrides (`pauseMs < periodMs`, `iterations >= 1` or omitted for infinite). |
 | `slides` | `List<SlideSpec>` | `[]` | Ordered list of slides in the deck. |
 
 ### `DeckThemeSpec` & `SlidePaletteSpec`
