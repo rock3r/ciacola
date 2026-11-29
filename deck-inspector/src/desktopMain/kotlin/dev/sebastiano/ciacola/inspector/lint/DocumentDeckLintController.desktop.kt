@@ -84,6 +84,8 @@ class DocumentDeckLintController(
     /** What has been checked so far; `None` until the first slide or deck audit completes. */
     var auditScope: LintAuditScope by mutableStateOf(LintAuditScope.None)
         private set
+    /** Whether Tier 1 structural Insights are included when running lint passes. */
+    var includeStructuralInsights: Boolean by mutableStateOf(true)
     var showStageOverlay: Boolean by mutableStateOf(true)
 
     private var activeJob: Job? = null
@@ -206,6 +208,7 @@ class DocumentDeckLintController(
             themeNames.first()
         }
         val hadDeckSummaries = engine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
+        val effectiveIncludeStructural = includeStructuralInsights
         return try {
             val report = withContext(singleJob) {
                 engine.lintSingleSlide(
@@ -217,15 +220,22 @@ class DocumentDeckLintController(
                     externalEditWarnings = externalEditWarningsProvider(),
                     ignoreStore = ignoreStore,
                     reevaluateDeckWideContext = isFullDeckRefresh,
+                    includeStructuralInsights = effectiveIncludeStructural,
                 )
             }
             if (isPaused || closed) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
+            val currentIncludeStructural = includeStructuralInsights
+            val publishedReportIssues = if (currentIncludeStructural) {
+                report.issues
+            } else {
+                report.issues.filterNot { it.severity == LintSeverity.Insight }
+            }
             // After a full-deck audit, re-checking one slide refreshes this slide's issues,
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             issues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
-                val refreshedIds = report.issues.mapTo(HashSet()) { it.id }
+                val refreshedIds = publishedReportIssues.mapTo(HashSet()) { it.id }
                 val invalidatedBoundaryPrefixes = engine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
                 val invalidatedNeighborhood = if (hadDeckSummaries) {
                     null
@@ -235,18 +245,28 @@ class DocumentDeckLintController(
                         .toHashSet()
                 }
                 val merged = issues.filterNot { existing ->
-                    existing.slideIndex == slideIndex ||
-                        existing.id in refreshedIds ||
+                    (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
                         (
-                            existing.source == DocumentLintSource.CrossSlide &&
-                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
-                        ) ||
+                            existing.source == DocumentLintSource.CopyInsight &&
+                                !isCopyInsightStillValid(store.document, existing)
+                            ) ||
                         (
-                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
-                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
-                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
-                        )
-                } + report.issues
+                            existing.source != DocumentLintSource.CopyInsight &&
+                                (
+                                    existing.slideIndex == slideIndex ||
+                                        existing.id in refreshedIds ||
+                                        (
+                                            existing.source == DocumentLintSource.CrossSlide &&
+                                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
+                                            ) ||
+                                        (
+                                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
+                                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
+                                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
+                                            )
+                                    )
+                            )
+                } + publishedReportIssues
                 merged.sortedWith(
                     compareBy<DocumentLintIssue> { it.severity.ordinal }
                         .thenBy { it.slideIndex }
@@ -255,7 +275,22 @@ class DocumentDeckLintController(
                         .thenBy { it.id },
                 )
             } else {
-                report.issues
+                val preservedCopyInsights = if (currentIncludeStructural) {
+                    issues.filter { existing ->
+                        existing.severity == LintSeverity.Insight &&
+                            existing.source == DocumentLintSource.CopyInsight &&
+                            isCopyInsightStillValid(store.document, existing)
+                    }
+                } else {
+                    emptyList()
+                }
+                (publishedReportIssues + preservedCopyInsights).distinctBy { it.id }.sortedWith(
+                    compareBy<DocumentLintIssue> { it.severity.ordinal }
+                        .thenBy { it.slideIndex }
+                        .thenBy { it.beatIndex }
+                        .thenBy { it.code }
+                        .thenBy { it.id },
+                )
             }
             lastStats = report.stats
             lastError = null
@@ -296,6 +331,7 @@ class DocumentDeckLintController(
         auditedSlides = 0
         totalSlidesToAudit = slideTotal
         lastError = null
+        val effectiveIncludeStructural = includeStructuralInsights
         val job = scope.launch {
             try {
                 val report = engine.lintFullDeck(
@@ -306,6 +342,7 @@ class DocumentDeckLintController(
                     externalEditWarnings = externalEditWarningsProvider(),
                     sliceBudgetMs = spec.sliceBudgetMs,
                     ignoreStore = ignoreStore,
+                    includeStructuralInsights = effectiveIncludeStructural,
                     onProgress = { p ->
                         if (activeRunId == runId && !isPaused && !closed) {
                             progress = p
@@ -314,7 +351,30 @@ class DocumentDeckLintController(
                     },
                 )
                 if (activeRunId == runId && !isPaused && !closed) {
-                    issues = report.issues
+                    val currentIncludeStructural = includeStructuralInsights
+                    val structuralAndLintIssues = if (currentIncludeStructural) {
+                        report.issues
+                    } else {
+                        report.issues.filterNot { it.severity == LintSeverity.Insight }
+                    }
+                    val preservedCopyInsights = if (currentIncludeStructural) {
+                        issues.filter { existing ->
+                            existing.severity == LintSeverity.Insight &&
+                                existing.source == DocumentLintSource.CopyInsight &&
+                                isCopyInsightStillValid(store.document, existing)
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    issues = (structuralAndLintIssues + preservedCopyInsights)
+                        .distinctBy { it.id }
+                        .sortedWith(
+                            compareBy<DocumentLintIssue> { it.severity.ordinal }
+                                .thenBy { it.slideIndex }
+                                .thenBy { it.beatIndex }
+                                .thenBy { it.code }
+                                .thenBy { it.id },
+                        )
                     lastStats = report.stats
                     progress = 1f
                     auditedSlides = slideTotal
@@ -364,6 +424,42 @@ class DocumentDeckLintController(
         return ok
     }
 
+    /**
+     * Updates [includeStructuralInsights]. When disabled, drops existing [LintSeverity.Insight]
+     * entries immediately so stale insights do not linger in the Issues panel or App Bar badge.
+     */
+    fun updateIncludeStructuralInsights(include: Boolean) {
+        if (includeStructuralInsights == include) return
+        includeStructuralInsights = include
+        if (!include) {
+            issues = issues.filterNot { it.severity == LintSeverity.Insight }
+        }
+    }
+
+    /**
+     * Replaces any existing copy-level [LintSeverity.Insight] issues ([DocumentLintSource.CopyInsight])
+     * with [newCopyInsights], preserving deterministic lint issues and structural insights while
+     * filtering any copy findings that no longer match the live document state.
+     */
+    fun replaceCopyInsights(newCopyInsights: List<DocumentLintIssue>) {
+        if (closed || !includeStructuralInsights) return
+        val kept = issues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
+        val validIncoming = newCopyInsights.filter { isCopyInsightStillValid(store.document, it) }
+        val merged = (kept + validIncoming).distinctBy { it.id }
+        issues = merged.sortedWith(
+            compareBy<DocumentLintIssue> { it.severity.ordinal }
+                .thenBy { it.slideIndex }
+                .thenBy { it.beatIndex }
+                .thenBy { it.code }
+                .thenBy { it.id },
+        )
+    }
+
+    /** Drops all [LintSeverity.Insight] entries when Insights are turned Off or cleared. */
+    fun clearInsightIssues() {
+        issues = issues.filterNot { it.severity == LintSeverity.Insight }
+    }
+
     fun cancelAudit() {
         activeRunId++
         activeJob?.cancel()
@@ -380,6 +476,14 @@ class DocumentDeckLintController(
         cancelAudit()
         cancelActiveSingleSlideJobs()
         engine.close()
+    }
+
+    private fun isCopyInsightStillValid(
+        document: dev.sebastiano.ciacola.document.DeckDocument,
+        issue: DocumentLintIssue,
+    ): Boolean {
+        val expected = issue.evaluatedContentFingerprint ?: return false
+        return copyInsightContentFingerprint(document, issue) == expected
     }
 
     private fun cancelActiveSingleSlideJobs() {

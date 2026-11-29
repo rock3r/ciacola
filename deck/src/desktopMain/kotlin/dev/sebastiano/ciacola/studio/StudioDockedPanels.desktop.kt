@@ -266,6 +266,12 @@ fun StudioBottomIssuesDockBody(
             },
             compactHorizontal = true,
             auditScope = scope,
+            onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
+            onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
+            onExternalCancelChecks = workspace.insightsController?.let { ic -> { ic.cancelActiveChecks() } },
+            isCheckingCopyInsights = workspace.insightsController?.isRunningCopyInsights == true,
+            copyInsightsError = workspace.insightsController?.copyInsightsError,
+            onOpenInsightsSettings = workspace.insightsController?.let { { workspace.openInsightsSettings() } },
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -315,6 +321,12 @@ fun StudioIssuesDock(
                     )
                 },
                 auditScope = scope,
+                onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
+                onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
+                onExternalCancelChecks = workspace.insightsController?.let { ic -> { ic.cancelActiveChecks() } },
+                isCheckingCopyInsights = workspace.insightsController?.isRunningCopyInsights == true,
+                copyInsightsError = workspace.insightsController?.copyInsightsError,
+                onOpenInsightsSettings = workspace.insightsController?.let { { workspace.openInsightsSettings() } },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -346,7 +358,7 @@ private fun IssuesDockSplitter(onDrag: (Float) -> Unit) {
 }
 
 @Composable
-private fun PanelHeader(
+internal fun PanelHeader(
     title: String,
     closeTooltip: String,
     subtitle: String? = null,

@@ -109,6 +109,8 @@ data class InsightsConfig(
     val abstainHigh: Double = DEFAULT_ABSTAIN_HIGH,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val calibrationMinAccuracy: Double = DEFAULT_CALIBRATION_MIN_ACCURACY,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val backendConfigured: Boolean = false,
 ) {
     /**
      * Returns a sanitized copy with normalized numeric bounds and trimmed fields.
@@ -135,8 +137,24 @@ data class InsightsConfig(
             abstainLow = cleanLow,
             abstainHigh = cleanHigh,
             calibrationMinAccuracy = cleanFloor,
+            backendConfigured = backendConfigured ||
+                provider != InsightsProviderKind.Local ||
+                cleanEndpoint != provider.defaultEndpoint ||
+                cleanModel != provider.defaultModel ||
+                cleanApiKey != null,
         )
     }
+
+    /**
+     * `true` when this configuration either carries non-default backend fields or was explicitly
+     * confirmed/saved by the user (e.g. selecting/testing a keyless local default server).
+     */
+    fun hasExplicitBackendConfiguration(): Boolean =
+        backendConfigured ||
+            provider != InsightsProviderKind.Local ||
+            endpoint.trim().ifEmpty { provider.defaultEndpoint } != InsightsProviderKind.Local.defaultEndpoint ||
+            model.trim() != InsightsProviderKind.Local.defaultModel ||
+            !apiKey.isNullOrBlank()
 
     /** Resolves the effective request URL for [provider], appending `/v1/systemone` when omitted. */
     fun resolvedEndpointUrl(): String = normalizeEndpointUrl(provider, endpoint, model)
