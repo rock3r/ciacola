@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -90,46 +91,64 @@ internal actual fun physicsTextPieces(
 }
 
 /**
- * The glyph outlines of [range] in [layout] coordinates, shaped with the font of its first
- * character, or `null` when a glyph has no outline (a bitmap emoji) or the font cannot be resolved.
- * The text's own selection region is a box around the line, so it cannot stand in for the letters.
- * With tracking, each character is placed where the layout put it, so letter spacing is kept.
+ * The glyph outlines of [range] in [layout] coordinates, or `null` when a glyph has no outline (a
+ * bitmap emoji) or a font cannot be resolved. The text's own selection region is a box around the
+ * line, so it cannot stand in for the letters.
+ *
+ * The piece is shaped in runs that share one line and one style, each placed where the layout put
+ * its first character, so wrapped words and mixed fonts or sizes stay where the text draws them.
+ * Tracked runs are placed one character at a time, so letter spacing is kept too.
  */
 internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolver: DeckFontResolver?): Path? {
     val text = layout.layoutInput.text
-    val base = layout.layoutInput.style
-    var span = base.toSpanStyle()
-    for (item in text.spanStyles) {
-        if (range.first >= item.start && range.first < item.end) span = span.merge(item.item)
-    }
-    val typeface = SkiaTypefaceCache.resolve(
-        fontFamily = span.fontFamily,
-        weight = span.fontWeight ?: FontWeight.Normal,
-        style = span.fontStyle ?: FontStyle.Normal,
-        fontResolver = fontResolver,
-        fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
-    ) ?: return null
-    val density = layout.layoutInput.density
-    val sizePx = if (span.fontSize.isSpecified) span.fontSize.value * density.density * density.fontScale else DEFAULT_TEXT_PX
-    val tracked = span.letterSpacing.isSpecified && span.letterSpacing.value != 0f
+    val chars = text.text
     PathBuilder().use { out ->
-        Font(typeface, sizePx).use { font ->
-            font.isSubpixel = true
-            font.hinting = FontHinting.NONE
+        var i = range.first
+        while (i <= range.last) {
+            val span = spanStyleAt(layout, i)
+            val tracked = span.letterSpacing.isSpecified && span.letterSpacing.value != 0f
+            val line = layout.getLineForOffset(i)
+            // The run ends at a line break, a style change, or after one character when tracked.
+            var end = i + charSize(chars, i, range.last)
             if (!tracked) {
-                if (!addShaped(out, font, text.text.substring(range.first, range.last + 1), layout, range.first)) return null
-            } else {
-                var i = range.first
-                while (i <= range.last) {
-                    val size = if (text.text[i].isHighSurrogate() && i < range.last) 2 else 1
-                    if (!text.text[i].isWhitespace() && !addShaped(out, font, text.text.substring(i, i + size), layout, i)) return null
-                    i += size
+                while (end <= range.last && layout.getLineForOffset(end) == line && spanStyleAt(layout, end) == span) {
+                    end += charSize(chars, end, range.last)
                 }
             }
+            val piece = chars.substring(i, end)
+            if (piece.isNotBlank()) {
+                val typeface = SkiaTypefaceCache.resolve(
+                    fontFamily = span.fontFamily,
+                    weight = span.fontWeight ?: FontWeight.Normal,
+                    style = span.fontStyle ?: FontStyle.Normal,
+                    fontResolver = fontResolver,
+                    fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
+                ) ?: return null
+                val density = layout.layoutInput.density
+                val sizePx = if (span.fontSize.isSpecified) span.fontSize.value * density.density * density.fontScale else DEFAULT_TEXT_PX
+                Font(typeface, sizePx).use { font ->
+                    font.isSubpixel = true
+                    font.hinting = FontHinting.NONE
+                    if (!addShaped(out, font, piece, layout, i)) return null
+                }
+            }
+            i = end
         }
         return out.detach()
     }
 }
+
+/** The text's base style merged with every span covering [offset], in span order. */
+private fun spanStyleAt(layout: TextLayoutResult, offset: Int): SpanStyle {
+    var span = layout.layoutInput.style.toSpanStyle()
+    for (item in layout.layoutInput.text.spanStyles) {
+        if (offset >= item.start && offset < item.end) span = span.merge(item.item)
+    }
+    return span
+}
+
+/** 2 for a surrogate pair starting at [i] (within [last]), else 1. */
+private fun charSize(text: String, i: Int, last: Int): Int = if (text[i].isHighSurrogate() && i < last) 2 else 1
 
 /** Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false when a glyph has no outline. */
 private fun addShaped(out: PathBuilder, font: Font, chars: String, layout: TextLayoutResult, offset: Int): Boolean {

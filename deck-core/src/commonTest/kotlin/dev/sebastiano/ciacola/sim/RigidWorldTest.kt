@@ -212,4 +212,19 @@ class RigidWorldTest {
         world.collideParticles(world.initialState(), wide, bounce = 0f, friction = 0f)
         assertEquals(66f, wide.y[0], 1e-3f)
     }
+
+    @Test
+    fun particlesBesideABoxCornerAreNotPushed() {
+        val world = RigidWorld(RigidWorldConfig(bodies = listOf(BodyDef(BodyShape.Polygon.box(100f, 100f), dynamic = false))))
+        // Within 4 units of both faces' planes, but about 4.2 from the corner itself.
+        val clear = particleAt(53f, 53f, 8f)
+        world.collideParticles(world.initialState(), clear, bounce = 0f, friction = 0f)
+        assertEquals(53f, clear.x[0])
+        assertEquals(53f, clear.y[0])
+        // Closer than its radius to the corner: pushed straight away from it.
+        val touching = particleAt(52f, 52f, 8f)
+        world.collideParticles(world.initialState(), touching, bounce = 0f, friction = 0f)
+        assertEquals(touching.x[0], touching.y[0], 1e-4f)
+        assertEquals(4f, sqrt((touching.x[0] - 50f) * (touching.x[0] - 50f) + (touching.y[0] - 50f) * (touching.y[0] - 50f)), 1e-3f)
+    }
 }

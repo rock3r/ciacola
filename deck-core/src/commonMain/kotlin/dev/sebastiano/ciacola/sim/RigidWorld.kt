@@ -508,9 +508,30 @@ class RigidWorld(val config: RigidWorldConfig) {
                     }
                 }
                 if (best >= pr) return false
-                push[0] = xfP.rx(shape.nx[edge], shape.ny[edge])
-                push[1] = xfP.ry(shape.nx[edge], shape.ny[edge])
-                push[2] = pr - best
+                var nx = shape.nx[edge]
+                var ny = shape.ny[edge]
+                var depth = pr - best
+                if (best > 0f) {
+                    // Outside: the closest point is on the most separating edge, or one of its corners.
+                    val ax = shape.x[edge]
+                    val ay = shape.y[edge]
+                    val ex = shape.x[(edge + 1) % shape.count] - ax
+                    val ey = shape.y[(edge + 1) % shape.count] - ay
+                    val len2 = ex * ex + ey * ey
+                    val t = if (len2 > 0f) (((lx - ax) * ex + (ly - ay) * ey) / len2).coerceIn(0f, 1f) else 0f
+                    val ox = lx - (ax + ex * t)
+                    val oy = ly - (ay + ey * t)
+                    val d = sqrt(ox * ox + oy * oy)
+                    if (d >= pr) return false
+                    if (d > 1e-6f) {
+                        nx = ox / d
+                        ny = oy / d
+                    }
+                    depth = pr - d
+                }
+                push[0] = xfP.rx(nx, ny)
+                push[1] = xfP.ry(nx, ny)
+                push[2] = depth
                 return true
             }
         }
