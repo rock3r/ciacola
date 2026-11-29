@@ -110,6 +110,7 @@ class StudioInsightsController(
     private val backgroundScope = CoroutineScope(SupervisorJob() + backgroundDispatcher)
     private var credentialJob: Job? = null
     private var testJob: Job? = null
+    private var testRunId: Long = 0L
     private var copyJob: Job? = null
     private var copyRunId: Long = 0L
     private var hasPausedCopyCheck: Boolean = false
@@ -225,6 +226,9 @@ class StudioInsightsController(
             next.apiKey != config.apiKey
         persistConfig(next)
         if (endpointOrModelChanged) {
+            testRunId++
+            testJob?.cancel()
+            testJob = null
             testConnectionState = InsightsTestConnectionState.Idle
             copyInsightsError = null
             evaluatorHolder?.clearSessionCalibrationCache()
@@ -285,8 +289,10 @@ class StudioInsightsController(
     fun testConnection(scope: CoroutineScope, overrideConfig: InsightsConfig? = null): Job {
         if (closed) return Job().apply { complete() }
         testJob?.cancel()
+        val runId = ++testRunId
         val targetConfig = (overrideConfig ?: config).normalized()
         persistConfig(targetConfig)
+        val targetCredentialKey = credentialCacheKeyFor(targetConfig)
         testConnectionState = InsightsTestConnectionState.Testing
         val job = scope.launch {
             val outcome = try {
@@ -314,19 +320,22 @@ class StudioInsightsController(
                 }
                 InsightsTestConnectionState.Error(formatConnectionErrorMessage(t, targetConfig))
             }
-            if (!closed) {
+            if (!closed && testRunId == runId && credentialCacheKeyFor(config.normalized()) == targetCredentialKey) {
                 testConnectionState = outcome
                 if (outcome is InsightsTestConnectionState.Success) {
-                    val key = credentialCacheKeyFor(targetConfig)
-                    if (key != null && credentialCacheKeyFor(config) == key) {
-                        resolvedCredentialConfigKey = key
+                    if (targetCredentialKey != null) {
+                        resolvedCredentialConfigKey = targetCredentialKey
                         resolvedCredentialValid = true
                     }
                     copyInsightsError = null
                 }
             }
         }
-        testJob = job
+        if (job.isActive && testRunId == runId) {
+            testJob = job
+        } else if (testRunId == runId) {
+            testJob = null
+        }
         return job
     }
 
@@ -374,6 +383,12 @@ class StudioInsightsController(
             copyInsightsError = null
             lintController.replaceCopyInsights(emptyList())
         }
+    }
+
+    /** Cancels both the active/paused structural deck audit and any in-flight or paused copy check. */
+    fun cancelActiveChecks() {
+        lintController.cancelAudit()
+        cancelCopyCheck()
     }
 
     /** Runs single-slide inspection matching the current Hector [level]. */
@@ -643,6 +658,7 @@ class StudioInsightsController(
 
     override fun close() {
         closed = true
+        testRunId++
         credentialJob?.cancel()
         credentialJob = null
         testJob?.cancel()

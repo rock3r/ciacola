@@ -121,6 +121,8 @@ fun DocumentDeckLintPanel(
     auditScope: CoroutineScope = rememberCoroutineScope(),
     onExternalCheckDeck: (() -> Unit)? = null,
     onExternalCheckSlide: ((Int) -> Unit)? = null,
+    onExternalCancelChecks: (() -> Unit)? = null,
+    isCheckingCopyInsights: Boolean = false,
     copyInsightsError: String? = null,
     onOpenInsightsSettings: (() -> Unit)? = null,
 ) {
@@ -137,7 +139,13 @@ fun DocumentDeckLintPanel(
 
     fun checkDeck() {
         when {
-            controller.isAuditing || controller.hasPausedAudit -> controller.cancelAudit()
+            controller.isAuditing || controller.hasPausedAudit || isCheckingCopyInsights -> {
+                if (onExternalCancelChecks != null) {
+                    onExternalCancelChecks()
+                } else {
+                    controller.cancelAudit()
+                }
+            }
             onExternalCheckDeck != null && !controller.isPaused -> onExternalCheckDeck()
             !controller.isPaused -> controller.startFullDeckAudit(scope = auditScope, themeNames = themeNamesProvider())
         }
@@ -152,6 +160,7 @@ fun DocumentDeckLintPanel(
         LintToolbar(
             controller = controller,
             compactHorizontal = compactHorizontal,
+            isCheckingCopyInsights = isCheckingCopyInsights,
             onCheckDeck = ::checkDeck,
             onCheckSlide = {
                 if (!controller.isPaused) {
@@ -165,8 +174,8 @@ fun DocumentDeckLintPanel(
                 }
             },
         )
-        if (controller.isAuditing) {
-            val fraction = controller.progress.coerceIn(0.02f, 1f)
+        if (controller.isAuditing || isCheckingCopyInsights) {
+            val fraction = if (controller.isAuditing) controller.progress.coerceIn(0.02f, 1f) else 0.9f
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -272,6 +281,7 @@ fun DocumentDeckLintPanel(
 private fun LintToolbar(
     controller: DocumentDeckLintController,
     compactHorizontal: Boolean,
+    isCheckingCopyInsights: Boolean = false,
     onCheckDeck: () -> Unit,
     onCheckSlide: () -> Unit,
 ) {
@@ -292,14 +302,15 @@ private fun LintToolbar(
                 val total = controller.totalSlidesToAudit.coerceAtLeast(1)
                 "Cancel (${controller.auditedSlides}/$total)"
             }
+            isCheckingCopyInsights -> "Cancel copy check"
             controller.isPaused && controller.hasPausedAudit -> "Cancel paused"
             else -> "Check deck"
         }
         // The empty state carries the one `Check deck` call to action until the deck is checked.
-        if (!lintEmptyStateOwnsCheckDeck(controller)) {
+        if (!lintEmptyStateOwnsCheckDeck(controller) || isCheckingCopyInsights) {
             OutlinedButton(
                 onClick = onCheckDeck,
-                enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit,
+                enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || isCheckingCopyInsights,
                 modifier = Modifier.testTag("ciacola-doc-lint-audit-all"),
             ) { Text(deckLabel, style = inspectorBodyStyle()) }
         }
@@ -561,6 +572,10 @@ class DocumentDeckLintWindow(
     var onToggleLinter: () -> Unit = {},
     var onPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     var auditScope: CoroutineScope? = null,
+    var onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
+    var onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
+    var onExternalCancelChecks: (() -> Unit)? = null,
+    var isCheckingCopyInsightsProvider: () -> Boolean = { false },
     var copyInsightsErrorProvider: () -> String? = { null },
     var onOpenInsightsSettings: (() -> Unit)? = null,
 ) : EaselWindow {
@@ -573,6 +588,7 @@ class DocumentDeckLintWindow(
     override fun MenuScope.Menu() {
         val menuScope = rememberCoroutineScope()
         val effectiveScope = auditScope ?: menuScope
+        val checkingCopy = isCheckingCopyInsightsProvider()
         CheckboxItem(
             text = "Show Deck Linter (F8)",
             checked = isLinterShownProvider(),
@@ -584,30 +600,46 @@ class DocumentDeckLintWindow(
             enabled = !controller.isAuditing && !controller.isPaused,
             onClick = {
                 if (!controller.isPaused) {
-                    effectiveScope.launch {
-                        controller.lintSlideNow(
-                            slideIndex = currentSlideIndexProvider(),
-                            themeNames = themeNamesProvider(),
-                        )
+                    val slideIdx = currentSlideIndexProvider()
+                    val external = onExternalCheckSlide
+                    if (external != null) {
+                        external(effectiveScope, slideIdx)
+                    } else {
+                        effectiveScope.launch {
+                            controller.lintSlideNow(
+                                slideIndex = slideIdx,
+                                themeNames = themeNamesProvider(),
+                            )
+                        }
                     }
                 }
             },
         )
         Item(
             text = when {
-                controller.isAuditing -> "Cancel Full-Deck Audit"
+                controller.isAuditing || checkingCopy -> "Cancel Full-Deck Audit"
                 controller.isPaused && controller.hasPausedAudit -> "Cancel Paused Full-Deck Audit"
                 controller.isPaused -> "Audit Full Deck (Paused while presenting)"
                 else -> "Audit Full Deck"
             },
-            enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit,
+            enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || checkingCopy,
             onClick = {
                 when {
-                    controller.isAuditing || controller.hasPausedAudit -> controller.cancelAudit()
-                    !controller.isPaused -> controller.startFullDeckAudit(
-                        scope = effectiveScope,
-                        themeNames = themeNamesProvider(),
-                    )
+                    controller.isAuditing || controller.hasPausedAudit || checkingCopy -> {
+                        val cancelExternal = onExternalCancelChecks
+                        if (cancelExternal != null) cancelExternal() else controller.cancelAudit()
+                    }
+                    !controller.isPaused -> {
+                        val external = onExternalCheckDeck
+                        if (external != null) {
+                            external(effectiveScope)
+                        } else {
+                            controller.startFullDeckAudit(
+                                scope = effectiveScope,
+                                themeNames = themeNamesProvider(),
+                            )
+                        }
+                    }
                 }
             },
         )
@@ -629,6 +661,10 @@ class DocumentDeckLintWindow(
                     onJumpToIssue = onJumpToIssue,
                     compactHorizontal = false,
                     auditScope = panelScope,
+                    onExternalCheckDeck = onExternalCheckDeck?.let { fn -> { fn(panelScope) } },
+                    onExternalCheckSlide = onExternalCheckSlide?.let { fn -> { slideIdx -> fn(panelScope, slideIdx) } },
+                    onExternalCancelChecks = onExternalCancelChecks,
+                    isCheckingCopyInsights = isCheckingCopyInsightsProvider(),
                     copyInsightsError = copyInsightsErrorProvider(),
                     onOpenInsightsSettings = onOpenInsightsSettings,
                 )
@@ -648,6 +684,10 @@ fun rememberDocumentDeckLintWindow(
     onToggleLinter: () -> Unit = {},
     onPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     auditScope: CoroutineScope? = null,
+    onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
+    onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
+    onExternalCancelChecks: (() -> Unit)? = null,
+    isCheckingCopyInsightsProvider: () -> Boolean = { false },
     copyInsightsErrorProvider: () -> String? = { null },
     onOpenInsightsSettings: (() -> Unit)? = null,
 ): DocumentDeckLintWindow = remember {
@@ -661,6 +701,10 @@ fun rememberDocumentDeckLintWindow(
         onToggleLinter = onToggleLinter,
         onPreviewKeyHandler = onPreviewKeyHandler,
         auditScope = auditScope,
+        onExternalCheckDeck = onExternalCheckDeck,
+        onExternalCheckSlide = onExternalCheckSlide,
+        onExternalCancelChecks = onExternalCancelChecks,
+        isCheckingCopyInsightsProvider = isCheckingCopyInsightsProvider,
         copyInsightsErrorProvider = copyInsightsErrorProvider,
         onOpenInsightsSettings = onOpenInsightsSettings,
     )
@@ -674,6 +718,10 @@ fun rememberDocumentDeckLintWindow(
     it.onToggleLinter = onToggleLinter
     it.onPreviewKeyHandler = onPreviewKeyHandler
     it.auditScope = auditScope
+    it.onExternalCheckDeck = onExternalCheckDeck
+    it.onExternalCheckSlide = onExternalCheckSlide
+    it.onExternalCancelChecks = onExternalCancelChecks
+    it.isCheckingCopyInsightsProvider = isCheckingCopyInsightsProvider
     it.copyInsightsErrorProvider = copyInsightsErrorProvider
     it.onOpenInsightsSettings = onOpenInsightsSettings
 }

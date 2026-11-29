@@ -91,6 +91,7 @@ import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
+import dev.sebastiano.ciacola.studio.bindLintWindowInsights
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
@@ -814,9 +815,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onToggleLinter = { studioWorkspace.toggleDeckLinter() },
         onPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false) },
         auditScope = appScope,
-        copyInsightsErrorProvider = { insightsController.copyInsightsError },
-        onOpenInsightsSettings = { studioWorkspace.openInsightsSettings() },
     ).also {
+        bindLintWindowInsights(it, insightsController, studioWorkspace)
         if (lintWindowHolder != null && lintWindowHolder !== it) {
             it.visible = prevLintVisible
         }

@@ -765,4 +765,138 @@ class StudioInsightsControllerTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `changing backend settings while testConnection is running discards old connection outcome`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-testconn-race-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val gate = CompletableDeferred<Unit>()
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = FakeDecisionClient(gateDeferred = gate),
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.TypeSafeJev,
+                endpoint = "https://old.example/v1/systemone",
+                model = "",
+                apiKey = "op://Old/Secret/token",
+            )
+
+            val job = controller.testConnection(this)
+            // Let testConnection reach gate.await() on backgroundDispatcher.
+            kotlinx.coroutines.yield()
+            assertEquals(InsightsTestConnectionState.Testing, controller.testConnectionState)
+
+            // Switch backend settings while testConnection is in flight.
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Custom,
+                endpoint = "https://new.example/v1/systemone",
+                model = "new-model",
+                apiKey = "op://New/Missing/token",
+            )
+            assertEquals(InsightsTestConnectionState.Idle, controller.testConnectionState)
+            assertFalse(controller.isModelConfigured, "External credential on new backend is not yet verified")
+
+            gate.complete(Unit)
+            job.join()
+
+            assertEquals(
+                InsightsTestConnectionState.Idle,
+                controller.testConnectionState,
+                "Old testConnection outcome must not overwrite state after backend settings change",
+            )
+            assertFalse(
+                controller.isModelConfigured,
+                "Old testConnection must not mark the new backend's external credential verified",
+            )
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `cancelActiveChecks stops both structural deck audit and in-flight copy check`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-cancel-all-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Filler copy."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = object : SystemOneDecisionClient {
+                            private val delegate = FakeDecisionClient(
+                                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+                            )
+
+                            override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse =
+                                delegate.ask(config, request)
+
+                            override suspend fun askAveraged(
+                                config: InsightsConfig,
+                                state: JsonElement,
+                                questionId: String,
+                                question: SystemOneQuestion,
+                                samples: Int,
+                            ): AveragedAnswer {
+                                started.complete(Unit)
+                                gate.await()
+                                return delegate.askAveraged(config, state, questionId, question, samples)
+                            }
+
+                            override fun close() = delegate.close()
+                        },
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+
+            controller.checkDeck(this)
+            started.await()
+            assertTrue(controller.isRunningCopyInsights)
+
+            controller.cancelActiveChecks()
+            gate.complete(Unit)
+            controller.awaitCopyCheckForTest()
+
+            assertFalse(controller.isRunningCopyInsights)
+            assertFalse(lint.isAuditing)
+            assertTrue(
+                lint.issues.none { it.source == DocumentLintSource.CopyInsight },
+                "Cancelled check must not publish copy insight findings",
+            )
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 }

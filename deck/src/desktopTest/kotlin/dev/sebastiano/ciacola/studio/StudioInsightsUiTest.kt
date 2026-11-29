@@ -808,4 +808,130 @@ class StudioInsightsUiTest {
             temp.deleteRecursively()
         }
     }
+
+    @Test
+    fun issuesToolbarCancelStopsBothStructuralAuditAndCopyCheck() = runComposeUiTest {
+        val temp = Files.createTempDirectory("ciacola-issues-cancel-ui-")
+        try {
+            val paths = testPaths(temp)
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val store = DeckDocumentStore(
+                sampleDeck().copy(
+                    slides = listOf(
+                        sampleDeck().slides.first().copy(
+                            nodes = listOf(
+                                NodeSpec(
+                                    id = "n-filler",
+                                    frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                                    text = TextPayload(
+                                        value = RichTextValue.Plain("Certainly! Here is filler."),
+                                        style = "body",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = ScriptedDecisionClient(
+                            passCalibration = true,
+                            gate = gate,
+                            failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+                        ),
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind.Local,
+                endpoint = dev.sebastiano.ciacola.inspector.insights.DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            lateinit var workspace: StudioWorkspaceController
+
+            setContent {
+                val scope = rememberCoroutineScope()
+                val timeline = remember { DocumentTimelineController(store) }
+                val element = remember { DocumentElementInspectorController(store) }
+                val theme = remember { DocumentThemeInspectorController(store) }
+                workspace = remember {
+                    StudioWorkspaceController(store, timeline, element, theme, lint).apply {
+                        insightsController = controller
+                        issuesDockOpen = true
+                    }
+                }
+                val animatic = dev.bnorm.storyboard.easel.rememberAnimatic {
+                    dev.sebastiano.ciacola.document.render.buildDocumentStoryboard(
+                        dev.sebastiano.ciacola.document.RenderSession.forStill(store.document),
+                    )
+                }
+                val shell = rememberStudioShellWindow(
+                    workspace = workspace,
+                    appBar = {
+                        StudioAppBarHost(
+                            workspace = workspace,
+                            breadcrumb = "Slide 1 of 1",
+                            presenterOpen = false,
+                            onTogglePresenter = {},
+                            insightsScope = scope,
+                            deckSwitcher = { Text("Foundation") },
+                        )
+                    },
+                    themeSheet = {},
+                    issuesDock = {
+                        StudioIssuesDock(
+                            workspace = workspace,
+                            animatic = animatic,
+                            scope = scope,
+                        )
+                    },
+                )
+                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                    CiacolaJewelTheme(isDark = true) {
+                        Box(Modifier.size(1100.dp, 720.dp)) {
+                            shell.decorator.decorate {
+                                Box(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+
+            // Start combined check from Hector popup -> copy check waits on gate.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-check-deck").performClick()
+            waitUntil(timeoutMillis = 5_000L) { controller.isRunningCopyInsights }
+            waitForIdle()
+
+            // Issues panel toolbar surfaces Cancel while copy check is active and stops it on click.
+            onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).assertIsDisplayed().performClick()
+            waitUntil(timeoutMillis = 5_000L) { !controller.isRunningCopyInsights && !lint.isAuditing }
+            gate.complete(Unit)
+            waitForIdle()
+
+            assertFalse(controller.isRunningCopyInsights)
+            assertFalse(lint.isAuditing)
+            assertTrue(
+                lint.issues.none {
+                    it.source == dev.sebastiano.ciacola.inspector.lint.DocumentLintSource.CopyInsight
+                },
+            )
+
+            controller.close()
+            lint.close()
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 
 /**
  * Remembers and closes Studio's [StudioInsightsController] beside [Main.kt] while keeping `Main.kt`
@@ -36,4 +37,18 @@ fun rememberStudioInsightsController(
         }
     }
     return controller
+}
+
+/** Wires [DocumentDeckLintWindow] audit, cancel, and copy-error feedback callbacks to Insights. */
+fun bindLintWindowInsights(
+    lintWindow: DocumentDeckLintWindow,
+    insightsController: StudioInsightsController,
+    workspace: StudioWorkspaceController,
+) {
+    lintWindow.onExternalCheckDeck = { scope -> insightsController.checkDeck(scope) }
+    lintWindow.onExternalCheckSlide = { scope, slideIndex -> insightsController.checkSlide(scope, slideIndex) }
+    lintWindow.onExternalCancelChecks = { insightsController.cancelActiveChecks() }
+    lintWindow.isCheckingCopyInsightsProvider = { insightsController.isRunningCopyInsights }
+    lintWindow.copyInsightsErrorProvider = { insightsController.copyInsightsError }
+    lintWindow.onOpenInsightsSettings = { workspace.openInsightsSettings() }
 }
