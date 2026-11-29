@@ -4,7 +4,7 @@ import dev.sebastiano.ciacola.sim.SvgPolyline
 
 /** `particles` node and `sim` build checks for [DeckDocumentCodec.validate]. */
 internal object DeckParticlesValidation {
-    fun validatePayload(particles: ParticlesPayload, addr: String, issues: MutableList<DocumentIssue>) {
+    fun validatePayload(particles: ParticlesPayload, slide: SlideSpec, addr: String, issues: MutableList<DocumentIssue>) {
         if (particles.maxParticles < 1) {
             issues += loadError("PARTICLES_BAD_RANGE", addr, "maxParticles must be >= 1, got ${particles.maxParticles}.")
         } else if (particles.maxParticles > ParticlesDefaults.PARTICLE_BUDGET) {
@@ -38,6 +38,114 @@ internal object DeckParticlesValidation {
             }
             validateEmitter(emitter, eAddr, issues)
         }
+        val fieldIds = hashSetOf<String>()
+        for ((i, field) in particles.fields.withIndex()) {
+            val fAddr = "$addr/fields[$i]"
+            if (!fieldIds.add(field.id)) {
+                issues += loadError("PARTICLES_DUPLICATE_FIELD", fAddr, "Duplicate field id '${field.id}'.")
+            }
+            validateField(field, particles, slide, fAddr, issues)
+        }
+    }
+
+    private fun validateField(
+        f: ParticleFieldSpec,
+        particles: ParticlesPayload,
+        slide: SlideSpec,
+        addr: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        if (f.kind !in ParticleFieldKinds.ALL) {
+            issues += loadError("PARTICLES_UNKNOWN_FIELD", addr, "Unknown field kind '${f.kind}'; expected one of ${ParticleFieldKinds.ALL}.")
+            return
+        }
+        for (id in f.affects.orEmpty()) {
+            if (particles.emitters.none { it.id == id }) {
+                issues += loadError("PARTICLES_UNKNOWN_EMITTER", addr, "Field affects unknown emitter '$id'.")
+            }
+        }
+        f.falloff?.let {
+            if (!(it.radius > 0.0)) issues += loadError("PARTICLES_BAD_RANGE", addr, "falloff radius must be > 0, got ${it.radius}.")
+            // The falloff shape is evaluated as a fraction of the radius, so only its range is checked.
+            DeckValidationHelpers.validateTimingFields(null, null, it.curve, "$addr/falloff/curve", issues)
+        }
+        fun nonNegative(value: Double?, name: String) {
+            if (value != null && value < 0.0) issues += loadError("PARTICLES_BAD_RANGE", addr, "$name must be >= 0, got $value.")
+        }
+        nonNegative(f.drag, "drag")
+        nonNegative(f.minSpeed, "minSpeed")
+        nonNegative(f.maxSpeed, "maxSpeed")
+        nonNegative(f.radius, "radius")
+        nonNegative(f.captureMargin, "captureMargin")
+        nonNegative(f.flowMargin, "flowMargin")
+        nonNegative(f.damping, "damping")
+        f.scale?.let { if (!(it > 0.0)) issues += loadError("PARTICLES_BAD_RANGE", addr, "scale must be > 0, got $it.") }
+        f.spacing?.let { if (!(it > 0.0)) issues += loadError("PARTICLES_BAD_RANGE", addr, "spacing must be > 0, got $it.") }
+        f.flowVariance?.let { checkFraction(it, "flowVariance", addr, issues) }
+        if (f.minSpeed != null && f.maxSpeed != null && f.minSpeed > f.maxSpeed) {
+            issues += loadError("PARTICLES_BAD_RANGE", addr, "minSpeed ${f.minSpeed} is above maxSpeed ${f.maxSpeed}.")
+        }
+        when (f.kind) {
+            ParticleFieldKinds.PATH -> {
+                val path = f.path
+                if (path.isNullOrBlank()) {
+                    issues += loadError("PARTICLES_MISSING_FIELD_SOURCE", addr, "A 'path' field needs 'path'.")
+                } else if (SvgPolyline.flatten(path) == null) {
+                    issues += loadError("PARTICLES_BAD_PATH", addr, "Field path '$path' has no drawable points.")
+                }
+            }
+            ParticleFieldKinds.GOAL -> {
+                val target = f.target
+                if (target == null && f.points.isNullOrEmpty()) {
+                    issues += loadError("PARTICLES_MISSING_FIELD_SOURCE", addr, "A 'goal' field needs a text 'target' or 'points'.")
+                } else if (target != null) {
+                    val node = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).firstOrNull { it.node.id == target }?.node
+                    when {
+                        node == null -> issues += loadError("PARTICLES_UNKNOWN_GOAL", addr, "Goal targets unknown node '$target'.")
+                        node.text == null -> issues += loadError("PARTICLES_UNKNOWN_GOAL", addr, "Goal target '$target' is not a text node.")
+                        node.frame?.x == null || node.frame.y == null -> issues += lintWarning(
+                            "PARTICLES_GOAL_UNPLACED",
+                            addr,
+                            "Goal target '$target' has no explicit frame x/y, so its letters are placed at the slide origin.",
+                        )
+                    }
+                }
+            }
+        }
+        val ignored = ignoredFieldAttributes(f)
+        if (ignored.isNotEmpty()) {
+            issues += lintWarning("PARTICLES_FIELD_ATTRIBUTE_IGNORED", addr, "A '${f.kind}' field ignores ${ignored.joinToString()}.")
+        }
+    }
+
+    /** Attributes set on [f] that its kind does not read. */
+    private fun ignoredFieldAttributes(f: ParticleFieldSpec): List<String> {
+        val used = when (f.kind) {
+            ParticleFieldKinds.DIRECTION -> setOf("direction", "force", "rotationalForce")
+            ParticleFieldKinds.DRAG -> setOf("drag")
+            ParticleFieldKinds.SPEED -> setOf("minSpeed", "maxSpeed")
+            ParticleFieldKinds.TURBULENCE -> setOf("force", "scale", "evolution")
+            ParticleFieldKinds.ATTRACTOR -> setOf("at", "force")
+            ParticleFieldKinds.VORTEX -> setOf("at", "radius", "spiral", "centripetal", "angular", "clockwise")
+            ParticleFieldKinds.PATH -> setOf("path", "capture", "flow", "captureMargin", "flowMargin", "flowVariance", "damping")
+            ParticleFieldKinds.GOAL -> setOf("force", "damping", "target", "points", "spacing")
+            else -> return emptyList()
+        }
+        val set = listOfNotNull(
+            "at".takeIf { f.at != null }, "direction".takeIf { f.direction != null }, "force".takeIf { f.force != null },
+            "rotationalForce".takeIf { f.rotationalForce != null }, "drag".takeIf { f.drag != null },
+            "minSpeed".takeIf { f.minSpeed != null }, "maxSpeed".takeIf { f.maxSpeed != null },
+            "scale".takeIf { f.scale != null }, "evolution".takeIf { f.evolution != null },
+            "radius".takeIf { f.radius != null }, "spiral".takeIf { f.spiral != null },
+            "centripetal".takeIf { f.centripetal != null }, "angular".takeIf { f.angular != null },
+            "clockwise".takeIf { f.clockwise != null }, "path".takeIf { f.path != null },
+            "capture".takeIf { f.capture != null }, "flow".takeIf { f.flow != null },
+            "captureMargin".takeIf { f.captureMargin != null }, "flowMargin".takeIf { f.flowMargin != null },
+            "flowVariance".takeIf { f.flowVariance != null }, "damping".takeIf { f.damping != null },
+            "target".takeIf { f.target != null }, "points".takeIf { f.points != null },
+            "spacing".takeIf { f.spacing != null },
+        )
+        return set.filter { it !in used }
     }
 
     private fun validateEmitter(e: ParticleEmitterSpec, addr: String, issues: MutableList<DocumentIssue>) {
@@ -115,7 +223,22 @@ internal object DeckParticlesValidation {
         build.delayMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "delayMs must be >= 0, got $it.") }
         val needsEmitter = build.action == SimAction.Start || build.action == SimAction.Stop || build.action == SimAction.Burst
         val target = build.target
-        if (needsEmitter) {
+        if (build.action == SimAction.Strength) {
+            if (target == null) {
+                issues += loadError("SIM_MISSING_TARGET", addr, "A 'strength' sim build needs a 'target' field.")
+            } else if (particles.fields.none { it.id == target }) {
+                issues += loadError("SIM_UNKNOWN_TARGET", addr, "Sim build targets unknown field '$target'.")
+            }
+            if (build.value == null) issues += loadError("SIM_BAD_RANGE", addr, "A 'strength' sim build needs a 'value'.")
+            build.tweenMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "tweenMs must be >= 0, got $it.") }
+            // The tween length is tweenMs even for a spring, so only the curve's own range is checked.
+            DeckValidationHelpers.validateTimingFields(null, null, build.ease, "$addr/ease", issues)
+        } else if (build.value != null || build.tweenMs != null || build.ease != null) {
+            issues += lintWarning("SIM_TWEEN_IGNORED", addr, "'value', 'tweenMs' and 'ease' only apply to 'strength' sim builds.")
+        }
+        if (build.action == SimAction.Strength) {
+            Unit
+        } else if (needsEmitter) {
             if (target == null) {
                 issues += loadError("SIM_MISSING_TARGET", addr, "A '${build.action.serialName}' sim build needs a 'target' emitter.")
             } else if (particles.emitters.none { it.id == target }) {

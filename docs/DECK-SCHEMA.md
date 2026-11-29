@@ -195,7 +195,20 @@ Common layout/transform properties on `NodeSpec`:
      - `kind`: `"dot"` (default; the dot's diameter is the particle size), `"square"`, `"glyph"` (characters of `glyphs`, one picked per particle, in the deck font `font` when given), or `"shape"` (SVG `path`, scaled to fit the particle size).
      - `blend`: `"normal"` or `"add"` (additive glow); `alignToVelocity` turns each particle to face where it travels.
      - Over life (`0` = born, `1` = dies): `opacity` and `scale` multiply, `rotation` adds degrees. Each is a motion channel (`{ "keyframes": [{ "at": 0, "value": 0 }, { "at": 0.1, "value": 1 }, { "at": 1, "value": 0 }] }`, see §5.1). `color` is a gradient stop list (`[{ "at": 0, "color": "#FFE08A" }, { "at": 1, "color": "#FF4D2E" }]`) that replaces the emitter colours.
-   - Lint: load errors `PARTICLES_BAD_RANGE` (a value outside its range), `PARTICLES_DUPLICATE_EMITTER`, `PARTICLES_MISSING_EMITTER_SOURCE` (`line` without `to`, `rect`/`ellipse` without `w`/`h`, `path` without `path`), `PARTICLES_BAD_PATH`, `PARTICLES_UNKNOWN_EMITTER_SHAPE`, `PARTICLES_UNKNOWN_LOOK`, `PARTICLES_MISSING_GLYPHS`, `PARTICLES_UNKNOWN_BLEND`, `PARTICLES_BAD_COLOR`; warnings `PARTICLES_NO_EMITTERS` and `PARTICLES_CAP_EXCEEDED` (`maxParticles` over the 10,000 particle budget, or a burst larger than `maxParticles`).
+   - `fields`: stacked fields applied in order after gravity every step (Cavalry's particle modifiers and Forge fields). Each is `{ "id": "swirl", "kind": ..., "strength": 1 }` plus its kind's attributes. Fields push with forces, so `mass` divides them. Common to all kinds:
+     - `strength`: multiplier the field starts at (default `1`, `0` is off); `sim` `strength` builds animate it.
+     - `affects`: emitter ids the field acts on (default: all).
+     - `falloff`: `{ "radius": 300, "at": { "x": 400, "y": 300 }, "curve": "easeIn" }`: full strength at `at` (default: the field's `at`, else the frame centre), none at `radius`, fading along `curve` (default linear).
+     - Kinds (defaults in brackets):
+       - `"direction"`: a constant push, `force` units/s² [100] toward `direction` degrees [90, down], plus `rotationalForce` degrees/s² of spin [0].
+       - `"drag"`: extra drag, velocity decays by `drag` per second [1].
+       - `"speed"`: keeps speed within `minSpeed` [0] and `maxSpeed` [no limit] units/s; `strength` blends toward the clamped speed.
+       - `"turbulence"`: seeded swirling noise (curl noise, so particles eddy without bunching): `scale` eddy size in units [120], `force` units/s² [200], `evolution` how fast the pattern changes [0.5]. The pattern comes from the system `seed`.
+       - `"attractor"`: pulls toward `at` [frame centre] with `force` per unit of distance [2], so the pull grows with distance like Cavalry's Attractor; a negative `force` repels.
+       - `"vortex"`: swirls around `at` within `radius` [400]: `spiral` units/s² along the orbit [200], `centripetal` toward the centre [0, negative pushes out], `angular` degrees/s² of spin on each particle's own axis [0], `clockwise` [true]. Fades linearly to the radius unless `falloff` is set.
+       - `"path"`: follows the SVG `path` (node units): farther than `captureMargin` [0] it pulls particles onto the path with `capture` units/s² [200]; within `flowMargin` [40] it pushes them along the path's direction with `flow` [200], varied per particle by ± `flowVariance` [0], and `damping` [0] per second bleeds off their sideways speed so they stay in the stream.
+       - `"goal"`: steers each particle to its own target point, a spring of `force` per unit of distance [40] with `damping` per second [12]. Targets are `points` (node units), or the letters of the `text` node `target` on the same slide, sampled on a grid `spacing` units apart [6]. Particles are dealt targets in a seeded shuffled order, so the word fills evenly; aim for about as many particles as points. The target text node needs an explicit `frame` `x`/`y` (it is usually left at `"opacity": 0` so the particles draw the word). The text and the system may sit in different containers: their positions are added up through their containers' frame `x`/`y`, but a position that `align`, a `row` or a `column` lays out is not followed, so give both nodes (and any `stack` around them) explicit positions. Tween its strength up to assemble the word and down (with a repelling attractor or turbulence) to scatter it.
+   - Lint: load errors `PARTICLES_BAD_RANGE` (a value outside its range), `PARTICLES_DUPLICATE_EMITTER`, `PARTICLES_MISSING_EMITTER_SOURCE` (`line` without `to`, `rect`/`ellipse` without `w`/`h`, `path` without `path`), `PARTICLES_BAD_PATH`, `PARTICLES_UNKNOWN_EMITTER_SHAPE`, `PARTICLES_UNKNOWN_LOOK`, `PARTICLES_MISSING_GLYPHS`, `PARTICLES_UNKNOWN_BLEND`, `PARTICLES_BAD_COLOR`, `PARTICLES_DUPLICATE_FIELD`, `PARTICLES_UNKNOWN_FIELD`, `PARTICLES_UNKNOWN_EMITTER` (in `affects`), `PARTICLES_MISSING_FIELD_SOURCE` (`path` without `path`, `goal` without `target` or `points`), `PARTICLES_UNKNOWN_GOAL` (a goal `target` that is not a text node on the slide); warnings `PARTICLES_GOAL_UNPLACED`, `PARTICLES_FIELD_ATTRIBUTE_IGNORED` (an attribute the field's kind does not read), `PARTICLES_NO_EMITTERS` and `PARTICLES_CAP_EXCEEDED` (`maxParticles` over the 10,000 particle budget, or a burst larger than `maxParticles`).
 
 ---
 
@@ -219,7 +232,8 @@ Discriminated by `"kind"`:
   - `"start"` / `"stop"`: switch emitter `target` on or off.
   - `"burst"`: emit `count` particles from `target` at once.
   - `"freeze"` / `"resume"`: hold every particle in place, or let the system run again (no `target`).
-  - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment. Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, or a negative `delayMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED`.
+  - `"strength"`: tween field `target`'s strength to `value` over `tweenMs` (default `0`, a switch) along `ease` (a curve, default linear), starting from wherever the strength is at that moment.
+  - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment (a `strength` tween keeps running into the rest). Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, a `strength` build without `value`, or a negative `delayMs` or `tweenMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED` / `SIM_TWEEN_IGNORED`.
 
 ### Animated images
 
@@ -257,7 +271,9 @@ A `particles` node runs a deterministic simulation: every random value is derive
 - The presenter's `Current` preview mirrors the stage's simulation.
 - The particle budget: `maxParticles` up to 10,000 is the target to hold 60 fps; over that `PARTICLES_CAP_EXCEEDED` warns.
 
-A worked example (a line of rising embers, a radial burst, a fountain started and stopped, freeze and resume) lives in [`docs/decks/particles.deck.json`](decks/particles.deck.json).
+Field cost grows with the particle count: direction, drag, speed, attractor and vortex are cheap; turbulence and path cost a few times more per particle, so keep systems that use them well under the budget.
+
+A worked example (a line of rising embers, a radial burst, a fountain started and stopped, freeze and resume, and particles that assemble into a word and scatter again) lives in [`docs/decks/particles.deck.json`](decks/particles.deck.json).
 
 ```json
 {

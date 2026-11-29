@@ -39,7 +39,7 @@ internal object DeckJsonScanner {
         ),
         NodeKind.Particles to setOf(
             "seed", "maxParticles", "lifespanMs", "lifespanVariance", "gravity", "drag", "mass",
-            "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters",
+            "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters", "fields",
         ),
     )
 

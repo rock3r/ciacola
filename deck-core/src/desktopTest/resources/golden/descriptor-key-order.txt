@@ -29,8 +29,10 @@ SpecimenTrackOverride: beat, delayMs, durationMs, curve
 SpecimenPayload: ref, params, tracks
 ContainerPayload: children, gap, padding, alignItems, justify, surface, clip
 LoupePayload: children, target, zoom, diameter, align, lensFill, mode, shape, cornerRadius, size, aspectRatio, anchor, maxZoom, bitmapSampling, thickness, ior, dispersion, lift, baseSize
-ParticlesPayload: seed, maxParticles, lifespanMs, lifespanVariance, gravity, drag, mass, preRollMs, beatMs, stillMs, clip, look, emitters
+ParticlesPayload: seed, maxParticles, lifespanMs, lifespanVariance, gravity, drag, mass, preRollMs, beatMs, stillMs, clip, look, emitters, fields
 ParticleEmitterSpec: id, shape, at, to, w, h, path, edge, rate, active, speed, speedVariance, direction, spread, radial, lifespanMs, size, sizeVariance, colors, rotation, rotationVariance, spin, spinVariance
+ParticleFieldSpec: id, kind, strength, affects, falloff, at, direction, force, rotationalForce, drag, minSpeed, maxSpeed, scale, evolution, radius, spiral, centripetal, angular, clockwise, path, capture, flow, captureMargin, flowMargin, flowVariance, damping, target, points, spacing
+ParticleFalloff: radius, at, curve
 ParticleLook: kind, glyphs, font, path, blend, alignToVelocity, opacity, scale, rotation, color
 NodeSpec: id, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, builds
 Timing: delayMs, durationMs, curve
@@ -45,5 +47,5 @@ Build.Exit: beat, id, effect, direction, args, channels, by, stagger, after, del
 Build.Emphasis: beat, id, effect, direction, args, channels, by, stagger, after, delayMs, durationMs, curve
 Build.Change: beat, id, set, path, morph, after, delayMs, durationMs, curve
 Build.Playback: beat, id, action, atMs, rate
-Build.Sim: beat, id, action, target, count, delayMs
+Build.Sim: beat, id, action, target, count, delayMs, value, tweenMs, ease
 TransitionSpec: type, direction, color, center, delayMs, durationMs, curve, phases, stagger, text

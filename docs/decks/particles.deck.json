@@ -204,6 +204,327 @@
           ]
         }
       ]
+    },
+    {
+      "id": "fields",
+      "title": "Fields",
+      "beats": [
+        {
+          "notes": "A stream of particles follows a winding path."
+        },
+        {
+          "notes": "A vortex in the middle spins the stream."
+        },
+        {
+          "notes": "Turbulence breaks it up."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "fields:stream",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "particles": {
+            "seed": 11,
+            "maxParticles": 4000,
+            "lifespanMs": 7000,
+            "lifespanVariance": 0.2,
+            "drag": 0.2,
+            "preRollMs": 6000,
+            "clip": true,
+            "look": {
+              "kind": "dot",
+              "blend": "add",
+              "alignToVelocity": false,
+              "opacity": {
+                "keyframes": [
+                  {
+                    "at": 0,
+                    "value": 0
+                  },
+                  {
+                    "at": 0.08,
+                    "value": 1
+                  },
+                  {
+                    "at": 0.85,
+                    "value": 1
+                  },
+                  {
+                    "at": 1,
+                    "value": 0
+                  }
+                ]
+              },
+              "color": [
+                {
+                  "at": 0,
+                  "color": "#7FE3FF"
+                },
+                {
+                  "at": 0.6,
+                  "color": "accent"
+                },
+                {
+                  "at": 1,
+                  "color": "#FF6FB1"
+                }
+              ]
+            },
+            "emitters": [
+              {
+                "id": "source",
+                "shape": "line",
+                "at": {
+                  "x": 40,
+                  "y": 380
+                },
+                "to": {
+                  "x": 40,
+                  "y": 700
+                },
+                "rate": 450,
+                "speed": 160,
+                "speedVariance": 0.3,
+                "direction": 0,
+                "spread": 30,
+                "size": 6,
+                "sizeVariance": 0.4
+              }
+            ],
+            "fields": [
+              {
+                "id": "river",
+                "kind": "path",
+                "path": "M 0 540 C 400 140 700 940 1000 540 S 1600 140 1920 540",
+                "capture": 260,
+                "flow": 420,
+                "captureMargin": 12,
+                "flowMargin": 70,
+                "flowVariance": 0.25,
+                "damping": 3
+              },
+              {
+                "id": "whirl",
+                "kind": "vortex",
+                "at": {
+                  "x": 1000,
+                  "y": 540
+                },
+                "radius": 360,
+                "spiral": 900,
+                "centripetal": 120,
+                "strength": 0
+              },
+              {
+                "id": "swirl",
+                "kind": "turbulence",
+                "scale": 140,
+                "force": 700,
+                "evolution": 0.6,
+                "strength": 0
+              },
+              {
+                "id": "limit",
+                "kind": "speed",
+                "maxSpeed": 700
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "sim",
+              "beat": 1,
+              "action": "strength",
+              "target": "whirl",
+              "value": 1,
+              "tweenMs": 1200,
+              "ease": "easeInOut"
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "strength",
+              "target": "swirl",
+              "value": 1,
+              "tweenMs": 1500,
+              "ease": "easeIn"
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "strength",
+              "target": "river",
+              "value": 0.25,
+              "tweenMs": 1500
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spell",
+      "title": "Assemble a word",
+      "beats": [
+        {
+          "notes": "Particles drift loosely."
+        },
+        {
+          "notes": "They fly into the letters of the word."
+        },
+        {
+          "notes": "And scatter again."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "spell:word",
+          "frame": {
+            "x": 160,
+            "y": 380,
+            "w": 1600,
+            "h": 320
+          },
+          "opacity": 0,
+          "text": {
+            "value": "Ciacola",
+            "size": 260,
+            "weight": 800,
+            "align": "center"
+          }
+        },
+        {
+          "id": "spell:cloud",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "particles": {
+            "seed": 5,
+            "maxParticles": 1800,
+            "lifespanMs": 600000,
+            "preRollMs": 2000,
+            "drag": 0.6,
+            "look": {
+              "kind": "dot",
+              "blend": "add"
+            },
+            "emitters": [
+              {
+                "id": "cloud",
+                "shape": "rect",
+                "at": {
+                  "x": 960,
+                  "y": 540
+                },
+                "w": 1800,
+                "h": 980,
+                "rate": 3000,
+                "speed": 40,
+                "spread": 360,
+                "size": 7,
+                "sizeVariance": 0.3,
+                "colors": [
+                  "accent",
+                  "#FFE08A"
+                ]
+              }
+            ],
+            "fields": [
+              {
+                "id": "drift",
+                "kind": "turbulence",
+                "scale": 220,
+                "force": 160,
+                "evolution": 0.3
+              },
+              {
+                "id": "spell",
+                "kind": "goal",
+                "target": "spell:word",
+                "spacing": 7,
+                "force": 60,
+                "damping": 14,
+                "strength": 0
+              },
+              {
+                "id": "scatter",
+                "kind": "vortex",
+                "at": {
+                  "x": 960,
+                  "y": 540
+                },
+                "radius": 1400,
+                "spiral": 500,
+                "centripetal": -900,
+                "strength": 0
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "sim",
+              "beat": 1,
+              "action": "stop",
+              "target": "cloud"
+            },
+            {
+              "kind": "sim",
+              "beat": 1,
+              "action": "strength",
+              "target": "spell",
+              "value": 1,
+              "tweenMs": 1500,
+              "ease": "easeInOut"
+            },
+            {
+              "kind": "sim",
+              "beat": 1,
+              "action": "strength",
+              "target": "drift",
+              "value": 0,
+              "tweenMs": 900
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "strength",
+              "target": "spell",
+              "value": 0
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "strength",
+              "target": "scatter",
+              "value": 1
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "strength",
+              "target": "scatter",
+              "value": 0,
+              "tweenMs": 400,
+              "delayMs": 350
+            },
+            {
+              "kind": "sim",
+              "beat": 2,
+              "action": "strength",
+              "target": "drift",
+              "value": 1,
+              "tweenMs": 1200
+            }
+          ]
+        }
+      ]
     }
   ]
 }

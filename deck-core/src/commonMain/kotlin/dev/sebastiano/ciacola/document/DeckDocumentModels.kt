@@ -720,11 +720,15 @@ sealed interface Build {
         override val beat: Int,
         override val id: String? = null,
         val action: SimAction,
-        /** Emitter id for `start`, `stop` and `burst`. */
+        /** Emitter id for `start`, `stop` and `burst`; field id for `strength`. */
         val target: String? = null,
         /** Particles spawned by a `burst`. */
         val count: Int? = null,
         override val delayMs: Int? = null,
+        /** `strength`: the field's new strength multiplier, reached over [tweenMs] along [ease]. */
+        val value: Double? = null,
+        val tweenMs: Int? = null,
+        val ease: Curve? = null,
     ) : Build {
         override val after: String? get() = null
         override val durationMs: Int? get() = null
