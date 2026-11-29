@@ -1,0 +1,154 @@
+{
+  "deck": "consensus-bugs-2025",
+  "speaker": "Devon Brooks",
+  "slides": [
+    {
+      "id": "s01",
+      "background": "#181A20",
+      "fonts": { "heading": "Sora", "body": "Inter", "code": "Fira Code" },
+      "elements": [
+        { "kind": "text", "role": "title", "size": 92, "color": "#F8FAFC", "text": "Raft Bugs in the Wild" },
+        { "kind": "text", "role": "subtitle", "size": 36, "color": "#94A3B8", "text": "Devon Brooks · 2025" }
+      ]
+    },
+    {
+      "id": "s02",
+      "background": "#181A20",
+      "elements": [
+        { "kind": "text", "role": "statement", "size": 84, "color": "#F59E0B", "text": "Quorums drift." }
+      ]
+    },
+    {
+      "id": "s03",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "Four real bugs from our simulation suite" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Committing entries from a previous term directly",
+          "Skipping fsync on votedFor before replying",
+          "Re-reading stale config during joint consensus",
+          "Serving linearizable reads from partitioned leaders"
+        ] }
+      ]
+    },
+    {
+      "id": "s04",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 54, "color": "#0F172A", "text": "Never commit prior-term entries by counting" },
+        {
+          "kind": "code",
+          "language": "go",
+          "font": "Fira Code",
+          "size": 28,
+          "lines": [
+            "func (r *Raft) advanceCommitIndex() {",
+            "  for n := r.lastLogIndex(); n > r.commitIndex; n-- {",
+            "    if r.log[n].Term != r.currentTerm {",
+            "      continue // Figure 8 safety rule",
+            "    }",
+            "    if r.replicatedOnMajority(n) {",
+            "      r.commitIndex = n",
+            "      break",
+            "    }",
+            "  }",
+            "}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s05",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "Why fsync order breaks single-vote safety" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Node grants vote in memory and sends RPC reply",
+          "Power loss wipes buffered votedFor page",
+          "Rebooted node votes for a rival in same term"
+        ] }
+      ]
+    },
+    {
+      "id": "s06",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 54, "color": "#0F172A", "text": "Persist term and vote atomically before reply" },
+        {
+          "kind": "code",
+          "language": "go",
+          "font": "Fira Code",
+          "size": 28,
+          "lines": [
+            "func (r *Raft) persistHardState() error {",
+            "  buf := encodeHardState(r.currentTerm, r.votedFor)",
+            "  if err := writeFileSync(r.stateTmp, buf); err != nil {",
+            "    return err",
+            "  }",
+            "  if err := os.Rename(r.stateTmp, r.statePath); err != nil {",
+            "    return err",
+            "  }",
+            "  return fsyncDir(r.dataDir)",
+            "}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s07",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "ReadIndex without a disk write" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Record current commitIndex as readIndex",
+          "Confirm leadership with one heartbeat quorum round",
+          "Wait until local state machine applies readIndex"
+        ] }
+      ]
+    },
+    {
+      "id": "s08",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 54, "color": "#0F172A", "text": "Deterministic seed replay catches rare interleavings" },
+        {
+          "kind": "code",
+          "language": "go",
+          "font": "Fira Code",
+          "size": 28,
+          "lines": [
+            "sim := NewClusterSim(seed, Nodes(5))",
+            "sim.DropPacketRate(0.08)",
+            "sim.EnableCrashWithoutFsync(true)",
+            "for tick := 0; tick < 50_000; tick++ {",
+            "  sim.Step()",
+            "  sim.AssertElectionSafety()",
+            "  sim.AssertLogMatching()",
+            "  sim.AssertStateMachineSafety()",
+            "}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s09",
+      "background": "#F4F5F7",
+      "elements": [
+        { "kind": "text", "role": "heading", "size": 56, "color": "#0F172A", "text": "Takeaways for consensus implementations" },
+        { "kind": "bullets", "size": 32, "color": "#1E293B", "items": [
+          "Test crash-before-fsync on every state transition",
+          "Run deterministic simulation overnight in CI",
+          "Never trust a leader lease without ReadIndex"
+        ] }
+      ]
+    },
+    {
+      "id": "s10",
+      "background": "#181A20",
+      "elements": [
+        { "kind": "text", "role": "title", "size": 88, "color": "#F8FAFC", "text": "Questions?" },
+        { "kind": "text", "role": "subtitle", "size": 34, "color": "#F59E0B", "text": "@devonbrooks · devonbrooks.io" }
+      ]
+    }
+  ]
+}

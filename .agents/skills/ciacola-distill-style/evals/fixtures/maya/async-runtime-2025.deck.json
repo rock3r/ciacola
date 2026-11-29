@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "id": "async-runtime-2025",
+  "title": "Work-Stealing Schedulers Up Close",
+  "stage": { "width": 1920, "height": 1080 },
+  "defaultTheme": "dark",
+  "themes": {
+    "dark": {
+      "colors": {
+        "background": "#1B2028",
+        "foreground": "#ECEFF4",
+        "muted": "#9AA5B4",
+        "accent": "#E09F3E"
+      },
+      "typography": {
+        "display": "Space Grotesk",
+        "body": "IBM Plex Sans",
+        "code": "JetBrains Mono"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "title": "Title",
+      "background": "#E09F3E",
+      "beats": [{ "notes": "How modern async executors balance runnable tasks." }],
+      "nodes": [
+        { "id": "text-1", "frame": { "x": 138.42, "y": 330.15, "w": 1520.0, "h": 190.0 }, "text": { "value": "Work-Stealing Schedulers", "font": "Space Grotesk", "size": 118, "weight": 700, "color": "#1B2028" } },
+        { "id": "text-2", "frame": { "x": 138.42, "y": 546.8, "w": 820.0, "h": 64.0 }, "text": { "value": "Maya Chen · @mayachen", "font": "IBM Plex Sans", "size": 42, "weight": 400, "color": "#1B2028" } }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s02",
+      "title": "Deque Pop",
+      "background": "#1B2028",
+      "beats": [
+        { "notes": "Workers pop LIFO locally and steal FIFO remotely." },
+        { "notes": "Show the steal function." }
+      ],
+      "nodes": [
+        { "id": "text-3", "frame": { "x": 138.42, "y": 146.22, "w": 1240.0, "h": 92.0 }, "text": { "value": "Local LIFO, remote FIFO", "font": "Space Grotesk", "size": 74, "weight": 700, "color": "#ECEFF4" } },
+        { "id": "rect-1", "frame": { "x": 138.42, "y": 292.18, "w": 1220.4, "h": 448.0 }, "shape": { "kind": "rect", "fill": "#11151B", "cornerRadius": 16.5 } },
+        {
+          "id": "code-2",
+          "frame": { "x": 172.33, "y": 326.74, "w": 1152.0, "h": 380.0 },
+          "surface": { "padding": 0 },
+          "code": {
+            "language": "rust",
+            "font": "JetBrains Mono",
+            "size": 30,
+            "value": "fn next_task(&mut self) -> Option<Task> {\n  self.local.pop_back()\n    .or_else(|| self.global.pop_front())\n    .or_else(|| self.steal_from_peer())\n}"
+          },
+          "builds": [{ "kind": "enter", "beat": 1, "effect": "fadeMove", "direction": "up", "distance": 42.3, "durationMs": 400, "curve": [0.311, 0.208, 0.201, 1] }]
+        }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s03",
+      "title": "Stealing half the queue",
+      "background": "#1B2028",
+      "beats": [
+        { "notes": "Worker 2 steals half of Worker 1's backlog." },
+        { "autoAdvanceMs": 0, "notes": "" }
+      ],
+      "nodes": [
+        { "id": "text-4", "frame": { "x": 138.42, "y": 146.22, "w": 960.0, "h": 92.0 }, "text": { "value": "Stealing half the queue", "font": "Space Grotesk", "size": 74, "weight": 700, "color": "#ECEFF4" } },
+        { "id": "task-1", "frame": { "x": 320.5, "y": 460.0, "w": 200.0, "h": 110.0 }, "shape": { "kind": "rect", "fill": "#2C3440", "cornerRadius": 14.5 } },
+        { "id": "task-2", "frame": { "x": 550.5, "y": 460.0, "w": 200.0, "h": 110.0 }, "shape": { "kind": "rect", "fill": "#E09F3E", "cornerRadius": 14.5 }, "builds": [{ "kind": "change", "beat": 1, "delayMs": 0, "durationMs": 320, "curve": [0.311, 0.208, 0.201, 1] }] },
+        { "id": "task-3", "frame": { "x": 780.5, "y": 460.0, "w": 200.0, "h": 110.0 }, "shape": { "kind": "rect", "fill": "#E09F3E", "cornerRadius": 14.5 }, "builds": [{ "kind": "change", "beat": 1, "delayMs": 110, "durationMs": 320, "curve": [0.311, 0.208, 0.201, 1] }] }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s04",
+      "title": "Stealing half the queue",
+      "background": "#1B2028",
+      "beats": [{ "notes": "Both workers stay hot without lock contention." }],
+      "nodes": [
+        { "id": "text-4", "frame": { "x": 138.42, "y": 146.22, "w": 960.0, "h": 92.0 }, "text": { "value": "Stealing half the queue", "font": "Space Grotesk", "size": 74, "weight": 700, "color": "#ECEFF4" } },
+        { "id": "task-1", "frame": { "x": 320.5, "y": 460.0, "w": 200.0, "h": 110.0 }, "shape": { "kind": "rect", "fill": "#2C3440", "cornerRadius": 14.5 } },
+        { "id": "task-2", "frame": { "x": 1120.5, "y": 460.0, "w": 200.0, "h": 110.0 }, "shape": { "kind": "rect", "fill": "#E09F3E", "cornerRadius": 14.5 } },
+        { "id": "task-3", "frame": { "x": 1350.5, "y": 460.0, "w": 200.0, "h": 110.0 }, "shape": { "kind": "rect", "fill": "#E09F3E", "cornerRadius": 14.5 } }
+      ],
+      "transition": { "type": "magicMove", "durationMs": 500, "curve": "easeInOut" }
+    },
+    {
+      "id": "s05",
+      "title": "Live Trace",
+      "background": "#1B2028",
+      "beats": [{ "notes": "Watch the real-time thread utilization lane." }],
+      "nodes": [
+        { "id": "text-5", "frame": { "x": 138.42, "y": 118.0, "w": 1100.0, "h": 84.0 }, "text": { "value": "4-core steal timeline", "font": "Space Grotesk", "size": 68, "weight": 700, "color": "#ECEFF4" } },
+        { "id": "spec-1", "frame": { "x": 138.42, "y": 248.0, "w": 1640.0, "h": 680.0 }, "specimen": { "ref": "stealTimelineLive", "loopPeriodMs": 8000 } }
+      ],
+      "transition": { "type": "none" }
+    },
+    {
+      "id": "s06",
+      "title": "Closing",
+      "background": "#E09F3E",
+      "beats": [{ "notes": "Thank you — slides and simulator link below." }],
+      "nodes": [
+        { "id": "text-6", "frame": { "x": 138.42, "y": 420.0, "w": 900.0, "h": 140.0 }, "text": { "value": "Thank you", "font": "Space Grotesk", "size": 118, "weight": 700, "color": "#1B2028" } },
+        { "id": "text-7", "frame": { "x": 138.42, "y": 590.0, "w": 940.0, "h": 60.0 }, "text": { "value": "github.com/mayachen/steal-sim", "font": "JetBrains Mono", "size": 32, "color": "#1B2028" } }
+      ]
+    }
+  ]
+}

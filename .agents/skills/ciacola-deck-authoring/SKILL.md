@@ -9,7 +9,8 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
 
 ## Core References
 
-- Reference speaker style guide (opinionated defaults for Sebastiano’s talks; adapt or use a speaker-specific guide when authoring for another speaker): [docs/SEB-STYLE-GUIDE.md](../../../docs/SEB-STYLE-GUIDE.md)
+- Reference speaker style guide (opinionated defaults for Sebastiano’s talks): [docs/SEB-STYLE-GUIDE.md](../../../docs/SEB-STYLE-GUIDE.md)
+- Distill another speaker’s own style guide from past decks (any format): [ciacola-distill-style](../ciacola-distill-style/SKILL.md)
 - Full JSON schema, themes, builds, curves, effects, and specimen catalog: [docs/DECK-SCHEMA.md](../../../docs/DECK-SCHEMA.md)
 - Quick effect & specimen cheat sheet: [references/effects-and-specimens.md](references/effects-and-specimens.md)
 
