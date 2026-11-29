@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
@@ -70,7 +72,8 @@ internal fun textContentMaxWidth(textNode: NodeSpec, ctx: DocumentNodeRenderCont
  * glyph coverage is at least half, so the points form the letters themselves: spaces and counters
  * stay empty.
  */
-internal fun sampleGlyphs(layout: TextLayoutResult, spacing: Float, dx: Float, dy: Float): FloatArray {
+internal fun sampleGlyphs(source: TextLayoutResult, spacing: Float, dx: Float, dy: Float): FloatArray {
+    val layout = withoutBackgrounds(source)
     val w = ceil(layout.size.width.toDouble()).toInt()
     val h = ceil(layout.size.height.toDouble()).toInt()
     if (w <= 0 || h <= 0) return FloatArray(0)
@@ -99,5 +102,26 @@ internal fun sampleGlyphs(layout: TextLayoutResult, spacing: Float, dx: Float, d
 }
 
 private const val COVERAGE_THRESHOLD = 128
+
+/** [layout] measured again without run or style backgrounds, which would otherwise fill their boxes; the same layout when it has none. */
+private fun withoutBackgrounds(layout: TextLayoutResult): TextLayoutResult {
+    val input = layout.layoutInput
+    val spans = input.text.spanStyles
+    if (spans.none { it.item.background.isSpecified } && !input.style.background.isSpecified) return layout
+    val text = AnnotatedString(
+        text = input.text.text,
+        spanStyles = spans.map { AnnotatedString.Range(it.item.copy(background = Color.Unspecified), it.start, it.end) },
+        paragraphStyles = input.text.paragraphStyles,
+    )
+    return TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection, cacheSize = 0).measure(
+        text = text,
+        style = input.style.copy(background = Color.Unspecified),
+        overflow = input.overflow,
+        softWrap = input.softWrap,
+        maxLines = input.maxLines,
+        placeholders = input.placeholders,
+        constraints = input.constraints,
+    )
+}
 
 private const val DEFAULT_SPACING = 6.0

@@ -76,4 +76,18 @@ class ParticleTextTargetsTest {
         // Centred in a 1000-wide frame, not packed at the left edge.
         assertTrue(xs.minOrNull()!! > 400f && xs.maxOrNull()!! < 600f, "x from ${xs.minOrNull()} to ${xs.maxOrNull()}")
     }
+
+    @Test
+    fun runBackgroundsAreNotSampled() {
+        val density = Density(1f, 1f)
+        val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
+        val text = androidx.compose.ui.text.buildAnnotatedString {
+            pushStyle(androidx.compose.ui.text.SpanStyle(background = androidx.compose.ui.graphics.Color.Yellow))
+            append("O  O")
+            pop()
+        }
+        val highlighted = measurer.measure(text, TextStyle(fontSize = 120.sp))
+        val plain = layout("O  O")
+        assertContentEquals(sampleGlyphs(plain, 3f, 0f, 0f), sampleGlyphs(highlighted, 3f, 0f, 0f))
+    }
 }
