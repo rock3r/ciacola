@@ -206,9 +206,8 @@ fun DocumentMotionStaggerInspector(
                         ) { Text(TimelineDisplayNames.transitionTypeName(transition.type), style = studioLabelStyle()) }
                     }
                     if (directionOptions.isNotEmpty()) {
-                        val currentDir = transition.direction?.lowercase() ?: directionOptions.first().first
-                        val currentDirLabel = directionOptions.firstOrNull { it.first == currentDir }?.second
-                            ?: directionOptions.first().second
+                        val (currentDir, currentDirLabel) = resolveTransitionDirection(transition.type, transition.direction)
+                            ?: directionOptions.first()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -521,5 +520,37 @@ fun IntraTextFragmentStaggerEditor(
                 )
             }
         }
+    }
+}
+
+/**
+ * Resolves persisted transition direction aliases and transition-specific defaults consistently
+ * with `DocumentThemeAndColorResolver.toSlideTransitionV2`, returning `(canonicalOptionValue, label)`.
+ */
+internal fun resolveTransitionDirection(type: TransitionType, rawDirection: String?): Pair<String, String>? {
+    val normalized = rawDirection?.trim()?.lowercase()?.replace("-", "")?.replace("_", "")?.replace(" ", "")
+    return when (type) {
+        TransitionType.Iris -> when (normalized) {
+            "out", "close", "shrink", "tocenter" -> "out" to "Out"
+            else -> "in" to "In"
+        }
+
+        TransitionType.Push,
+        TransitionType.Slide,
+        TransitionType.Reveal,
+        TransitionType.Wipe,
+        -> when (normalized) {
+            "lefttoright", "right", "fromleft", "starttoend", "11" -> "right" to "Right"
+            "righttoleft", "left", "fromright", "endtostart", "12" -> "left" to "Left"
+            "bottomtotop", "up", "frombottom", "13" -> "up" to "Up"
+            "toptobottom", "down", "fromtop", "14" -> "down" to "Down"
+            "bottomlefttotopright", "frombottomleft", "upright", "21" -> "bottomLeftToTopRight" to "Up-Right"
+            "toplefttobottomright", "fromtopleft", "downright", "22" -> "topLeftToBottomRight" to "Down-Right"
+            "bottomrighttotopleft", "frombottomright", "upleft", "23" -> "bottomRightToTopLeft" to "Up-Left"
+            "toprighttobottomleft", "fromtopright", "downleft", "24" -> "topRightToBottomLeft" to "Down-Left"
+            else -> if (type == TransitionType.Wipe) "right" to "Right" else "left" to "Left"
+        }
+
+        else -> null
     }
 }

@@ -331,6 +331,26 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun resolveTransitionDirectionMatchesRendererDefaultsAndAliases() {
+        // Wipe defaults to LeftToRight ("right"), while Push/Slide/Reveal default to RightToLeft ("left").
+        assertEquals("right" to "Right", resolveTransitionDirection(TransitionType.Wipe, null))
+        assertEquals("left" to "Left", resolveTransitionDirection(TransitionType.Push, null))
+        assertEquals("left" to "Left", resolveTransitionDirection(TransitionType.Slide, null))
+        assertEquals("left" to "Left", resolveTransitionDirection(TransitionType.Reveal, null))
+
+        // Persisted aliases map cleanly to their rendered directions.
+        assertEquals("up" to "Up", resolveTransitionDirection(TransitionType.Wipe, "bottomToTop"))
+        assertEquals("right" to "Right", resolveTransitionDirection(TransitionType.Push, "leftToRight"))
+        assertEquals("down" to "Down", resolveTransitionDirection(TransitionType.Slide, "top-to-bottom"))
+        assertEquals("left" to "Left", resolveTransitionDirection(TransitionType.Reveal, "fromRight"))
+
+        // Iris defaults to In and recognizes Out aliases.
+        assertEquals("in" to "In", resolveTransitionDirection(TransitionType.Iris, null))
+        assertEquals("out" to "Out", resolveTransitionDirection(TransitionType.Iris, "close"))
+        assertEquals(null, resolveTransitionDirection(TransitionType.Dissolve, null))
+    }
+
+    @Test
     fun animateTabShowsOutgoingSlideTransitionWhenNothingIsSelectedAndUpdatesDirectionAndDuration() = runComposeUiTest {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)

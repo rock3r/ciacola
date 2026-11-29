@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
+import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import kotlin.math.abs
 import kotlin.test.Test
@@ -201,5 +202,69 @@ class DeterministicEaselScrubAndLoopTest {
         val elapsed = session.loopMillis("demo/loop", declaredPeriodMs = 5_000L)
         assertTrue(elapsed >= 200L, "Remembered RenderSession must observe live free-clock ticks, got ${elapsed}ms")
         assertEquals(1, sessionCreations, "Advancing the free clock must not recreate the RenderSession")
+    }
+
+    @Test
+    fun singleBeatSlideLoopPlaybackRemainsControllableByTransportToggle() = runComposeUiTest {
+        val registry = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("demo.singleBeatLoop", label = "Single Beat Loop") {
+                loop(name = "pulse", label = "Pulse", periodMs = 2_000L)
+                content {}
+            }
+        }
+        val doc = dev.sebastiano.ciacola.document.DeckDocument(
+            id = "single-beat-loop",
+            slides = listOf(
+                dev.sebastiano.ciacola.document.SlideSpec(
+                    id = "s1",
+                    beats = listOf(dev.sebastiano.ciacola.document.BeatSpec()),
+                    nodes = listOf(
+                        dev.sebastiano.ciacola.document.NodeSpec(
+                            id = "spec1",
+                            frame = dev.sebastiano.ciacola.document.FrameSpec(100.0, 100.0, 400.0, 300.0),
+                            specimen = dev.sebastiano.ciacola.document.SpecimenPayload(ref = "demo.singleBeatLoop"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = createLoadedTestDeckStore(doc)
+        val controller = DocumentTimelineController(store = store, specimens = registry).apply {
+            playCurrentSlideOnly = true
+        }
+
+        setContent {
+            val session = remember(store) { RenderSession.forPresent(store) }
+            val sb = rememberDocumentStoryboard(
+                session = session,
+                config = DocumentRenderConfig(specimens = registry),
+            )
+            val animatic = rememberAnimatic(
+                initialIndex = Storyboard.Index(0, 0),
+                storyboard = { sb },
+            )
+            val scope = rememberCoroutineScope()
+            TimelineAnimaticSyncEffects(
+                timelineController = controller,
+                animatic = animatic,
+                appScope = scope,
+            )
+        }
+        waitForIdle()
+
+        assertFalse(controller.isPlaying)
+        assertFalse(controller.previewLoopsLive)
+
+        // Pressing Play on a single-beat looping slide enables live loop preview AND keeps isPlaying = true.
+        runOnIdle { controller.togglePlayback() }
+        waitForIdle()
+        assertTrue(controller.isPlaying, "Transport must stay in Playing state while single-beat loop plays")
+        assertTrue(controller.previewLoopsLive, "Play on single-beat looping slide must enable live loop preview")
+
+        // Pressing Play/Pause again stops playback and turns off the loop preview it started.
+        runOnIdle { controller.togglePlayback() }
+        waitForIdle()
+        assertFalse(controller.isPlaying, "Second transport click must pause single-beat loop playback")
+        assertFalse(controller.previewLoopsLive, "Pausing transport must stop the loop preview it started")
     }
 }

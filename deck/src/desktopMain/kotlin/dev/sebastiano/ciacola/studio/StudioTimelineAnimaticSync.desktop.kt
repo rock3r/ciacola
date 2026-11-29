@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -89,12 +90,22 @@ internal fun TimelineAnimaticSyncEffects(
                             val targetScene = animatic.currentIndex.sceneIndex
                             val slideIndices = animatic.storyboard.indices.filter { it.sceneIndex == targetScene }
                             if (slideIndices.size <= 1) {
-                                // Single-beat slide: preview any ambient loops on this slide instead of advancing away.
+                                // Single-beat slide: preview any ambient loops on this slide until paused.
                                 val hasLoops = timelineController.snapshot.trackRefsByTrackId.values
                                     .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
                                     .any { targetScene in it.sceneIndices }
                                 if (hasLoops) {
+                                    val wasLive = timelineController.previewLoopsLive
                                     timelineController.previewLoopsLive = true
+                                    try {
+                                        snapshotFlow {
+                                            timelineController.isPlaying &&
+                                                timelineController.previewLoopsLive &&
+                                                animatic.currentIndex.sceneIndex == targetScene
+                                        }.first { !it }
+                                    } finally {
+                                        if (!wasLive) timelineController.previewLoopsLive = false
+                                    }
                                 }
                                 return@launch
                             }
