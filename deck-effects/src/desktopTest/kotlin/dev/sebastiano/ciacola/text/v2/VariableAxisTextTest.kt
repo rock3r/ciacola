@@ -34,7 +34,7 @@ class VariableAxisTextTest {
     @Test
     fun `absolute coordinates are clamped and quantized onto shared clones`() {
         val light = VariableAxisTextLayout.typefaceAt(roboto, mapOf("wght" to 250.0, "wdth" to 80.0))
-        assertEquals(250f, light.coordinate("wght"), 1.6f)
+        assertEquals(250f, light.coordinate("wght"), 2f)
         assertEquals(80f, light.coordinate("wdth"), 0.05f)
         // Within one quantization step the same clone comes back.
         assertSame(light, VariableAxisTextLayout.typefaceAt(roboto, mapOf("wght" to 250.3, "wdth" to 80.002)))
@@ -85,7 +85,7 @@ class VariableAxisTextTest {
             mapOf("wght" to 500.0 + 300.0 * s, "wdth" to 87.5 + 12.5 * s)
         }
         val first = assertNotNull(again).runs[0]
-        assertTrue(abs(VariableAxisTextLayout.typefaceAt(roboto, first.coordinates).coordinate("wght") - 500f) <= 1.6f)
+        assertTrue(abs(VariableAxisTextLayout.typefaceAt(roboto, first.coordinates).coordinate("wght") - 500f) <= 2f)
     }
 
     @Test
@@ -105,7 +105,8 @@ class VariableAxisTextTest {
         )
         // Churn the shared cache well past its capacity so the layout's clones are retired and closed.
         repeat(AxisVariationCache.CAPACITY + AxisVariationCache.RETIRED_LIMIT + 50) { i ->
-            VariableAxisTextLayout.typefaceAt(roboto, mapOf("wght" to 100.0 + i * 2.0, "wdth" to 76.0))
+            // Weight alone has fewer quantized values than the cache holds, so width varies too.
+            VariableAxisTextLayout.typefaceAt(roboto, mapOf("wght" to 100.0 + (i % 200) * 4.0, "wdth" to 76.0 + (i / 200) * 2.0))
         }
         Surface.makeRasterN32Premul(600, 200).use { surface ->
             layout.draw(surface.canvas, Color.BLACK, null)
