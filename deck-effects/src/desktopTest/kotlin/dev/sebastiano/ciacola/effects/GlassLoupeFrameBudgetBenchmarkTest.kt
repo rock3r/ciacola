@@ -133,9 +133,9 @@ class GlassLoupeFrameBudgetBenchmarkTest {
             // software pipeline, so it is reported but never gated.
             val budgetMs = 16.67
             val (times, recompositions) = if (gpu == null) {
-                measure(shape, maxWidth, aspectRatio, null)
+                measure(shape, maxWidth, aspectRatio, scale, null)
             } else {
-                gpu.withDirectContext { ctx -> measure(shape, maxWidth, aspectRatio, ctx) }
+                gpu.withDirectContext { ctx -> measure(shape, maxWidth, aspectRatio, scale, ctx) }
             }
             assertEquals(1, recompositions, "glass loupe ($backendName) must not recompose on frame updates")
             for ((phase, t) in times) {
@@ -164,8 +164,11 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         shape: GlassLoupeShape,
         maxWidth: Float,
         aspectRatio: Float,
+        scale: Int,
         gpuContext: DirectContext?,
     ): Pair<List<Pair<Phase, FrameTimes>>, Int> {
+        val widthPx = 1920 * scale
+        val heightPx = 1080 * scale
         val frameCount = phases.last().frames.last + 1
         val frames = Array(frameCount) { lensFrame(it, maxWidth).let { f -> f.copy(anchor = f.anchor * scale.toFloat()) } }
         val frameIdx = mutableIntStateOf(0)
