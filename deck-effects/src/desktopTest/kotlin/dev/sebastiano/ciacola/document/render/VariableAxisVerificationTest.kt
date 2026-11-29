@@ -213,11 +213,16 @@ class VariableAxisVerificationTest {
 
     @Test
     fun `reduced motion settles axis builds without per-frame typeface churn`() {
-        val doc = axisDoc(
-            roboto,
-            mapOf("wght" to 400.0),
-            listOf(
-                axisWave(beat = 1, axis = "wght", amplitude = 300.0),
+        // The wave runs on a node visible from the start; the entrance is a second node, so the
+        // wave frames are not hidden behind it.
+        val waveDoc = axisDoc(roboto, mapOf("wght" to 400.0), listOf(axisWave(beat = 1, axis = "wght", amplitude = 300.0)), beats = 3)
+        val waveSlide = waveDoc.slides.single()
+        val wave = waveSlide.nodes.single()
+        val rise = wave.copy(
+            id = "rise",
+            frame = wave.frame?.copy(y = 115.0),
+            text = wave.text?.copy(value = RichTextValue.Plain("Rises")),
+            builds = listOf(
                 Build.Enter(
                     beat = 2,
                     effect = MotionPresetDeclarations.AXIS_RISE,
@@ -227,12 +232,17 @@ class VariableAxisVerificationTest {
                 ),
             ),
         )
+        val doc = waveDoc.copy(
+            stage = compactStage(420, 230),
+            slides = listOf(waveSlide.copy(nodes = listOf(wave.copy(frame = wave.frame?.copy(y = 0.0)), rise))),
+        )
         val fullMotionEnd = DocumentStageHarness(doc, initialConfig = config(reducedMotion = false)).use { h ->
             h.jumpAndSettle(Storyboard.Index(0, 2))
         }
         AxisVariationCache.clearForTests()
         DocumentStageHarness(doc, initialConfig = config(reducedMotion = true)).use { h ->
             val rest = h.jumpAndSettle(Storyboard.Index(0, 0))
+            assertTrue(rest.countNonMatchingPixels(0x0B, 0x10, 0x20, tolerance = 8) > 200, "The waving text must be visible at rest")
             val beat0 = h.valueStateIndex(0, 0)
             for (f in listOf(0.1f, 0.3f, 0.5f, 0.7f, 0.9f)) {
                 assertFramesEqual(rest, h.seekSegment(beat0, f, rebuildScene = true), "Reduced-motion axisWave must hold the rest frame at p=$f")
