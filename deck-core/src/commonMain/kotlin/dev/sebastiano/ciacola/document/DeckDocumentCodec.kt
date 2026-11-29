@@ -762,9 +762,10 @@ object DeckDocumentCodec {
         issues: MutableList<DocumentIssue>,
     ) {
         val isTextDelivery = by == DeliveryBy.Paragraph || by == DeliveryBy.Word || by == DeliveryBy.Character
-        validateStagger(stagger, buildAddr, isTextContext = isTextDelivery, issues = issues)
-
         val decl = effects.find(effectId)
+        // `keyboard` spaces its keystrokes itself, so `reverse` without `ms` still flips its order.
+        DeckValidationHelpers.validateStagger(stagger, buildAddr, isTextDelivery, issues, hasOwnSpread = decl?.pieceStartMs != null)
+        DeckValidationHelpers.validateDelivery(decl, by, node, buildAddr, issues)
         if (decl == null) {
             issues += lintError("UNKNOWN_EFFECT", buildAddr, "Unknown build effect '$effectId'.")
             return

@@ -312,6 +312,9 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
   - `distribution` spreads offsets across ranks: `fromCenter` starts the middle piece first, `fromEdges` the outer ones, `random` shuffles deterministically by `seed`.
   - `curve` shapes the offsets over the normalized rank (a Cavalry-style falloff); `totalMs` sets the last offset directly instead of `ms * (count - 1)`.
   - With the defaults (`linear`, no `curve`, no `totalMs`) offsets are exactly `rank * ms`. `manual` entries always win.
+  - `reverse` flips the rank order before the distribution and curve apply, the same way on enter, exit and emphasis builds and for every `order`. With `linear` the last piece starts first; `fromCenter` and `fromEdges` are symmetric, so they look the same reversed; `random` mirrors its seeded offsets (deterministic for a given `seed`). `manual` entries are not reversed. Without `ms` or `totalMs` every piece starts together and `reverse` changes nothing (lint warning `STAGGER_REVERSE_NO_SPREAD`), except on `keyboard`, which spaces its own keystrokes.
+  - `keyboard` exits already run backwards (they backspace from the end); `reverse: true` on a `keyboard` exit removes characters from the start instead.
+  - Orders inside a build: text pieces (`paragraph`, `word`, `character`) follow logical text order for `document` and `readingOrder`, and line order for `topToBottom` (pieces on one line share a rank); `leftToRight` is a lint error inside text. `by: "child"` ranks children by their stage geometry for `topToBottom`, `leftToRight` and `readingOrder` (8-unit tie groups, as between nodes), and by list order for `document`.
 - `Timing`: `{ "delayMs": 0, "durationMs": 350, "curve": ... }`
 
 ### `Curve`
@@ -338,12 +341,12 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `dissolve` | Layer | All | Yes | — | `500 ms` | — |
 | `fadeMove` | Layer | All | Yes | 8-way (`left`,`right`,`up`,`down`,`upLeft`,`upRight`,`downLeft`,`downRight`) | `600 ms` | `distance` (`Float`, default `48`) |
 | `moveIn` | Layer | All | Yes | 8-way | `650 ms` | `bounce` (`Boolean`, default `false`) |
-| `wipe` | Layer | All | No | 8-way | `600 ms` | — |
-| `iris` | Layer | All | No | `in`, `out` | `600 ms` | `centerX` (`0..1`, `0.5`), `centerY` (`0..1`, `0.5`) |
+| `wipe` | Layer | All | Yes | 8-way | `600 ms` | — |
+| `iris` | Layer | All | Yes | `in`, `out` | `600 ms` | `centerX` (`0..1`, `0.5`), `centerY` (`0..1`, `0.5`) |
 | `zoom` | Layer | All | Yes | — | `500 ms` | `fromScale` (`0.8`), `toScale` (`1.0`), `scaleDelay` (`0.0`) |
 | `pop` | Layer | All | Yes | — | `450 ms` | — |
-| `blur` | Layer | All | No | — | `500 ms` | `radius` (`Float`, default `24`) |
-| `fromDarkness` | Layer | All | No | — | `700 ms` | — |
+| `blur` | Layer | All | Yes | — | `500 ms` | `radius` (`Float`, default `24`) |
+| `fromDarkness` | Layer | All | Yes | — | `700 ms` | — |
 | `keyboard` | Text | `text` | Yes | — | `50 ms`/char | `seed` (`1`), `caret` (`true`), `charsPerSec` (`22`) |
 | `lineDraw` | Path | `shape`, `connector` | No | `startToEnd`, `endToStart`, `fromCenter`, `clockwise`, `counterClockwise` | `800 ms` | `includeEndpoints` (`true`) |
 | `trace` | Content | All | No | 8-way | `1000 ms` | — |
@@ -367,6 +370,25 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `spin` (emphasis) | Layer | All | Yes | — | `900 ms` | `turns` (whole turns, rounded so pieces land upright, `1`), `clockwise` (`true`) |
 | `shake` (emphasis) | Layer | All | Yes | — | `600 ms` | `amplitude` (em, `0.08`), `cycles` (`5`), `axis` (`horizontal`, `vertical`; default `horizontal`), `shape` (`sine`), `seed` (for the `noise` shape, `1`), `phasePerPiece` (`0`), `fade` (`0.1`) |
 | `colorPulse` (emphasis) | Layer | All | Yes | — | `800 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `cycles` (`1`) |
+
+### 5.0 Piece delivery (`by`)
+
+Which `by` units split a build into pieces. Enter, exit and emphasis builds behave the same; every
+other combination plays on the whole node with the build's own duration, and lint warns
+`BUILD_BY_UNSUPPORTED` with the reason.
+
+| Effects | `whole` | `child` (container with children) | `paragraph`, `word`, `character` (`text` nodes) | `code`, `shape`, `image` and other nodes |
+|---|---|---|---|---|
+| Layer effects: `appear`, `dissolve`, `fadeMove`, `moveIn`, `wipe`, `iris`, `zoom`, `pop`, `blur`, `fromDarkness`, `jiggle`, every motion preset | Yes | Yes | Yes | Whole node: only text splits into words, and code moves with its own token warp |
+| `keyboard` (`text` only) | Types by character | Whole node: text has no children | Yes | Lint error: `keyboard` is text only |
+| Content effects: `trace`, `sparkle`, `shimmer` (and loupe `emerge`, `melt`) | Yes | Yes | Whole node: a shader effect paints the node, not glyph pieces | Whole node |
+| `lineDraw` (`shape`, `connector`) | Yes | Whole node: traces one path | Whole node | Whole node |
+
+Silent coarsening at render time (no lint, because it depends on the fonts at hand):
+
+- `character` needs the node's font declared in the deck's `fonts`; without a font resolver the text cannot be certified safe to split, so it is drawn by word.
+- Text the renderer cannot split safely (for example a script that shapes across words) is drawn as one piece with the build's overall progress.
+- `by: "child"` on a node without children, or a text unit on empty text, keeps the whole-node timing.
 
 ### 5.1 Motion presets and channels
 

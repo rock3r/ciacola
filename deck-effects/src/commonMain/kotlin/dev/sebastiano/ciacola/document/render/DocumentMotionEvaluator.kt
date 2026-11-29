@@ -862,11 +862,9 @@ object DocumentMotionEvaluator {
         val tier = BuildEffects.declarations[effectId]?.tier ?: EffectTier.Layer
 
         // Text-level delivery (word / character / paragraph or keyboard effect on text)
+        // The planner leaves `pieces` empty when the unit cannot split this node or effect.
         val isTextPieceDelivery = resolvedNode.text != null &&
-            (effectId == BuildEffects.KEYBOARD ||
-                by == DeliveryBy.Word ||
-                by == DeliveryBy.Character ||
-                by == DeliveryBy.Paragraph)
+            (effectId == BuildEffects.KEYBOARD || (track.pieces != null && by != DeliveryBy.Child && by != DeliveryBy.Whole))
 
         if (isTextPieceDelivery) {
             val durMs = track.textSpanMs(reducedMotion).coerceAtLeast(1)
@@ -895,7 +893,7 @@ object DocumentMotionEvaluator {
         }
 
         // Container child-by-child staggered delivery (`by: child`)
-        if (by == DeliveryBy.Child && rawNode.children.isNotEmpty()) {
+        if (by == DeliveryBy.Child && rawNode.children.isNotEmpty() && track.pieces != null) {
             val schedule = track.pieces
             for (child in rawNode.children) {
                 val slot = schedule?.slot(child.id)
