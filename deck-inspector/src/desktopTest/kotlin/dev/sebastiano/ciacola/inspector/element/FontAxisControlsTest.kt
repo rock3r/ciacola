@@ -75,6 +75,7 @@ class FontAxisControlsTest {
         waitForIdle()
         onNodeWithText("Optical size", useUnmergedTree = true).assertExists()
         onNodeWithText("Grade", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-theme-typo-weight", useUnmergedTree = true).assertDoesNotExist()
 
         onNodeWithTag("ciacola-doc-theme-typo-axis-GRAD-slider", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.SetProgress) { it(150f) }
@@ -109,6 +110,7 @@ class FontAxisControlsTest {
         waitForIdle()
         onNodeWithTag("ciacola-doc-theme-typography-section", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-theme-typo-axes", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-theme-typo-weight", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -131,6 +133,8 @@ class FontAxisControlsTest {
         }
         waitForIdle()
         onNodeWithTag("ciacola-doc-text-axes", useUnmergedTree = true).assertExists()
+        // The Weight axis slider replaces the weight picker, so the two never disagree.
+        onNodeWithTag("ciacola-doc-text-weight-dropdown", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-doc-text-axis-wght-slider", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.SetProgress) { it(650f) }
         waitForIdle()

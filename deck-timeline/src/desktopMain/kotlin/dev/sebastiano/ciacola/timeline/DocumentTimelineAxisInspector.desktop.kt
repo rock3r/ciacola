@@ -139,7 +139,8 @@ internal fun BuildAxesInspectorSection(
                     ?: (build as? Build.Emphasis)?.args?.get(name)
                 AxisSliderRow(
                     axis = driven,
-                    label = spec?.label ?: name,
+                    label = DocumentTimelineAxisEdits.axisUnitArgLabel(name),
+                    description = spec?.label,
                     value = DocumentTimelineAxisEdits.numericArg(build, name),
                     valueRange = DocumentTimelineAxisEdits.axisUnitRange(driven),
                     modified = raw != null,
@@ -162,6 +163,7 @@ private fun AxisSliderRow(
     axis: VariationAxisRange,
     label: String,
     value: Double,
+    description: String? = null,
     valueRange: ClosedFloatingPointRange<Float>,
     modified: Boolean,
     enabled: Boolean,
@@ -182,7 +184,8 @@ private fun AxisSliderRow(
     fun fmt(v: Double): String = String.format(Locale.US, "%.${decimals}f", v)
     Tooltip(
         tooltip = {
-            Text("Axis '${axis.tag.trimEnd()}': ${fmt(axis.minValue.toDouble())} to ${fmt(axis.maxValue.toDouble())}, default ${fmt(axis.defaultValue.toDouble())}")
+            val range = "Axis '${axis.tag.trimEnd()}': ${fmt(axis.minValue.toDouble())} to ${fmt(axis.maxValue.toDouble())}, default ${fmt(axis.defaultValue.toDouble())}"
+            Text(if (description != null) "$description. $range" else range)
         },
     ) {
         Row(

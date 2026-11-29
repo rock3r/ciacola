@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.easel.EaselWindow
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -563,19 +564,27 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
             },
             onGestureEnd = { controller.commitGesture() },
         )
-        val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
-        Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
-            Text("Weight", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-            Dropdown(
-                modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-weight"),
-                menuContent = {
-                    for (w in weights) {
-                        selectableItem(selected = resolved.weight == w, onClick = { controller.updateTypographyRole(role) { it.copy(weight = w) } }) {
-                            Text("$w", style = inspectorBodyStyle())
+        val roleOverride = themeSpec.typography[role]
+        val roleFamily = roleOverride?.font
+        val roleAxes = remember(roleFamily, resolved.italic, controller.store.document.fonts) {
+            controller.fontAxisCatalog.axesFor(roleFamily, resolved.italic)
+        }
+        // A face with a variable `wght` axis gets the Weight axis slider instead of the picker.
+        if (FontAxes.editableAxes(roleAxes).none { it.tag == "wght" }) {
+            val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
+            Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
+                Text("Weight", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
+                Dropdown(
+                    modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-weight"),
+                    menuContent = {
+                        for (w in weights) {
+                            selectableItem(selected = resolved.weight == w, onClick = { controller.updateTypographyRole(role) { it.copy(weight = w) } }) {
+                                Text("$w", style = inspectorBodyStyle())
+                            }
                         }
-                    }
-                },
-            ) { Text("${resolved.weight}", style = inspectorBodyStyle()) }
+                    },
+                ) { Text("${resolved.weight}", style = inspectorBodyStyle()) }
+            }
         }
         Row(
             modifier = Modifier.testTag("ciacola-doc-theme-typo-italic"),
@@ -589,11 +598,6 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
             Text("Italic", style = inspectorBodyStyle())
         }
         // Only the axes the role's face declares in `fvar`; static fonts show none.
-        val roleOverride = themeSpec.typography[role]
-        val roleFamily = roleOverride?.font
-        val roleAxes = remember(roleFamily, resolved.italic, controller.store.document.fonts) {
-            controller.fontAxisCatalog.axesFor(roleFamily, resolved.italic)
-        }
         val ownAxes = roleOverride?.axes.orEmpty()
         FontAxisSliders(
             axes = roleAxes,
