@@ -814,6 +814,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onToggleLinter = { studioWorkspace.toggleDeckLinter() },
         onPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false) },
         auditScope = appScope,
+        copyInsightsErrorProvider = { insightsController.copyInsightsError },
+        onOpenInsightsSettings = { studioWorkspace.openInsightsSettings() },
     ).also {
         if (lintWindowHolder != null && lintWindowHolder !== it) {
             it.visible = prevLintVisible

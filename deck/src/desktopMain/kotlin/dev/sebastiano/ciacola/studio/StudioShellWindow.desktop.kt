@@ -334,6 +334,7 @@ fun StudioAppBarHost(
         insightsModelConfigured = insights?.isModelConfigured == true,
         insightsSettingsOpen = workspace.insightsSettingsOpen,
         isCheckingInsights = workspace.lintController.isAuditing || (insights?.isRunningCopyInsights == true),
+        copyInsightsError = insights?.copyInsightsError,
     )
     val actions = remember(
         workspace,

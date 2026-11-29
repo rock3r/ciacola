@@ -36,6 +36,8 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -642,6 +644,163 @@ class StudioInsightsUiTest {
                     lint.issues.any { it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER }
             }
             onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertIsDisplayed()
+
+            controller.close()
+            lint.close()
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun failedCopyCheckSurfacesInHectorPopupIssuesBadgeAndIssuesPanel() = runComposeUiTest {
+        val temp = Files.createTempDirectory("ciacola-copy-error-ui-")
+        try {
+            val paths = testPaths(temp)
+            val cleanDoc = DeckDocument(
+                id = "copy-error-ui-doc",
+                title = "Copy Error UI",
+                defaultTheme = "dark",
+                themes = mapOf(
+                    "dark" to DeckThemeSpec(
+                        preset = "stageDark",
+                        colors = mapOf(
+                            "background" to "#111827",
+                            "foreground" to "#F8FAFC",
+                            "accent" to "#FF6B5E",
+                        ),
+                    ),
+                ),
+                slides = listOf(
+                    SlideSpec(
+                        id = "s1",
+                        title = "Slide 1",
+                        background = Fill.Solid("background"),
+                        beats = listOf(BeatSpec()),
+                        nodes = listOf(
+                            NodeSpec(
+                                id = "n-body",
+                                frame = FrameSpec(x = 120.0, y = 140.0, w = 900.0, h = 160.0),
+                                text = TextPayload(
+                                    value = RichTextValue.Plain("Concrete technical point."),
+                                    color = "foreground",
+                                    size = 32.0,
+                                    style = "body",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val store = DeckDocumentStore(cleanDoc, initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = ScriptedDecisionClient(
+                            passCalibration = true,
+                            throwError = dev.sebastiano.ciacola.inspector.insights.SystemOneHttpException(
+                                401,
+                                "Unauthorized",
+                            ),
+                        ),
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind.Local,
+                endpoint = dev.sebastiano.ciacola.inspector.insights.DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            lateinit var workspace: StudioWorkspaceController
+
+            setContent {
+                val scope = rememberCoroutineScope()
+                val timeline = remember { DocumentTimelineController(store) }
+                val element = remember { DocumentElementInspectorController(store) }
+                val theme = remember { DocumentThemeInspectorController(store) }
+                workspace = remember {
+                    StudioWorkspaceController(store, timeline, element, theme, lint).apply {
+                        insightsController = controller
+                        issuesDockOpen = true
+                    }
+                }
+                val shell = rememberStudioShellWindow(
+                    workspace = workspace,
+                    appBar = {
+                        StudioAppBarHost(
+                            workspace = workspace,
+                            breadcrumb = "Slide 1 of 1",
+                            presenterOpen = false,
+                            onTogglePresenter = {},
+                            insightsScope = scope,
+                            deckSwitcher = { Text("Foundation") },
+                        )
+                    },
+                    themeSheet = {},
+                    insightsSheet = {
+                        StudioInsightsSettingsSheet(
+                            controller = controller,
+                            scope = scope,
+                            onClose = { workspace.closeInsightsSettings() },
+                        )
+                    },
+                    issuesDock = {
+                        val animatic = dev.bnorm.storyboard.easel.rememberAnimatic {
+                            dev.sebastiano.ciacola.document.render.buildDocumentStoryboard(
+                                dev.sebastiano.ciacola.document.RenderSession.forStill(store.document),
+                            )
+                        }
+                        StudioIssuesDock(
+                            workspace = workspace,
+                            animatic = animatic,
+                            scope = scope,
+                        )
+                    },
+                )
+                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                    CiacolaJewelTheme(isDark = true) {
+                        Box(Modifier.size(1100.dp, 720.dp)) {
+                            shell.decorator.decorate {
+                                Box(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+
+            // Trigger Check deck from Hector popup -> copy check fails with HTTP 401.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-check-deck").performClick()
+            waitUntil(timeoutMillis = 5_000L) {
+                !controller.isRunningCopyInsights && controller.copyInsightsError != null && !lint.isAuditing
+            }
+            waitForIdle()
+
+            assertTrue(lint.issues.isEmpty(), "Expected no structural or copy issues, got: ${lint.issues}")
+            // App Bar badge shows error indicator instead of a clean `0`.
+            onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertTextEquals("0!")
+
+            // Issues panel shows the copy check failure inline and does not claim "No issues found".
+            onNodeWithTag("ciacola-doc-lint-copy-error", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("ciacola-doc-lint-empty-title", useUnmergedTree = true)
+                .assertTextEquals("Copy check did not complete")
+
+            // Reopening Hector popup surfaces the concise error row with a working Configure… link.
+            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-hector-copy-error-row", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("ciacola-hector-error-configure", useUnmergedTree = true).performClick()
+            waitForIdle()
+            assertTrue(workspace.insightsSettingsOpen)
+            onNodeWithTag("ciacola-insights-settings-sheet").assertIsDisplayed()
 
             controller.close()
             lint.close()

@@ -111,6 +111,7 @@ data class StudioAppBarModel(
     val insightsModelConfigured: Boolean = false,
     val insightsSettingsOpen: Boolean = false,
     val isCheckingInsights: Boolean = false,
+    val copyInsightsError: String? = null,
 )
 
 /** Callbacks invoked by the App Bar controls. */
@@ -298,6 +299,7 @@ fun StudioAppBar(
                         null
                     },
                     audited = model.issuesAudited,
+                    copyInsightsError = if (model.insightsLevel == InsightsLevel.All) model.copyInsightsError else null,
                     toggled = model.issuesOpen,
                     compact = narrow,
                     onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -698,6 +700,7 @@ private fun IssuesBadgeButton(
     warningCount: Int,
     insightCount: Int?,
     audited: Boolean,
+    copyInsightsError: String? = null,
     toggled: Boolean,
     compact: Boolean = false,
     onRestoreStageFocus: () -> Unit,
@@ -715,9 +718,14 @@ private fun IssuesBadgeButton(
         hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
         else -> Color.Transparent
     }
+    val hasCopyError = copyInsightsError != null
     val description = if (audited) {
         if (insightCount != null) {
-            "$errorCount errors, $warningCount warnings, $insightCount insights (F8)"
+            if (hasCopyError) {
+                "$errorCount errors, $warningCount warnings, $insightCount insights — copy check failed: $copyInsightsError (F8)"
+            } else {
+                "$errorCount errors, $warningCount warnings, $insightCount insights (F8)"
+            }
         } else {
             "$errorCount errors, $warningCount warnings (F8)"
         }
@@ -766,17 +774,20 @@ private fun IssuesBadgeButton(
                     modifier = Modifier.testTag("ciacola-app-bar-issues-warnings"),
                 )
                 if (insightCount != null) {
+                    val isDark = JewelTheme.isDark
+                    val insightErrorColor = if (isDark) Color(0xFFF28B82) else Color(0xFFC62828)
+                    val neutralInsightTint = if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
                     Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
                     Icon(
                         key = AllIconsKeys.General.ShowInfos,
                         contentDescription = null,
-                        tint = if (JewelTheme.isDark) Color(0xFFB4BCC8) else Color(0xFF475061),
+                        tint = if (hasCopyError) insightErrorColor else neutralInsightTint,
                         modifier = Modifier.size(14.dp).testTag("ciacola-app-bar-issues-insights-icon"),
                     )
                     Text(
-                        text = insightCount.toString(),
+                        text = if (hasCopyError) "$insightCount!" else insightCount.toString(),
                         style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                        color = globalColors.text.normal,
+                        color = if (hasCopyError) insightErrorColor else globalColors.text.normal,
                         modifier = Modifier.testTag("ciacola-app-bar-issues-insights"),
                     )
                 }

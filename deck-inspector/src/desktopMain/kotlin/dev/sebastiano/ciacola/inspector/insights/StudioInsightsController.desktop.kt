@@ -9,10 +9,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintLayout
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
@@ -93,6 +93,13 @@ class StudioInsightsController(
     var copyInsightsError: String? by mutableStateOf(null)
         private set
 
+    /**
+     * `true` when the latest copy-insights check attempt in `All` mode stopped with an error and
+     * no newer copy check has succeeded or cleared the error.
+     */
+    val hasCopyInsightsError: Boolean
+        get() = copyInsightsError != null && !isRunningCopyInsights
+
     var cacheEntryCount: Int by mutableIntStateOf(runCatching { evaluator.verdictCache.entryCount() }.getOrDefault(0))
         private set
 
@@ -150,6 +157,7 @@ class StudioInsightsController(
     fun bindLintController(next: DocumentDeckLintController) {
         if (lintController !== next) {
             cancelCopyCheck()
+            copyInsightsError = null
             lintController = next
         }
         syncLintControllerStructuralFlag()
@@ -218,6 +226,7 @@ class StudioInsightsController(
         persistConfig(next)
         if (endpointOrModelChanged) {
             testConnectionState = InsightsTestConnectionState.Idle
+            copyInsightsError = null
             evaluatorHolder?.clearSessionCalibrationCache()
             resolvedCredentialConfigKey = null
             resolvedCredentialValid = false
@@ -281,11 +290,13 @@ class StudioInsightsController(
         testConnectionState = InsightsTestConnectionState.Testing
         val job = scope.launch {
             val outcome = try {
-                val calibration = evaluator.calibrate(
-                    config = targetConfig,
-                    force = true,
-                    samplesPerItem = 1,
-                )
+                val calibration = withContext(backgroundDispatcher) {
+                    evaluator.calibrate(
+                        config = targetConfig,
+                        force = true,
+                        samplesPerItem = 1,
+                    )
+                }
                 if (calibration.passed) {
                     InsightsTestConnectionState.Success("Connected — checks are working")
                 } else {
@@ -296,9 +307,11 @@ class StudioInsightsController(
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                evaluator.logger.warn(
-                    "Connection test failed for ${targetConfig.provider.displayName}: ${t.message ?: t::class.simpleName}",
-                )
+                withContext(backgroundDispatcher) {
+                    evaluator.logger.warn(
+                        "Connection test failed for ${targetConfig.provider.displayName}: ${t.message ?: t::class.simpleName}",
+                    )
+                }
                 InsightsTestConnectionState.Error(formatConnectionErrorMessage(t, targetConfig))
             }
             if (!closed) {
@@ -309,6 +322,7 @@ class StudioInsightsController(
                         resolvedCredentialConfigKey = key
                         resolvedCredentialValid = true
                     }
+                    copyInsightsError = null
                 }
             }
         }
@@ -357,6 +371,7 @@ class StudioInsightsController(
                 spec = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
             )
         } else {
+            copyInsightsError = null
             lintController.replaceCopyInsights(emptyList())
         }
     }
@@ -382,6 +397,7 @@ class StudioInsightsController(
                 spec = PendingCopyRun(fullDeck = false, slideIndex = slideIndex, themeNames = themeNames),
             )
         } else {
+            copyInsightsError = null
             lintController.replaceCopyInsights(emptyList())
         }
     }
@@ -432,22 +448,32 @@ class StudioInsightsController(
         copyInsightsError = null
         val activeConfig = config.normalized()
         val doc = lintController.store.document
+        val activeThemeName = DocumentThemeResolver.resolveActiveThemeName(
+            document = doc,
+            requestedTheme = spec.themeNames.firstOrNull(),
+        )
         val job = scope.launch {
             try {
-                val calibration = evaluator.calibrate(activeConfig, force = false)
-                if (!calibration.passed) {
-                    throw SystemOneCalibrationException(
-                        calibration,
-                        formatCalibrationFailureMessage(calibration, activeConfig),
+                val (collected, entryCount) = withContext(backgroundDispatcher) {
+                    val calibration = evaluator.calibrate(activeConfig, force = false)
+                    if (!calibration.passed) {
+                        throw SystemOneCalibrationException(
+                            calibration,
+                            formatCalibrationFailureMessage(calibration, activeConfig),
+                        )
+                    }
+                    val issues = evaluateDocumentCopyInsights(
+                        doc = doc,
+                        spec = spec,
+                        themeName = activeThemeName,
+                        config = activeConfig,
+                        evaluator = evaluator,
+                        ignoreStore = lintController.ignoreStore,
                     )
+                    val updatedCacheCount = runCatching { evaluator.verdictCache.entryCount() }
+                        .getOrDefault(cacheEntryCount)
+                    issues to updatedCacheCount
                 }
-                val collected = evaluateDocumentCopyInsights(
-                    doc = doc,
-                    spec = spec,
-                    config = activeConfig,
-                    evaluator = evaluator,
-                    ignoreStore = lintController.ignoreStore,
-                )
                 if (copyRunId == runId && !isPaused && !closed) {
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(collected)
@@ -460,7 +486,7 @@ class StudioInsightsController(
                         }
                         lintController.replaceCopyInsights(existingOther + collected)
                     }
-                    cacheEntryCount = runCatching { evaluator.verdictCache.entryCount() }.getOrDefault(cacheEntryCount)
+                    cacheEntryCount = entryCount
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -468,7 +494,20 @@ class StudioInsightsController(
                 if (copyRunId == runId && !isPaused && !closed) {
                     val msg = formatConnectionErrorMessage(t, activeConfig)
                     copyInsightsError = msg
-                    evaluator.logger.warn("Insights copy check stopped: $msg")
+                    if (spec.fullDeck) {
+                        lintController.replaceCopyInsights(emptyList())
+                    } else {
+                        val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
+                        val existingOther = lintController.issues.filter {
+                            it.severity == LintSeverity.Insight &&
+                                it.source == DocumentLintSource.CopyInsight &&
+                                it.slideId != targetSlideId
+                        }
+                        lintController.replaceCopyInsights(existingOther)
+                    }
+                    withContext(backgroundDispatcher) {
+                        evaluator.logger.warn("Insights copy check stopped: $msg")
+                    }
                 }
             } finally {
                 if (copyRunId == runId) {
@@ -617,6 +656,7 @@ class StudioInsightsController(
     private suspend fun evaluateDocumentCopyInsights(
         doc: DeckDocument,
         spec: PendingCopyRun,
+        themeName: String,
         config: InsightsConfig,
         evaluator: SystemOneInsightsEvaluator,
         ignoreStore: InsightsIgnoreStore?,
@@ -628,68 +668,87 @@ class StudioInsightsController(
             val slide = doc.slides.getOrNull(idx)
             if (slide != null && !slide.skipped) listOf(idx to slide) else emptyList()
         }
+        val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, themeName)
         val collected = mutableListOf<DocumentLintIssue>()
         for ((slideIndex, slide) in slidesToCheck) {
             currentCoroutineContext().ensureActive()
-            val textNodes = collectReadableTextNodes(slide)
-            for (node in textNodes) {
+            val beatCount = slide.beats.size.coerceAtLeast(1)
+            val seenNodeTexts = HashMap<String, MutableSet<String>>()
+            for (beatIndex in 0 until beatCount) {
                 currentCoroutineContext().ensureActive()
-                val text = node.text?.value?.plainText?.trim().orEmpty()
-                if (text.isEmpty()) continue
-                for (checkId in COPY_CHECK_IDS) {
+                val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(
+                    slide = slide,
+                    beat = beatIndex,
+                    document = doc,
+                    themeSpec = themeSpec,
+                )
+                val visibleTextEntries = laidOut.filter { entry ->
+                    val text = entry.node.text ?: return@filter false
+                    text.value.plainText.isNotBlank() &&
+                        DocumentDeckLintLayout.hasVisibleTextColor(text, slide, doc, themeSpec)
+                }
+                for (entry in visibleTextEntries) {
                     currentCoroutineContext().ensureActive()
+                    val node = entry.node
+                    val text = node.text?.value?.plainText?.trim().orEmpty()
+                    if (text.isEmpty()) continue
+                    val nodeSeen = seenNodeTexts.getOrPut(node.id) { HashSet() }
+                    if (!nodeSeen.add(text)) continue
+                    for (checkId in COPY_CHECK_IDS) {
+                        currentCoroutineContext().ensureActive()
+                        val verdict = evaluator.verdict(
+                            config = config,
+                            checkId = checkId,
+                            input = SlideInsightsInput(slideText = text),
+                            slideId = slide.id,
+                        )
+                        if (verdict.isVisibleToUser) {
+                            val check = evaluator.battery.checkById(checkId)
+                            collected += DocumentLintIssue(
+                                id = "copy-insight:${slide.id}:$beatIndex:${node.id}:$checkId",
+                                code = checkId,
+                                severity = LintSeverity.Insight,
+                                source = DocumentLintSource.CopyInsight,
+                                slideIndex = slideIndex,
+                                slideId = slide.id,
+                                beatIndex = beatIndex,
+                                nodeId = node.id,
+                                title = check?.title ?: "Copy feedback",
+                                detail = check?.message ?: "Review this slide copy.",
+                                stageBounds = entry.bounds,
+                            )
+                        }
+                    }
+                }
+                val beatNotes = slide.beats.getOrNull(beatIndex)?.notes?.trim().orEmpty()
+                val beatSlideText = visibleTextEntries
+                    .mapNotNull { it.node.text?.value?.plainText?.trim()?.takeIf(String::isNotEmpty) }
+                    .joinToString("\n")
+                if (beatNotes.isNotEmpty() && beatSlideText.isNotEmpty()) {
+                    currentCoroutineContext().ensureActive()
+                    val checkId = SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY
                     val verdict = evaluator.verdict(
                         config = config,
                         checkId = checkId,
-                        input = SlideInsightsInput(slideText = text),
+                        input = SlideInsightsInput(slideText = beatSlideText, notesText = beatNotes),
                         slideId = slide.id,
                     )
                     if (verdict.isVisibleToUser) {
                         val check = evaluator.battery.checkById(checkId)
                         collected += DocumentLintIssue(
-                            id = "copy-insight:${slide.id}:${node.id}:$checkId",
+                            id = "copy-insight:${slide.id}:$beatIndex:speaker-notes:$checkId",
                             code = checkId,
                             severity = LintSeverity.Insight,
                             source = DocumentLintSource.CopyInsight,
                             slideIndex = slideIndex,
                             slideId = slide.id,
-                            beatIndex = 0,
-                            nodeId = node.id,
-                            title = check?.title ?: "Copy feedback",
-                            detail = check?.message ?: "Review this slide copy.",
-                            stageBounds = nodeBoundsOrZero(node),
+                            beatIndex = beatIndex,
+                            nodeId = null,
+                            title = check?.title ?: "Speaker notes feedback",
+                            detail = check?.message ?: "Speaker notes closely repeat slide text.",
+                            stageBounds = Rect.Zero,
                         )
                     }
-                }
-            }
-            val notesText = slide.beats.mapNotNull { it.notes?.trim()?.takeIf(String::isNotEmpty) }
-                .joinToString("\n")
-            val combinedSlideText = textNodes.mapNotNull { it.text?.value?.plainText?.trim()?.takeIf(String::isNotEmpty) }
-                .joinToString("\n")
-            if (notesText.isNotEmpty() && combinedSlideText.isNotEmpty()) {
-                currentCoroutineContext().ensureActive()
-                val checkId = SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY
-                val verdict = evaluator.verdict(
-                    config = config,
-                    checkId = checkId,
-                    input = SlideInsightsInput(slideText = combinedSlideText, notesText = notesText),
-                    slideId = slide.id,
-                )
-                if (verdict.isVisibleToUser) {
-                    val check = evaluator.battery.checkById(checkId)
-                    collected += DocumentLintIssue(
-                        id = "copy-insight:${slide.id}:speaker-notes:$checkId",
-                        code = checkId,
-                        severity = LintSeverity.Insight,
-                        source = DocumentLintSource.CopyInsight,
-                        slideIndex = slideIndex,
-                        slideId = slide.id,
-                        beatIndex = 0,
-                        nodeId = null,
-                        title = check?.title ?: "Speaker notes feedback",
-                        detail = check?.message ?: "Speaker notes closely repeat slide text.",
-                        stageBounds = Rect.Zero,
-                    )
                 }
             }
         }
@@ -768,20 +827,6 @@ fun showLogsButtonLabel(osName: String = System.getProperty("os.name").orEmpty()
         "win" in lower -> "Show logs in Explorer"
         else -> "Show logs in file manager"
     }
-}
-
-private fun collectReadableTextNodes(slide: SlideSpec): List<NodeSpec> =
-    DocumentThemeResolver.flattenNodes(slide.nodes)
-        .filter { !it.text?.value?.plainText.isNullOrBlank() }
-
-private fun nodeBoundsOrZero(node: NodeSpec): Rect {
-    val f = node.frame ?: return Rect.Zero
-    val x = f.x?.toFloat() ?: 0f
-    val y = f.y?.toFloat() ?: 0f
-    val w = f.w?.toFloat() ?: 0f
-    val h = f.h?.toFloat() ?: 0f
-    if (w <= 0f || h <= 0f) return Rect.Zero
-    return Rect(x, y, x + w, y + h)
 }
 
 internal fun supportsServerSelectedModel(provider: InsightsProviderKind): Boolean =

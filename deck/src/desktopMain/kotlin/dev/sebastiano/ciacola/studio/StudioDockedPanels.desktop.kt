@@ -268,6 +268,8 @@ fun StudioBottomIssuesDockBody(
             auditScope = scope,
             onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
             onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
+            copyInsightsError = workspace.insightsController?.copyInsightsError,
+            onOpenInsightsSettings = workspace.insightsController?.let { { workspace.openInsightsSettings() } },
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -319,6 +321,8 @@ fun StudioIssuesDock(
                 auditScope = scope,
                 onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
                 onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
+                copyInsightsError = workspace.insightsController?.copyInsightsError,
+                onOpenInsightsSettings = workspace.insightsController?.let { { workspace.openInsightsSettings() } },
                 modifier = Modifier.fillMaxSize(),
             )
         }

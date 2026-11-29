@@ -149,6 +149,7 @@ internal fun HectorAppBarButton(
                 level = level,
                 modelConfigured = model.insightsModelConfigured,
                 isChecking = model.isCheckingInsights,
+                copyInsightsError = model.copyInsightsError,
                 onSelectLevel = { chosen ->
                     actions.onSelectInsightsLevel?.invoke(chosen)
                 },
@@ -183,7 +184,8 @@ internal fun HectorAppBarButton(
  * Compact (~240 dp) IntelliJ-style Hector popup:
  * 1. Header (`Insights` + active Hector icon)
  * 2. 3-stop level selector (`Off` | `Structure` | `All`)
- * 3. Quiet inline row (`No model configured` + `Configure…` link) ONLY when `All` + unconfigured
+ * 3. Quiet inline row (`No model configured` + `Configure…` link) ONLY when `All` + unconfigured,
+ *    or a concise plain-English error row when the latest copy check failed
  * 4. Split action button (`Check deck` `▾` → `Check this slide`)
  * 5. Separator + menu rows (`Show in Issues`, `Configure…`)
  */
@@ -193,6 +195,7 @@ fun HectorInsightsPopup(
     level: InsightsLevel,
     modelConfigured: Boolean,
     isChecking: Boolean = false,
+    copyInsightsError: String? = null,
     onSelectLevel: (InsightsLevel) -> Unit,
     onCheckDeck: () -> Unit,
     onCheckSlide: () -> Unit,
@@ -284,6 +287,29 @@ fun HectorInsightsPopup(
                         onClick = onConfigure,
                         textStyle = JewelTheme.typography.small.copy(color = insightsLinkTextColor(isDark)),
                         modifier = Modifier.testTag("ciacola-hector-inline-configure"),
+                    )
+                }
+            } else if (level == InsightsLevel.All && copyInsightsError != null && !isChecking) {
+                val isDark = JewelTheme.isDark
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                        .testTag("ciacola-hector-copy-error-row"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = copyInsightsError,
+                        style = JewelTheme.typography.small,
+                        color = insightsErrorTextColor(isDark),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Link(
+                        text = "Configure…",
+                        onClick = onConfigure,
+                        textStyle = JewelTheme.typography.small.copy(color = insightsLinkTextColor(isDark)),
+                        modifier = Modifier.testTag("ciacola-hector-error-configure"),
                     )
                 }
             }

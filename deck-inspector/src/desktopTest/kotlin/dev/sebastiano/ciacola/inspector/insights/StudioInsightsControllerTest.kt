@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.insights
 
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -11,8 +12,11 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -21,12 +25,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @OptIn(ExperimentalPathApi::class)
 class StudioInsightsControllerTest {
@@ -76,8 +84,11 @@ class StudioInsightsControllerTest {
         private val errorToThrow: Throwable? = null,
         private val gateDeferred: CompletableDeferred<Unit>? = null,
         private val failCheckIds: Set<String> = emptySet(),
+        private val failWhenStateContains: Map<String, String> = emptyMap(),
     ) : SystemOneDecisionClient {
         val calls = AtomicInteger(0)
+        val observedThreadNames = CopyOnWriteArrayList<String>()
+        val observedStates = CopyOnWriteArrayList<Pair<String, JsonElement>>()
         private val battery = SlideCalibrationBatteryLoader.loadBundled()
 
         override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse {
@@ -91,6 +102,8 @@ class StudioInsightsControllerTest {
             question: SystemOneQuestion,
             samples: Int,
         ): AveragedAnswer {
+            observedThreadNames += Thread.currentThread().name
+            observedStates += questionId to state
             calls.incrementAndGet()
             gateDeferred?.await()
             errorToThrow?.let { throw it }
@@ -101,11 +114,16 @@ class StudioInsightsControllerTest {
                     item.checkId == questionId && item.toInput().toStateJson(c.inputKind) == state
                 }
             }
+            val needle = failWhenStateContains[questionId]
             val prob = when {
                 matchedCalItem != null && check != null -> {
                     val wantProblem = (matchedCalItem.expected == Verdict.Fail) != failCalibration
                     val rawTrue = wantProblem == check.problemWhenTrue
                     if (rawTrue) 0.92 else 0.08
+                }
+                needle != null && needle in state.toString() -> {
+                    val problemWhenTrue = check?.problemWhenTrue ?: true
+                    if (problemWhenTrue) 0.92 else 0.08
                 }
                 questionId in failCheckIds -> {
                     val problemWhenTrue = check?.problemWhenTrue ?: true
@@ -496,6 +514,250 @@ class StudioInsightsControllerTest {
             controller.selectLevel(InsightsLevel.Off, scope = this)
             inFlight.join()
             assertEquals(0, lint.insightCount)
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `testConnection and checkDeck execute evaluator calls on backgroundDispatcher instead of caller UI thread`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-bgthread-")
+        val uiThreadExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-ui-dispatcher") }
+        val bgThreadExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-bg-insights-dispatcher") }
+        val uiDispatcher = uiThreadExecutor.asCoroutineDispatcher()
+        val bgDispatcher = bgThreadExecutor.asCoroutineDispatcher()
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Here is filler."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            val client = FakeDecisionClient(failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER))
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+                backgroundDispatcher = bgDispatcher,
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+
+            val uiScope = kotlinx.coroutines.CoroutineScope(uiDispatcher + kotlinx.coroutines.SupervisorJob())
+            controller.testConnection(uiScope).join()
+            assertTrue(client.observedThreadNames.isNotEmpty())
+            assertTrue(
+                client.observedThreadNames.all {
+                    it.startsWith("test-bg-insights-dispatcher") && !it.startsWith("test-ui-dispatcher")
+                },
+                "Expected testConnection evaluator calls on backgroundDispatcher, saw ${client.observedThreadNames}",
+            )
+
+            client.observedThreadNames.clear()
+            controller.checkDeck(uiScope)
+            controller.awaitCopyCheckForTest()
+            assertTrue(client.observedThreadNames.isNotEmpty())
+            assertTrue(
+                client.observedThreadNames.all {
+                    it.startsWith("test-bg-insights-dispatcher") && !it.startsWith("test-ui-dispatcher")
+                },
+                "Expected checkDeck evaluator calls on backgroundDispatcher, saw ${client.observedThreadNames}",
+            )
+
+            controller.close()
+            lint.close()
+        } finally {
+            uiThreadExecutor.shutdownNow()
+            bgThreadExecutor.shutdownNow()
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `evaluateDocumentCopyInsights resolves Build_Change across beats, skips invisible nodes, and reports finding beat`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-beats-")
+        try {
+            val paths = testPaths(tmp)
+            val doc = DeckDocument(
+                id = "beats-copy-test",
+                title = "Beats Copy Test",
+                slides = listOf(
+                    SlideSpec(
+                        id = "s1",
+                        title = "Multi-beat slide",
+                        beats = listOf(
+                            BeatSpec(notes = "Mention crisp baseline metric."),
+                            BeatSpec(notes = "Repeat beat-1 transformed copy verbatim."),
+                        ),
+                        nodes = listOf(
+                            NodeSpec(
+                                id = "morphing-body",
+                                frame = FrameSpec(x = 80.0, y = 140.0, w = 900.0, h = 120.0),
+                                text = TextPayload(
+                                    value = RichTextValue.Plain("Crisp beat-0 headline"),
+                                    style = "body",
+                                ),
+                                builds = listOf(
+                                    Build.Change(
+                                        beat = 1,
+                                        set = buildJsonObject {
+                                            put(
+                                                "text",
+                                                buildJsonObject {
+                                                    put("value", JsonPrimitive("BEAT1_FILLER_TRANSFORMED"))
+                                                },
+                                            )
+                                        },
+                                    ),
+                                ),
+                            ),
+                            NodeSpec(
+                                id = "hidden-node",
+                                opacity = 0.0,
+                                frame = FrameSpec(x = 80.0, y = 300.0, w = 900.0, h = 80.0),
+                                text = TextPayload(
+                                    value = RichTextValue.Plain("INVISIBLE_SHOULD_SKIP"),
+                                    style = "body",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val client = FakeDecisionClient(
+                failWhenStateContains = mapOf(
+                    SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER to "BEAT1_FILLER_TRANSFORMED",
+                    SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY to "BEAT1_FILLER_TRANSFORMED",
+                ),
+            )
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            controller.checkDeck(this)
+            controller.awaitCopyCheckForTest()
+
+            val copyIssues = lint.issues.filter { it.source == DocumentLintSource.CopyInsight }
+            val nodeIssue = copyIssues.firstOrNull {
+                it.nodeId == "morphing-body" && it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER
+            }
+            assertNotNull(nodeIssue, "Expected CopyInsight for Build.Change text introduced at beat 1")
+            assertEquals(1, nodeIssue.beatIndex, "Finding must be reported at the beat where Build.Change introduces the text")
+
+            val notesIssue = copyIssues.firstOrNull {
+                it.code == SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY
+            }
+            assertNotNull(notesIssue, "Expected speaker-notes CopyInsight evaluated against beat-1 resolved text")
+            assertEquals(1, notesIssue.beatIndex)
+
+            assertTrue(
+                client.observedStates.none { (_, state) -> "INVISIBLE_SHOULD_SKIP" in state.toString() },
+                "Permanently transparent text nodes must be excluded from copy evaluation",
+            )
+            assertTrue(
+                client.observedStates.any { (_, state) -> "Crisp beat-0 headline" in state.toString() },
+                "Beat 0 text should still be evaluated",
+            )
+
+            controller.close()
+            lint.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `failed copy check surfaces error and drops stale copy insights for target scope`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-copy-err-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Stale filler."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint = DocumentDeckLintController(store)
+            var shouldFail = false
+            val client = object : SystemOneDecisionClient {
+                private val delegate = FakeDecisionClient(failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER))
+                override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse =
+                    delegate.ask(config, request)
+
+                override suspend fun askAveraged(
+                    config: InsightsConfig,
+                    state: JsonElement,
+                    questionId: String,
+                    question: SystemOneQuestion,
+                    samples: Int,
+                ): AveragedAnswer {
+                    if (shouldFail) throw SystemOneHttpException(503, "Service Unavailable")
+                    return delegate.askAveraged(config, state, questionId, question, samples)
+                }
+
+                override fun close() = delegate.close()
+            }
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = client,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            controller.updateBackendSettings(
+                provider = InsightsProviderKind.Local,
+                endpoint = DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT,
+                model = "clef-flash-local",
+            )
+            controller.selectLevel(InsightsLevel.All)
+            controller.checkDeck(this)
+            controller.awaitCopyCheckForTest()
+            assertNull(controller.copyInsightsError)
+            assertTrue(lint.issues.any { it.source == DocumentLintSource.CopyInsight })
+
+            // Now fail the subsequent deck check with uncached calibration/check (clear session cache).
+            controller.updateBackendSettings(samples = 2)
+            controller.clearVerdictCache()
+            shouldFail = true
+            controller.checkDeck(this)
+            controller.awaitCopyCheckForTest()
+
+            assertNotNull(controller.copyInsightsError)
+            assertTrue(controller.hasCopyInsightsError)
+            assertTrue(
+                lint.issues.none { it.source == DocumentLintSource.CopyInsight },
+                "Failed full-deck copy check must clear stale CopyInsight issues instead of leaving them looking current",
+            )
 
             controller.close()
             lint.close()

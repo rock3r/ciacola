@@ -121,6 +121,8 @@ fun DocumentDeckLintPanel(
     auditScope: CoroutineScope = rememberCoroutineScope(),
     onExternalCheckDeck: (() -> Unit)? = null,
     onExternalCheckSlide: ((Int) -> Unit)? = null,
+    copyInsightsError: String? = null,
+    onOpenInsightsSettings: (() -> Unit)? = null,
 ) {
     val storeRev = controller.store.revision
     val colors = JewelTheme.globalColors
@@ -198,6 +200,30 @@ fun DocumentDeckLintPanel(
                 modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
             )
         }
+        if (!controller.isPaused && copyInsightsError != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
+                    .testTag("ciacola-doc-lint-copy-error"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Copy check failed: $copyInsightsError",
+                    style = inspectorBodyStyle(),
+                    color = colors.outlines.error,
+                    modifier = Modifier.weight(1f),
+                )
+                onOpenInsightsSettings?.let { openSettings ->
+                    LintRowButton(
+                        label = "Configure…",
+                        testTag = "ciacola-doc-lint-copy-error-configure",
+                        onClick = openSettings,
+                    )
+                }
+            }
+        }
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
         val filtered = controller.filteredIssues
@@ -205,7 +231,7 @@ fun DocumentDeckLintPanel(
         val groups = remember(filtered, storeRev) { groupLintIssuesBySlide(filtered, document) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (groups.isEmpty()) {
-                LintEmptyState(controller, ::checkDeck)
+                LintEmptyState(controller, ::checkDeck, hasCopyInsightsError = copyInsightsError != null)
             } else {
                 LazyColumn(
                     state = listState,
@@ -313,7 +339,11 @@ fun lintEmptyStateOwnsCheckDeck(controller: DocumentDeckLintController): Boolean
     !controller.isAuditing && !controller.isPaused && controller.auditScope != LintAuditScope.Deck && controller.issues.isEmpty()
 
 @Composable
-private fun LintEmptyState(controller: DocumentDeckLintController, onCheckDeck: () -> Unit) {
+private fun LintEmptyState(
+    controller: DocumentDeckLintController,
+    onCheckDeck: () -> Unit,
+    hasCopyInsightsError: Boolean = false,
+) {
     val colors = JewelTheme.globalColors
     val (title, detail) = when {
         controller.isAuditing -> "Checking slide ${controller.auditedSlides} of ${controller.totalSlidesToAudit.coerceAtLeast(1)}…" to null
@@ -343,6 +373,13 @@ private fun LintEmptyState(controller: DocumentDeckLintController, onCheckDeck: 
             LintSeverityFilter.All -> "No issues" to null
         }
         controller.auditScope == LintAuditScope.None -> "Not checked yet" to "Check the deck for contrast, overflow, and layout problems."
+        hasCopyInsightsError -> when (controller.auditScope) {
+            LintAuditScope.Slide ->
+                "Copy check did not complete" to "Slide layout and structure checks ran, but copy checks failed above."
+            LintAuditScope.Deck ->
+                "Copy check did not complete" to "Deck layout and structure checks ran, but copy checks failed above."
+            LintAuditScope.None -> "Copy check did not complete" to null
+        }
         // The slide was checked cleanly; only the deck is still unchecked (`Not checked yet` is
         // reserved for when nothing has run).
         controller.auditScope == LintAuditScope.Slide -> "No issues on this slide" to "Check the whole deck to find problems on other slides."
@@ -524,6 +561,8 @@ class DocumentDeckLintWindow(
     var onToggleLinter: () -> Unit = {},
     var onPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     var auditScope: CoroutineScope? = null,
+    var copyInsightsErrorProvider: () -> String? = { null },
+    var onOpenInsightsSettings: (() -> Unit)? = null,
 ) : EaselWindow {
     override val name: String = "Linter"
     override val initialSize: DpSize = DpSize(440.dp, 640.dp)
@@ -590,6 +629,8 @@ class DocumentDeckLintWindow(
                     onJumpToIssue = onJumpToIssue,
                     compactHorizontal = false,
                     auditScope = panelScope,
+                    copyInsightsError = copyInsightsErrorProvider(),
+                    onOpenInsightsSettings = onOpenInsightsSettings,
                 )
             }
         }
@@ -607,6 +648,8 @@ fun rememberDocumentDeckLintWindow(
     onToggleLinter: () -> Unit = {},
     onPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     auditScope: CoroutineScope? = null,
+    copyInsightsErrorProvider: () -> String? = { null },
+    onOpenInsightsSettings: (() -> Unit)? = null,
 ): DocumentDeckLintWindow = remember {
     DocumentDeckLintWindow(
         controller = controller,
@@ -618,6 +661,8 @@ fun rememberDocumentDeckLintWindow(
         onToggleLinter = onToggleLinter,
         onPreviewKeyHandler = onPreviewKeyHandler,
         auditScope = auditScope,
+        copyInsightsErrorProvider = copyInsightsErrorProvider,
+        onOpenInsightsSettings = onOpenInsightsSettings,
     )
 }.also {
     it.controller = controller
@@ -629,4 +674,6 @@ fun rememberDocumentDeckLintWindow(
     it.onToggleLinter = onToggleLinter
     it.onPreviewKeyHandler = onPreviewKeyHandler
     it.auditScope = auditScope
+    it.copyInsightsErrorProvider = copyInsightsErrorProvider
+    it.onOpenInsightsSettings = onOpenInsightsSettings
 }
