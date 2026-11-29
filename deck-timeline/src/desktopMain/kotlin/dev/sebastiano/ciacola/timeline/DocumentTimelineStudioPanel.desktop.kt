@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -46,6 +47,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -71,6 +75,7 @@ import org.jetbrains.jewel.ui.component.VerticalScrollbar
 internal val DOC_TRACK_ROW_HEIGHT_DP = 30.dp
 internal val DOC_SUB_ROW_HEIGHT_DP = 24.dp
 internal val DOC_INSPECTOR_WIDTH_DP = 320.dp
+internal val RULER_HEIGHT = 22.dp
 
 /**
  * Full analytical document-backed Timeline Studio panel bound to [DocumentTimelineController]
@@ -115,6 +120,7 @@ fun DocumentTimelineStudioPanel(
         density.density,
         surface,
         controller.hasActiveGesture,
+        controller.isScrubbingRuler,
     ) {
         controller.viewport.contentDurationMs = timelineSnapshot.totalDurationMs.coerceAtLeast(1)
         controller.viewport.updateSurfaceMetrics(
@@ -122,7 +128,7 @@ fun DocumentTimelineStudioPanel(
             widthPx = canvasWidthPx.toFloat().coerceAtLeast(1f),
             surfaceDensity = density.density,
         )
-        if (!controller.hasActiveGesture) {
+        if (!controller.hasActiveGesture && !controller.isScrubbingRuler) {
             controller.viewport.applyStickyFitIfNeeded(surface)
         }
     }
@@ -134,7 +140,7 @@ fun DocumentTimelineStudioPanel(
     }
 
     // Stage <-> Timeline viewport <-> track list sync when the slide or scope changes.
-    var lastAutoSyncedKey by remember(surface) { mutableStateOf<Triple<Int, TimelineTrackFilterMode, Boolean>?>(null) }
+    var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Triple<Int, TimelineTrackFilterMode, Boolean>?>(null) }
     LaunchedEffect(activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx, timelineSnapshot.slides.size) {
         if (controller.hasActiveGesture || canvasWidthPx <= 0) return@LaunchedEffect
         val isLargeDeck = timelineSnapshot.slides.size > 12
@@ -147,17 +153,22 @@ fun DocumentTimelineStudioPanel(
         val restored = controller.consumeScopeZoomRestored()
         if (onlyScopeChanged && restored) return@LaunchedEffect
 
+        val skipAutoFrameFromScrub = controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub
         when (controller.trackFilterMode) {
             TimelineTrackFilterMode.CurrentSlide -> {
                 if (filteredTracks.isNotEmpty()) listState.scrollToItem(0)
-                controller.activeSlideTimeRange()?.let { (startMs, endMs) ->
-                    controller.viewport.zoomToRange(startMs, endMs, paddingFraction = 0.08f, surface = surface)
+                if (!skipAutoFrameFromScrub) {
+                    controller.activeSlideTimeRange()?.let { (startMs, endMs) ->
+                        controller.viewport.zoomToRange(startMs, endMs, paddingFraction = 0.08f, surface = surface)
+                    }
                 }
             }
             TimelineTrackFilterMode.AllSlides -> {
-                val firstRowIdx = filteredTracks.indexOfFirst { it.sceneIndex == activeSceneIndex }
-                if (firstRowIdx >= 0) listState.scrollToItem(firstRowIdx)
-                controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
+                if (!skipAutoFrameFromScrub) {
+                    val firstRowIdx = filteredTracks.indexOfFirst { it.sceneIndex == activeSceneIndex }
+                    if (firstRowIdx >= 0) listState.scrollToItem(firstRowIdx)
+                    controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
+                }
             }
         }
     }
@@ -169,6 +180,7 @@ fun DocumentTimelineStudioPanel(
 
     val openLoopRef = controller.activeSubCompLoopRef()
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
+    val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
     Column(
         modifier = modifier
@@ -231,6 +243,13 @@ fun DocumentTimelineStudioPanel(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .timelineScrollAndZoom(
+                        controller = controller,
+                        surface = surface,
+                        densityKey = density.density,
+                        canvasOriginXPx = { (controller.viewport.layerColumnWidthDp.dp + 5.dp).toPx() },
+                        headerAndRulerBottomPx = { (HEADER_BAND_HEIGHT + RULER_HEIGHT).toPx() },
+                    )
                     .onSizeChanged { size ->
                         val headerPx = with(density) { (controller.viewport.layerColumnWidthDp.dp + 5.dp).roundToPx() }
                         canvasWidthPx = (size.width - headerPx).coerceAtLeast(200)
@@ -258,13 +277,14 @@ fun DocumentTimelineStudioPanel(
                         controller = controller,
                         surface = surface,
                         modifier = Modifier.weight(1f),
+                        onActiveDragCursorChange = { activeDragCursor = it },
                         onFocusRange = ::focusHeaderRange,
                     )
                 }
 
                 // Master time ruler.
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(22.dp).background(globalColors.panelBackground),
+                    modifier = Modifier.fillMaxWidth().height(RULER_HEIGHT).background(globalColors.panelBackground),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -293,27 +313,58 @@ fun DocumentTimelineStudioPanel(
                             .weight(1f)
                             .fillMaxHeight()
                             .clipToBounds()
-                            .pointerInput(surface) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    down.consume()
-                                    controller.isScrubbingRuler = true
-                                    try {
-                                        controller.seekToMs(controller.viewport.timeForX(down.position.x, surface).roundToInt())
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                                ?: event.changes.firstOrNull()
-                                                ?: break
-                                            if (!change.pressed) break
-                                            change.consume()
-                                            controller.seekToMs(controller.viewport.timeForX(change.position.x, surface).roundToInt())
+                                .pointerInput(surface, controller, controller.viewport) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) {
+                                            return@awaitEachGesture
                                         }
-                                    } finally {
-                                        controller.isScrubbingRuler = false
+                                        down.consume()
+                                        controller.viewport.markSurfaceActive(surface)
+                                        controller.isScrubbingRuler = true
+                                        activeDragCursor = scrubCursor
+                                        var latestPointerX = down.position.x
+                                        val panGate = EdgeAutoPanGate(
+                                            downX = down.position.x,
+                                            dragSlopPx = 3.dp.toPx(),
+                                            hotZonePx = EDGE_AUTO_PAN_HOT_ZONE_DP.toPx(),
+                                            widthPx = size.width.toFloat(),
+                                        )
+                                        var edgePanJob: Job? = null
+                                        fun refreshEdgePan() {
+                                            panGate.update(latestPointerX, size.width.toFloat())
+                                            edgePanJob = updateEdgeAutoPanJob(
+                                                existingJob = edgePanJob,
+                                                scope = scope,
+                                                controller = controller,
+                                                surface = surface,
+                                                density = density,
+                                                pointerX = { latestPointerX },
+                                                canvasWidthPx = { size.width.toFloat() },
+                                                gate = panGate,
+                                            )
+                                        }
+                                        try {
+                                            seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
+                                            refreshEdgePan()
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: event.changes.firstOrNull()
+                                                    ?: break
+                                                if (!change.pressed) break
+                                                change.consume()
+                                                latestPointerX = change.position.x
+                                                seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
+                                                refreshEdgePan()
+                                            }
+                                        } finally {
+                                            edgePanJob?.cancel()
+                                            activeDragCursor = null
+                                            controller.isScrubbingRuler = false
+                                        }
                                     }
                                 }
-                            }
                             .testTag("ciacola-doc-timeline-ruler"),
                     ) {
                         val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
@@ -331,7 +382,13 @@ fun DocumentTimelineStudioPanel(
                                         topLeft = Offset(lx0, 0f),
                                         size = androidx.compose.ui.geometry.Size(lx1 - lx0, size.height),
                                     )
-                                    drawLine(lockAccent.copy(alpha = 0.75f), Offset(lx0, 1f), Offset(lx1, 1f), strokeWidth = 2f)
+                                    val topLineStroke = 2.dp.toPx()
+                                    drawLine(
+                                        color = lockAccent.copy(alpha = 0.75f),
+                                        start = Offset(lx0, topLineStroke / 2f),
+                                        end = Offset(lx1, topLineStroke / 2f),
+                                        strokeWidth = topLineStroke,
+                                    )
                                 }
                             }
                             val stepMs = chooseMasterRulerTickStepMs(controller.viewport.dpPerMs)
@@ -479,8 +536,18 @@ fun DocumentTimelineCollapsedBar(
         controller.viewport.applyStickyFitIfNeeded(surface)
     }
     val activeScene = controller.currentPresentedSceneIndex
+    var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Pair<Int, TimelineTrackFilterMode>?>(null) }
     LaunchedEffect(activeScene, controller.trackFilterMode, bandWidthPx) {
         if (bandWidthPx <= 0 || controller.hasActiveGesture) return@LaunchedEffect
+        val syncKey = activeScene to controller.trackFilterMode
+        val previous = lastAutoSyncedKey
+        if (previous == syncKey) return@LaunchedEffect
+        lastAutoSyncedKey = syncKey
+        val onlyScopeChanged = previous != null && previous.first == syncKey.first && previous.second != syncKey.second
+        val restored = controller.consumeScopeZoomRestored()
+        if (onlyScopeChanged && restored) return@LaunchedEffect
+        if (controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub) return@LaunchedEffect
+
         if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
             controller.activeSlideTimeRange()?.let { (s, e) ->
                 controller.viewport.zoomToRange(s, e, paddingFraction = 0.08f, surface = surface)
@@ -489,10 +556,15 @@ fun DocumentTimelineCollapsedBar(
             controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
         }
     }
+    var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(JewelTheme.globalColors.panelBackground)
+            .pointerHoverIcon(
+                icon = activeDragCursor ?: PointerIcon.Default,
+                overrideDescendants = activeDragCursor != null,
+            )
             .testTag("ciacola-timeline-collapsed-bar"),
     ) {
         DocumentTimelineTransportBar(
@@ -511,6 +583,9 @@ fun DocumentTimelineCollapsedBar(
             modifier = Modifier
                 .padding(start = 6.dp, end = 6.dp, bottom = 4.dp)
                 .onSizeChanged { bandWidthPx = it.width },
+            handleScrollEvents = true,
+            showPlayheadCap = true,
+            onActiveDragCursorChange = { activeDragCursor = it },
         )
     }
 }
@@ -577,7 +652,7 @@ private suspend fun revealSelection(
     listState: LazyListState,
     surface: TimelineSurface,
 ) {
-    if (controller.hasActiveGesture) return
+    if (controller.hasActiveGesture || controller.isScrubbingRuler) return
     val rowIdx = when (val sel = controller.selection) {
         is DocumentTimelineSelection.Track -> rows.indexOfFirst { it.trackId == sel.trackId }
         is DocumentTimelineSelection.Loop -> rows.indexOfFirst { it.trackId == "doc:loop:${sel.loopId}" }
@@ -598,8 +673,10 @@ private suspend fun revealSelection(
     val info = listState.layoutInfo
     val item = info.visibleItemsInfo.firstOrNull { it.index == rowIdx }
     val fullyVisible = item != null && item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset
-    if (!fullyVisible) listState.animateScrollToItem(rowIdx)
-    if (controller.selection is DocumentTimelineSelection.Track || controller.selection is DocumentTimelineSelection.Loop) {
+    if (!controller.suppressAutoFrameFromScrub && !fullyVisible) listState.animateScrollToItem(rowIdx)
+    if (!controller.suppressAutoFrameFromScrub &&
+        (controller.selection is DocumentTimelineSelection.Track || controller.selection is DocumentTimelineSelection.Loop)
+    ) {
         rows[rowIdx].timeRange()?.let { (start, end) ->
             controller.viewport.ensureRangeVisible(start.toFloat(), end.toFloat(), surface = surface)
         }

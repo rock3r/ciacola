@@ -17,6 +17,7 @@ import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.Storyboard
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -234,6 +235,122 @@ class AnimaticScrubThenAdvanceTest {
         runOnIdle {
             if (thrown != null) throw AssertionError("Rapid ->, <-, <- at deck start must not throw", thrown)
             assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+        }
+    }
+
+    @Test
+    fun restingAtBoundaryStartViaSeekAdvancesIntoFirstBeatInsteadOfSkippingIt() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val twoBeatScenes = Storyboard.build(title = "EntranceBoundaryAdvance") {
+            scene(frames = listOf(0)) { Text("Scene 0") }
+            scene(frames = listOf(0, 1)) {
+                val alpha by transition.animateFloat(transitionSpec = { tween(300) }, label = "a") { frame ->
+                    when (frame) {
+                        is Frame.Value -> 1f
+                        else -> 0f
+                    }
+                }
+                Text("Scene 1 a=$alpha")
+            }
+        }
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+        setContent {
+            scope = rememberCoroutineScope()
+            Box(Modifier.size(200.dp, 120.dp)) {
+                animatic = rememberAnimatic(storyboard = { twoBeatScenes })
+                Easel(animatic)
+            }
+        }
+        mainClock.advanceTimeBy(200)
+        val boundaryStartIdx = animatic.stateDescriptors.first { it.isBoundaryStart && it.sceneIndex == 1 }.stateIndex
+        runOnIdle { scope.launch { animatic.seekToSegment(boundaryStartIdx, 0f) } }
+        mainClock.advanceTimeBy(500)
+        runOnIdle {
+            assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+            assertEquals(Storyboard.Index(1, 0), animatic.targetIndex)
+        }
+
+        // Advancing forward from a scrubbed rest at Frame.Start must land on Beat 0 (1, 0), NOT Beat 1 (1, 1).
+        runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+        mainClock.advanceTimeBy(2_000)
+        runOnIdle {
+            assertEquals(Storyboard.Index(1, 0), animatic.currentIndex)
+        }
+    }
+
+    @Test
+    fun doubleForwardPressAtEveryFrameAcrossCrossSceneAdvanceLandsOnNextBeat() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val multiBeatDeck = Storyboard.build(title = "InterruptedBoundaryAdvance") {
+            scene(frames = listOf(0)) {
+                val x by transition.animateFloat(transitionSpec = { tween(160) }, label = "s0") { frame ->
+                    when (frame) {
+                        is Frame.Value -> 0f
+                        else -> 1f
+                    }
+                }
+                Text("Scene 0 x=$x")
+            }
+            scene(frames = listOf(0, 1)) {
+                val x by transition.animateFloat(transitionSpec = { tween(160) }, label = "s1") { frame ->
+                    when (frame) {
+                        is Frame.Value -> frame.value.toFloat()
+                        else -> -1f
+                    }
+                }
+                Text("Scene 1 x=$x")
+            }
+        }
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+        setContent {
+            scope = rememberCoroutineScope()
+            Box(Modifier.size(200.dp, 120.dp)) {
+                animatic = rememberAnimatic(storyboard = { multiBeatDeck })
+                Easel(animatic)
+            }
+        }
+        mainClock.advanceTimeBy(200)
+
+        // First measure how many frames a clean (0, 0) -> (1, 0) cross-scene advance spans.
+        var advanceDone = false
+        runOnIdle {
+            scope.launch {
+                animatic.advance(AdvanceDirection.Forward)
+                advanceDone = true
+            }
+        }
+        var baselineFrames = 0
+        while (!advanceDone && baselineFrames < 120) {
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+            baselineFrames++
+        }
+        assertTrue(baselineFrames >= 3, "Expected multi-frame cross-scene advance, took $baselineFrames")
+        assertEquals(Storyboard.Index(1, 0), animatic.currentIndex)
+
+        // Repeat pressing a second Forward at EVERY frame offset across the entire advance
+        // (including Frame.End -> Frame.Start boundaries) and verify it ALWAYS finishes on (1, 1).
+        for (interruptFrame in 1 until baselineFrames) {
+            runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(0, 0)) } }
+            mainClock.advanceTimeBy(120)
+            waitForIdle()
+            assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+
+            runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+            repeat(interruptFrame) {
+                mainClock.advanceTimeByFrame()
+                waitForIdle()
+            }
+            runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+            mainClock.advanceTimeBy(2_000)
+            waitForIdle()
+            assertEquals(
+                Storyboard.Index(1, 1),
+                animatic.currentIndex,
+                "Second Forward press at frame $interruptFrame/$baselineFrames must finish at (1, 1)",
+            )
         }
     }
 }

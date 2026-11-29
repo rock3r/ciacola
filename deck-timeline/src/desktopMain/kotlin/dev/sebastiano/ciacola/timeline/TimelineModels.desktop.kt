@@ -126,6 +126,7 @@ fun formatTimelineLocationBadge(
     activeSubLoopId: String?,
     fallbackIndex: Storyboard.Index,
     sceneBeatsCountProvider: (sceneIndex: Int) -> Int,
+    playCurrentSlideOnly: Boolean = false,
 ): String {
     val safeMs = timeMs.coerceAtLeast(0)
     val seconds = safeMs / 1000
@@ -149,9 +150,13 @@ fun formatTimelineLocationBadge(
     val locationPart = when {
         span.isHold -> "S${span.sceneIndex + 1}:B${span.frameIndex + 1}/$beatCount"
         span.isBoundary && span.frameIndex < 0 -> {
-            val fromScene = (span.sceneIndex - 1).coerceAtLeast(0)
-            val fromBeat = sceneBeatsCountProvider(fromScene).coerceAtLeast(1)
-            "S${fromScene + 1}:B$fromBeat → S${span.sceneIndex + 1}:B1"
+            if (playCurrentSlideOnly) {
+                "S${span.sceneIndex + 1} · entrance"
+            } else {
+                val fromScene = (span.sceneIndex - 1).coerceAtLeast(0)
+                val fromBeat = sceneBeatsCountProvider(fromScene).coerceAtLeast(1)
+                "S${fromScene + 1}:B$fromBeat → S${span.sceneIndex + 1}:B1"
+            }
         }
         span.isBoundary || span.frameIndex + 1 >= beatCount -> {
             val toScene = (span.sceneIndex + 1).coerceAtMost((snapshot.slides.size - 1).coerceAtLeast(span.sceneIndex))

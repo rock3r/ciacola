@@ -160,6 +160,7 @@ internal fun DocumentTimelineTransportBar(
         activeSubLoopId = activeSubLoopId,
         fallbackIndex = fallbackIndex,
         sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
+        playCurrentSlideOnly = controller.playCurrentSlideOnly,
     )
     val location = locationBadge.substringAfter(" · ", locationBadge)
 
@@ -329,14 +330,20 @@ internal fun DocumentTimelineTransportBar(
                 CompactToggleChip(
                     label = "Slide",
                     selected = isSlideScope,
-                    onClick = { controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide) },
+                    onClick = {
+                        controller.viewport.markSurfaceActive(surface)
+                        controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+                    },
                     tag = "ciacola-timeline-filter-current",
                 )
                 Spacer(Modifier.width(2.dp))
                 CompactToggleChip(
                     label = "All",
                     selected = !isSlideScope,
-                    onClick = { controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) },
+                    onClick = {
+                        controller.viewport.markSurfaceActive(surface)
+                        controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
+                    },
                     tag = "ciacola-timeline-filter-all",
                 )
             }
@@ -473,11 +480,19 @@ private fun TransportZoomControls(
                             passiveItem { Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
                             selectableItem(
                                 selected = isSlideScope,
-                                onClick = { open = false; controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide) },
+                                onClick = {
+                                    open = false
+                                    controller.viewport.markSurfaceActive(surface)
+                                    controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+                                },
                             ) { Text("Show this slide's tracks", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-filter-current")) }
                             selectableItem(
                                 selected = !isSlideScope,
-                                onClick = { open = false; controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) },
+                                onClick = {
+                                    open = false
+                                    controller.viewport.markSurfaceActive(surface)
+                                    controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
+                                },
                             ) { Text("Show all tracks", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-filter-all")) }
                         }
                         if (playbackTogglesInMenu) {

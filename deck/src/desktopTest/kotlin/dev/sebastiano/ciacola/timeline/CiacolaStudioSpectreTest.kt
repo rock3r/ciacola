@@ -219,6 +219,7 @@ class CiacolaStudioSpectreTest {
                 automator.waitUntil(description = "Slide 1 beat count 4", timeout = 5.seconds) {
                     store.document.slides[0].beats.size == 4
                 }
+                settle()
                 val addedBeatTick = automator.waitForNode(tag = "ciacola-header-beat-beats-3", timeout = 5.seconds)
                 awtClick(addedBeatTick.centerOnScreen, buttonMask = InputEvent.BUTTON3_DOWN_MASK)
                 automator.click(automator.waitForNode(text = "Delete Beat", timeout = 5.seconds))

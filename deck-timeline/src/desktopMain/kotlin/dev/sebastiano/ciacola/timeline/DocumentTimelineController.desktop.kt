@@ -24,7 +24,6 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.EditTransaction
-import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
@@ -88,8 +87,21 @@ class DocumentTimelineController(
 
     var isPlaying: Boolean by mutableStateOf(false)
 
+    private var _playCurrentSlideOnly: Boolean by mutableStateOf(false)
+
     /** When `true`, Play, beat stepping, and ruler scrubbing stay locked inside the active slide. */
-    var playCurrentSlideOnly: Boolean by mutableStateOf(false)
+    var playCurrentSlideOnly: Boolean
+        get() = _playCurrentSlideOnly
+        set(value) {
+            if (_playCurrentSlideOnly == value) return
+            _playCurrentSlideOnly = value
+            if (value) {
+                val own = activeSlideOwnTimeRange()
+                if (own != null && playheadMs !in own.first..own.second) {
+                    seekToMs(playheadMs, isTimelineScrub = suppressAutoFrameFromScrub)
+                }
+            }
+        }
 
     /** When `true`, ambient loops animate live at 60 fps on stage even while in Edit mode. */
     var previewLoopsLive: Boolean by mutableStateOf(false)
@@ -99,6 +111,18 @@ class DocumentTimelineController(
 
     /** `true` while master timeline playback is actively sweeping [playheadMs] (suspends live loop preview so loops follow [playheadMs]). */
     var isSweepingTimeline: Boolean by mutableStateOf(false)
+
+    /**
+     * `true` while a timeline-driven seek request is queued or being applied to the stage Animatic.
+     */
+    var isTimelineSeekInFlight: Boolean by mutableStateOf(false)
+
+    /**
+     * Whether the active slide presentation was reached via timeline ruler/header scrubbing.
+     * When `true`, scope auto-framing must not yank the ruler zoom/scroll under the pointer.
+     */
+    var suppressAutoFrameFromScrub: Boolean by mutableStateOf(false)
+        private set
 
     var trackSearchQuery: String by mutableStateOf("")
 
@@ -226,6 +250,7 @@ class DocumentTimelineController(
 
     fun setTrackFilter(mode: TimelineTrackFilterMode) {
         userOverrodeTrackFilter = true
+        suppressAutoFrameFromScrub = false
         if (mode == trackFilterMode) return
         // Per-scope zoom memory: toggling Slide -> All -> Slide restores each scope's zoom.
         scopeZoomMemory[trackFilterMode] = currentPresentedSceneIndex to viewport.captureZoom()
@@ -284,6 +309,7 @@ class DocumentTimelineController(
             return
         }
         val ref = snapshot.trackRefsByTrackId[primary]
+        suppressAutoFrameFromScrub = false
         selection = if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
             DocumentTimelineSelection.Loop(ref.loopId)
         } else {
@@ -311,6 +337,9 @@ class DocumentTimelineController(
         val slide = activeSlides.getOrNull(resolvedIdx)
         val nextSlideId = slide?.id ?: slideId
         val nextBeat = beatIndex.coerceIn(0, (slide?.beats?.lastIndex ?: 0).coerceAtLeast(0))
+        if (resolvedIdx != currentPresentedSceneIndex) {
+            suppressAutoFrameFromScrub = false
+        }
         currentPresentedSceneIndex = resolvedIdx
         currentPresentedSlideId = nextSlideId
         currentPresentedBeatIndex = nextBeat
@@ -391,7 +420,10 @@ class DocumentTimelineController(
         return slide.id to currentPresentedBeatIndex.coerceIn(0, slide.beats.lastIndex.coerceAtLeast(0))
     }
 
-    fun seekToMs(timeMs: Int, allowCrossSlide: Boolean = false) {
+    fun seekToMs(timeMs: Int, allowCrossSlide: Boolean = false, isTimelineScrub: Boolean = false) {
+        suppressAutoFrameFromScrub = isTimelineScrub
+        val prevMs = playheadMs
+        val prevScene = currentPresentedSceneIndex
         val maxTotal = snapshot.snapshot.totalDurationMs.coerceAtLeast(0)
         val clamped = if (playCurrentSlideOnly && !allowCrossSlide) {
             val own = activeSlideOwnTimeRange()
@@ -400,28 +432,42 @@ class DocumentTimelineController(
             timeMs.coerceIn(0, maxTotal)
         }
         playheadMs = clamped
-        syncPresentedLocationFromTime(clamped)
-        onPlayheadChanged?.invoke(clamped)
+        syncPresentedLocationFromTime(clamped, allowCrossSlide = allowCrossSlide)
+        if (!isTimelineScrub || clamped != prevMs || currentPresentedSceneIndex != prevScene) {
+            onPlayheadChanged?.invoke(clamped)
+        }
     }
 
     /** Updates [playheadMs] to reflect external stage navigation without re-invoking [onPlayheadChanged]. */
     fun syncPlayheadFromStage(timeMs: Int) {
+        suppressAutoFrameFromScrub = false
         val clamped = timeMs.coerceIn(0, snapshot.snapshot.totalDurationMs.coerceAtLeast(0))
         playheadMs = clamped
-        syncPresentedLocationFromTime(clamped)
+        syncPresentedLocationFromTime(clamped, allowCrossSlide = true)
     }
 
-    private fun syncPresentedLocationFromTime(timeMs: Int) {
+    private fun syncPresentedLocationFromTime(timeMs: Int, allowCrossSlide: Boolean = true) {
         val spans = snapshot.snapshot.stateSpans
         if (spans.isEmpty()) return
-        val span = spans.firstOrNull { s ->
-            (s.durationMs > 0 || s == spans.last()) &&
-                (timeMs < s.startMs + s.durationMs || s == spans.last())
-        } ?: spans.last()
+        val lockSlide = playCurrentSlideOnly && !allowCrossSlide
+        val candidateSpans = if (lockSlide) {
+            spans.filter { it.sceneIndex == currentPresentedSceneIndex }.ifEmpty { spans }
+        } else {
+            spans
+        }
+        val span = candidateSpans.firstOrNull { s ->
+            (s.durationMs > 0 || s == candidateSpans.last()) &&
+                (timeMs < s.startMs + s.durationMs || s == candidateSpans.last())
+        } ?: candidateSpans.last()
         val activeSlides = store.document.slides.filter { !it.skipped }
-        val slide = activeSlides.getOrNull(span.sceneIndex) ?: return
+        val resolvedSceneIdx = if (lockSlide) {
+            currentPresentedSceneIndex.coerceIn(0, activeSlides.lastIndex.coerceAtLeast(0))
+        } else {
+            span.sceneIndex
+        }
+        val slide = activeSlides.getOrNull(resolvedSceneIdx) ?: return
         val nextBeat = span.frameIndex.coerceIn(0, slide.beats.lastIndex.coerceAtLeast(0))
-        currentPresentedSceneIndex = span.sceneIndex
+        currentPresentedSceneIndex = resolvedSceneIdx
         currentPresentedSlideId = slide.id
         currentPresentedBeatIndex = nextBeat
         syncSelectionIfStaleForSlide(slide.id, nextBeat)
@@ -498,6 +544,7 @@ class DocumentTimelineController(
 
     fun selectTrack(trackId: String, blockId: String? = null) {
         val previous = selection
+        suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Track(trackId, blockId)
         val ref = snapshot.trackRefsByTrackId[trackId]
         expandedTextTrackId = if (isExpandableTextTrack(ref)) trackId else null
@@ -538,6 +585,7 @@ class DocumentTimelineController(
 
     fun selectLoop(loopId: String) {
         val previous = selection
+        suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Loop(loopId)
         expandedTextTrackId = null
         selectedFragmentAddress = null
@@ -986,66 +1034,19 @@ class DocumentTimelineController(
     }
 
     fun setLoopPeriodMs(loopId: String, periodMs: Long, useActiveGesture: Boolean = false): Boolean =
-        applyDocumentMutation("Update loop period $loopId", useActiveGesture) { doc ->
-            val safePeriod = periodMs.coerceAtLeast(100L)
-            val updatedPeriods = LinkedHashMap(doc.loopPeriodsMs).apply { put(loopId, safePeriod) }
-            val existingCfg = doc.loopConfigs[loopId]
-            val existingPause = existingCfg?.pauseMs
-            val updatedConfigs = if (existingCfg != null && existingPause != null && existingPause >= safePeriod) {
-                LinkedHashMap(doc.loopConfigs).apply {
-                    put(loopId, existingCfg.copy(pauseMs = (safePeriod - 50L).coerceAtLeast(0L)))
-                }
-            } else {
-                doc.loopConfigs
-            }
-            doc.copy(loopPeriodsMs = updatedPeriods, loopConfigs = updatedConfigs)
-        }
+        DocumentTimelineTrackEdits.setLoopPeriodMs(this, loopId, periodMs, useActiveGesture)
 
     fun setLoopPauseMs(loopId: String, pauseMs: Long, useActiveGesture: Boolean = false): Boolean =
-        applyDocumentMutation("Update loop pause $loopId", useActiveGesture) { doc ->
-            val ref = snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
-            val effectivePeriod = doc.loopPeriodsMs[loopId] ?: ref?.defaultPeriodMs ?: 1_000L
-            val maxPause = (effectivePeriod - 1L).coerceAtLeast(0L)
-            val clampedPause = pauseMs.coerceIn(0L, maxPause)
-            val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
-            val next = prev.copy(pauseMs = clampedPause)
-            doc.copy(loopConfigs = LinkedHashMap(doc.loopConfigs).apply { put(loopId, next) })
-        }
+        DocumentTimelineTrackEdits.setLoopPauseMs(this, loopId, pauseMs, useActiveGesture)
 
     fun setLoopIterations(loopId: String, iterations: Int?, useActiveGesture: Boolean = false): Boolean =
-        applyDocumentMutation("Update loop repeat $loopId", useActiveGesture) { doc ->
-            val ref = snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
-            val defaultIterations = ref?.defaultIterations
-            val stored = when {
-                iterations == null || iterations == LoopConfigSpec.INFINITE_ITERATIONS ->
-                    if (defaultIterations != null) LoopConfigSpec.INFINITE_ITERATIONS else null
-                else -> iterations.coerceIn(1, 99)
-            }
-            val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
-            val next = prev.copy(iterations = stored)
-            val updated = LinkedHashMap(doc.loopConfigs)
-            if (next.pauseMs == null && next.iterations == null) {
-                updated.remove(loopId)
-            } else {
-                updated[loopId] = next
-            }
-            doc.copy(loopConfigs = updated)
-        }
+        DocumentTimelineTrackEdits.setLoopIterations(this, loopId, iterations, useActiveGesture)
 
     fun resetLoopPeriodMs(loopId: String): Boolean =
-        applyDocumentMutation("Reset loop period $loopId", useActiveGesture = false) { doc ->
-            if (loopId !in doc.loopPeriodsMs) return@applyDocumentMutation doc
-            doc.copy(loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) })
-        }
+        DocumentTimelineTrackEdits.resetLoopPeriodMs(this, loopId)
 
     fun resetLoopConfig(loopId: String): Boolean =
-        applyDocumentMutation("Reset loop settings $loopId", useActiveGesture = false) { doc ->
-            if (loopId !in doc.loopPeriodsMs && loopId !in doc.loopConfigs) return@applyDocumentMutation doc
-            doc.copy(
-                loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) },
-                loopConfigs = LinkedHashMap(doc.loopConfigs).apply { remove(loopId) },
-            )
-        }
+        DocumentTimelineTrackEdits.resetLoopConfig(this, loopId)
 
     fun insertBeat(slideId: String, atBeat: Int): Boolean {
         val ok = applyDocumentMutation("Insert beat", useActiveGesture = false) { doc ->
