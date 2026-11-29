@@ -94,6 +94,8 @@ import dev.sebastiano.ciacola.studio.StudioThemeSheet
 import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
+import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
+import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
@@ -113,7 +115,6 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineStageOverlay
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.TimelineSurface
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
-import dev.sebastiano.ciacola.timeline.scrubStepIsInPlace
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
@@ -1188,49 +1189,12 @@ fun launchStudio(
                 overlayAnimaticRef[0] = it
             }
 
-            // Bidirectional Timeline <-> Animatic conflated scrub worker matching Main.kt.
-            val pendingScrubRequest = remember(animatic) { kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, Int>?>(null) }
-            var scrubSeq by remember(animatic) { mutableStateOf(0L) }
-            var isApplyingScrub by remember(animatic) { mutableStateOf(false) }
-            SideEffect {
-                timelineController.onPlayheadChanged = { timeMs ->
-                    scrubSeq += 1L
-                    pendingScrubRequest.value = scrubSeq to timeMs
-                }
-            }
-            LaunchedEffect(animatic, timelineController) {
-                pendingScrubRequest.collect { req ->
-                    if (req == null) return@collect
-                    pendingScrubRequest.compareAndSet(req, null)
-                    val snap = timelineController.snapshot.snapshot
-                    if (snap.stateSpans.isEmpty()) return@collect
-                    val (stateIdx, frac) = snap.stateFractionForTimeMs(req.second)
-                    val inPlace = scrubStepIsInPlace(
-                        activeFrom = animatic.activeFromStateIndex,
-                        activeTo = animatic.activeToStateIndex,
-                        stateIndex = stateIdx,
-                        fraction = frac,
-                    )
-                    isApplyingScrub = true
-                    try {
-                        animatic.seekToSegment(stateIdx, frac, rebuildScene = !inPlace)
-                    } finally {
-                        isApplyingScrub = false
-                    }
-                }
-            }
-
-            val settledIdx = animatic.currentIndex
-            LaunchedEffect(settledIdx, timelineController.snapshot) {
-                if (!isApplyingScrub && pendingScrubRequest.value == null) {
-                    val beatLine = timelineController.snapshot.snapshot.eventBeats.firstOrNull {
-                        it.sceneIndex == settledIdx.sceneIndex && it.frameIndex == settledIdx.frameIndex
-                    }
-                    if (beatLine != null) {
-                        timelineController.syncPlayheadFromStage(beatLine.timeMs)
-                    }
-                }
-            }
+            TimelineAnimaticSyncEffects(
+                timelineController = timelineController,
+                animatic = animatic,
+                appScope = appScope,
+                paused = studioWorkspace.isTimelineBackgroundSyncPaused,
+            )
 
             var studioWindowHolder by remember { mutableStateOf<DocumentTimelineWindow?>(null) }
             var presenterWinHolder by remember { mutableStateOf<PresenterWindow?>(null) }
@@ -1279,8 +1243,7 @@ fun launchStudio(
             val activeNonSkipped = remember(store.document) {
                 store.document.slides.filterNot { it.skipped }
             }
-            val activeSceneIndex = animatic.presentedIndex.sceneIndex.coerceAtLeast(0)
-            val activeBeatIndex = animatic.presentedIndex.frameIndex.coerceAtLeast(0)
+            val (activeSceneIndex, activeBeatIndex) = animatic.presentedLocation()
             val activeSlideIdForSync = activeNonSkipped.getOrNull(activeSceneIndex)?.id
             val isPresenterVisibleProvider = remember { { presenterWinHolder?.visible == true } }
             studioWorkspace.isPresenterVisibleProvider = isPresenterVisibleProvider

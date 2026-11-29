@@ -17,7 +17,8 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
-import dev.sebastiano.ciacola.timeline.scrubStepIsInPlace
+import dev.sebastiano.ciacola.timeline.ScrubStepEndpoint
+import dev.sebastiano.ciacola.timeline.scrubStepPolicy
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -26,6 +27,39 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private data class TimelineScrubRequest(
+    val seq: Long,
+    val timeMs: Int,
+    val forceRebuild: Boolean = false,
+)
+
+private data class TimelineSettleWatchKey(
+    val scrubbing: Boolean,
+    val applying: Boolean,
+    val hasPending: Boolean,
+    val needsSettle: Boolean,
+)
+
+private data class TimelineStageSyncKey(
+    val stateIdx: Int,
+    val frac: Float,
+    val busy: Boolean,
+)
+
+/**
+ * Storyboard `(sceneIndex, beatIndex)` represented by the stage's current [Animatic] position.
+ * When resting at `0f` on a slide's `Frame.Start` boundary, reports `(activeDesc.sceneIndex, 0)`
+ * rather than resolving backward into the previous slide so App Bar, Inspector, and Timeline agree.
+ */
+internal fun Animatic.presentedLocation(): Pair<Int, Int> {
+    val activeDesc = stateDescriptors.getOrNull(activeFromStateIndex)
+    if (activeDesc?.isBoundaryStart == true && activeFraction <= 0f) {
+        return activeDesc.sceneIndex.coerceAtLeast(0) to 0
+    }
+    val idx = presentedIndex
+    return idx.sceneIndex.coerceAtLeast(0) to idx.frameIndex.coerceAtLeast(0)
+}
 
 /**
  * Connects Timeline scrubbing → [Animatic] through a conflated worker (so 60 Hz pointer drags never
@@ -39,11 +73,13 @@ internal fun TimelineAnimaticSyncEffects(
     appScope: CoroutineScope,
     paused: Boolean = false,
 ) {
-    val pendingScrubRequest = remember(animatic) { MutableStateFlow<Pair<Long, Int>?>(null) }
+    val pendingScrubRequest = remember(animatic) { MutableStateFlow<TimelineScrubRequest?>(null) }
     var scrubSeq by remember(animatic) { mutableStateOf(0L) }
     var isApplyingScrub by remember(animatic) { mutableStateOf(false) }
+    var hasPendingScrubRequest by remember(animatic) { mutableStateOf(false) }
+    var needsCleanSettleRebuild by remember(animatic) { mutableStateOf(false) }
+    var lastAppliedAnimaticPos by remember(animatic) { mutableStateOf<Pair<Int, Float>?>(null) }
     var playbackJob by remember(animatic) { mutableStateOf<Job?>(null) }
-    val lastScrubbedStageState = remember(animatic) { mutableStateOf<Pair<Int, Float>?>(null) }
     val expectedPlaybackStageState = remember(animatic) { mutableStateOf<Triple<Int, Int, Float>?>(null) }
     var playbackStartNavEpoch by remember(animatic) { mutableStateOf<Int?>(null) }
     var isPlaybackSeeking by remember(animatic) { mutableStateOf(false) }
@@ -63,6 +99,15 @@ internal fun TimelineAnimaticSyncEffects(
         timelineController.isSweepingTimeline = false
         if (resetPlaying) {
             timelineController.isPlaying = false
+        }
+    }
+
+    fun clearPendingScrubState(forceClearInFlight: Boolean = false) {
+        pendingScrubRequest.value = null
+        hasPendingScrubRequest = false
+        needsCleanSettleRebuild = false
+        if (forceClearInFlight || !isApplyingScrub) {
+            timelineController.isTimelineSeekInFlight = false
         }
     }
 
@@ -86,25 +131,36 @@ internal fun TimelineAnimaticSyncEffects(
                     cancelPlayback()
                 }
                 scrubSeq += 1L
-                pendingScrubRequest.value = scrubSeq to timeMs
+                hasPendingScrubRequest = true
+                timelineController.isTimelineSeekInFlight = true
+                pendingScrubRequest.value = TimelineScrubRequest(scrubSeq, timeMs)
             }
         }
         timelineController.onStepBeat = { delta ->
             cancelPlayback()
-            pendingScrubRequest.value = null
-            lastScrubbedStageState.value = null
+            clearPendingScrubState()
             val cur = animatic.currentIndex
+            val lockedScene = timelineController.currentPresentedSceneIndex
+            val activeDesc = animatic.stateDescriptors.getOrNull(animatic.activeFromStateIndex)
+            val atLockedBoundaryStart = activeDesc?.isBoundaryStart == true &&
+                activeDesc.sceneIndex == lockedScene &&
+                animatic.activeFraction <= 0f
             val canStep = if (!timelineController.playCurrentSlideOnly) {
                 true
+            } else if (atLockedBoundaryStart) {
+                delta > 0
             } else if (delta >= 0) {
                 val maxBeat = animatic.storyboard.indices
-                    .filter { it.sceneIndex == cur.sceneIndex }
+                    .filter { it.sceneIndex == lockedScene }
                     .maxOfOrNull { it.frameIndex } ?: cur.frameIndex
-                cur.frameIndex < maxBeat
+                (cur.sceneIndex == lockedScene && cur.frameIndex < maxBeat) ||
+                    (activeDesc?.isBoundaryStart == true && activeDesc.sceneIndex == lockedScene)
             } else {
-                cur.frameIndex > 0
+                cur.sceneIndex == lockedScene &&
+                    (cur.frameIndex > 0 || (animatic.activeFraction > 0f && animatic.targetIndex.sceneIndex == lockedScene))
             }
             if (canStep) {
+                lastAppliedAnimaticPos = null
                 val direction = if (delta >= 0) AdvanceDirection.Forward else AdvanceDirection.Backward
                 appScope.launch {
                     animatic.advance(direction)
@@ -119,6 +175,7 @@ internal fun TimelineAnimaticSyncEffects(
                 cancelPlayback()
             } else if (!latestPaused) {
                 cancelPlayback(resetPlaying = false)
+                lastAppliedAnimaticPos = null
                 val navEpoch = animatic.navigationEpoch
                 playbackStartNavEpoch = navEpoch
                 timelineController.isPlaying = true
@@ -167,6 +224,8 @@ internal fun TimelineAnimaticSyncEffects(
         }
         onDispose {
             cancelPlayback()
+            clearPendingScrubState(forceClearInFlight = true)
+            lastAppliedAnimaticPos = null
             timelineController.onPlayheadChanged = null
             timelineController.onStepBeat = null
             timelineController.onTogglePlayback = null
@@ -175,7 +234,8 @@ internal fun TimelineAnimaticSyncEffects(
     LaunchedEffect(timelineController, paused) {
         if (paused) {
             cancelPlayback()
-            pendingScrubRequest.value = null
+            clearPendingScrubState(forceClearInFlight = true)
+            lastAppliedAnimaticPos = null
         }
     }
     LaunchedEffect(animatic, timelineController, paused) {
@@ -183,28 +243,46 @@ internal fun TimelineAnimaticSyncEffects(
         pendingScrubRequest.collect { req ->
             if (req == null) return@collect
             pendingScrubRequest.compareAndSet(req, null)
+            hasPendingScrubRequest = pendingScrubRequest.value != null
             val navEpoch = playbackStartNavEpoch
             if (timelineController.isPlaying && navEpoch != null && animatic.navigationEpoch != navEpoch) {
                 cancelPlayback()
+                if (pendingScrubRequest.value == null && !needsCleanSettleRebuild) {
+                    timelineController.isTimelineSeekInFlight = false
+                }
                 return@collect
             }
             val snap = timelineController.snapshot.snapshot
-            if (snap.stateSpans.isEmpty()) return@collect
-            val (stateIdx, frac) = snap.stateFractionForTimeMs(req.second)
-            val inPlace = scrubStepIsInPlace(
-                activeFrom = animatic.activeFromStateIndex,
-                activeTo = animatic.activeToStateIndex,
-                stateIndex = stateIdx,
-                fraction = frac,
+            if (snap.stateSpans.isEmpty()) {
+                if (pendingScrubRequest.value == null && !needsCleanSettleRebuild) {
+                    timelineController.isTimelineSeekInFlight = false
+                }
+                return@collect
+            }
+            val (stateIdx, frac) = snap.stateFractionForTimeMs(req.timeMs)
+            val dragging = timelineController.isScrubbingRuler
+            val prev = ScrubStepEndpoint.fromActiveAnimatic(animatic)
+            val next = ScrubStepEndpoint.fromStateIndex(animatic, stateIdx, frac)
+            val decision = scrubStepPolicy(
+                prev = prev,
+                next = next,
+                dragging = dragging,
+                forceRebuild = req.forceRebuild || (!dragging && needsCleanSettleRebuild),
             )
             val expected = normalizedSeekTarget(animatic, stateIdx, frac)
+            if (!decision.inPlace) {
+                needsCleanSettleRebuild = false
+            } else if (decision.crossedIntraSlideBeat) {
+                needsCleanSettleRebuild = true
+            }
             isApplyingScrub = true
+            timelineController.isTimelineSeekInFlight = true
             try {
-                animatic.seekToSegment(stateIdx, frac, rebuildScene = !inPlace)
+                animatic.seekToSegment(stateIdx, frac, rebuildScene = !decision.inPlace)
+                val activeFrac = animatic.activeFraction
+                lastAppliedAnimaticPos = animatic.activeFromStateIndex to activeFrac
                 val actual = animatic.activeFromStateIndex to animatic.activeToStateIndex
                 if (actual == expected) {
-                    val activeFrac = animatic.activeFraction
-                    lastScrubbedStageState.value = animatic.activeFromStateIndex to activeFrac
                     if (timelineController.isPlaying) {
                         expectedPlaybackStageState.value = Triple(actual.first, actual.second, activeFrac)
                     }
@@ -213,37 +291,92 @@ internal fun TimelineAnimaticSyncEffects(
                 }
             } finally {
                 isApplyingScrub = false
+                hasPendingScrubRequest = pendingScrubRequest.value != null
+                if (pendingScrubRequest.value == null && !needsCleanSettleRebuild) {
+                    timelineController.isTimelineSeekInFlight = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(animatic, timelineController, paused) {
+        if (paused) return@LaunchedEffect
+        var wasScrubbing = timelineController.isScrubbingRuler
+        snapshotFlow {
+            TimelineSettleWatchKey(
+                scrubbing = timelineController.isScrubbingRuler,
+                applying = isApplyingScrub,
+                hasPending = hasPendingScrubRequest,
+                needsSettle = needsCleanSettleRebuild,
+            )
+        }.collect { (scrubbing, applying, hasPending, needsSettle) ->
+            val dragJustEnded = wasScrubbing && !scrubbing
+            wasScrubbing = scrubbing
+            if (!scrubbing && !applying && !hasPending) {
+                if (needsSettle) {
+                    scrubSeq += 1L
+                    hasPendingScrubRequest = true
+                    timelineController.isTimelineSeekInFlight = true
+                    pendingScrubRequest.value = TimelineScrubRequest(
+                        seq = scrubSeq,
+                        timeMs = timelineController.playheadMs,
+                        forceRebuild = true,
+                    )
+                } else if (dragJustEnded) {
+                    timelineController.isTimelineSeekInFlight = false
+                }
             }
         }
     }
     LaunchedEffect(animatic, timelineController, paused) {
         if (paused) return@LaunchedEffect
         timelineController.refreshSnapshot()
-        snapshotFlow { animatic.activeFromStateIndex to animatic.activeFraction }
+        snapshotFlow {
+            val busy = timelineController.hasActiveGesture ||
+                timelineController.isScrubbingRuler ||
+                timelineController.isTimelineSeekInFlight ||
+                isApplyingScrub ||
+                hasPendingScrubRequest ||
+                animatic.scrubSettling
+            TimelineStageSyncKey(
+                stateIdx = animatic.activeFromStateIndex,
+                frac = animatic.activeFraction,
+                busy = busy,
+            )
+        }
             .distinctUntilChanged()
-            .collect { (stateIdx, frac) ->
-                val scrubbed = lastScrubbedStageState.value
-                if (scrubbed != null && scrubbed.first == stateIdx && scrubbed.second == frac) {
+            .collect { (stateIdx, frac, busy) ->
+                if (busy) return@collect
+                val applied = lastAppliedAnimaticPos
+                if (applied != null && stateIdx == applied.first && abs(frac - applied.second) <= 1e-3f) {
                     return@collect
                 }
-                lastScrubbedStageState.value = null
-                if (!isApplyingScrub && pendingScrubRequest.value == null) {
-                    if (
-                        timelineController.isPlaying &&
-                        hasExternalStageNavigation(
-                            animatic = animatic,
-                            startNavEpoch = playbackStartNavEpoch,
-                            isApplyingScrub = { isApplyingScrub },
-                            hasPendingScrub = { pendingScrubRequest.value != null },
-                            expectedStageState = { expectedPlaybackStageState.value },
-                        )
-                    ) {
-                        cancelPlayback()
+                val snap = timelineController.snapshot.snapshot
+                if (snap.stateSpans.isNotEmpty()) {
+                    val (expectedStateIdx, expectedFrac) = snap.stateFractionForTimeMs(timelineController.playheadMs)
+                    val inActiveZeroDurationSegment = animatic.activeFromStateIndex != animatic.activeToStateIndex &&
+                        animatic.effectiveDurationNanos() == 0L
+                    val matchesExpected = stateIdx == expectedStateIdx &&
+                        (abs(frac - expectedFrac) <= 1e-3f || (frac == 0f && inActiveZeroDurationSegment))
+                    if (matchesExpected) {
+                        return@collect
                     }
-                    if (!timelineController.isPlaying && !timelineController.hasActiveGesture) {
-                        val syncedMs = timelineController.snapshot.snapshot.timeMsForStateFraction(stateIdx, frac)
-                        timelineController.syncPlayheadFromStage(syncedMs)
-                    }
+                }
+                lastAppliedAnimaticPos = null
+                if (
+                    timelineController.isPlaying &&
+                    hasExternalStageNavigation(
+                        animatic = animatic,
+                        startNavEpoch = playbackStartNavEpoch,
+                        isApplyingScrub = { isApplyingScrub },
+                        hasPendingScrub = { hasPendingScrubRequest },
+                        expectedStageState = { expectedPlaybackStageState.value },
+                    )
+                ) {
+                    cancelPlayback()
+                }
+                if (!timelineController.isPlaying) {
+                    val syncedMs = snap.timeMsForStateFraction(stateIdx, frac)
+                    timelineController.syncPlayheadFromStage(syncedMs)
                 }
             }
     }

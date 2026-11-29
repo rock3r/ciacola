@@ -224,7 +224,7 @@ internal fun rawSlideIndexForPresented(
     animatic: Animatic,
 ): Int {
     val slides = workspace.store.document.slides
-    val sceneIdx = animatic.presentedIndex.sceneIndex.coerceAtLeast(0)
+    val sceneIdx = animatic.presentedLocation().first
     val activeSlideId = slides.filterNot { it.skipped }.getOrNull(sceneIdx)?.id ?: return sceneIdx
     return slides.indexOfFirst { it.id == activeSlideId }.takeIf { it >= 0 } ?: sceneIdx
 }

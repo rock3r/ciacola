@@ -89,6 +89,7 @@ import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
+import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
@@ -570,7 +571,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         animatic = animatic,
         session = liveSession,
         enabled = !studioWorkspace.isStudioOpen,
-        isScrubbing = timelineController.hasActiveGesture,
+        isScrubbing = timelineController.hasActiveGesture || timelineController.isScrubbingRuler,
     )
 
     DeckSessionAnimaticPersistenceEffect(
@@ -742,8 +743,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     )
 
     val activeNonSkipped = remember(currentDoc) { currentDoc.slides.filterNot { it.skipped } }
-    val activeSceneIndex = animatic.presentedIndex.sceneIndex.coerceAtLeast(0)
-    val activeBeatIndex = animatic.presentedIndex.frameIndex.coerceAtLeast(0)
+    val (activeSceneIndex, activeBeatIndex) = animatic.presentedLocation()
     val activeSlideId = activeNonSkipped.getOrNull(activeSceneIndex)?.id
     StudioWorkspaceSyncEffects(
         workspace = studioWorkspace,
@@ -782,7 +782,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isDarkProvider = { isDarkTheme },
         currentSlideIndexProvider = {
             activeSlideId?.let { id -> store.document.slides.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
-                ?: animatic.presentedIndex.sceneIndex.coerceAtLeast(0)
+                ?: animatic.presentedLocation().first
         },
         onJumpToIssue = { issue ->
             dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animatic, studioWorkspace, store.document, appScope)

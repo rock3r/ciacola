@@ -307,6 +307,7 @@ class Animatic internal constructor(
     }
 
     private var sceneCleanlySettled = true
+    private var restedAtBoundaryBySeek = false
 
     /**
      * `true` after [jumpTo] snaps [transitionState] without waiting for composition frames, so the
@@ -347,6 +348,7 @@ class Animatic internal constructor(
         if (clampedFraction <= 0f && alreadySettledAtFrom && sceneCleanlySettled) {
             currentState = resolveBackwardValueState(segment)
             targetState = if (fromState.frame is Frame.Value) fromState else resolveForwardValueState((segment + 1).coerceAtMost(states.lastIndex))
+            restedAtBoundaryBySeek = fromState.frame !is Frame.Value
             retainedScrubSegment = -1
             return
         }
@@ -453,6 +455,7 @@ class Animatic internal constructor(
      */
     private suspend fun runSegmentBySeeking(to: LinkedState<*>, measureOnly: Boolean = false): Long {
         restingMidSegment = false
+        restedAtBoundaryBySeek = false
         retainedScrubSegment = -1
         sceneCleanlySettled = false
         val ts = transitionState
@@ -594,6 +597,7 @@ class Animatic internal constructor(
             val settled = resolveBackwardValueState(segment)
             currentState = settled
             targetState = settled
+            restedAtBoundaryBySeek = false
             return
         }
 
@@ -608,8 +612,10 @@ class Animatic internal constructor(
             }
             currentState = resolveBackwardValueState(segment)
             targetState = if (fromState.frame is Frame.Value) fromState else resolveForwardValueState(segment + 1)
+            restedAtBoundaryBySeek = fromState.frame !is Frame.Value
             return
         }
+        restedAtBoundaryBySeek = false
         if (transitionState.currentState != fromState || transitionState.targetState != toState) {
             // Compose the new segment from a settled `fromState` at play time 0 first, exactly like
             // animateTo does. Settling `fromState` records canonical shared-bounds anchors before
@@ -730,7 +736,14 @@ class Animatic internal constructor(
     }
 
     private suspend fun advanceLocked(direction: AdvanceDirection): Boolean {
-        val currentDirection = if (!restingMidSegment && currentState != targetState) {
+        val restingAtBoundary = restedAtBoundaryBySeek &&
+            !restingMidSegment &&
+            transitionState.currentState == transitionState.targetState &&
+            transitionState.currentState.frame !is Frame.Value
+        restedAtBoundaryBySeek = false
+        val currentDirection = if (restingAtBoundary) {
+            null
+        } else if (!restingMidSegment && currentState != targetState) {
             toDirection(currentState.index, targetState.index)
         } else {
             toDirection(transitionState.currentState.index, transitionState.targetState.index)
@@ -794,6 +807,7 @@ class Animatic internal constructor(
         navigationEpoch += 1
         return exclusive {
             restingMidSegment = false
+            restedAtBoundaryBySeek = false
         retainedScrubSegment = -1
         sceneCleanlySettled = true
         // TODO a little inefficient?
