@@ -375,6 +375,7 @@ def map_single_effect(
     beat: int,
     text_char_count: int = 0,
     delay_ms: int = 0,
+    allow_spin: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """
     Map one Keynote KPF buildIn / buildOut / actionBuild to a Build dict.
@@ -545,7 +546,9 @@ def map_single_effect(
                     delta_deg = math.degrees(to - fr)
                     break
             turns = round(delta_deg / 360.0)
-            if turns != 0 and abs(delta_deg - turns * 360.0) < 0.5:
+            # A rotation running alongside another action on the same object stays a change
+            # build, so the importer can merge them into one build with parallel timing.
+            if allow_spin and turns != 0 and abs(delta_deg - turns * 360.0) < 0.5:
                 # Whole turns land where they started: an emphasis spin, not a change of pose.
                 build = {
                     "kind": "emphasis",
@@ -792,7 +795,17 @@ def attach_event_effects(
             nstate = oid_to_state[oid]
             tlen = oid_to_text_len.get(oid, 0)
 
-            build = map_single_effect(ef, nkind, nstate, beat, tlen, delay_ms=ef_delay_ms)
+            simultaneous_action = ef.get("type") == "actionBuild" and any(
+                j != idx
+                and j not in processed_indices
+                and str(sib.get("objectID") or "") == oid
+                and sib.get("type") == "actionBuild"
+                and abs(_ms(sib.get("beginTime")) - _ms(ef.get("beginTime"))) <= 10
+                for j, sib in enumerate(ef_list)
+            )
+            build = map_single_effect(
+                ef, nkind, nstate, beat, tlen, delay_ms=ef_delay_ms, allow_spin=not simultaneous_action,
+            )
             if build is None:
                 sub_effects = ef.get("effects") or []
                 if sub_effects:
@@ -812,7 +825,9 @@ def attach_event_effects(
                         and sib.get("type") == "actionBuild"
                         and abs(_ms(sib.get("beginTime")) - _ms(ef.get("beginTime"))) <= 10
                     ):
-                        sib_build = map_single_effect(sib, nkind, nstate, beat, tlen, delay_ms=ef_delay_ms)
+                        sib_build = map_single_effect(
+                            sib, nkind, nstate, beat, tlen, delay_ms=ef_delay_ms, allow_spin=False,
+                        )
                         if sib_build and sib_build.get("kind") == "change":
                             _deep_merge_patch(build["set"], sib_build["set"])
                             if "path" in sib_build and "path" not in build:
