@@ -83,12 +83,11 @@ Six principles govern slide craft across talks:
 
 ## 5. Pacing, Storytelling & Beat Choreography
 
-- **One micro-delta per slide (`1.94` mean beats/slide):** **`78.8%` of slides (`204 / 259`)** have just **1 or 2 beats** (`110` 1-beat, `94` 2-beat). Only `7.7%` (`20 / 259`) have `4+` beats — reserved for rich visual choreography like Jewel `s14` (9 beats: 4 orgs → fist bumps → Jewel diamond), Shaders `s16` (7 beats: vector deconstruction punchline), or NJPT `s027` (6 beats: 4 points → dim-back).
-- **Prefer micro-slide sequences over mega-slides:** Rather than stacking 10 builds onto one canvas, split multi-step evolutions across consecutive tightly linked slides (NJPT `s028`–`s034`, `s091`–`s096`; Shaders `s19`–`s23`, `s33`–`s44`; Jewel `s25`–`s30`). This keeps each slide clean and predictable while delivering high visual velocity (~136 slides in NJPT feels fast, not long).
-- **Bridge beats (`autoAdvanceMs`) eliminate dead clicks:** Across the 3 decks, **`73 / 87`** `autoAdvanceMs` entries sit on the **final beat of a slide** (mostly `0 ms`, plus deliberate `100–1000 ms` holds like Jewel `s45`'s `1000 ms` `WEEKS` pause before rolling to `DAYS`). Use end-of-slide bridge beats to:
-  1. Retract a code spotlight/callout and immediately advance to the next code step without forcing a click on a transitional frame (`shaders-quickie-2025`, 26 end-of-slide bridges).
-  2. Exit an outgoing specimen or play a kinetic slide-in (`s33`, Jewel `s59`/`s63`) and flow seamlessly into the next slide.
-  - *Authoring note for Ciacola:* For *mid-slide* sequential animations (the other `14 / 87` entries), use `after` + `delayMs` within one beat rather than splitting beats with `autoAdvanceMs: 0`.
+- **One micro-delta per step (`1.94` mean beats/slide in Keynote ports):** **`78.8%` of slides (`204 / 259`)** in the ported decks have just **1 or 2 beats** (`110` 1-beat, `94` 2-beat). Only `7.7%` (`20 / 259`) have `4+` beats — reserved for rich visual choreography like Jewel `s14` (9 beats: 4 orgs → fist bumps → Jewel diamond), Shaders `s16` (7 beats: vector deconstruction punchline), or NJPT `s027` (6 beats: 4 points → dim-back).
+- **Important Keynote-limitation caveat (why the ports are slide-heavy):** A significant share of the high slide counts (e.g., `136` slides in NJPT), `1–2`-beat micro-slides, and `0 ms` end-of-slide bridge beats comes from **working around Keynote's animation limits**. When hand-crafting bespoke transitions nicer than Magic Move or built-in transitions, Keynote forces a pattern of manual build-out animations followed by a zero-delay straight cut (`none`) onto a visually identical staging slide pre-set for the next mini-transition.
+  - **What to preserve in native Ciacola:** Keep the **perceptual cadence** — crisp, incremental micro-deltas and custom-crafted transitions rather than canned Keynote/PowerPoint wipes or bloated 10-bullet walls.
+  - **What *not* to copy mechanically:** Do not multiply visually identical staging slides when Ciacola's multi-beat state changes (`change` builds, `after` + `delayMs` chains, per-piece morphs, and live Compose specimens) can express the same smooth mini-transition cleanly on fewer slides.
+- **Bridge beats (`autoAdvanceMs`) eliminate dead clicks:** Across the 3 decks, **`73 / 87`** `autoAdvanceMs` entries sit on the **final beat of a slide** (mostly `0 ms`, plus deliberate `100–1000 ms` holds like Jewel `s45`'s `1000 ms` `WEEKS` pause before rolling to `DAYS`). Use end-of-slide bridge beats when a slide must retract a callout, exit a specimen, or flow seamlessly into the next slide without forcing a dead click — and use `after` + `delayMs` within a single beat for mid-slide sequential steps.
 - **Reveal order follows visual causality:** Draw the connector *then* reveal the target label (`lineDraw` → `after` text); enter the updated code *then* wipe in the updated shader preview (`code` → `after` `wipe right` specimen); reveal the whole list *then* dim everything except the bridge point to the next section (`s027`).
 - **Act rhythm & narrative callbacks:** Structure longer talks into clear 3–4 act arcs separated by unmistakable divider slides, and plant callbacks that pay off later (e.g., NJPT's `"Reticulate splines"` Swing/Compose label on `s003` returning resolved on `s111`; Jewel's `Better Dev UX ➡️ Better UX` thesis opening Act 1 on `s05` and reprising on `s71`).
 
@@ -96,9 +95,9 @@ Six principles govern slide craft across talks:
 
 ## 6. Motion & Transition Signature
 
-### Slide Transitions: Cut by Default, Morph When Objects Persist
+### Slide Transitions: Cut by Default, Morph or Choreograph When Objects Persist
 Out of **256 outgoing transitions** across all 3 decks:
-- **Hard cut (`none`) — `73.4%` (`188 / 256`):** The default everywhere. Keeps rapid code stepping, punchlines, and chapter-divider shocks crisp and zero-latency.
+- **Hard cut (`none`) — `73.4%` (`188 / 256`):** The default for rapid code stepping, punchlines, and chapter-divider shocks — *and also* heavily inflated by Keynote staging seams, where a hand-built transition cuts instantaneously (`autoAdvanceMs: 0` + `none`) to a visually identical next slide pre-rigged for the next mini-transition. In native Ciacola, avoid flashy built-in transition spam, but do not treat the raw `73.4%` hard-cut ratio as a quota against clean in-slide choreography or bespoke transitions.
 - **Spatial `magicMove` — `17.6%` (`45 / 256`):** The signature narrative connector (`500–600 ms` median, `93%` `easeInOut`). Use *only* when shared elements genuinely persist and transform in space: shrinking prior thesis lines (`Jewel s05–s07`), docking Gemini cards into a constellation (`Jewel s25–s29`), zooming a headline into an eyebrow (`Jewel s38–s40`), repositioning code/diagrams (`Shaders s03, s10, s22, s26–s43`), or splitting/collapsing tokens (`NJPT s020–s022` `<wbr>`, `s060–s061` `GFM`).
 - **Directional transitions — `< 7%`, strictly semantic:**
   - `dissolve` (`2.7%`, `7x`): Soft mood/state shifts (`200–700 ms`, or `2000 ms` slow outro dissolve on Shaders `s46→s47`).
@@ -172,8 +171,9 @@ Use these negative constraints as a hard lint/critique checklist to prevent gene
 
 *\*`jewel-talk-2024`: 65 slides on `#29223A` plus 2 slides (`s52` `#252134`, `s53` `#262138`) with minor sRGB/P3 import drift = 67/75 (89.3%).*
 
-### Rejected KPF / Keynote-Importer Artifacts (Do NOT Imitate in Native Ciacola Decks)
-When authoring native Ciacola `.deck.json` decks, discard these Keynote export mechanics found in the ported files:
+### Rejected KPF / Keynote-Importer Artifacts & Keynote Workarounds (Do NOT Imitate in Native Ciacola Decks)
+When authoring native Ciacola `.deck.json` decks (or calibrating automated critique), discard these Keynote-specific mechanics found in the ported files:
+- **Zero-delay visually-identical staging slides (`autoAdvanceMs: 0` + `none`):** Used in Keynote to work around its single-slide build limits when hand-crafting custom transitions nicer than Magic Move. In Ciacola, achieve the same smooth hand-crafted motion with native multi-beat `change` builds, `after` chains, per-piece morphs, or live specimens instead of multiplying dummy slides.
 - **Absolute sub-pixel coordinates & radii** (`62%–77%` fractional frames like `408.71`, `cornerRadius: 28.5`, `fadeMove` distances like `55.9`) and auto-slugified IDs (`rect-1`, `node-2`). Use clean grid values and `row`/`column`/`stack` layouts where helpful.
 - **Separated background `shape` + `surface: { padding: 0 }` on `code` nodes** (`32/32` in Shaders; separate pill rects behind text on `97` slides total). In Ciacola, use native `surface: { fill, stroke, cornerRadius, padding }`.
 - **Raw 3-decimal cubic bezier arrays** (`136` total across the 3 decks: `126` builds + `10` transitions, 100% matching Keynote presets). Use named presets (`"keynote.fadeMovePos"`, `"keynote.fadeMoveExit"`, `"easeInOut"`).
