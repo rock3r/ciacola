@@ -968,4 +968,89 @@ class DocumentDeckStructuralInsightsTest {
             )
         }
     }
+
+    @Test
+    fun `animation spam spares beat-level staggered entrances`() = runBlocking {
+        val build = listOf(Build.Enter(beat = 0, effect = "fadeMove", direction = "up"))
+        val staggeredDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Staggered entrance",
+                    beats = listOf(
+                        dev.sebastiano.ciacola.document.BeatSpec(
+                            stagger = dev.sebastiano.ciacola.document.Stagger(ms = 120),
+                        ),
+                    ),
+                    nodes = listOf(
+                        textNode("n1", 120.0, 120.0, 600.0, 80.0, "One", builds = build),
+                        textNode("n2", 120.0, 240.0, 600.0, 80.0, "Two", builds = build),
+                        textNode("n3", 120.0, 360.0, 600.0, 80.0, "Three", builds = build),
+                    ),
+                ),
+            ),
+        )
+        val manualStaggerDoc = baseDoc(
+            listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Manual staggered entrance",
+                    beats = listOf(
+                        dev.sebastiano.ciacola.document.BeatSpec(
+                            stagger = dev.sebastiano.ciacola.document.Stagger(
+                                manual = mapOf("n1" to 0, "n2" to 120, "n3" to 240),
+                            ),
+                        ),
+                    ),
+                    nodes = listOf(
+                        textNode("n1", 120.0, 120.0, 600.0, 80.0, "One", builds = build),
+                        textNode("n2", 120.0, 240.0, 600.0, 80.0, "Two", builds = build),
+                        textNode("n3", 120.0, 360.0, 600.0, 80.0, "Three", builds = build),
+                    ),
+                ),
+            ),
+        )
+        DocumentDeckLintEngine().use { engine ->
+            assertEquals(0, engine.lintFullDeck(staggeredDoc).issues.count { it.code == StructuralInsightRules.ANIMATION_SPAM })
+            assertEquals(0, engine.lintFullDeck(manualStaggerDoc).issues.count { it.code == StructuralInsightRules.ANIMATION_SPAM })
+        }
+    }
+
+    @Test
+    fun `theme token bypass runs against visually deduplicated secondary themes`() = runBlocking {
+        val doc = DeckDocument(
+            id = "dedup-token-bypass",
+            themes = mapOf(
+                "primary" to DeckThemeSpec(
+                    preset = "stageDark",
+                    colors = mapOf("canvas" to "#10141F", "ink" to "#F8FAFC"),
+                ),
+                "secondary" to DeckThemeSpec(
+                    preset = "stageDark",
+                    colors = mapOf("canvas" to "#10141F", "ink" to "#F8FAFC", "danger" to "#EF4444"),
+                ),
+            ),
+            defaultTheme = "primary",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Explicit red text",
+                    background = Fill.Solid("canvas"),
+                    nodes = listOf(
+                        textNode("alert", 120.0, 120.0, 800.0, 90.0, "Alert message", size = 72.0, color = "#EF4444"),
+                    ),
+                ),
+            ),
+        )
+        DocumentDeckLintEngine().use { engine ->
+            val fullReport = engine.lintFullDeck(doc, themeNames = listOf("primary", "secondary"))
+            assertTrue(fullReport.stats.themeDeduplicatedSlides >= 1, "Expected visual theme deduplication: ${fullReport.stats}")
+            val fullBypass = fullReport.issues.filter { it.code == StructuralInsightRules.THEME_TOKEN_BYPASS }
+            assertEquals(listOf("secondary"), fullBypass.map { it.themeName }, "Expected secondary theme bypass hit: $fullBypass")
+
+            val singleReport = engine.lintSingleSlide(doc, slideIndex = 0, themeNames = listOf("primary", "secondary"))
+            val singleBypass = singleReport.issues.filter { it.code == StructuralInsightRules.THEME_TOKEN_BYPASS }
+            assertEquals(listOf("secondary"), singleBypass.map { it.themeName }, "Expected secondary theme bypass hit on single slide: $singleBypass")
+        }
+    }
 }

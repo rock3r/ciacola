@@ -10,9 +10,11 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
 import dev.sebastiano.ciacola.inspector.design.toHexString
@@ -188,8 +190,41 @@ internal object DocumentDeckStructuralInsights {
         evaluateHierarchyAndDensity(slide, slideIndex, themeSpec, laidOut, restingBeat, stageRect, issues)
         evaluateThemeTokenBypass(document, slide, slideIndex, themeName, themeSpec, laidOut, restingBeat, stageRect, issues)
         evaluateEmojiAsIcon(slide, slideIndex, themeSpec, laidOut, restingBeat, issues)
-        evaluateAnimationSpam(slide, slideIndex, laidOut, restingBeat, stageRect, issues)
+        evaluateAnimationSpam(document, slide, slideIndex, themeName, laidOut, restingBeat, stageRect, issues)
 
+        return issues
+    }
+
+    /**
+     * Evaluates only [RULE_THEME_TOKEN_BYPASS] for [slide] against [themeName]'s declared theme
+     * tokens so visual theme deduplication never drops token-bypass diagnostics when two themes
+     * render identically while declaring different unused color tokens.
+     */
+    fun evaluateThemeTokenBypassForSlide(
+        document: DeckDocument,
+        slide: SlideSpec,
+        slideIndex: Int,
+        themeName: String,
+    ): List<DocumentLintIssue> {
+        if (slide.skipped || slide.palette != null) return emptyList()
+        val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, themeName)
+        if (themeSpec.colors.isEmpty()) return emptyList()
+        val restingBeat = (slide.beats.size - 1).coerceAtLeast(0)
+        val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, restingBeat, document, themeSpec)
+        val stageW = document.stage.width.toFloat().coerceAtLeast(1f)
+        val stageH = document.stage.height.toFloat().coerceAtLeast(1f)
+        val issues = mutableListOf<DocumentLintIssue>()
+        evaluateThemeTokenBypass(
+            document = document,
+            slide = slide,
+            slideIndex = slideIndex,
+            themeName = themeName,
+            themeSpec = themeSpec,
+            laidOut = laidOut,
+            beat = restingBeat,
+            stageRect = Rect(0f, 0f, stageW, stageH),
+            out = issues,
+        )
         return issues
     }
 
@@ -703,33 +738,58 @@ internal object DocumentDeckStructuralInsights {
     }
 
     private fun evaluateAnimationSpam(
+        document: DeckDocument,
         slide: SlideSpec,
         slideIndex: Int,
+        themeName: String,
         laidOut: List<LaidOutNode>,
         beat: Int,
         stageRect: Rect,
         out: MutableList<DocumentLintIssue>,
     ) {
-        val entranceTags = mutableListOf<Triple<LaidOutNode, String, Triple<Int, Int, String>>>()
+        val enterPlansByNodeAndBuildIdx = HashMap<Pair<String, Int>, Int>()
+        val activeBeats = laidOut.asSequence()
+            .flatMap { it.node.builds.asSequence() }
+            .filterIsInstance<Build.Enter>()
+            .map { it.beat }
+            .distinct()
+            .toList()
+        for (enterBeat in activeBeats) {
+            val plan = SegmentPlanner.planSegment(
+                document = document,
+                slideId = slide.id,
+                beat = enterBeat,
+                reducedMotion = false,
+                themeName = themeName,
+            )
+            for (track in plan.tracks) {
+                if (track.kind != TrackKind.Enter) continue
+                val buildIdx = track.buildIndex ?: continue
+                enterPlansByNodeAndBuildIdx[track.nodeId to buildIdx] = track.startMs
+            }
+        }
+
+        val entranceTags = mutableListOf<Triple<LaidOutNode, String, Pair<Int, Int>>>()
+        var hasSequencingChain = false
         for (entry in laidOut) {
             if (isFullBleedOrBackdrop(entry, stageRect)) continue
             if (entry.node.shape?.geometry == ShapeGeometry.Line || entry.node.connector != null) continue
-            for (build in entry.node.builds) {
+            for ((buildIdx, build) in entry.node.builds.withIndex()) {
                 if (build !is Build.Enter) continue
                 val effect = build.effect.trim().ifEmpty { "appear" }
                 if (effect == "appear" || effect == "lineDraw") continue
                 val dir = build.direction.orEmpty()
-                val timingKey = Triple(build.beat, build.delayMs ?: 0, build.after.orEmpty())
-                entranceTags += Triple(entry, "$effect:$dir", timingKey)
+                if (!build.after.isNullOrBlank()) hasSequencingChain = true
+                val resolvedStartMs = enterPlansByNodeAndBuildIdx[entry.node.id to buildIdx] ?: (build.delayMs ?: 0)
+                entranceTags += Triple(entry, "$effect:$dir", build.beat to resolvedStartMs)
             }
         }
         if (entranceTags.size < 3) return
         val grouped = entranceTags.groupBy { it.second }
         val dominant = grouped.maxByOrNull { it.value.size } ?: return
-        // Only flag copied simultaneous entrances: progressive beats, distinct delays, or `after`
-        // sequence chains indicate intentional pacing rather than copy-pasted animation spam.
+        // Only flag copied simultaneous entrances: progressive beats, distinct delays/stagger start times,
+        // or `after` sequence chains indicate intentional pacing rather than copy-pasted animation spam.
         val distinctTimings = dominant.value.map { it.third }.toSet()
-        val hasSequencingChain = dominant.value.any { it.third.third.isNotEmpty() }
         if (dominant.value.size == entranceTags.size && distinctTimings.size <= 1 && !hasSequencingChain) {
             val anchor = dominant.value.first().first
             out += insightIssue(

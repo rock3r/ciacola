@@ -228,6 +228,10 @@ class DocumentDeckLintEngine(
             val styleHash = DocumentDeckLintLayout.computeResolvedSlideStyleHash(slide, document, themeName)
             if (!seenResolvedHashes.add(styleHash)) {
                 dedupCount++
+                if (includeStructuralInsights) {
+                    DocumentDeckStructuralInsights.evaluateThemeTokenBypassForSlide(document, slide, slideIndex, themeName)
+                        .forEach { allIssues.putIfAbsent(it.id, it) }
+                }
                 continue
             }
             val cacheKey = SegmentPlanner.slideLintCacheKey(
@@ -441,6 +445,10 @@ class DocumentDeckLintEngine(
                 val styleHash = DocumentDeckLintLayout.computeResolvedSlideStyleHash(slide, document, themeName)
                 if (!seenStyleHashes.add(styleHash)) {
                     dedupCount++
+                    if (includeStructuralInsights) {
+                        DocumentDeckStructuralInsights.evaluateThemeTokenBypassForSlide(document, slide, slideIndex, themeName)
+                            .forEach { allIssues.putIfAbsent(it.id, it) }
+                    }
                     continue
                 }
 
@@ -976,18 +984,11 @@ class DocumentDeckLintEngine(
         assetsDir: Path?,
     ): String? = DocumentDeckLintAssets.findMissingBackdropAssetReason(entry, allNodes, slide, deckId, deckDir, assetsDir)
 
-    private fun buildAssetExistsFn(
-        deckId: String,
-        deckDir: Path?,
-        assetsDir: Path?,
-    ): ((String) -> Boolean)? = DocumentDeckLintAssets.buildAssetExistsFn(deckId, deckDir, assetsDir)
+    private fun buildAssetExistsFn(deckId: String, deckDir: Path?, assetsDir: Path?): ((String) -> Boolean)? =
+        DocumentDeckLintAssets.buildAssetExistsFn(deckId, deckDir, assetsDir)
 
-    private fun resolveAssetPathOnDisk(
-        deckId: String,
-        src: String,
-        deckDir: Path?,
-        assetsDir: Path?,
-    ): Path? = DocumentDeckLintAssets.resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir)
+    private fun resolveAssetPathOnDisk(deckId: String, src: String, deckDir: Path?, assetsDir: Path?): Path? =
+        DocumentDeckLintAssets.resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir)
 
     private fun rectsIntersectStrictly(a: Rect, b: Rect): Boolean =
         DocumentDeckLintAssets.rectsIntersectStrictly(a, b)
@@ -1049,11 +1050,8 @@ class DocumentDeckLintEngine(
         reason = reason,
     )
 
-    private fun collectTodoVideoIssues(
-        slide: SlideSpec,
-        slideIndex: Int,
-        out: MutableMap<String, DocumentLintIssue>,
-    ) = DocumentDeckLintAssets.collectTodoVideoIssues(slide, slideIndex, out)
+    private fun collectTodoVideoIssues(slide: SlideSpec, slideIndex: Int, out: MutableMap<String, DocumentLintIssue>) =
+        DocumentDeckLintAssets.collectTodoVideoIssues(slide, slideIndex, out)
 
     private fun clipAssetReader(deckId: String, deckDir: Path?, assetsDir: Path?): (String) -> DocumentClipLint.ClipSource =
         DocumentClipLint.assetProbe(deckId) { src -> resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) }
@@ -1061,11 +1059,8 @@ class DocumentDeckLintEngine(
     internal fun crossSlideRefreshedBoundaryPrefixes(document: DeckDocument, slideIndex: Int): Set<String> =
         DocumentDeckLintAssets.crossSlideRefreshedBoundaryPrefixes(document, slideIndex)
 
-    private fun collectCrossSlideIssuesForNeighbor(
-        document: DeckDocument,
-        slideIndex: Int,
-        out: MutableMap<String, DocumentLintIssue>,
-    ) = DocumentDeckLintAssets.collectCrossSlideIssuesForNeighbor(document, slideIndex, out)
+    private fun collectCrossSlideIssuesForNeighbor(document: DeckDocument, slideIndex: Int, out: MutableMap<String, DocumentLintIssue>) =
+        DocumentDeckLintAssets.collectCrossSlideIssuesForNeighbor(document, slideIndex, out)
 
     private fun mapDocumentIssue(
         issue: DocumentIssue,
