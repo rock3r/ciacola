@@ -429,4 +429,67 @@ class DocumentTimelinePointerDragTest {
         val updatedRef = controller.snapshot.trackRefsByTrackId[cardARef.trackId] as DocumentTimelineTrackRef.SlideBuildTrack
         assertEquals(250, updatedRef.trackPlan.startMs)
     }
+
+    @Test
+    fun resizingShortVisuallyPaddedBarLeftDecreasesDurationInsteadOfJumpingUp() = runComposeUiTest {
+        val base = twoSlideDeck()
+        val shortBarDoc = base.copy(
+            slides = listOf(
+                base.slides[0].copy(
+                    nodes = base.slides[0].nodes.map { n ->
+                        if (n.id == "card-a") {
+                            n.copy(builds = listOf(Build.Enter(beat = 1, id = "enter-a", effect = "fadeMove", durationMs = 100)))
+                        } else {
+                            n
+                        }
+                    },
+                ),
+            ) + base.slides.drop(1),
+        )
+        val store = DeckDocumentStore()
+        store.loadInitial(shortBarDoc)
+        val controller = DocumentTimelineController(store = store, specimens = testSpecimens())
+
+        val cardARef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.slideId == "s1" && it.nodeId == "card-a" }
+
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 620.dp)) {
+                    DocumentTimelineStudioPanel(controller = controller)
+                }
+            }
+        }
+        waitForIdle()
+
+        // Zoom out so 100ms occupies < 18px and triggers the minimum visual hit width clamp.
+        controller.viewport.zoomToRange(0, 10_000, paddingFraction = 0.05f, surface = TimelineSurface.Docked)
+        waitForIdle()
+
+        val pxPerMs = controller.viewport.pxPerMs(TimelineSurface.Docked)
+        assertTrue(100f * pxPerMs < 18f, "Test setup must trigger 18px min visual width (actual=${100f * pxPerMs}px)")
+
+        val dragLeftPx = 4f
+        val expectedDur = (100 - kotlin.math.round(dragLeftPx / pxPerMs).toInt()).coerceAtLeast(1)
+
+        onNodeWithTag("ciacola-doc-track-resize-${cardARef.trackId}", useUnmergedTree = true)
+            .performMouseInput {
+                moveTo(center)
+                press()
+                moveBy(Offset(-dragLeftPx, 0f))
+                release()
+            }
+        waitForIdle()
+
+        val resizedDur = (store.document.slides[0].nodes[1].builds[0] as Build.Enter).durationMs!!
+        assertTrue(
+            resizedDur < 100,
+            "Dragging a padded short bar's resize handle left must decrease duration (initial=100ms, pxPerMs=$pxPerMs), got ${resizedDur}ms",
+        )
+        assertTrue(
+            kotlin.math.abs(resizedDur - expectedDur) <= 15,
+            "Expected short bar duration near ${expectedDur}ms after -${dragLeftPx}px drag (pxPerMs=$pxPerMs), got ${resizedDur}ms",
+        )
+    }
 }

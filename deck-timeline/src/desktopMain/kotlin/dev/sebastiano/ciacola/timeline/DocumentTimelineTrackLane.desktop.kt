@@ -314,8 +314,9 @@ internal fun DocumentTrackRowItem(
 
                             val baseStartMs = b.startMs
                             val baseBeatOriginMs = b.startMs - b.delayMs
+                            val actualRightPx = controller.viewport.xForTime((b.startMs + b.durationMs).toFloat(), surface)
                             val grabOffsetFromLeftPx = down.position.x - left
-                            val grabOffsetFromRightPx = right - down.position.x
+                            val grabOffsetFromRightPx = actualRightPx - down.position.x
                             val dragCursor = if (dragMode == 2) resizeCursor else PointerIcon.Hand
 
                             // Wait for a small desktop threshold (3dp) without discarding the initial travel.
