@@ -80,6 +80,18 @@ internal fun DocumentElementInspectorController.setLoupeAnchor(x: Double, y: Dou
         useActiveGesture,
     )
 
+/**
+ * The anchor the lens is drawn at, in slide units: the explicit anchor, else the target's centre
+ * (where `DocumentLoupeStage` places it), else the slide centre when the target has no known bounds.
+ * Editing one axis keeps the other at this value, so the lens does not jump on the untouched axis.
+ */
+internal fun DocumentElementInspectorController.displayedLoupeAnchor(loupe: LoupePayload): Pair<Double, Double> {
+    loupe.anchor?.let { return it.x to it.y }
+    val centre = nodeStageBounds(loupe.target)?.center
+    val stage = store.document.stage
+    return (centre?.x?.toDouble() ?: (stage.width.toDouble() / 2)) to (centre?.y?.toDouble() ?: (stage.height.toDouble() / 2))
+}
+
 /** Whether [field] is overridden by the author rather than following lift (zoom / size only). */
 internal fun LoupePayload.overridesLift(field: String): Boolean = isGlass && lift != null && when (field) {
     "zoom" -> zoom != null
@@ -154,11 +166,14 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         slider("dispersion", "Dispersion", loupe.dispersion ?: 2.5, 0f..12f, 0.1f)
 
         val anchor = loupe.anchor
-        slider("anchorX", "Anchor X", anchor?.x ?: STAGE_WIDTH / 2, 0f..STAGE_WIDTH.toFloat(), 1f, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(v.toDouble(), anchor?.y ?: STAGE_HEIGHT / 2, inTx)
+        val stageWidth = controller.store.document.stage.width.toDouble().coerceAtLeast(1.0)
+        val stageHeight = controller.store.document.stage.height.toDouble().coerceAtLeast(1.0)
+        val (anchorX, anchorY) = controller.displayedLoupeAnchor(loupe)
+        slider("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, key = "anchor") { v, inTx ->
+            controller.setLoupeAnchor(v.toDouble(), anchorY, inTx)
         }
-        slider("anchorY", "Anchor Y", anchor?.y ?: STAGE_HEIGHT / 2, 0f..STAGE_HEIGHT.toFloat(), 1f, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(anchor?.x ?: STAGE_WIDTH / 2, v.toDouble(), inTx)
+        slider("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, key = "anchor") { v, inTx ->
+            controller.setLoupeAnchor(anchorX, v.toDouble(), inTx)
         }
         if (anchor != null) {
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
@@ -178,9 +193,6 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         )
     }
 }
-
-private const val STAGE_WIDTH = 1920.0
-private const val STAGE_HEIGHT = 1080.0
 
 private fun loupeFieldsSet(loupe: LoupePayload): Set<String> = buildSet {
     if (loupe.mode != null) add("mode")

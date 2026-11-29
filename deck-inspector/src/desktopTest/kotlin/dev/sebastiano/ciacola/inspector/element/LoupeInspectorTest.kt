@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.LoupePayload
@@ -22,7 +23,10 @@ import kotlinx.serialization.json.JsonPrimitive
 /** The loupe inspector writes glass fields per beat and hands zoom/size back to lift without a jump. */
 class LoupeInspectorTest {
 
-    private fun controller(loupe: LoupePayload): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+    private fun controller(
+        loupe: LoupePayload,
+        targetFrame: FrameSpec? = null,
+    ): Pair<DeckDocumentStore, DocumentElementInspectorController> {
         val doc = DeckDocument(
             id = "glass",
             slides = listOf(
@@ -33,7 +37,7 @@ class LoupeInspectorTest {
                         NodeSpec(
                             id = "lens",
                             loupe = loupe.copy(
-                                children = listOf(NodeSpec(id = "target", text = TextPayload(value = RichTextValue.Plain("zoom me")))),
+                                children = listOf(NodeSpec(id = "target", frame = targetFrame, text = TextPayload(value = RichTextValue.Plain("zoom me")))),
                             ),
                         ),
                     ),
@@ -86,6 +90,22 @@ class LoupeInspectorTest {
         assertEquals(300.0, lens(store).loupe?.anchor?.y)
         c.setLoupeField("anchor", null)
         assertNull(lens(store).loupe?.anchor)
+    }
+
+    @Test
+    fun `an unset anchor shows the target centre and editing one axis keeps the other`() {
+        val (store, c) = controller(
+            LoupePayload(target = "target", mode = "glass"),
+            targetFrame = FrameSpec(x = 300.0, y = 200.0, w = 200.0, h = 200.0),
+        )
+        val (x, y) = c.displayedLoupeAnchor(lens(store).loupe!!)
+        assertEquals(400.0, x, 1e-6)
+        assertEquals(300.0, y, 1e-6)
+        // What the Anchor X slider writes: the new X with the displayed Y.
+        c.setLoupeAnchor(520.0, y)
+        assertEquals(520.0, lens(store).loupe?.anchor?.x)
+        assertEquals(300.0, lens(store).loupe?.anchor?.y)
+        assertEquals(520.0 to 300.0, c.displayedLoupeAnchor(lens(store).loupe!!))
     }
 
     @Test
