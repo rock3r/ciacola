@@ -200,9 +200,17 @@ internal fun DocumentTextSection(
         val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
             controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
         }
-        // A face with a variable `wght` axis gets the Weight axis slider below instead, so the two
-        // controls never show different weights.
-        if (FontAxes.editableAxes(nodeAxes).none { it.tag == "wght" }) {
+        // When every selected node's face has a variable `wght` axis, the Weight axis slider below
+        // replaces the picker, so the two never show different weights. A selection that includes a
+        // static face keeps the picker, since the axis would not reach that node.
+        val everyFaceHasWght = textTargets.all { t ->
+            val text = t.resolved.text ?: return@all false
+            val role = text.style?.let { themeSpec.typography[it] }
+            FontAxes.editableAxes(
+                controller.fontAxisCatalog.axesFor(text.font ?: role?.font, text.italic ?: role?.italic ?: false),
+            ).any { it.tag == "wght" }
+        }
+        if (!everyFaceHasWght) {
             val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
             InspectorLabeledRow("Weight") {
                 Dropdown(
