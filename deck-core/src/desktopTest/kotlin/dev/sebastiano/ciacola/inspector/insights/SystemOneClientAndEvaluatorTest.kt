@@ -298,7 +298,10 @@ class SystemOneClientAndEvaluatorTest {
             server.start()
             try {
                 val endpoint = "http://127.0.0.1:${server.address.port}/v1/systemone"
-                SystemOneClient(credentialResolver = InsightsCredentialResolver(env = { null })).use { client ->
+                SystemOneClient(
+                    defaultTimeoutMs = 500L,
+                    credentialResolver = InsightsCredentialResolver(env = { null }),
+                ).use { client ->
                     val okConfig = InsightsConfig(
                         provider = InsightsProviderKind.Local,
                         endpoint = endpoint,
@@ -310,6 +313,14 @@ class SystemOneClientAndEvaluatorTest {
                         SystemOneRequest.forText("FAST_OK", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
                     )
                     assertEquals(0.22, (res.answers["q"] as SystemOneAnswer.Noul).noul, 1e-6)
+
+                    // Per-request timeout exceeding constructor defaultTimeoutMs (500ms) must not be
+                    // truncated by an engine-level OkHttp callTimeout.
+                    val slowOkRes = client.ask(
+                        okConfig,
+                        SystemOneRequest.forText("SLOW_TIMEOUT", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
+                    )
+                    assertEquals(0.22, (slowOkRes.answers["q"] as SystemOneAnswer.Noul).noul, 1e-6)
 
                     val timeoutConfig = okConfig.copy(requestTimeoutMs = 500L)
                     assertFailsWith<SystemOneTimeoutException> {
@@ -483,6 +494,19 @@ class SystemOneClientAndEvaluatorTest {
                 assertFalse(bandMiss.fromCache)
                 assertEquals(9, evalCalls.get())
 
+                // Same model on a different endpoint/provider invalidates cache.
+                val differentEndpointCfg = cfg.copy(
+                    endpoint = "http://127.0.0.1:11434/v1/systemone",
+                )
+                val endpointMiss = freshEvaluator.verdict(
+                    differentEndpointCfg,
+                    SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER,
+                    badInput,
+                    slideId = "s01",
+                )
+                assertFalse(endpointMiss.fromCache)
+                assertEquals(12, evalCalls.get())
+
                 // Content change invalidates cache & ambiguous probability becomes Abstain (logged, hidden from UI).
                 val ambiguous = freshEvaluator.verdict(
                     cfg,
@@ -492,14 +516,14 @@ class SystemOneClientAndEvaluatorTest {
                 )
                 assertEquals(Verdict.Abstain, ambiguous.verdict)
                 assertFalse(ambiguous.isVisibleToUser, "Abstain verdicts must stay hidden from user UI")
-                assertEquals(12, evalCalls.get())
+                assertEquals(15, evalCalls.get())
 
                 val logText = Files.readString(logger.logFile, StandardCharsets.UTF_8)
                 assertTrue("ABSTAIN check=${SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER} slide=s02" in logText)
 
                 // Clearing cache removes persisted files.
                 val cleared = cache.clear()
-                assertTrue(cleared >= 4)
+                assertTrue(cleared >= 5)
                 assertEquals(0, cache.entryCount())
             }
         } finally {

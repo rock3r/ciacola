@@ -198,7 +198,9 @@ class SystemOneClient private constructor(
                         connectTimeout(minOf(bounded, DEFAULT_CONNECT_TIMEOUT_MS), TimeUnit.MILLISECONDS)
                         readTimeout(bounded, TimeUnit.MILLISECONDS)
                         writeTimeout(bounded, TimeUnit.MILLISECONDS)
-                        callTimeout(bounded + 2_000L, TimeUnit.MILLISECONDS)
+                        // Leave OkHttp callTimeout unbounded so per-request Ktor HttpTimeout
+                        // deadlines (which can exceed defaultTimeoutMs) govern completion.
+                        callTimeout(0L, TimeUnit.MILLISECONDS)
                     }
                 }
                 configureCommonClient(bounded)

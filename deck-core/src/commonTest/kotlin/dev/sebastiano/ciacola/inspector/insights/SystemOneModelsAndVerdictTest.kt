@@ -105,6 +105,15 @@ class SystemOneModelsAndVerdictTest {
         )
         assertEquals("clef-flash", cf.resolvedRequestModel())
 
+        val encodedCustom = InsightsConfig(
+            provider = InsightsProviderKind.Custom,
+            endpoint = "https://example.org/v1/my%20path/systemone?tenant=team%20one",
+        )
+        assertEquals(
+            "https://example.org/v1/my%20path/systemone?tenant=team%20one",
+            encodedCustom.resolvedEndpointUrl(),
+        )
+
         assertTrue(InsightsConfig.isLoopbackEndpoint("http://127.0.0.1:11434/v1/systemone"))
         assertTrue(InsightsConfig.isLoopbackEndpoint("http://localhost:8000/v1/systemone"))
         assertTrue(InsightsConfig.isLoopbackEndpoint("http://[::1]:30000/v1/systemone"))

@@ -144,11 +144,13 @@ data class InsightsConfig(
     /** Resolves the effective `model` string sent in the JSON body, or `null` when omitted. */
     fun resolvedRequestModel(): String? = resolveRequestModel(provider, model)
 
-    /** Stable model key used for verdict caching and calibration tracking. */
-    fun effectiveModelCacheKey(): String =
-        resolvedRequestModel()
+    /** Stable provider-, endpoint-, and model-scoped key used for verdict caching and calibration tracking. */
+    fun effectiveModelCacheKey(): String {
+        val modelIdentity = resolvedRequestModel()
             ?: model.trim().takeIf { it.isNotEmpty() }
-            ?: "${provider.name.lowercase()}:${resolvedEndpointUrl()}"
+            ?: "<default>"
+        return "${provider.name.lowercase()}|${resolvedEndpointUrl()}|$modelIdentity"
+    }
 
     /** Returns `true` when [endpoint] (or provider default) parses as a valid HTTP(S) URL. */
     fun hasValidEndpoint(): Boolean = runCatching { resolvedEndpointUrl() }.isSuccess
@@ -167,7 +169,8 @@ data class InsightsConfig(
 
         /**
          * Normalizes [rawEndpoint] for [provider], ensuring HTTP/HTTPS scheme and appending the
-         * expected path suffix when callers supply a bare host or Cloudflare `/ai/run` prefix.
+         * expected path suffix when callers supply a bare host or Cloudflare `/ai/run` prefix,
+         * while preserving any pre-encoded path or query escape sequences without double-encoding.
          */
         fun normalizeEndpointUrl(
             provider: InsightsProviderKind,
@@ -212,15 +215,19 @@ data class InsightsConfig(
                 }
             }
 
-            return URI(
-                uri.scheme,
-                uri.rawUserInfo,
-                uri.host,
-                uri.port,
-                normalizedPath,
-                uri.rawQuery,
-                null,
-            ).toASCIIString()
+            val authority = uri.rawAuthority?.takeIf { it.isNotEmpty() }
+                ?: error("SystemOne endpoint URL '$candidate' is missing authority.")
+            val rebuilt = buildString {
+                append(scheme)
+                append("://")
+                append(authority)
+                append(normalizedPath)
+                uri.rawQuery?.let { query ->
+                    append('?')
+                    append(query)
+                }
+            }
+            return URI(rebuilt).toASCIIString()
         }
 
         /**
