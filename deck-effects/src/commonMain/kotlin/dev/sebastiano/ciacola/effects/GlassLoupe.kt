@@ -430,7 +430,8 @@ fun GlassLoupeStage(
                         withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
                             drawLayer(specimenLayer)
                             if (bitmapRegistry != null) {
-                                drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords)
+                                // Faded with the zoom too, so a flat lens leaves bitmaps as on the slide.
+                                drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords, frame.zoomMix)
                             }
                         }
                     }
@@ -605,13 +606,15 @@ internal expect class GlassLensEffectCache() {
 private fun DrawScope.drawRegisteredBitmapsNearest(
     registry: LoupeBitmapRegistry,
     stageCoords: LayoutCoordinates?,
+    opacity: Float = 1f,
 ) {
+    if (opacity <= 0f) return
     val stage = stageCoords?.takeIf { it.isAttached } ?: return
     val matrix = Matrix()
     for (entry in registry.snapshot()) {
         val bitmap = entry.bitmap ?: continue
         val coords = entry.coordinates?.takeIf { it.isAttached } ?: continue
-        val alpha = entry.alpha().coerceIn(0f, 1f)
+        val alpha = entry.alpha().coerceIn(0f, 1f) * opacity.coerceAtMost(1f)
         if (alpha <= 0f) continue
         matrix.reset()
         if (runCatching { stage.transformFrom(coords, matrix) }.isFailure) continue
