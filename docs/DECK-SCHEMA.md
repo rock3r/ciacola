@@ -359,10 +359,14 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `drum` | Layer | All (+ emphasis) | Yes | `up`, `down` | `900 ms` | `angle` (deg, `90`), `radius` (em, `0.6`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (enter/exit fade share, `0.2`) |
 | `liquid` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `amount` (em, `0.2`), `scale` (ripple size, em, `0.9`), `flow` (cycles per build, `1.5`), `fadeWindow` (`0.4`), `seed` (`1`) |
 | `flip` | Layer | All (+ emphasis) | Yes | `up`, `down`, `left`, `right` | `800 ms` | `angle` (deg, `90`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (enter/exit fade share, `0.2`) |
+| `pulse` (emphasis) | Layer | All | Yes | — | `600 ms` | `amount` (scale swell, peak scale is `1 + amount`, `0.15`), `cycles` (`1`), `phasePerPiece` (`0`) |
+| `spin` (emphasis) | Layer | All | Yes | — | `900 ms` | `turns` (whole turns, rounded so pieces land upright, `1`), `clockwise` (`true`) |
+| `shake` (emphasis) | Layer | All | Yes | — | `600 ms` | `amplitude` (em, `0.08`), `cycles` (`5`), `axis` (`horizontal`, `vertical`; default `horizontal`), `shape` (`sine`), `seed` (for the `noise` shape, `1`), `phasePerPiece` (`0`), `fade` (`0.1`) |
+| `colorPulse` (emphasis) | Layer | All | Yes | — | `800 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `cycles` (`1`) |
 
 ### 5.1 Motion presets and channels
 
-`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip` and `liquid` are **motion presets**: typographic effects built
+`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip`, `liquid`, `pulse`, `spin`, `shake` and `colorPulse` are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
 amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
@@ -387,6 +391,7 @@ line of the node's height):
 | `rotationX`, `rotationY` | `0` | degrees of 3D rotation (positive tips the top edge, or swings the right edge, away) |
 | `offsetZ` | `0` | em towards the viewer |
 | `distort` | `0` | em of liquid ripple displacement |
+| `tint` | `0` | 0..1 share of the way each piece's colour moves towards a tint colour (alpha unchanged) |
 
 An `axis.<tag>` channel varies a variable font axis per piece. Its value is added to the piece's
 resting coordinate and clamped to the axis range; an axis the face does not have is ignored. The
@@ -437,6 +442,14 @@ ripple runs across letters rather than restarting in each. `liquid` starts an en
 and settles it sharp while fading in over `fadeWindow`, ripples an exit away while fading out, and
 as an emphasis swells to `amount` over the first 30% of the build and settles again. Adding a
 `distort` channel to another preset uses a `0.9` em ripple flowing `1.5` cycles.
+
+The emphasis presets `pulse`, `spin`, `shake` and `colorPulse` start and end at rest. `pulse`
+swells `scale` to `1 + amount` and back once per cycle; `spin` turns `rotation` through whole turns
+with an in-out curve; `shake` jitters `offsetX` (or `offsetY` with `"axis": "vertical"`) and fades
+the jitter in and out over `fade`; `colorPulse` swells the `tint` channel to `strength` and back.
+The `tint` channel moves each piece's red, green and blue towards a colour, keeping its alpha:
+`colorPulse` takes it from `color` (the slide's accent when unset), and a `tint` channel added to
+another preset uses `#FF9F0A`. Under reduced motion they all stay at rest.
 
 A channel value is `base + wave` over the piece's progress (`0..1`):
 

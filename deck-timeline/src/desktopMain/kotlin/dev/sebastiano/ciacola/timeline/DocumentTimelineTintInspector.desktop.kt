@@ -1,0 +1,175 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.document.ParamResolver
+import dev.sebastiano.ciacola.document.ParamSpec
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.TextField
+
+/** Colour arguments of motion presets (for example `colorPulse`'s `color`), edited as hex or theme token. */
+internal object DocumentTimelineTintEdits {
+    private val TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")
+
+    /** The colour arguments [build]'s preset declares, in declaration order. */
+    fun colorArgs(build: Build): List<ParamSpec.ColorParam> {
+        val effectId = DocumentTimelineAxisEdits.effectOf(build) ?: return emptyList()
+        return MotionPresetDeclarations.all
+            .firstOrNull { it.id == effectId }
+            ?.args
+            ?.filterIsInstance<ParamSpec.ColorParam>()
+            .orEmpty()
+    }
+
+    /** [text] as a colour argument (`#RRGGBB`, `#AARRGGBB` or a theme token), or `null` when it is neither. */
+    fun normalize(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith('#')) return trimmed.uppercase().takeIf { ParamResolver.parseHexColorOrNull(it) != null }
+        return trimmed.takeIf { TOKEN.matches(it) }
+    }
+}
+
+/**
+ * `Tint` section of the Animate inspector for a preset build with colour arguments: a hex or theme
+ * token field with a swatch per argument. An unset `colorPulse` colour plays the slide's accent.
+ */
+@Composable
+internal fun BuildTintInspectorSection(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+) {
+    val doc = controller.store.document
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return
+    val build = node.builds.getOrNull(ref.buildIndex) ?: return
+    val specs = DocumentTimelineTintEdits.colorArgs(build)
+    if (specs.isEmpty()) return
+    val args = (build as? Build.Emphasis)?.args ?: (build as? Build.Enter)?.args ?: (build as? Build.Exit)?.args
+    val readOnly = controller.store.isReadOnly
+    TimelineFlatSection(title = "Tint", tag = "track-tint") {
+        for (spec in specs) {
+            val current = (args?.get(spec.name) as? JsonPrimitive)?.takeIf { it.isString }?.content
+            TintColorRow(
+                label = spec.label,
+                value = current,
+                placeholder = "accent",
+                enabled = !readOnly,
+                tag = "track-tint-${spec.name}",
+                onCommit = { v -> controller.setAxisPresetArg(ref, spec.name, JsonPrimitive(v)) },
+                onReset = { controller.setAxisPresetArg(ref, spec.name, null) },
+            )
+        }
+        Text(
+            text = "A hex colour (#RRGGBB) or a theme token such as accent. Unset plays the slide's accent.",
+            style = studioCaptionStyle(),
+            color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
+        )
+    }
+}
+
+@Composable
+private fun TintColorRow(
+    label: String,
+    value: String?,
+    placeholder: String,
+    enabled: Boolean,
+    tag: String,
+    onCommit: (String) -> Unit,
+    onReset: () -> Unit,
+) {
+    val shown = value ?: ""
+    val textState = rememberTextFieldState(initialText = shown)
+    var isFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(shown, isFocused) {
+        if (!isFocused && textState.text.toString() != shown) textState.setTextAndPlaceCursorAtEnd(shown)
+    }
+
+    fun commitText() {
+        val typed = textState.text.toString()
+        if (typed.isBlank()) {
+            if (value != null) onReset()
+            return
+        }
+        val normalized = DocumentTimelineTintEdits.normalize(typed)
+        if (normalized != null && normalized != value) onCommit(normalized) else textState.setTextAndPlaceCursorAtEnd(shown)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("ciacola-$tag"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = if (value != null) "• $label" else label,
+            style = studioLabelStyle(),
+            color = JewelTheme.globalColors.text.normal,
+            maxLines = 1,
+            modifier = Modifier.width(88.dp),
+        )
+        val swatch = value?.let { ParamResolver.parseHexColorOrNull(it) }
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .border(1.dp, JewelTheme.globalColors.borders.normal, RoundedCornerShape(3.dp))
+                .then(if (swatch != null) Modifier.background(swatch, RoundedCornerShape(3.dp)) else Modifier)
+                .semantics { contentDescription = "$label: ${value ?: placeholder}" }
+                .testTag("ciacola-$tag-swatch"),
+        )
+        TextField(
+            state = textState,
+            enabled = enabled,
+            placeholder = { Text(placeholder, style = studioCaptionStyle()) },
+            modifier = Modifier
+                .weight(1f)
+                .studioTextInputFocus()
+                .onFocusChanged { state ->
+                    val wasFocused = isFocused
+                    isFocused = state.isFocused
+                    if (wasFocused && !state.isFocused) commitText()
+                }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+                        commitText()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .testTag("ciacola-$tag-field"),
+        )
+        if (value != null && enabled) {
+            CompactTextButton("Reset", onReset, "ciacola-$tag-reset")
+        }
+    }
+}

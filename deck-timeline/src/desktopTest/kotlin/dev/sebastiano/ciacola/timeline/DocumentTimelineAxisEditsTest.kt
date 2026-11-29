@@ -122,4 +122,18 @@ class DocumentTimelineAxisEditsTest {
         val wdth = VariationAxisRange("wdth", 75f, 100f, 100f)
         assertEquals(-25f..25f, DocumentTimelineAxisEdits.axisUnitRange(wdth))
     }
+
+    @Test
+    fun `colour preset arguments accept hex or theme tokens and write per build`() {
+        val pulse = Build.Emphasis(beat = 1, effect = "colorPulse")
+        assertEquals(listOf("color"), DocumentTimelineTintEdits.colorArgs(pulse).map { it.name })
+        assertEquals(emptyList(), DocumentTimelineTintEdits.colorArgs(Build.Emphasis(beat = 1, effect = "wave")))
+        assertEquals("#FF9F0A", DocumentTimelineTintEdits.normalize(" #ff9f0a "))
+        assertEquals("accent", DocumentTimelineTintEdits.normalize("accent"))
+        assertEquals(null, DocumentTimelineTintEdits.normalize("#12"))
+        assertEquals(null, DocumentTimelineTintEdits.normalize("not a colour"))
+
+        val edited = DocumentTimelineAxisEdits.setEffectArg(doc(listOf(pulse)), "s1", "t", 0, "color", JsonPrimitive("#22C55E"))
+        assertEquals(JsonPrimitive("#22C55E"), (node(edited).builds.single() as Build.Emphasis).args["color"])
+    }
 }

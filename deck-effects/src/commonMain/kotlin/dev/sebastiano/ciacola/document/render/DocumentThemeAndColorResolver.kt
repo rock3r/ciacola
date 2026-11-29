@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.GradientType
 import dev.sebastiano.ciacola.document.MotionChannelSpec
+import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
@@ -472,6 +473,13 @@ fun buildEffectArgs(
         out["center"] = Offset(cx, cy)
     }
     return EffectArgs(out)
+}
+
+/** `colorPulse` without a `color` arg tints towards the slide's accent. */
+internal fun EffectArgs.withThemeTint(effectId: String, colorResolver: DocumentColorResolver): EffectArgs {
+    if (effectId != MotionPresetDeclarations.COLOR_PULSE || values["color"] is Color) return this
+    val accent = colorResolver.resolveOrNull("accent") ?: return this
+    return EffectArgs(values + ("color" to accent))
 }
 
 /** Converts a [GradientSpec] into a Compose [Brush] sized to [size]. */

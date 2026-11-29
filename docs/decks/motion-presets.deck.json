@@ -337,6 +337,51 @@
           "specimen": { "ref": "typography.axisBreath" }
         }
       ]
+    },
+    {
+      "id": "emphasis",
+      "title": "Emphasis",
+      "beats": [
+        { "notes": "Base: four lines at rest." },
+        { "notes": "Pulse, one word after another." },
+        { "notes": "Spin, letter by letter." },
+        { "notes": "Shake, seeded noise." },
+        { "notes": "Colour pulse towards the accent." }
+      ],
+      "nodes": [
+        {
+          "id": "emphasis:pulse",
+          "frame": { "x": 160, "y": 90, "w": 1600, "h": 200 },
+          "text": { "value": "pulse every word", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 1, "effect": "pulse", "args": { "amount": 0.12, "phasePerPiece": 0.2 }, "by": "word", "durationMs": 900 }
+          ]
+        },
+        {
+          "id": "emphasis:spin",
+          "frame": { "x": 160, "y": 330, "w": 1600, "h": 200 },
+          "text": { "value": "spin", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 2, "effect": "spin", "args": { "turns": 1, "clockwise": true }, "by": "character", "stagger": { "ms": 60 }, "durationMs": 900 }
+          ]
+        },
+        {
+          "id": "emphasis:shake",
+          "frame": { "x": 160, "y": 570, "w": 1600, "h": 200 },
+          "text": { "value": "shake", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 3, "effect": "shake", "args": { "amplitude": 0.06, "cycles": 6, "shape": "noise", "seed": 3 }, "by": "character", "durationMs": 700 }
+          ]
+        },
+        {
+          "id": "emphasis:color",
+          "frame": { "x": 160, "y": 810, "w": 1600, "h": 200 },
+          "text": { "value": "colour pulse", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 4, "effect": "colorPulse", "args": { "color": "accent", "strength": 1, "cycles": 1 }, "by": "character", "stagger": { "ms": 40 }, "durationMs": 800 }
+          ]
+        }
+      ]
     }
   ]
 }

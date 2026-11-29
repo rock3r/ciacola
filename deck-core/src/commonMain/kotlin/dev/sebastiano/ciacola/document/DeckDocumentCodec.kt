@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontValidationSeverity
 import dev.sebastiano.ciacola.core.fonts.validateFontDeclarations
@@ -781,7 +782,7 @@ object DeckDocumentCodec {
                 "Direction '$direction' is not valid for effect '$effectId'.",
             )
         }
-        for (diag in ParamResolver.validateMap(decl.args, args)) {
+        for (diag in ParamResolver.validateMap(decl.args, args, ::buildArgColorOrNull)) {
             issues += DocumentIssue(
                 severity = if (diag.isWarningOnly) IssueSeverity.LintWarning else IssueSeverity.LintError,
                 code = "EFFECT_ARG_${diag.kind.name.uppercase()}",
@@ -803,6 +804,15 @@ object DeckDocumentCodec {
             }
         }
     }
+
+    private val COLOR_TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")
+
+    /**
+     * Build colour args take a hex literal or a theme/palette token (resolved when the build plays),
+     * so a token passes validation with a placeholder colour.
+     */
+    private fun buildArgColorOrNull(raw: String): Color? =
+        ParamResolver.parseHexColorOrNull(raw) ?: Color.Unspecified.takeIf { COLOR_TOKEN.matches(raw) }
 
     private fun validateChangeSet(
         node: NodeSpec,

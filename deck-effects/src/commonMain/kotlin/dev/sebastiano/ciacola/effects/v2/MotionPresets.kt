@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.effects.v2
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.MotionChannelMath
 import dev.sebastiano.ciacola.document.MotionChannelNames
@@ -64,7 +65,12 @@ object MotionPresets {
         val depthEm: Float = 0f,
         /** Ripple shape for the `distort` channel; channel overrides on other presets use [LiquidStyle.Default]. */
         val liquid: LiquidStyle? = null,
+        /** Colour the `tint` channel pulls towards; channel overrides on other presets use [DEFAULT_TINT]. */
+        val tint: Color? = null,
     )
+
+    /** `tint` colour when a build sets none and no theme accent was supplied. */
+    val DEFAULT_TINT: Color = Color(0xFFFF9F0A)
 
     /** Ripple wavelength ([scaleEm], in em), [flow] (cycles over the build) and [seed] for `distort`. */
     @Immutable
@@ -121,6 +127,10 @@ object MotionPresets {
             MotionPresetDeclarations.DRUM -> resolveDrum(kind, args)
             MotionPresetDeclarations.FLIP -> resolveFlip(kind, args)
             MotionPresetDeclarations.LIQUID -> resolveLiquid(kind, args)
+            MotionPresetDeclarations.PULSE -> resolvePulse(kind, args)
+            MotionPresetDeclarations.SPIN -> resolveSpin(kind, args)
+            MotionPresetDeclarations.SHAKE -> resolveShake(kind, args)
+            MotionPresetDeclarations.COLOR_PULSE -> resolveColorPulse(kind, args)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -220,6 +230,26 @@ object MotionPresets {
             scramble = glyphScramble(resolved, p, piece.index, ::value),
             perspective = perspective,
             distortion = liquidDistortion(resolved, p, em, ::value),
+            colorMatrix = tintMatrix(resolved, ::value),
+        )
+    }
+
+    /** Colour matrix for the `tint` channel, or `null` while it is at rest. */
+    private fun tintMatrix(resolved: ResolvedMotion, value: (String) -> Double): FloatArray? {
+        if (MotionChannelNames.TINT !in resolved.channels) return null
+        val amount = value(MotionChannelNames.TINT).toFloat()
+        if (!(amount > 0.001f) || !amount.isFinite()) return null
+        return tintColorMatrix(resolved.tint ?: DEFAULT_TINT, amount.coerceAtMost(1f))
+    }
+
+    /** 4×5 matrix that moves RGB [amount] of the way towards [color], leaving alpha unchanged. */
+    fun tintColorMatrix(color: Color, amount: Float): FloatArray {
+        val keep = 1f - amount
+        return floatArrayOf(
+            keep, 0f, 0f, 0f, color.red * amount,
+            0f, keep, 0f, 0f, color.green * amount,
+            0f, 0f, keep, 0f, color.blue * amount,
+            0f, 0f, 0f, 1f, 0f,
         )
     }
 
@@ -695,6 +725,74 @@ object MotionPresets {
                 flow = args.float("flow", 1.5f),
                 seed = args.int("seed", 1),
             ),
+        )
+    }
+
+    /** 0 → `amount` → 0 per cycle (`0.5 * (1 - cos)`), so whole cycles start and end at rest. */
+    private fun swell(amount: Double, cycles: Double, phasePerPiece: Double = 0.0) = MotionWaveSpec(
+        amplitude = amount / 2.0,
+        offset = amount / 2.0,
+        cycles = cycles,
+        phase = 0.25,
+        phasePerPiece = phasePerPiece,
+    )
+
+    /** Pulse: pieces swell to `1 + amount` and settle back, `cycles` times. */
+    private fun resolvePulse(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val amount = args.float("amount", 0.15f).toDouble()
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        if (amount != 0.0) {
+            channels[MotionChannelNames.SCALE] = MotionChannelSpec(
+                wave = swell(amount, args.float("cycles", 1f).toDouble(), args.float("phasePerPiece", 0f).toDouble()),
+            )
+        }
+        return ResolvedMotion(MotionPresetDeclarations.PULSE, kind, channels, revealPaddingEm = null)
+    }
+
+    /** Spin: pieces make `turns` whole turns in their own plane (rounded, so they land upright). */
+    private fun resolveSpin(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val sign = if (args.boolean("clockwise", true)) 1.0 else -1.0
+        val turns = round(args.float("turns", 1f).coerceAtLeast(0f)).toDouble()
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        if (turns != 0.0) {
+            channels[MotionChannelNames.ROTATION] = MotionChannelSpec(from = 0.0, to = sign * 360.0 * turns, curve = IN_OUT_CUBIC)
+        }
+        return ResolvedMotion(MotionPresetDeclarations.SPIN, kind, channels, revealPaddingEm = null)
+    }
+
+    /** Shake: pieces jitter side to side (or up and down), fading the jitter in and out. */
+    private fun resolveShake(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val amplitude = args.float("amplitude", 0.08f).toDouble()
+        val vertical = args.string("axis", "horizontal").trim().lowercase() == "vertical"
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        if (amplitude != 0.0) {
+            channels[if (vertical) MotionChannelNames.OFFSET_Y else MotionChannelNames.OFFSET_X] = MotionChannelSpec(
+                wave = MotionWaveSpec(
+                    amplitude = amplitude,
+                    shape = parseShape(args.string("shape", "sine")),
+                    cycles = args.float("cycles", 5f).toDouble(),
+                    phasePerPiece = args.float("phasePerPiece", 0f).toDouble(),
+                    fade = args.float("fade", 0.1f).toDouble().coerceIn(0.0, 0.5),
+                    seed = args.int("seed", 1),
+                ),
+            )
+        }
+        return ResolvedMotion(MotionPresetDeclarations.SHAKE, kind, channels, revealPaddingEm = null)
+    }
+
+    /** Colour pulse: pieces flush towards `color` by up to `strength` and back, `cycles` times. */
+    private fun resolveColorPulse(kind: EffectBuildKind, args: EffectArgs): ResolvedMotion {
+        val strength = args.float("strength", 1f).coerceIn(0f, 1f).toDouble()
+        val channels = LinkedHashMap<String, MotionChannelSpec>()
+        if (strength != 0.0) {
+            channels[MotionChannelNames.TINT] = MotionChannelSpec(wave = swell(strength, args.float("cycles", 1f).toDouble()))
+        }
+        return ResolvedMotion(
+            effectId = MotionPresetDeclarations.COLOR_PULSE,
+            kind = kind,
+            channels = channels,
+            revealPaddingEm = null,
+            tint = args.color("color", DEFAULT_TINT),
         )
     }
 

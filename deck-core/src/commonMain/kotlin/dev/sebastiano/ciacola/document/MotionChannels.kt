@@ -157,9 +157,15 @@ object MotionChannelNames {
      */
     const val DISTORT: String = "distort"
 
+    /**
+     * Share (`0..1`) of the way a piece's colour is pulled towards a tint colour, keeping its alpha.
+     * The colour comes from the `colorPulse` preset (or its default when added to another).
+     */
+    const val TINT: String = "tint"
+
     val all: Set<String> = linkedSetOf(
         OPACITY, OFFSET_X, OFFSET_Y, SCALE, SCALE_X, SCALE_Y, ROTATION, BLUR, TRACKING, SCRAMBLE, FONT_CYCLE,
-        ROTATION_X, ROTATION_Y, OFFSET_Z, DISTORT,
+        ROTATION_X, ROTATION_Y, OFFSET_Z, DISTORT, TINT,
     )
 
     /**

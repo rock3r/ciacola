@@ -392,7 +392,7 @@ def map_single_effect(
     curve = _pick_primary_curve(anims, attrs)
 
     # ------------------------------------------------------------------
-    # Action builds (5 types -> 4 change + 1 emphasis)
+    # Action builds (5 types -> 4 change + 1 emphasis; whole-turn rotations -> spin)
     # ------------------------------------------------------------------
     if etype == "actionBuild":
         if name == "apple:action-jiggle":
@@ -544,6 +544,24 @@ def map_single_effect(
                     to = float((a.get("to") or {}).get("scalar", 0.0))
                     delta_deg = math.degrees(to - fr)
                     break
+            turns = round(delta_deg / 360.0)
+            if turns != 0 and abs(delta_deg - turns * 360.0) < 0.5:
+                # Whole turns land where they started: an emphasis spin, not a change of pose.
+                build = {
+                    "kind": "emphasis",
+                    "beat": beat,
+                    "effect": "spin",
+                    "args": {"turns": abs(turns), "clockwise": turns > 0},
+                }
+                if delay_ms > 0:
+                    build["delayMs"] = delay_ms
+                if dur_ms > 0:
+                    build["durationMs"] = dur_ms
+                if curve:
+                    # Keynote's acceleration drives the turn instead of the preset's own easing.
+                    build["curve"] = curve
+                    build["channels"] = {"rotation": {"curve": "linear"}}
+                return build
             node_state.rotation_deg += delta_deg
             build = {
                 "kind": "change",
