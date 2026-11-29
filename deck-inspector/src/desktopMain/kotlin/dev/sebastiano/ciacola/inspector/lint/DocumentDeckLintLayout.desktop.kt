@@ -721,7 +721,7 @@ internal object DocumentDeckLintLayout {
                 (f?.w?.toFloat() ?: nw.toFloat()) to (f?.h?.toFloat() ?: nh.toFloat())
             }
 
-            NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe -> {
+            NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe, NodeKind.Particles -> {
                 (f?.w?.toFloat() ?: parentRect.width) to (f?.h?.toFloat() ?: parentRect.height)
             }
 

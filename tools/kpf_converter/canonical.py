@@ -50,7 +50,7 @@ TYPED_ORDERS: Dict[str, List[str]] = {
         "id", "frame", "align", "weight", "offset", "opacity", "rotation",
         "scale", "origin", "interactive",
         "text", "code", "shape", "image", "connector", "specimen",
-        "stack", "row", "column", "loupe",
+        "stack", "row", "column", "loupe", "particles",
         "builds",
     ],
     "TextPayload": [
@@ -87,7 +87,7 @@ TYPED_ORDERS: Dict[str, List[str]] = {
 
 PAYLOAD_KEYS = frozenset({
     "text", "code", "shape", "image", "connector", "specimen",
-    "stack", "row", "column", "loupe",
+    "stack", "row", "column", "loupe", "particles",
 })
 
 VALID_EFFECTS = frozenset({

@@ -80,6 +80,7 @@ internal object TimelineDisplayNames {
             NodeKind.Shape -> "Shape · ${humanizeId(nodeId)}"
             NodeKind.Image -> "Image · ${humanizeId(nodeId)}"
             NodeKind.Connector -> "Connector · ${humanizeId(nodeId)}"
+            NodeKind.Particles -> "Particles · ${humanizeId(nodeId)}"
             NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe ->
                 "${DeckDisplayNames.nodeTypeLabel(node)} · ${humanizeId(nodeId)}"
             else -> humanizeId(nodeId)
@@ -105,6 +106,7 @@ internal object TimelineDisplayNames {
         is Build.Emphasis -> "Emphasis · ${humanizeId(build.effect)}"
         is Build.Change -> "Change"
         is Build.Playback -> "Playback · ${humanizeId(build.action.name)}"
+        is Build.Sim -> "Particles · ${humanizeId(build.action.name)}${build.target?.let { " · ${humanizeId(it)}" }.orEmpty()}"
         null -> humanizeId(kind.name)
     }
 

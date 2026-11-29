@@ -472,7 +472,8 @@ enum class NodeKind(val payloadKey: String) {
     Stack("stack"),
     Row("row"),
     Column("column"),
-    Loupe("loupe");
+    Loupe("loupe"),
+    Particles("particles");
 
     companion object {
         val ALL_PAYLOAD_KEYS: Set<String> = entries.mapTo(linkedSetOf()) { it.payloadKey }
@@ -503,6 +504,7 @@ data class NodeSpec(
     val row: ContainerPayload? = null,
     val column: ContainerPayload? = null,
     val loupe: LoupePayload? = null,
+    val particles: ParticlesPayload? = null,
     val builds: List<Build> = emptyList(),
 ) {
     /** All non-null payload kinds declared on this node (valid nodes always have size == 1). */
@@ -518,6 +520,7 @@ data class NodeSpec(
             if (row != null) add(NodeKind.Row)
             if (column != null) add(NodeKind.Column)
             if (loupe != null) add(NodeKind.Loupe)
+            if (particles != null) add(NodeKind.Particles)
         }
 
     /** The single payload kind of this node, or `null` if invalid (0 or >1 payloads). */
@@ -705,6 +708,25 @@ sealed interface Build {
     ) : Build {
         override val after: String? get() = null
         override val delayMs: Int? get() = null
+        override val durationMs: Int? get() = null
+        override val curve: Curve? get() = null
+    }
+
+    /** Scripted control of a `particles` simulation at [beat]; see [SimAction] and DECK-SCHEMA. */
+    @Immutable
+    @Serializable
+    @SerialName("sim")
+    data class Sim(
+        override val beat: Int,
+        override val id: String? = null,
+        val action: SimAction,
+        /** Emitter id for `start`, `stop` and `burst`. */
+        val target: String? = null,
+        /** Particles spawned by a `burst`. */
+        val count: Int? = null,
+        override val delayMs: Int? = null,
+    ) : Build {
+        override val after: String? get() = null
         override val durationMs: Int? get() = null
         override val curve: Curve? get() = null
     }

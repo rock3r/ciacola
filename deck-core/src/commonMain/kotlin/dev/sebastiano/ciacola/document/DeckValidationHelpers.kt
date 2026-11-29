@@ -25,6 +25,7 @@ internal object DeckValidationHelpers {
         "emphasis" to Build.Emphasis.serializer().descriptor,
         "change" to Build.Change.serializer().descriptor,
         "playback" to Build.Playback.serializer().descriptor,
+        "sim" to Build.Sim.serializer().descriptor,
     )
 
     private val SCALE_KEYS: Set<String> = setOf("x", "y")
@@ -551,7 +552,7 @@ internal object DeckValidationHelpers {
                             issues += lintError("DANGLING_AFTER_BUILD", buildAddr, "'after' references missing build '$afterRaw'.")
                             continue
                         }
-                        if (targetNode.builds[found] is Build.Playback) {
+                        if (targetNode.builds[found].let { it is Build.Playback || it is Build.Sim }) {
                             issues += lintError(
                                 "AFTER_PLAYBACK_BUILD",
                                 buildAddr,
@@ -569,7 +570,7 @@ internal object DeckValidationHelpers {
                         }
                         found
                     } else {
-                        val lastIdx = targetNode.builds.indexOfLast { it.beat == beat && it !is Build.Playback }
+                        val lastIdx = targetNode.builds.indexOfLast { it.beat == beat && it !is Build.Playback && it !is Build.Sim }
                         if (lastIdx < 0) {
                             issues += lintError(
                                 "AFTER_TARGET_NO_BUILD_ON_BEAT",

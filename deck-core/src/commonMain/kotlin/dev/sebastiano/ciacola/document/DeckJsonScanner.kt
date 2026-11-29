@@ -37,6 +37,10 @@ internal object DeckJsonScanner {
             "mode", "shape", "cornerRadius", "size", "aspectRatio", "anchor", "maxZoom", "bitmapSampling",
             "thickness", "ior", "dispersion", "lift", "baseSize",
         ),
+        NodeKind.Particles to setOf(
+            "seed", "maxParticles", "lifespanMs", "lifespanVariance", "gravity", "drag", "mass",
+            "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters",
+        ),
     )
 
     fun isValidHexColor(value: String): Boolean = VALID_COLOR_REGEX.matches(value)

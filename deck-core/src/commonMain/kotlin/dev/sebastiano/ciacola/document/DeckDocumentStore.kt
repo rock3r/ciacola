@@ -967,15 +967,15 @@ object DeckStructureEdits {
                 if ('#' in afterRaw) continue
 
                 val targetNode = nodesById[afterRaw] ?: continue
-                if (targetNode.builds.none { it.beat == deletedBeat && it !is Build.Playback }) continue
+                if (targetNode.builds.none { it.beat == deletedBeat && it !is Build.Playback && it !is Build.Sim }) continue
 
                 val targetBuildIdx = if (targetBeat == 0 && build is Build.Enter) {
                     targetNode.builds.indexOfLast { it.beat == targetBeat && it is Build.Enter }
                         .takeIf { it >= 0 }
-                        ?: targetNode.builds.indexOfLast { it.beat == targetBeat && it !is Build.Playback }
+                        ?: targetNode.builds.indexOfLast { it.beat == targetBeat && it !is Build.Playback && it !is Build.Sim }
                 } else {
                     // Playback builds are not on the beat timeline, so `after` never binds to them.
-                    targetNode.builds.indexOfLast { it.beat == targetBeat && it !is Build.Playback }
+                    targetNode.builds.indexOfLast { it.beat == targetBeat && it !is Build.Playback && it !is Build.Sim }
                 }
                 if (targetBuildIdx < 0) continue
 
@@ -1078,6 +1078,7 @@ object DeckStructureEdits {
         is Build.Emphasis -> copy(beat = newBeat)
         is Build.Change -> copy(beat = newBeat)
         is Build.Playback -> copy(beat = newBeat)
+        is Build.Sim -> copy(beat = newBeat)
     }
 
     private fun Build.withAfter(newAfter: String?): Build = when (this) {
@@ -1085,7 +1086,7 @@ object DeckStructureEdits {
         is Build.Exit -> copy(after = newAfter)
         is Build.Emphasis -> copy(after = newAfter)
         is Build.Change -> copy(after = newAfter)
-        is Build.Playback -> this
+        is Build.Playback, is Build.Sim -> this
     }
 
     private fun Build.withId(newId: String?): Build = when (this) {
@@ -1094,5 +1095,6 @@ object DeckStructureEdits {
         is Build.Emphasis -> copy(id = newId)
         is Build.Change -> copy(id = newId)
         is Build.Playback -> copy(id = newId)
+        is Build.Sim -> copy(id = newId)
     }
 }

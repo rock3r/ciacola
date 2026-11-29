@@ -45,7 +45,7 @@ object SegmentPlanner {
             for ((bIdx, build) in node.builds.withIndex()) {
                 if (build.beat != beat) continue
                 // Clip playback builds drive the image's own playhead, not segment tracks.
-                if (build is Build.Playback) continue
+                if (build is Build.Playback || build is Build.Sim) continue
                 // Beat 0 only runs Enter builds as the Entrance segment.
                 if (beat == 0 && build !is Build.Enter) continue
 
@@ -523,7 +523,7 @@ object SegmentPlanner {
                 }
             }
 
-            is Build.Playback -> error("Playback builds never become segment tasks")
+            is Build.Playback, is Build.Sim -> error("Playback and sim builds never become segment tasks")
 
             is Build.Change -> {
                 val curve = build.curve
@@ -611,7 +611,7 @@ object SegmentPlanner {
             is Build.Enter -> TrackKind.Enter
             is Build.Exit -> TrackKind.Exit
             is Build.Emphasis -> TrackKind.Emphasis
-            is Build.Change, is Build.Playback -> TrackKind.Change
+            is Build.Change, is Build.Playback, is Build.Sim -> TrackKind.Change
         }
         val isZeroAppear = (build is Build.Enter && build.effect == "appear") ||
             (build is Build.Exit && build.effect == "appear") ||
@@ -910,7 +910,7 @@ object SegmentPlanner {
 
     private fun phaseOf(build: Build): SlotPhase = when (build) {
         is Build.Exit -> SlotPhase.Exit
-        is Build.Change, is Build.Emphasis, is Build.Playback -> SlotPhase.Move
+        is Build.Change, is Build.Emphasis, is Build.Playback, is Build.Sim -> SlotPhase.Move
         is Build.Enter -> SlotPhase.Enter
     }
 

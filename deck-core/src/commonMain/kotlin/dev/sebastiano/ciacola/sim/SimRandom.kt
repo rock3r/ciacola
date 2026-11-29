@@ -19,6 +19,7 @@ object SimRandom {
     const val STREAM_SPIN: Int = 8
     const val STREAM_ROTATION: Int = 9
     const val STREAM_FIELD: Int = 10
+    const val STREAM_GLYPH: Int = 11
 
     private const val GOLDEN: Long = -0x61c8864680b583ebL
 
