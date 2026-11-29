@@ -116,6 +116,23 @@ class ParticleFieldsValidationTest {
     }
 
     @Test
+    fun `strength eases and falloff curves are range checked`() {
+        val fields = """[
+            { "id": "swirl", "kind": "turbulence", "strength": 0 },
+            { "id": "f", "kind": "attractor", "falloff": { "radius": 100, "curve": { "bezier": [2, 0, 1, 1] } } }
+        ]"""
+        val all = issues(
+            fields,
+            """[ { "kind": "sim", "beat": 1, "action": "strength", "target": "swirl", "value": 1, "tweenMs": 800,
+                   "ease": { "spring": { "damping": 0.5, "stiffness": -1 } } } ]""",
+        )
+        val stiffness = all.single { it.code == "SPRING_STIFFNESS_OUT_OF_RANGE" }
+        assertTrue(stiffness.address.endsWith("/ease"), stiffness.address)
+        val bezier = all.single { it.code == "BEZIER_X_OUT_OF_RANGE" }
+        assertTrue(bezier.address.endsWith("/falloff/curve"), bezier.address)
+    }
+
+    @Test
     fun `attributes the kind ignores are warned about`() {
         val problems = issues("""[ { "id": "d", "kind": "drag", "drag": 1, "spiral": 3 } ]""")
         val warning = problems.single { it.code == "PARTICLES_FIELD_ATTRIBUTE_IGNORED" }

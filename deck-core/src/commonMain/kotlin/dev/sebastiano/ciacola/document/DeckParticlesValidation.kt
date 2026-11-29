@@ -64,7 +64,11 @@ internal object DeckParticlesValidation {
                 issues += loadError("PARTICLES_UNKNOWN_EMITTER", addr, "Field affects unknown emitter '$id'.")
             }
         }
-        f.falloff?.let { if (!(it.radius > 0.0)) issues += loadError("PARTICLES_BAD_RANGE", addr, "falloff radius must be > 0, got ${it.radius}.") }
+        f.falloff?.let {
+            if (!(it.radius > 0.0)) issues += loadError("PARTICLES_BAD_RANGE", addr, "falloff radius must be > 0, got ${it.radius}.")
+            // The falloff shape is evaluated as a fraction of the radius, so only its range is checked.
+            DeckValidationHelpers.validateTimingFields(null, null, it.curve, "$addr/falloff/curve", issues)
+        }
         fun nonNegative(value: Double?, name: String) {
             if (value != null && value < 0.0) issues += loadError("PARTICLES_BAD_RANGE", addr, "$name must be >= 0, got $value.")
         }
@@ -227,6 +231,8 @@ internal object DeckParticlesValidation {
             }
             if (build.value == null) issues += loadError("SIM_BAD_RANGE", addr, "A 'strength' sim build needs a 'value'.")
             build.tweenMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "tweenMs must be >= 0, got $it.") }
+            // The tween length is tweenMs even for a spring, so only the curve's own range is checked.
+            DeckValidationHelpers.validateTimingFields(null, null, build.ease, "$addr/ease", issues)
         } else if (build.value != null || build.tweenMs != null || build.ease != null) {
             issues += lintWarning("SIM_TWEEN_IGNORED", addr, "'value', 'tweenMs' and 'ease' only apply to 'strength' sim builds.")
         }
