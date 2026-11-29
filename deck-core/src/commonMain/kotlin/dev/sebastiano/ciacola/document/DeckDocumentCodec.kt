@@ -729,7 +729,7 @@ object DeckDocumentCodec {
                     }
                 }
                 is Build.Playback -> validatePlaybackBuild(build, kind, buildAddr, issues)
-                is Build.Sim -> DeckParticlesValidation.validateSimBuild(node, build, buildAddr, issues)
+                is Build.Sim -> DeckParticlesValidation.validateSimBuild(node, build, buildAddr, issues, slide)
             }
         }
 

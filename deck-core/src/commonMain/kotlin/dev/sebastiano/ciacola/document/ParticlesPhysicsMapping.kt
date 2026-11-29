@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document
 import dev.sebastiano.ciacola.sim.BodyDef
 import dev.sebastiano.ciacola.sim.BodyShape
 import dev.sebastiano.ciacola.sim.GroundMode
+import dev.sebastiano.ciacola.sim.HitEvent
 import dev.sebastiano.ciacola.sim.JointDef
 import dev.sebastiano.ciacola.sim.RigidWorldConfig
 import dev.sebastiano.ciacola.sim.SimRandom
@@ -105,6 +106,15 @@ object ParticlesPhysicsMapping {
                 category = 1 shl ((spec.group ?: 1).coerceIn(1, 31) - 1),
                 mask = spec.collidesWith?.fold(0) { m, g -> m or (1 shl (g.coerceIn(1, 31) - 1)) } ?: -1,
                 held = spec.held && dynamic,
+                onHit = spec.onCollision?.let { e ->
+                    HitEvent(
+                        collisions = e.collisions?.toSet(),
+                        impulseX = (e.impulse?.x ?: 0.0).toFloat(),
+                        impulseY = (e.impulse?.y ?: 0.0).toFloat(),
+                        bounceFactor = e.bounceFactor.toFloat(),
+                        spinDegPerSec = e.spin.toFloat(),
+                    )
+                },
             )
         }
         return when (spec.shape) {

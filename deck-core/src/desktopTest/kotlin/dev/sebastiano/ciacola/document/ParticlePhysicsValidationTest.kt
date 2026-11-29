@@ -160,6 +160,30 @@ class ParticlePhysicsValidationTest {
     }
 
     @Test
+    fun `collision events validate and map onto the body`() {
+        val physics = """{ "ground": "bottom", "bodies": [ { "id": "b", "w": 20, "h": 20,
+            "onCollision": { "collisions": [0, 2], "colors": ["accent", "#FF0000"], "opacity": 0.5, "fadeMs": 300,
+                             "impulse": { "x": 0, "y": -200 }, "bounceFactor": 0.5, "spin": 45 } } ] }"""
+        assertEquals(emptyList(), codes(physics))
+        val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck(physics))).document
+        val spec = assertNotNull(doc.slides[0].nodes[1].particles?.physics)
+        val hit = assertNotNull(ParticlesPhysicsMapping.map(spec, 1, 800f, 600f).world.bodies.single().onHit)
+        assertEquals(setOf(0, 2), hit.collisions)
+        assertEquals(-200f, hit.impulseY)
+        assertEquals(0.5f, hit.bounceFactor)
+        assertEquals(45f, hit.spinDegPerSec)
+        val bad = issues(
+            """{ "bodies": [ { "id": "b", "w": 20, "h": 20,
+                "onCollision": { "collisions": [-1], "opacity": 2, "fadeMs": -5, "colors": [], "thenColor": "accent" } } ] }""",
+        )
+        val badCodes = bad.map { it.code }
+        assertTrue("PHYSICS_BAD_RANGE" in badCodes && "PARTICLES_BAD_COLOR" in badCodes, "$badCodes")
+        assertTrue(bad.none { it.code == "PHYSICS_THEN_COLOR_IGNORED" }, "fadeMs is set, even if negative")
+        val ignored = codes("""{ "bodies": [ { "id": "b", "w": 20, "h": 20, "onCollision": { "thenColor": "accent" } } ] }""")
+        assertTrue("PHYSICS_THEN_COLOR_IGNORED" in ignored, "$ignored")
+    }
+
+    @Test
     fun `a visible text node split into bodies is warned about`() {
         val physics = """{ "bodies": [ { "id": "l", "shape": "text", "text": "title" } ] }"""
         assertEquals(emptyList(), codes(physics))
@@ -183,6 +207,33 @@ class ParticlePhysicsValidationTest {
         assertTrue("SIM_STAGGER_IGNORED" in stagger, "$stagger")
         val unheld = """{ "bodies": [ { "id": "b", "w": 10, "h": 10 } ] }"""
         assertTrue("SIM_NOTHING_HELD" in codes(unheld, """[ { "kind": "sim", "beat": 1, "action": "release" } ]"""))
+    }
+
+    @Test
+    fun `releasing a body twice and builds outlasting the still are warned about`() {
+        val twice = codes(
+            everyShape,
+            """[
+                { "kind": "sim", "beat": 1, "action": "release", "target": "ball" },
+                { "kind": "sim", "beat": 2, "action": "release" }
+            ]""",
+        )
+        assertTrue("SIM_RELEASE_CONFLICT" in twice, "$twice")
+        val separate = codes(
+            everyShape,
+            """[
+                { "kind": "sim", "beat": 1, "action": "release", "target": "ball" },
+                { "kind": "sim", "beat": 2, "action": "release", "target": "letters" }
+            ]""",
+        )
+        assertTrue("SIM_RELEASE_CONFLICT" !in separate, "$separate")
+        // "Hi there" is seven letters: six 200 ms gaps end 1200 ms in, past the 1000 ms still.
+        val slow = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 200 } ]""")
+        assertTrue("SIM_OUTLASTS_STILL" in slow, "$slow")
+        val fast = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 150 } ]""")
+        assertTrue("SIM_OUTLASTS_STILL" !in fast, "$fast")
+        val late = codes(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "ball", "delayMs": 1500 } ]""")
+        assertTrue("SIM_OUTLASTS_STILL" in late, "a release after the still point leaves the body held in stills: $late")
     }
 
     @Test
