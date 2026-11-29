@@ -643,6 +643,7 @@ private fun StageSelectionChrome(
             stageScale = safeScale,
             controller = controller,
         )
+        resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
     }
 
     val isMoving = movingIds.isNotEmpty() && (dx != 0f || dy != 0f)

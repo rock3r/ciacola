@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.theme.DeckThemeProvider
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.math.abs
@@ -167,6 +171,54 @@ class GlassLensShaderTest {
         }
     }
 
+    @Test
+    fun `a frame renders the same whether reached forwards, backwards or by jumping`() {
+        // (zoom, emergence) pairs as a build would produce them; the lens keeps a filter cache, so
+        // revisiting a frame after others must still give identical pixels.
+        val frames = listOf(
+            2f to GlassLoupeEmergence(0.35f),
+            2f to GlassLoupeEmergence(1f),
+            3.2f to GlassLoupeEmergence.Resting,
+            3.2f to GlassLoupeEmergence(0.6f, melting = true),
+        )
+        val forward = captureSequence(frames)
+        val backward = captureSequence(frames.reversed()).reversed()
+        val jumped = captureSequence(listOf(frames[2], frames[0], frames[3], frames[1])).let { listOf(it[1], it[3], it[0], it[2]) }
+        for (i in frames.indices) {
+            for (y in 0 until stage) for (x in 0 until stage) {
+                assertEquals(forward[i][x, y], backward[i][x, y], "frame $i backwards differs at ($x, $y)")
+                assertEquals(forward[i][x, y], jumped[i][x, y], "frame $i by jumping differs at ($x, $y)")
+            }
+        }
+    }
+
+    private fun captureSequence(frames: List<Pair<Float, GlassLoupeEmergence>>): List<PixelMap> {
+        val out = mutableListOf<PixelMap>()
+        runComposeUiTest {
+            var index by mutableIntStateOf(0)
+            setContent {
+                host {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        anchorInStage = { anchor },
+                        lensWidth = { (radius * 2).dp },
+                        zoom = { frames[index].first },
+                        optics = { GlassLensOptics() },
+                        emergence = { frames[index].second },
+                    ) { slide() }
+                }
+            }
+            for (i in frames.indices) {
+                index = i
+                waitForIdle()
+                out += onNodeWithTag("host").captureToImage().toPixelMap()
+            }
+        }
+        return out
+    }
+
     private fun capture(
         optics: GlassLensOptics,
         progress: Float = 1f,
@@ -188,28 +240,31 @@ class GlassLensShaderTest {
                         optics = { optics },
                         emergence = { emergence },
                         lensBackgroundColor = lensFill,
-                    ) {
-                        // Grey-scale slide: vertical black/white stripes with white text in the middle.
-                        if (stripes) {
-                            Row(Modifier.fillMaxSize()) {
-                                repeat(stage / 24) { i ->
-                                    Box(Modifier.width(24.dp).fillMaxHeight().background(if (i % 2 == 0) Color.Black else Color.White))
-                                }
-                            }
-                        }
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            BasicText(
-                                "glass",
-                                style = TextStyle(color = Color(0xFFFF2D55), fontSize = 18.sp),
-                                modifier = Modifier.background(Color(0xFF1E88E5)).decorate("target"),
-                            )
-                        }
-                    }
+                    ) { slide(stripes) }
                 }
             }
             result = onNodeWithTag("host").captureToImage().toPixelMap()
         }
         return result!!
+    }
+
+    /** Grey-scale slide: vertical black/white stripes with a colour target in the middle. */
+    @Composable
+    private fun DecorationScope.slide(stripes: Boolean = true) {
+        if (stripes) {
+            Row(Modifier.fillMaxSize()) {
+                repeat(stage / 24) { i ->
+                    Box(Modifier.width(24.dp).fillMaxHeight().background(if (i % 2 == 0) Color.Black else Color.White))
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BasicText(
+                "glass",
+                style = TextStyle(color = Color(0xFFFF2D55), fontSize = 18.sp),
+                modifier = Modifier.background(Color(0xFF1E88E5)).decorate("target"),
+            )
+        }
     }
 
     @Composable
