@@ -219,6 +219,7 @@ class StudioInsightsController(
             model = model,
             apiKey = apiKey,
             samples = samples,
+            backendConfigured = true,
         ).normalized()
         if (next == config && configPersistedOnDisk) return
         val endpointOrModelChanged = next.provider != config.provider ||
@@ -242,7 +243,7 @@ class StudioInsightsController(
 
     /** Switches [provider], populating that provider's sensible default endpoint/model. */
     fun selectProvider(provider: InsightsProviderKind) {
-        if (config.provider == provider) return
+        if (config.provider == provider && config.backendConfigured && configPersistedOnDisk) return
         val prevProvider = config.provider
         val nextEndpoint = if (
             config.endpoint.isBlank() ||
@@ -292,7 +293,7 @@ class StudioInsightsController(
         if (closed) return Job().apply { complete() }
         testJob?.cancel()
         val runId = ++testRunId
-        val targetConfig = (overrideConfig ?: config).normalized()
+        val targetConfig = (overrideConfig ?: config).copy(backendConfigured = true).normalized()
         persistConfig(targetConfig)
         val targetCredentialKey = credentialCacheKeyFor(targetConfig)
         testConnectionState = InsightsTestConnectionState.Testing
@@ -872,8 +873,7 @@ private fun hasConfiguredEndpointAndModel(
     configSavedOnDisk: Boolean,
     connectionVerified: Boolean,
 ): Boolean {
-    val backendFieldsEqualDefault = config.copy(level = InsightsLevel.Off) == InsightsConfig.Default
-    if (!connectionVerified && (!configSavedOnDisk || backendFieldsEqualDefault)) return false
+    if (!connectionVerified && (!configSavedOnDisk || !config.hasExplicitBackendConfiguration())) return false
     if (!config.hasValidEndpoint()) return false
     return config.resolvedRequestModel() != null ||
         config.model.trim().isNotEmpty() ||

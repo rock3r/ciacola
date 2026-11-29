@@ -56,6 +56,15 @@ class InsightsConfigStoreAndCredentialsTest {
             assertEquals(InsightsConfig.Default, store.load())
             assertTrue(warnings.isNotEmpty())
             assertNull(InsightsConfigStore(paths.copy(configDir = tempRoot.resolve("other"))).lastLoadWarning)
+
+            val explicitDefaultLocal = InsightsConfig.Default.copy(
+                level = InsightsLevel.All,
+                backendConfigured = true,
+            )
+            assertTrue(store.save(explicitDefaultLocal))
+            val reloadedDefault = store.load()
+            assertTrue(reloadedDefault.hasExplicitBackendConfiguration())
+            assertTrue(reloadedDefault.backendConfigured)
         } finally {
             tempRoot.deleteRecursively()
         }

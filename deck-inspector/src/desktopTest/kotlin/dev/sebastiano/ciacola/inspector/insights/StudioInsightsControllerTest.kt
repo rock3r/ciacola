@@ -1145,4 +1145,80 @@ class StudioInsightsControllerTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `explicitly tested or saved default local configuration survives restart while level-only saves do not`() = runBlocking {
+        val tmp = Files.createTempDirectory("ciacola-ctrl-default-local-restart-")
+        try {
+            val paths = testPaths(tmp)
+            val store = DeckDocumentStore(
+                sampleDeck(slideText = "Certainly! Filler copy."),
+                initialLoad = DeckLoadState.Loaded,
+            )
+            val lint1 = DocumentDeckLintController(store)
+
+            // 1. Fresh install with only level = Structure/All persisted on disk -> still unconfigured.
+            val firstController = StudioInsightsController(
+                lintController = lint1,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = FakeDecisionClient(
+                            failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+                        ),
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            assertFalse(firstController.isModelConfigured)
+            firstController.selectLevel(InsightsLevel.All)
+            assertFalse(
+                firstController.isModelConfigured,
+                "Switching Hector level alone without confirming backend must stay unconfigured",
+            )
+
+            // 2. User confirms/tests the default Local server (http://localhost:11434/v1/systemone + clef-flash).
+            firstController.testConnection(this).join()
+            assertIs<InsightsTestConnectionState.Success>(firstController.testConnectionState)
+            assertTrue(firstController.isModelConfigured)
+            firstController.close()
+            lint1.close()
+
+            // 3. Reload into a fresh controller (simulating Studio restart with session state reset).
+            val lint2 = DocumentDeckLintController(store)
+            val restartedClient = FakeDecisionClient(
+                failCheckIds = setOf(SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER),
+            )
+            val restartedController = StudioInsightsController(
+                lintController = lint2,
+                appPaths = paths,
+                evaluatorFactory = { p, _ ->
+                    SystemOneInsightsEvaluator(
+                        client = restartedClient,
+                        verdictCache = InsightsVerdictCache(p),
+                        logger = InsightsLogger(p),
+                    )
+                },
+            )
+            assertEquals(InsightsTestConnectionState.Idle, restartedController.testConnectionState)
+            assertTrue(
+                restartedController.isModelConfigured,
+                "Saved default Local configuration should stay configured across restart",
+            )
+
+            restartedController.checkDeck(this)
+            restartedController.awaitCopyCheckForTest()
+            assertTrue(restartedClient.calls.get() > 0, "Restarted deck check must invoke copy checks")
+            assertTrue(
+                lint2.issues.any { it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER },
+                "Restarted copy check must publish CopyInsight findings without re-running Test connection",
+            )
+
+            restartedController.close()
+            lint2.close()
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 }
