@@ -28,6 +28,12 @@ data class LoupePayload(
     val maxZoom: Double? = null,
     /** Glass only: [LoupeBitmapSampling.SMOOTH] (default) or [LoupeBitmapSampling.NEAREST]. */
     val bitmapSampling: String? = null,
+    /** Glass only: 0 (flat, invisible glass) to 1 (resting lens). Default: the theme's. */
+    val thickness: Double? = null,
+    /** Glass only: index of refraction (>= 1) for edge bending and the rim. Default: the theme's. */
+    val ior: Double? = null,
+    /** Glass only: red/blue split at the rim, in slide units. Default: the theme's. */
+    val dispersion: Double? = null,
 ) {
     val isGlass: Boolean get() = mode == LoupeModes.GLASS
 }

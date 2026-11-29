@@ -28,7 +28,7 @@ ConnectorPayload: from, to, fromAnchor, toAnchor, style, stroke, heads, gap
 SpecimenTrackOverride: beat, delayMs, durationMs, curve
 SpecimenPayload: ref, params, tracks
 ContainerPayload: children, gap, padding, alignItems, justify, surface, clip
-LoupePayload: children, target, zoom, diameter, align, lensFill, mode, shape, cornerRadius, size, aspectRatio, anchor, maxZoom, bitmapSampling
+LoupePayload: children, target, zoom, diameter, align, lensFill, mode, shape, cornerRadius, size, aspectRatio, anchor, maxZoom, bitmapSampling, thickness, ior, dispersion
 NodeSpec: id, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, builds
 Timing: delayMs, durationMs, curve
 Phases: exit, move, enter

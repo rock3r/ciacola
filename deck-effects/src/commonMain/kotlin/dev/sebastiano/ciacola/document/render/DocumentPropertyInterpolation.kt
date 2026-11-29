@@ -168,6 +168,9 @@ internal fun interpolateDocumentNodeProperties(
             cornerRadius = lerpWithDefault(fromLoupe.cornerRadius, toLoupe.cornerRadius, LOUPE_DEFAULT_CORNER_RADIUS, td),
             aspectRatio = lerpWithDefault(fromLoupe.aspectRatio, toLoupe.aspectRatio, LOUPE_DEFAULT_ASPECT_RATIO, td),
             anchor = lerpNullableVec2(fromLoupe.anchor, toLoupe.anchor, td),
+            thickness = lerpWithDefault(fromLoupe.thickness, toLoupe.thickness, LOUPE_DEFAULT_THICKNESS, td),
+            ior = lerpWithDefault(fromLoupe.ior, toLoupe.ior, LOUPE_DEFAULT_IOR, td),
+            dispersion = lerpWithDefault(fromLoupe.dispersion, toLoupe.dispersion, LOUPE_DEFAULT_DISPERSION, td),
             lensFill = interpolateFill(fromLoupe.lensFill, toLoupe.lensFill, clampedT, colorResolver),
         )
     } else {
@@ -563,6 +566,11 @@ private const val LOUPE_DEFAULT_DIAMETER = 260.0
 private const val LOUPE_DEFAULT_MAX_ZOOM = 8.0
 private const val LOUPE_DEFAULT_CORNER_RADIUS = 28.0
 private const val LOUPE_DEFAULT_ASPECT_RATIO = 1.6
+
+// Stock LoupeStyle glass optics.
+private const val LOUPE_DEFAULT_THICKNESS = 1.0
+private const val LOUPE_DEFAULT_IOR = 1.5
+private const val LOUPE_DEFAULT_DISPERSION = 2.5
 
 private fun lerpNullableVec2(a: Vec2?, b: Vec2?, t: Double): Vec2? = when {
     a != null && b != null -> Vec2(lerpDouble(a.x, b.x, t), lerpDouble(a.y, b.y, t))

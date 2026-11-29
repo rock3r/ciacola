@@ -94,6 +94,15 @@ class GlassLoupeValidationTest {
     }
 
     @Test
+    fun `glass optics must be in range and only apply to glass`() {
+        val bad = issuesFor(LoupePayload(target = "target", mode = "glass", thickness = 1.5, ior = 0.8, dispersion = -1.0))
+        assertEquals(3, bad.count { it.code == "INVALID_LOUPE_OPTICS" }, "$bad")
+        assertEquals(emptyList(), issuesFor(LoupePayload(target = "target", mode = "glass", thickness = 0.0, ior = 1.0, dispersion = 0.0)))
+        val callout = issuesFor(LoupePayload(target = "target", ior = 1.4)).single()
+        assertEquals("LOUPE_FIELD_WRONG_MODE", callout.code)
+    }
+
+    @Test
     fun `glass fields round-trip through the codec`() {
         val payload = LoupePayload(
             target = "target",
