@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,15 +101,38 @@ internal fun DocumentParticlesPayloadView(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
 ) {
+    val w = rawNode.frame?.w
+    val h = rawNode.frame?.h
+    if (w != null && h != null) {
+        ParticlesCanvas(rawNode, payload, ctx, modifier, w.toFloat().coerceAtLeast(1f), h.toFloat().coerceAtLeast(1f))
+        return
+    }
+    // Without an explicit frame size the system fills its parent (usually the whole stage), and its
+    // node units are the parent's: layout pixels are slide units on the stage.
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val frameW = w?.toFloat() ?: if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else ctx.stageSize.width
+        val frameH = h?.toFloat() ?: if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else ctx.stageSize.height
+        ParticlesCanvas(rawNode, payload, ctx, Modifier.fillMaxSize(), frameW.coerceAtLeast(1f), frameH.coerceAtLeast(1f))
+    }
+}
+
+@Composable
+private fun ParticlesCanvas(
+    rawNode: NodeSpec,
+    payload: ParticlesPayload,
+    ctx: DocumentNodeRenderContext,
+    modifier: Modifier,
+    frameW: Float,
+    frameH: Float,
+) {
     val session = ctx.session
     val slide = ctx.slide
-    val frameW = (rawNode.frame?.w ?: ctx.stageSize.width.toDouble()).toFloat().coerceAtLeast(1f)
-    val frameH = (rawNode.frame?.h ?: ctx.stageSize.height.toDouble()).toFloat().coerceAtLeast(1f)
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
     val retainKey = particleRuntimeKey(slide.id, rawNode.id)
     val configKey = listOf(payload, frameW, frameH, colorResolver)
-    val mirrorSource = session.clipMirrorSource?.takeIf { ctx.isAnimatedMount && session.purpose == RenderPurpose.Present }
+    // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
+    val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }
     val runtime = remember(session, retainKey, configKey, rawNode.builds) {
         obtainRuntime(session, retainKey, configKey, payload, rawNode, frameW, frameH, colorResolver, defaultColor)
     }
@@ -120,6 +144,8 @@ internal fun DocumentParticlesPayloadView(
         ctx.reducedMotion -> SimClockMode.Canonical
         session.purpose == RenderPurpose.Still -> SimClockMode.Canonical
         !ctx.isAnimatedMount || ctx.isGhostSubtree -> SimClockMode.Canonical
+        // Timeline scrubbing shows the deterministic frame for the playhead.
+        session.purpose == RenderPurpose.Present && session.isPlayheadControlled -> SimClockMode.Canonical
         LocalAmbientLoopsPaused.current && session.purpose == RenderPurpose.Present -> SimClockMode.Paused
         else -> SimClockMode.Live
     }
@@ -127,7 +153,8 @@ internal fun DocumentParticlesPayloadView(
     val exportFrame = if (session.purpose == RenderPurpose.Video) LocalExportEmittedFrameIndex.current else null
     val exportFps = if (session.purpose == RenderPurpose.Video) LocalExportFps.current else null
     val frameNanos = remember { mutableLongStateOf(0L) }
-    val ticking = mode == SimClockMode.Live && exportFrame == null && mirrorSource == null
+    // A mirror redraws every frame too, to follow the stage while it rests on a beat.
+    val ticking = exportFrame == null && (mode == SimClockMode.Live || mirrorSource != null)
     if (ticking) {
         LaunchedEffect(runtime) {
             while (true) withFrameNanos { frameNanos.longValue = it }
@@ -135,18 +162,18 @@ internal fun DocumentParticlesPayloadView(
     }
     val clock = ctx.clock
     val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
-    // Without an explicit frame size the system fills its parent (usually the whole stage).
-    val sized = if (rawNode.frame?.w == null || rawNode.frame.h == null) modifier.fillMaxSize() else modifier
-    val canvasModifier = if (payload.clip) sized.clipToBounds() else sized
+    val canvasModifier = if (payload.clip) modifier.clipToBounds() else modifier
     Canvas(canvasModifier) {
-        val state = if (mirrorSource != null) {
-            val source = mirrorSource.particleRuntimeOrNull(retainKey) ?: return@Canvas
+        // Read the frame clock up front so a mirror redraws as the stage advances.
+        val frameTick = frameNanos.longValue
+        val source = mirrorSource?.particleRuntimeOrNull(retainKey)
+        val state = if (source != null) {
             source.simulation.stateAtMs(source.clock.simMs)
         } else {
             val segment = SimulationSegments.of(clock, slide.id, lastBeat) ?: return@Canvas
             val nowMs = when {
                 exportFrame != null && exportFps != null && exportFps > 0 -> exportFrame * 1000.0 / exportFps
-                else -> frameNanos.longValue / 1_000_000.0
+                else -> frameTick / 1_000_000.0
             }
             val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode)
             runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)

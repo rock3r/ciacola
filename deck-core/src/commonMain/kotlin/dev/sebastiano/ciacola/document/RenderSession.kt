@@ -45,6 +45,13 @@ class RenderSession private constructor(
     private val subCompositionScrubMillis: () -> Long?,
     private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
 ) {
+    /**
+     * True while the Timeline (or Studio) drives this session's time instead of the free-running
+     * show clock, so time-based renderers should show the deterministic frame for the playhead.
+     */
+    val isPlayheadControlled: Boolean
+        get() = masterPlayheadMillis() != null
+
     /** Current document rendered by this session (live for [RenderPurpose.Present], frozen otherwise). */
     val document: DeckDocument
         get() = documentProvider()
