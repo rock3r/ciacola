@@ -29,13 +29,18 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
    ./gradlew :deck:formatDecks
    ```
 
-3. **Lint schema, layout, bounds, and WCAG contrast (`DocumentDeckLintEngine`):**
+3. **Lint schema, layout, bounds, WCAG contrast, and Insights (`DocumentDeckLintEngine`):**
    ```bash
    ./gradlew :deck:lintDeck -Pciacola.deck=<deckId-or-path>
    # Machine-readable JSON output + fail on warnings (-q suppresses Gradle task headers from stdout):
    ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.json=true -Pciacola.failOn=warning
+   # Control Insights tier (default: structure; off disables Insights; all adds /v1/systemone copy/notes checks):
+   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=structure -Pciacola.json=true
+   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=all -Pciacola.json=true
    ```
    - Fix all `ERROR` findings (unknown keys, missing assets, out-of-bounds text, low WCAG contrast) and check warnings (`SAFE_AREA_BLEED`, `TINY_STAGE_TEXT`, `TEXT_OVERLAP`, `CODE_NATURAL_SIZE_EXCEEDS_BOX`).
+   - Insights (`severity: "insight"`) flag presentation-craft issues (`TEMPLATE_REPETITION`, `CARDITIS`, `DECORATIVE_EYEBROW`, `WEAK_TYPOGRAPHIC_HIERARCHY`, `STAGE_DENSITY`, `MARGIN_JITTER`, `THEME_TOKEN_BYPASS`, `EMOJI_AS_ICON`, `ANIMATION_SPAM`, and under `all`: `chatbot_corporate_filler`, `formulaic_antithesis`, `stage_prose_wall`, `notes_verbatim_redundancy`) without failing normal `error`/`warning` exit gates unless `-Pciacola.failOn=insight` is passed.
+   - `-Pciacola.insights=all` resolves `/v1/systemone` settings from `CiacolaAppPaths.configDir/insights.json` (override path with `-Pciacola.home.dir=<dir>`) and environment variables (`CIACOLA_INSIGHTS_PROVIDER` / `SYSTEMONE_PROVIDER`, `CIACOLA_INSIGHTS_ENDPOINT` / `SYSTEMONE_ENDPOINT`, `CIACOLA_INSIGHTS_MODEL` / `SYSTEMONE_MODEL`, `CIACOLA_INSIGHTS_API_KEY` / `SYSTEMONE_API_KEY` / provider env vars, `CIACOLA_INSIGHTS_SAMPLES`, `CIACOLA_INSIGHTS_TIMEOUT_MS`).
 
 4. **Render deterministic slide PNGs & inspect visually:**
    ```bash
@@ -61,8 +66,42 @@ When a user sends or copies a `Ctrl+Click` review prompt from Ciacola:
 1. Read the `Deck file` (`.deck.json`), `slideId`, `beatIndex`, `nodeId`, and `Annotated slide PNG` path from the prompt.
 2. Inspect the annotated PNG via `read_file` to see the exact pin location and highlighted element.
 3. Edit the target node/build/slide directly in `<deckId>.deck.json` (remembering `beats[0]` is base state and `beats[k]` changes use `builds` with `"kind": "change"`, `"enter"`, `"exit"`, `"emphasis"`, or `"playback"` for animated images).
-4. Run `./gradlew :deck:lintDeck -Pciacola.deck=<deckId>` and `./gradlew :deck:renderSlides -Pciacola.deck=<deckId> -Pciacola.slides=<N>` to verify the fix visually.
-5. Close each comment with `./gradlew :deck:reviewResolve -Pciacola.deck=<deckId> -Pciacola.comment=<commentId> -Pciacola.resolution="<what you changed>"`. This takes the queue lock and turns the live viewer's pin green. Never edit `.storyboard/.../review-comments.json` by hand: the deck writes that file too, and an unlocked write can erase a comment queued at the same moment. Pass `-Pciacola.reviewStatus=queued` instead to hand a comment back if you cannot act on it.
+4. If the edit rewrites technical claims, constraints, versions, or caveats (or addresses a copy-tightening comment), verify meaning preservation with `--verify-rewrite`:
+   ```bash
+   ./gradlew -q :deck:verifyRewrite -Pciacola.before="<original>" -Pciacola.after="<rewritten>" -Pciacola.slide=<slideId> -Pciacola.json=true
+   # Or read multi-line copy from files via @path:
+   ./gradlew -q :deck:verifyRewrite -Pciacola.before=@/tmp/before.txt -Pciacola.after=@/tmp/after.txt -Pciacola.json=true
+   # Direct CLI invocation preserves distinct numeric exit codes (0 = pass, 1 = fail, 2 = abstain):
+   # DeckAgentCli --verify-rewrite --before=... --after=... [--slide=<slideId>] [--json]
+   ```
+5. Run `./gradlew :deck:lintDeck -Pciacola.deck=<deckId>` (optionally `-Pciacola.insights=all`) and `./gradlew :deck:renderSlides -Pciacola.deck=<deckId> -Pciacola.slides=<N>` to verify the fix visually.
+6. Close each comment with `./gradlew :deck:reviewResolve -Pciacola.deck=<deckId> -Pciacola.comment=<commentId> -Pciacola.resolution="<what you changed>"`. This takes the queue lock and turns the live viewer's pin green. Never edit `.storyboard/.../review-comments.json` by hand: the deck writes that file too, and an unlocked write can erase a comment queued at the same moment. Pass `-Pciacola.reviewStatus=queued` instead to hand a comment back if you cannot act on it.
+
+### Suppressing Intentional Exceptions (`<deckId>.insights-ignores.json`)
+
+Intentional design choices that trigger an Insight live in `<deckId>.insights-ignores.json` next to `<deckId>.deck.json` (never inside `.deck.json`) so suppressions travel in Git and stay aligned between Studio and headless CLI runs:
+
+```json
+{
+  "format": 1,
+  "ignores": [
+    {
+      "rule": "EMOJI_AS_ICON",
+      "scope": "slide",
+      "slideId": "s06",
+      "note": "Demonstrates grapheme and emoji ZWJ rendering"
+    }
+  ]
+}
+```
+
+- `scope` is `"element"` (requires `slideId` + `nodeId`), `"slide"` (requires `slideId`), or `"deck"`. `note` is optional.
+- Manage suppressions atomically with the CLI tasks instead of hand-editing JSON:
+  ```bash
+  ./gradlew -q :deck:insightsIgnoreList -Pciacola.deck=<deckId-or-path> -Pciacola.json=true
+  ./gradlew -q :deck:insightsIgnoreAdd -Pciacola.deck=<deckId-or-path> -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06 -Pciacola.note="Demonstrates ZWJ rendering"
+  ./gradlew -q :deck:insightsIgnoreRestore -Pciacola.deck=<deckId-or-path> -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06 -Pciacola.deleteWhenEmpty=true
+  ```
 
 ### Waiting for comments instead of being pushed to
 

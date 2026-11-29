@@ -173,9 +173,20 @@ val requestedSizeProp = ciacolaArgProp("ciacola.size")
 val requestedThemeProp = ciacolaArgProp("ciacola.theme")
 val requestedFailOnProp = ciacolaArgProp("ciacola.failOn")
 val requestedJsonProp = ciacolaArgProp("ciacola.json")
+val requestedInsightsProp = ciacolaArgProp("ciacola.insights")
+val requestedBeforeProp = ciacolaArgProp("ciacola.before")
+val requestedAfterProp = ciacolaArgProp("ciacola.after")
+val requestedSlideProp = ciacolaArgProp("ciacola.slide")
+val requestedNodeProp = ciacolaArgProp("ciacola.node")
+val requestedRuleProp = ciacolaArgProp("ciacola.rule")
+val requestedScopeProp = ciacolaArgProp("ciacola.scope")
+val requestedNoteProp = ciacolaArgProp("ciacola.note")
+val requestedDeleteWhenEmptyProp = ciacolaArgProp("ciacola.deleteWhenEmpty")
 
 tasks.register<JavaExec>("lintDeck") {
-    description = "Lints a .deck.json deck using DocumentDeckLintEngine (use -Pciacola.deck=<id|path>)."
+    description =
+        "Lints a .deck.json deck using DocumentDeckLintEngine " +
+            "(use -Pciacola.deck=<id|path> [-Pciacola.insights=off|structure|all])."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -187,6 +198,93 @@ tasks.register<JavaExec>("lintDeck") {
     requestedSlidesProp.orNull?.let { args("--slides=$it") }
     requestedThemeProp.orNull?.let { args("--theme=$it") }
     requestedFailOnProp.orNull?.let { args("--fail-on=$it") }
+    requestedInsightsProp.orNull?.let { args("--insights=$it") }
+    if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
+        args("--json")
+    }
+}
+
+tasks.register<JavaExec>("verifyRewrite") {
+    description =
+        "Verifies meaning_preserved on before/after slide copy pairs via /v1/systemone " +
+            "(use -Pciacola.before=<text|@file> -Pciacola.after=<text|@file>; exit 0=pass, 1=fail, 2=abstain)."
+    group = "verification"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--verify-rewrite")
+    requestedBeforeProp.orNull?.let { args("--before=$it") }
+    requestedAfterProp.orNull?.let { args("--after=$it") }
+    requestedSlideProp.orNull?.let { args("--slide=$it") }
+    if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
+        args("--json")
+    }
+}
+
+tasks.register<JavaExec>("insightsIgnoreList") {
+    description = "Lists Insights suppressions in <deckId>.insights-ignores.json (use -Pciacola.deck=<id|path>)."
+    group = "verification"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--insights-ignore-list", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
+        args("--json")
+    }
+}
+
+tasks.register<JavaExec>("insightsIgnoreAdd") {
+    description =
+        "Adds or updates a suppression entry in <deckId>.insights-ignores.json " +
+            "(use -Pciacola.deck=<id|path> -Pciacola.rule=<RULE> [-Pciacola.scope=element|slide|deck] " +
+            "[-Pciacola.slide=<id>] [-Pciacola.node=<id>] [-Pciacola.note=<text>])."
+    group = "verification"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--insights-ignore-add", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedRuleProp.orNull?.let { args("--rule=$it") }
+    requestedScopeProp.orNull?.let { args("--scope=$it") }
+    requestedSlideProp.orNull?.let { args("--slide=$it") }
+    requestedNodeProp.orNull?.let { args("--node=$it") }
+    requestedNoteProp.orNull?.let { args("--note=$it") }
+    if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
+        args("--json")
+    }
+}
+
+tasks.register<JavaExec>("insightsIgnoreRestore") {
+    description =
+        "Removes a suppression entry from <deckId>.insights-ignores.json " +
+            "(use -Pciacola.deck=<id|path> -Pciacola.rule=<RULE> [-Pciacola.scope=element|slide|deck] " +
+            "[-Pciacola.slide=<id>] [-Pciacola.node=<id>] [-Pciacola.deleteWhenEmpty=true])."
+    group = "verification"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--insights-ignore-restore", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedRuleProp.orNull?.let { args("--rule=$it") }
+    requestedScopeProp.orNull?.let { args("--scope=$it") }
+    requestedSlideProp.orNull?.let { args("--slide=$it") }
+    requestedNodeProp.orNull?.let { args("--node=$it") }
+    if (requestedDeleteWhenEmptyProp.orNull.equals("true", ignoreCase = true)) {
+        args("--delete-when-empty")
+    }
     if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
         args("--json")
     }
@@ -317,6 +415,15 @@ afterEvaluate {
             workingDir = rootProject.projectDir
             requestedDeckProp.orNull?.let { systemProperty("ciacola.deck", it) }
             systemProperty("ciacola.decks.dir", decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath))
+            listOf(
+                "ciacola.home.dir",
+                "ciacola.config.dir",
+                "ciacola.cache.dir",
+                "ciacola.log.dir",
+                "ciacola.data.dir",
+            ).forEach { key ->
+                ciacolaArgProp(key).orNull?.let { systemProperty(key, it) }
+            }
         }
     }
 }

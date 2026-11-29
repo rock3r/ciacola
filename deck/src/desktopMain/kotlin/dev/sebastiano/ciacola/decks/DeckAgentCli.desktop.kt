@@ -24,8 +24,6 @@ import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckMigrations
-import dev.sebastiano.ciacola.document.DocumentIssue
-import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
@@ -35,10 +33,8 @@ import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.document.slideDisplayTitle
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
-import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
-import dev.sebastiano.ciacola.inspector.lint.DocumentLintReport
-import dev.sebastiano.ciacola.inspector.lint.LintSeverity
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
+import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.charset.StandardCharsets
@@ -61,7 +57,8 @@ import org.jetbrains.skia.ImageInfo
 
 /**
  * Headless CLI entry point for agentic `.deck.json` workflows backing `:deck:lintDeck`,
- * `:deck:renderSlides`, `:deck:exportVideo`, `:deck:reviewWait` and `:deck:reviewExport`.
+ * `:deck:verifyRewrite`, `:deck:insightsIgnore*`, `:deck:renderSlides`, `:deck:exportVideo`,
+ * `:deck:reviewWait`, and `:deck:reviewExport`.
  */
 object DeckAgentCli {
 
@@ -85,7 +82,7 @@ object DeckAgentCli {
 
     internal var videoExporterFactory = defaultVideoExporterFactory
 
-    private val prettyJson = Json {
+    internal val prettyJson = Json {
         prettyPrint = true
         encodeDefaults = true
     }
@@ -111,7 +108,48 @@ object DeckAgentCli {
         }
 
         return when (parsed.mode) {
-            CliMode.Lint -> runLint(parsed)
+            CliMode.Lint -> DeckAgentCliLint.runLint(
+                LintCliRequest(
+                    deckArg = parsed.deckArg,
+                    dirArg = parsed.dirArg,
+                    slideRanges1Based = parsed.slideRanges1Based,
+                    theme = parsed.theme,
+                    jsonOutput = parsed.jsonOutput,
+                    failOn = parsed.failOn,
+                    insightsLevel = parsed.insightsLevel,
+                ),
+            )
+            CliMode.VerifyRewrite -> DeckInsightsCli.runVerifyRewrite(
+                beforeRaw = parsed.beforeText!!,
+                afterRaw = parsed.afterText!!,
+                slideId = parsed.slideIdArg,
+                jsonOutput = parsed.jsonOutput,
+            )
+            CliMode.InsightsIgnoreList -> DeckInsightsCli.runInsightsIgnoreList(
+                deckArg = parsed.deckArg,
+                dirArg = parsed.dirArg,
+                jsonOutput = parsed.jsonOutput,
+            )
+            CliMode.InsightsIgnoreAdd -> DeckInsightsCli.runInsightsIgnoreAdd(
+                deckArg = parsed.deckArg,
+                dirArg = parsed.dirArg,
+                rule = parsed.ignoreRule!!,
+                scope = parsed.effectiveIgnoreScope(),
+                slideId = parsed.slideIdArg,
+                nodeId = parsed.nodeIdArg,
+                note = parsed.ignoreNote,
+                jsonOutput = parsed.jsonOutput,
+            )
+            CliMode.InsightsIgnoreRestore -> DeckInsightsCli.runInsightsIgnoreRestore(
+                deckArg = parsed.deckArg,
+                dirArg = parsed.dirArg,
+                rule = parsed.ignoreRule!!,
+                scope = parsed.effectiveIgnoreScope(),
+                slideId = parsed.slideIdArg,
+                nodeId = parsed.nodeIdArg,
+                deleteWhenEmpty = parsed.deleteWhenEmpty,
+                jsonOutput = parsed.jsonOutput,
+            )
             CliMode.RenderSlides -> runRenderSlides(parsed)
             CliMode.ExportVideo -> runExportVideo(parsed)
             CliMode.ReviewWait, CliMode.ReviewExport, CliMode.ReviewResolve -> runReviewMode(parsed)
@@ -134,11 +172,16 @@ object DeckAgentCli {
     }
 
     private const val MISSING_MODE_MESSAGE =
-        "Specify one mode: --lint, --render-slides, --export-video, --review-wait, " +
+        "Specify one mode: --lint, --verify-rewrite, --insights-ignore-list, --insights-ignore-add, " +
+            "--insights-ignore-restore, --render-slides, --export-video, --review-wait, " +
             "--review-export or --review-resolve=<commentId>"
 
     private enum class CliMode {
         Lint,
+        VerifyRewrite,
+        InsightsIgnoreList,
+        InsightsIgnoreAdd,
+        InsightsIgnoreRestore,
         RenderSlides,
         ExportVideo,
         ReviewWait,
@@ -146,8 +189,8 @@ object DeckAgentCli {
         ReviewResolve,
         ;
 
-        val isReviewMode: Boolean
-            get() = this == ReviewWait || this == ReviewExport || this == ReviewResolve
+        val requiresDeck: Boolean
+            get() = this != VerifyRewrite
     }
 
     private data class CliOptions(
@@ -161,14 +204,29 @@ object DeckAgentCli {
         val size: IntSize,
         val theme: String?,
         val jsonOutput: Boolean,
-        val failOnWarning: Boolean,
+        val failOn: LintFailThreshold,
+        val insightsLevel: InsightsLevel,
+        val beforeText: String? = null,
+        val afterText: String? = null,
+        val slideIdArg: String? = null,
+        val nodeIdArg: String? = null,
+        val ignoreRule: String? = null,
+        val ignoreScope: InsightsIgnoreScope? = null,
+        val ignoreNote: String? = null,
+        val deleteWhenEmpty: Boolean = false,
         val includeTaken: Boolean = false,
         val storyboardDirArg: String? = null,
         val resolveCommentId: String? = null,
         val resolution: String = "",
         val reviewStatus: ReviewCommentStatus = ReviewCommentStatus.Applied,
         val reviewTimeoutMillis: Long = DEFAULT_REVIEW_TIMEOUT_MILLIS,
-    )
+    ) {
+        fun effectiveIgnoreScope(): InsightsIgnoreScope = ignoreScope ?: when {
+            !nodeIdArg.isNullOrBlank() -> InsightsIgnoreScope.Element
+            !slideIdArg.isNullOrBlank() -> InsightsIgnoreScope.Slide
+            else -> InsightsIgnoreScope.Deck
+        }
+    }
 
     private fun parseArgs(args: Array<String>): CliOptions {
         var mode: CliMode? = null
@@ -181,7 +239,16 @@ object DeckAgentCli {
         var size = IntSize(1280, 720)
         var theme: String? = null
         var jsonOutput = false
-        var failOnWarning = false
+        var failOn = LintFailThreshold.Error
+        var insightsLevel = InsightsLevel.Structure
+        var beforeText: String? = null
+        var afterText: String? = null
+        var slideIdArg: String? = null
+        var nodeIdArg: String? = null
+        var ignoreRule: String? = null
+        var ignoreScope: InsightsIgnoreScope? = null
+        var ignoreNote: String? = null
+        var deleteWhenEmpty = false
         var includeTaken = false
         var storyboardDirArg: String? = null
         var resolveCommentId: String? = null
@@ -214,9 +281,14 @@ object DeckAgentCli {
                     reviewTimeoutMillis = parseReviewTimeout(arg.removePrefix("--timeout=").trim())
                 }
                 arg == "--lint" -> setMode(CliMode.Lint)
+                arg == "--verify-rewrite" -> setMode(CliMode.VerifyRewrite)
+                arg == "--insights-ignore-list" -> setMode(CliMode.InsightsIgnoreList)
+                arg == "--insights-ignore-add" -> setMode(CliMode.InsightsIgnoreAdd)
+                arg == "--insights-ignore-restore" -> setMode(CliMode.InsightsIgnoreRestore)
                 arg == "--render-slides" -> setMode(CliMode.RenderSlides)
                 arg == "--export-video" -> setMode(CliMode.ExportVideo)
                 arg == "--json" -> jsonOutput = true
+                arg == "--delete-when-empty" -> deleteWhenEmpty = true
                 arg.startsWith("--deck=") -> deckArg = arg.removePrefix("--deck=").trim()
                 arg.startsWith("--dir=") -> dirArg = arg.removePrefix("--dir=").trim()
                 arg.startsWith("--slides=") -> slidesRaw = arg.removePrefix("--slides=").trim()
@@ -231,27 +303,44 @@ object DeckAgentCli {
                 }
                 arg.startsWith("--size=") -> size = parseSize(arg.removePrefix("--size=").trim())
                 arg.startsWith("--theme=") -> theme = arg.removePrefix("--theme=").trim().takeIf { it.isNotEmpty() }
-                arg.startsWith("--fail-on=") -> {
-                    when (val level = arg.removePrefix("--fail-on=").trim().lowercase()) {
-                        "error", "errors" -> failOnWarning = false
-                        "warning", "warnings" -> failOnWarning = true
-                        else -> error("Invalid --fail-on value '$level' (expected 'error' or 'warning')")
-                    }
-                }
+                arg.startsWith("--fail-on=") -> failOn = DeckInsightsCli.parseFailOn(arg.removePrefix("--fail-on="))
+                arg.startsWith("--insights=") ->
+                    insightsLevel = DeckInsightsCli.parseInsightsLevel(arg.removePrefix("--insights="))
+                arg.startsWith("--before=") -> beforeText = arg.removePrefix("--before=")
+                arg.startsWith("--after=") -> afterText = arg.removePrefix("--after=")
+                arg.startsWith("--slide=") -> slideIdArg = arg.removePrefix("--slide=").trim().takeIf { it.isNotEmpty() }
+                arg.startsWith("--node=") -> nodeIdArg = arg.removePrefix("--node=").trim().takeIf { it.isNotEmpty() }
+                arg.startsWith("--rule=") -> ignoreRule = arg.removePrefix("--rule=").trim().takeIf { it.isNotEmpty() }
+                arg.startsWith("--scope=") ->
+                    ignoreScope = DeckInsightsCli.parseIgnoreScope(arg.removePrefix("--scope="))
+                arg.startsWith("--note=") -> ignoreNote = arg.removePrefix("--note=").trim().takeIf { it.isNotEmpty() }
                 else -> error("Unknown CLI flag: $arg")
             }
         }
 
         val resolvedMode = mode ?: error(MISSING_MODE_MESSAGE)
-        // Every mode needs to be told which deck, the review ones included: they pick a
-        // .storyboard/decks/<id>/ folder, and quietly defaulting to one means an agent that
+        // Every deck-scoped mode needs to be told which deck, the review ones included: they pick
+        // a .storyboard/decks/<id>/ folder, and quietly defaulting to one means an agent that
         // forgot the flag waits half an hour on a queue nobody is writing to.
-        val resolvedDeck = deckArg?.takeIf { it.isNotEmpty() }
-            ?: error("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
+        val resolvedDeck = if (resolvedMode.requiresDeck) {
+            deckArg?.takeIf { it.isNotEmpty() }
+                ?: error("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
+        } else {
+            deckArg.orEmpty()
+        }
         // Checked here, with --deck, so the diagnostic goes through runCatching in runCli: thrown
         // later it escapes as a stack trace instead of an error line and the usage text.
         if (resolvedMode == CliMode.ReviewResolve && resolveCommentId.isNullOrEmpty()) {
             error("Missing --review-resolve=<commentId> (or -Pciacola.comment=<commentId>)")
+        }
+        if (resolvedMode == CliMode.VerifyRewrite) {
+            if (beforeText == null) error("Missing --before=<text|@file> for --verify-rewrite")
+            if (afterText == null) error("Missing --after=<text|@file> for --verify-rewrite")
+        }
+        if ((resolvedMode == CliMode.InsightsIgnoreAdd || resolvedMode == CliMode.InsightsIgnoreRestore) &&
+            ignoreRule.isNullOrBlank()
+        ) {
+            error("Missing --rule=<RULE_ID> for $resolvedMode")
         }
 
         return CliOptions(
@@ -265,7 +354,16 @@ object DeckAgentCli {
             size = size,
             theme = theme,
             jsonOutput = jsonOutput,
-            failOnWarning = failOnWarning,
+            failOn = failOn,
+            insightsLevel = insightsLevel,
+            beforeText = beforeText,
+            afterText = afterText,
+            slideIdArg = slideIdArg,
+            nodeIdArg = nodeIdArg,
+            ignoreRule = ignoreRule,
+            ignoreScope = ignoreScope,
+            ignoreNote = ignoreNote,
+            deleteWhenEmpty = deleteWhenEmpty,
             includeTaken = includeTaken,
             storyboardDirArg = storyboardDirArg?.takeIf { it.isNotEmpty() },
             resolveCommentId = resolveCommentId?.takeIf { it.isNotEmpty() },
@@ -323,14 +421,14 @@ object DeckAgentCli {
         return out
     }
 
-    private data class ResolvedDeckInput(
+    internal data class ResolvedDeckInput(
         val entry: DeckEntry,
         val source: DeckSource,
         val decksDir: Path?,
         val decodeResult: DeckDecodeResult,
     )
 
-    private fun resolveValidatedTheme(document: DeckDocument, requestedTheme: String): String {
+    internal fun resolveValidatedTheme(document: DeckDocument, requestedTheme: String): String {
         val exact = document.themes.keys.firstOrNull { it == requestedTheme }
         if (exact != null) return exact
         val caseInsensitive = document.themes.keys.firstOrNull { it.equals(requestedTheme, ignoreCase = true) }
@@ -340,11 +438,14 @@ object DeckAgentCli {
         error("Unknown theme '$requestedTheme' for deck '${document.id}'. Available themes: $availableText")
     }
 
-    private fun resolveAndDecodeDeck(options: CliOptions): ResolvedDeckInput {
-        val decksDir = resolveDefaultDecksDirectory(options.dirArg)
-        val deckPathCandidate = Path.of(options.deckArg)
-        val isDirectPath = options.deckArg.endsWith(".deck.json") ||
-            options.deckArg.endsWith(".json") ||
+    private fun resolveAndDecodeDeck(options: CliOptions): ResolvedDeckInput =
+        resolveAndDecodeDeck(options.deckArg, options.dirArg)
+
+    internal fun resolveAndDecodeDeck(deckArg: String, dirArg: String?): ResolvedDeckInput {
+        val decksDir = resolveDefaultDecksDirectory(dirArg)
+        val deckPathCandidate = Path.of(deckArg)
+        val isDirectPath = deckArg.endsWith(".deck.json") ||
+            deckArg.endsWith(".json") ||
             Files.isRegularFile(deckPathCandidate)
 
         val entry = if (isDirectPath) {
@@ -354,9 +455,9 @@ object DeckAgentCli {
             DeckEntry.forExternalFile(deckPathCandidate)
         } else {
             val catalog = DeckCatalog.discoverEntries(decksDir)
-            DeckCatalog.byIdOrNull(options.deckArg, catalog)
+            DeckCatalog.byIdOrNull(deckArg, catalog)
                 ?: error(
-                    "Unknown deck '${options.deckArg}'. Available: ${catalog.joinToString { it.id }}",
+                    "Unknown deck '$deckArg'. Available: ${catalog.joinToString { it.id }}",
                 )
         }
 
@@ -408,287 +509,6 @@ object DeckAgentCli {
         if (norm.split('/', '\\').any { it == ".." }) return false
         val cl = DeckAgentCli::class.java.classLoader
         return cl.getResource("decks/$deckId.assets/$norm") != null || cl.getResource(norm) != null
-    }
-
-    private fun runLint(options: CliOptions): Int {
-        val resolved = runCatching { resolveAndDecodeDeck(options) }.getOrElse { err ->
-            return emitCliError(options, code = "DECK_OPEN_ERROR", message = err.message ?: "Failed to open deck")
-        }
-        val deckFileLabel = when (val src = resolved.source) {
-            is DeckSource.File -> src.file.toString()
-            is DeckSource.Resource -> "classpath:${src.resourcePath}"
-        }
-
-        val success = when (val dec = resolved.decodeResult) {
-            is DeckDecodeResult.Success -> dec
-            is DeckDecodeResult.ReadOnlyNewerFormat -> {
-                return emitLintDecodeFailure(
-                    options = options,
-                    deckId = resolved.entry.id,
-                    deckFile = deckFileLabel,
-                    title = resolved.entry.title,
-                    issues = listOf(
-                        DocumentIssue(
-                            severity = IssueSeverity.LoadError,
-                            code = "NEWER_FORMAT",
-                            address = "<root>",
-                            message = dec.message,
-                        ),
-                    ),
-                )
-            }
-            is DeckDecodeResult.Failure -> {
-                return emitLintDecodeFailure(
-                    options = options,
-                    deckId = resolved.entry.id,
-                    deckFile = deckFileLabel,
-                    title = resolved.entry.title,
-                    issues = dec.errors,
-                )
-            }
-        }
-
-        val doc = success.document
-        val themeNames = if (options.theme != null) {
-            val validated = runCatching { resolveValidatedTheme(doc, options.theme) }.getOrElse { err ->
-                return emitCliError(options, code = "INVALID_THEME", message = err.message ?: "Invalid theme")
-            }
-            listOf(validated)
-        } else {
-            doc.themes.keys.toList().ifEmpty { listOf(DocumentThemeResolver.resolveActiveThemeName(doc)) }
-        }
-        val deckDir = (resolved.source as? DeckSource.File)?.file?.parent ?: resolved.decksDir
-        val assetsDir = (resolved.source as? DeckSource.File)?.assetsDir
-            ?: resolved.decksDir?.resolve("${resolved.entry.id}.assets")?.takeIf { Files.isDirectory(it) }
-
-        val selectedIndices = options.slideRanges1Based?.let { ranges ->
-            runCatching { resolveDocumentSlideIndices(doc, ranges) }.getOrElse { err ->
-                return emitCliError(
-                    options = options,
-                    code = "INVALID_SLIDES",
-                    message = err.message ?: "Invalid --slides selection",
-                )
-            }
-        }
-        val ignoreStore = resolved.source.resolveInsightsIgnoreStore()
-        val report: DocumentLintReport = runCatching {
-            runBlocking {
-                DocumentDeckLintEngine(
-                    specimens = resolved.entry.specimens,
-                    effects = BuildEffectRegistry.Standard,
-                ).use { engine ->
-                    if (selectedIndices == null) {
-                        engine.lintFullDeck(
-                            document = doc,
-                            themeNames = themeNames,
-                            deckDir = deckDir,
-                            assetsDir = assetsDir,
-                            ignoreStore = ignoreStore,
-                        )
-                    } else {
-                        lintSelectedSlides(engine, doc, selectedIndices, themeNames, deckDir, assetsDir, ignoreStore)
-                    }
-                }
-            }
-        }.getOrElse { err ->
-            return emitCliError(
-                options = options,
-                code = "LINT_RUNTIME_ERROR",
-                message = err.message ?: "Lint engine error",
-            )
-        }
-
-        val errors = report.issues.count { it.severity == LintSeverity.Error }
-        val warnings = report.issues.count { it.severity == LintSeverity.Warning }
-        val failed = errors > 0 || (options.failOnWarning && warnings > 0)
-        val nonSkippedSlides = doc.slides.filterNot { it.skipped }
-        fun issueSlideNumber1Based(issue: DocumentLintIssue): Int {
-            val nonSkippedIdx = nonSkippedSlides.indexOfFirst { it.id == issue.slideId }
-            return if (nonSkippedIdx >= 0) nonSkippedIdx + 1 else issue.slideIndex + 1
-        }
-
-        if (options.jsonOutput) {
-            val jsonReport = LintCliJsonReport(
-                deckId = doc.id,
-                title = doc.title.ifBlank { resolved.entry.title },
-                deckFile = deckFileLabel,
-                passed = !failed,
-                errorCount = errors,
-                warningCount = warnings,
-                slidesAudited = report.stats.slidesAudited,
-                beatsAudited = report.stats.beatsAudited,
-                totalDurationMs = report.stats.totalDurationMs,
-                issues = report.issues.map { issue ->
-                    val slide = doc.slides.getOrNull(issue.slideIndex)
-                    val slideNum = issueSlideNumber1Based(issue)
-                    LintCliJsonIssue(
-                        id = issue.id,
-                        code = issue.code,
-                        severity = issue.severity.name.lowercase(),
-                        source = issue.source.name,
-                        slideNumber = slideNum,
-                        slideId = issue.slideId,
-                        slideTitle = slide?.let { slideDisplayTitle(it, slideNum) }.orEmpty(),
-                        beatIndex = issue.beatIndex,
-                        nodeId = issue.nodeId,
-                        themeName = issue.themeName,
-                        title = issue.title,
-                        detail = issue.detail,
-                    )
-                },
-            )
-            println(prettyJson.encodeToString(jsonReport))
-        } else {
-            println(
-                "Lint '${doc.id}' ($deckFileLabel): $errors error(s), $warnings warning(s) " +
-                    "across ${report.stats.slidesAudited} slide(s) / ${report.stats.beatsAudited} beat(s) " +
-                    "in ${"%.1f".format(Locale.US, report.stats.totalDurationMs)} ms",
-            )
-            for (issue in report.issues) {
-                val sev = when (issue.severity) {
-                    LintSeverity.Error -> "ERROR"
-                    LintSeverity.Warning -> "WARN"
-                    LintSeverity.Insight -> "INSIGHT"
-                }
-                val slide = doc.slides.getOrNull(issue.slideIndex)
-                val slideNum = issueSlideNumber1Based(issue)
-                val slideLabel = slide?.let { slideDisplayTitle(it, slideNum) } ?: issue.slideId
-                val addr = listOfNotNull(issue.slideId.takeIf { it.isNotBlank() }, issue.nodeId).joinToString("/")
-                val themeSuffix = issue.themeName?.let { " [$it]" }.orEmpty()
-                println(
-                    "  [$sev] S${slideNum}:B${issue.beatIndex} \"$slideLabel\" " +
-                        "${issue.code}$themeSuffix @ $addr: ${issue.title} — ${issue.detail}",
-                )
-            }
-        }
-        return if (failed) 1 else 0
-    }
-
-    private suspend fun lintSelectedSlides(
-        engine: DocumentDeckLintEngine,
-        document: DeckDocument,
-        selectedIndices: List<Int>,
-        themeNames: List<String>,
-        deckDir: Path?,
-        assetsDir: Path?,
-        ignoreStore: dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore? = null,
-    ): DocumentLintReport {
-        val mergedIssues = LinkedHashMap<String, DocumentLintIssue>()
-        var totalBeats = 0
-        var totalMs = 0.0
-        for (docSlideIdx in selectedIndices) {
-            val r = engine.lintSingleSlide(document, docSlideIdx, themeNames, deckDir, assetsDir, ignoreStore = ignoreStore)
-            totalBeats += r.stats.beatsAudited
-            totalMs += r.stats.totalDurationMs
-            r.issues.forEach { mergedIssues.putIfAbsent(it.id, it) }
-        }
-        return DocumentLintReport(
-            issues = mergedIssues.values.toList(),
-            stats = dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStats(
-                slidesAudited = selectedIndices.size,
-                beatsAudited = totalBeats,
-                totalDurationMs = totalMs,
-            ),
-        )
-    }
-
-    private fun resolveDocumentSlideIndices(
-        document: DeckDocument,
-        slideRanges1Based: List<IntRange>,
-    ): List<Int> {
-        val nonSkippedDocIndices = document.slides.indices.filter { !document.slides[it].skipped }
-        val selected = LinkedHashSet<Int>()
-        for (range in slideRanges1Based) {
-            for (oneBased in range) {
-                val zeroBased = oneBased - 1
-                require(zeroBased in nonSkippedDocIndices.indices) {
-                    "Slide S$oneBased out of range for deck '${document.id}' (${nonSkippedDocIndices.size} non-skipped slides)"
-                }
-                selected += nonSkippedDocIndices[zeroBased]
-            }
-        }
-        return selected.toList()
-    }
-
-    private fun emitLintDecodeFailure(
-        options: CliOptions,
-        deckId: String,
-        deckFile: String,
-        title: String,
-        issues: List<DocumentIssue>,
-    ): Int {
-        if (options.jsonOutput) {
-            val jsonReport = LintCliJsonReport(
-                deckId = deckId,
-                title = title,
-                deckFile = deckFile,
-                passed = false,
-                errorCount = issues.size,
-                warningCount = 0,
-                slidesAudited = 0,
-                beatsAudited = 0,
-                totalDurationMs = 0.0,
-                issues = issues.mapIndexed { idx, issue ->
-                    LintCliJsonIssue(
-                        id = "decode-$idx-${issue.code}",
-                        code = issue.code,
-                        severity = "error",
-                        source = "Decode",
-                        slideNumber = 0,
-                        slideId = issue.address,
-                        slideTitle = "",
-                        beatIndex = 0,
-                        nodeId = null,
-                        themeName = null,
-                        title = issue.code,
-                        detail = issue.message,
-                    )
-                },
-            )
-            println(prettyJson.encodeToString(jsonReport))
-        } else {
-            System.err.println("Lint '$deckId' ($deckFile) decode failed with ${issues.size} error(s):")
-            for (issue in issues) {
-                System.err.println("  [${issue.severity}] ${issue.code} @ ${issue.address}: ${issue.message}")
-            }
-        }
-        return 1
-    }
-
-    private fun emitCliError(options: CliOptions, code: String, message: String): Int {
-        if (options.jsonOutput && options.mode == CliMode.Lint) {
-            val jsonReport = LintCliJsonReport(
-                deckId = options.deckArg,
-                title = "",
-                deckFile = options.deckArg,
-                passed = false,
-                errorCount = 1,
-                warningCount = 0,
-                slidesAudited = 0,
-                beatsAudited = 0,
-                totalDurationMs = 0.0,
-                issues = listOf(
-                    LintCliJsonIssue(
-                        id = "cli-error",
-                        code = code,
-                        severity = "error",
-                        source = "CLI",
-                        slideNumber = 0,
-                        slideId = "<root>",
-                        slideTitle = "",
-                        beatIndex = 0,
-                        nodeId = null,
-                        themeName = null,
-                        title = code,
-                        detail = message,
-                    ),
-                ),
-            )
-            println(prettyJson.encodeToString(jsonReport))
-        } else {
-            System.err.println("Error [$code]: $message")
-        }
-        return 1
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
