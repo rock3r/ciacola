@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -14,6 +15,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
@@ -31,12 +33,18 @@ import kotlinx.coroutines.withContext
 @Stable
 class DocumentDeckLintController(
     val store: DeckDocumentStore,
-    val engine: DocumentDeckLintEngine = DocumentDeckLintEngine(),
+    engine: DocumentDeckLintEngine = DocumentDeckLintEngine(),
     var deckDir: Path? = null,
     var assetsDir: Path? = null,
     var ignoreStore: InsightsIgnoreStore? = null,
     private val externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
 ) : AutoCloseable {
+
+    var engine: DocumentDeckLintEngine = engine
+        private set
+
+    var specimensEpoch: Long by mutableLongStateOf(0L)
+        private set
 
     private data class PendingFullDeckAudit(
         val themeNames: List<String>,
@@ -93,8 +101,11 @@ class DocumentDeckLintController(
     private var pausedAuditSpec: PendingFullDeckAudit? = null
     private var activeRunId: Long = 0L
     private var closed: Boolean = false
+    private var reauditScheduledForEpoch: Long = -1L
     private val singleSlideLock = Any()
     private val activeSingleSlideJobs = LinkedHashSet<CompletableJob>()
+
+    internal fun shouldAutoAuditOnSpecimensEpoch(epoch: Long): Boolean = reauditScheduledForEpoch != epoch
 
     val filteredIssues: List<DocumentLintIssue>
         get() = when (severityFilter) {
@@ -193,11 +204,15 @@ class DocumentDeckLintController(
         }
         val parentJob = currentCoroutineContext()[Job]
         val singleJob = Job(parentJob)
+        val targetEngine: DocumentDeckLintEngine
+        val startEpoch: Long
         synchronized(singleSlideLock) {
             if (isPaused || closed) {
                 singleJob.complete()
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
+            targetEngine = engine
+            startEpoch = specimensEpoch
             activeSingleSlideJobs += singleJob
         }
         val isFullDeckRefresh = auditScope == LintAuditScope.Deck
@@ -207,11 +222,11 @@ class DocumentDeckLintController(
         } else {
             themeNames.first()
         }
-        val hadDeckSummaries = engine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
+        val hadDeckSummaries = targetEngine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
         val effectiveIncludeStructural = includeStructuralInsights
         return try {
             val report = withContext(singleJob) {
-                engine.lintSingleSlide(
+                targetEngine.lintSingleSlide(
                     document = store.document,
                     slideIndex = slideIndex,
                     themeNames = themeNames,
@@ -223,7 +238,7 @@ class DocumentDeckLintController(
                     includeStructuralInsights = effectiveIncludeStructural,
                 )
             }
-            if (isPaused || closed) {
+            if (isPaused || closed || specimensEpoch != startEpoch) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
             val currentIncludeStructural = includeStructuralInsights
@@ -236,7 +251,7 @@ class DocumentDeckLintController(
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             issues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
                 val refreshedIds = publishedReportIssues.mapTo(HashSet()) { it.id }
-                val invalidatedBoundaryPrefixes = engine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
+                val invalidatedBoundaryPrefixes = targetEngine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
                 val invalidatedNeighborhood = if (hadDeckSummaries) {
                     null
                 } else {
@@ -297,7 +312,7 @@ class DocumentDeckLintController(
             if (auditScope != LintAuditScope.Deck) auditScope = LintAuditScope.Slide
             report
         } catch (c: CancellationException) {
-            if ((isPaused || closed) && parentJob?.isActive != false) {
+            if ((isPaused || closed || specimensEpoch != startEpoch) && parentJob?.isActive != false) {
                 DocumentLintReport(emptyList(), DocumentDeckLintStats())
             } else {
                 throw c
@@ -321,6 +336,7 @@ class DocumentDeckLintController(
         cancelAudit()
         val slideTotal = store.document.slides.size.coerceAtLeast(1)
         val runId = ++activeRunId
+        val targetEngine = engine
         val spec = PendingFullDeckAudit(
             themeNames = themeNames.toList(),
             sliceBudgetMs = sliceBudgetMs,
@@ -334,7 +350,7 @@ class DocumentDeckLintController(
         val effectiveIncludeStructural = includeStructuralInsights
         val job = scope.launch {
             try {
-                val report = engine.lintFullDeck(
+                val report = targetEngine.lintFullDeck(
                     document = store.document,
                     themeNames = spec.themeNames,
                     deckDir = deckDir,
@@ -460,6 +476,74 @@ class DocumentDeckLintController(
         issues = issues.filterNot { it.severity == LintSeverity.Insight }
     }
 
+    /**
+     * Replaces [engine] with one backed by [newSpecimens] (preserving `effects`, `deckDir`,
+     * `assetsDir`, `ignoreStore`, `externalEditWarningsProvider`, and filter state), closes the old
+     * engine, and triggers a re-audit when [reauditScope] is supplied and an audit was previously
+     * active or completed.
+     */
+    fun updateSpecimens(
+        newSpecimens: DeckSpecimenRegistry,
+        reauditScope: CoroutineScope? = null,
+        currentSlideIndex: Int = 0,
+        themeNames: List<String> = store.document.themes.keys.toList(),
+    ): Job? {
+        if (closed || engine.specimens === newSpecimens) return null
+        val previousScope = auditScope
+        val wasFullDeckActive = isAuditing || activeJob?.isActive == true
+        val prevFullDeckJob = activeJob
+        val activeSpec = activeAuditSpec
+        val rememberedPausedSpec = pausedAuditSpec
+
+        cancelAudit()
+        val cancelledSingleJobs = cancelActiveSingleSlideJobs()
+
+        val oldEngine = engine
+        engine = DocumentDeckLintEngine(
+            specimens = newSpecimens,
+            effects = oldEngine.effects,
+            fontResolverTag = oldEngine.fontResolverTag,
+            maxCacheEntries = oldEngine.maxCacheEntries,
+        )
+        closeEngineAfterJobs(oldEngine, cancelledSingleJobs + listOfNotNull(prevFullDeckJob))
+        lastError = null
+        val updatedEpoch = specimensEpoch + 1L
+        specimensEpoch = updatedEpoch
+
+        if (isPaused) {
+            val pendingToResume = rememberedPausedSpec
+                ?: activeSpec?.takeIf { wasFullDeckActive }
+                ?: PendingFullDeckAudit(
+                    themeNames = themeNames.toList(),
+                    sliceBudgetMs = DEFAULT_LINT_SLICE_BUDGET_MS,
+                ).takeIf { previousScope == LintAuditScope.Deck }
+            if (pendingToResume != null) {
+                pausedAuditSpec = pendingToResume
+                hasPausedAudit = true
+            }
+            return null
+        }
+
+        if (reauditScope == null) return null
+        return when {
+            wasFullDeckActive || previousScope == LintAuditScope.Deck -> {
+                reauditScheduledForEpoch = updatedEpoch
+                startFullDeckAudit(
+                    scope = reauditScope,
+                    themeNames = activeSpec?.themeNames ?: themeNames,
+                    sliceBudgetMs = activeSpec?.sliceBudgetMs ?: DEFAULT_LINT_SLICE_BUDGET_MS,
+                )
+            }
+            previousScope == LintAuditScope.Slide -> {
+                reauditScheduledForEpoch = updatedEpoch
+                reauditScope.launch {
+                    lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNames)
+                }
+            }
+            else -> null
+        }
+    }
+
     fun cancelAudit() {
         activeRunId++
         activeJob?.cancel()
@@ -473,9 +557,10 @@ class DocumentDeckLintController(
     override fun close() {
         closed = true
         isPaused = false
+        val prevFullDeckJob = activeJob
         cancelAudit()
-        cancelActiveSingleSlideJobs()
-        engine.close()
+        val cancelledSingleJobs = cancelActiveSingleSlideJobs()
+        closeEngineAfterJobs(engine, cancelledSingleJobs + listOfNotNull(prevFullDeckJob))
     }
 
     private fun isCopyInsightStillValid(
@@ -486,10 +571,30 @@ class DocumentDeckLintController(
         return copyInsightContentFingerprint(document, issue) == expected
     }
 
-    private fun cancelActiveSingleSlideJobs() {
+    private fun closeEngineAfterJobs(
+        targetEngine: DocumentDeckLintEngine,
+        jobs: List<Job>,
+    ) {
+        val pendingJobs = jobs.filter { !it.isCompleted }
+        if (pendingJobs.isEmpty()) {
+            targetEngine.close()
+            return
+        }
+        val remaining = AtomicInteger(pendingJobs.size)
+        pendingJobs.forEach { job ->
+            job.invokeOnCompletion {
+                if (remaining.decrementAndGet() == 0) {
+                    targetEngine.close()
+                }
+            }
+        }
+    }
+
+    private fun cancelActiveSingleSlideJobs(): List<CompletableJob> {
         val jobs = synchronized(singleSlideLock) {
             activeSingleSlideJobs.toList().also { activeSingleSlideJobs.clear() }
         }
         jobs.forEach { it.cancel() }
+        return jobs
     }
 }

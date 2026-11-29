@@ -6,22 +6,22 @@ import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.deckSpecimens
-import dev.sebastiano.ciacola.replications.jewel.ALL_JEWEL_AND_NJPT_SPECIMENS
 import dev.sebastiano.ciacola.replications.jewel.COHESION_PANEL_MODES
 import dev.sebastiano.ciacola.replications.jewel.RenderJewelOrNjptSpecimen
+import dev.sebastiano.ciacola.replications.jewel.buildAllJewelAndNjptSpecimens
 
 private val JEWEL_DARK_SURFACE: Color = Color(0xFF1E1F22)
 private val JEWEL_LIGHT_SURFACE: Color = Color(0xFFF7F8FA)
 
 /**
- * Static [DeckSpecimenRegistry] wiring all 20 live Jewel talk UI specimens for
+ * Builds the [DeckSpecimenRegistry] wiring all 20 live Jewel talk UI specimens for
  * `jewel-talk-2024.deck.json`.
  *
  * All 16 animated specimens declare `loop("time", periodMs = ...)` matching
  * `jewel-talk-2024.deck.json`'s `loopPeriodsMs` keys (`"<ref>/time"`).
  */
-val jewelTalkSpecimens: DeckSpecimenRegistry = deckSpecimens {
-    for (desc in ALL_JEWEL_AND_NJPT_SPECIMENS) {
+fun buildJewelTalkSpecimens(): DeckSpecimenRegistry = deckSpecimens {
+    for (desc in buildAllJewelAndNjptSpecimens()) {
         if (!desc.ref.startsWith("jewel.")) continue
         specimen(desc.ref, label = desc.label) {
             val timeLoop = if (desc.periodMs > 0L) {
@@ -115,3 +115,7 @@ val jewelTalkSpecimens: DeckSpecimenRegistry = deckSpecimens {
         }
     }
 }
+
+/** Cached current [DeckSpecimenRegistry] for `jewel-talk-2024.deck.json` (refreshed on hot reload). */
+val jewelTalkSpecimens: DeckSpecimenRegistry
+    get() = AllDocumentDecks.jewelTalk2024.specimens

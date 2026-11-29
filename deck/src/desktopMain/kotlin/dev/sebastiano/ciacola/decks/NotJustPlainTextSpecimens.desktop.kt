@@ -6,19 +6,19 @@ import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.deckSpecimens
-import dev.sebastiano.ciacola.replications.jewel.ALL_JEWEL_AND_NJPT_SPECIMENS
 import dev.sebastiano.ciacola.replications.jewel.RenderJewelOrNjptSpecimen
+import dev.sebastiano.ciacola.replications.jewel.buildAllJewelAndNjptSpecimens
 
 private val NJPT_DARK_SURFACE: Color = Color(0xFF1E1F22)
 private val NJPT_LIGHT_SURFACE: Color = Color(0xFFF7F8FA)
 
 /**
- * Static [DeckSpecimenRegistry] wiring both live Jewel Markdown specimens for
+ * Builds the [DeckSpecimenRegistry] wiring both live Jewel Markdown specimens for
  * `not-just-plain-text-2024.deck.json` (`njpt.jewelMarkdownSplitDemo` and
  * `njpt.geminiDarkMarkdownChat`).
  */
-val notJustPlainTextSpecimens: DeckSpecimenRegistry = deckSpecimens {
-    for (desc in ALL_JEWEL_AND_NJPT_SPECIMENS) {
+fun buildNotJustPlainTextSpecimens(): DeckSpecimenRegistry = deckSpecimens {
+    for (desc in buildAllJewelAndNjptSpecimens()) {
         if (!desc.ref.startsWith("njpt.")) continue
         specimen(desc.ref, label = desc.label) {
             val timeLoop = if (desc.periodMs > 0L) {
@@ -41,3 +41,7 @@ val notJustPlainTextSpecimens: DeckSpecimenRegistry = deckSpecimens {
         }
     }
 }
+
+/** Cached current [DeckSpecimenRegistry] for `not-just-plain-text-2024.deck.json` (refreshed on hot reload). */
+val notJustPlainTextSpecimens: DeckSpecimenRegistry
+    get() = AllDocumentDecks.notJustPlainText2024.specimens

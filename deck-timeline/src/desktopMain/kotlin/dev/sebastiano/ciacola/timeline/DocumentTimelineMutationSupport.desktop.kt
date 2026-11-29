@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -25,6 +26,32 @@ import kotlin.math.abs
 
 internal const val SEGMENT_PLANNER_DEFAULT_DURATION_MS: Int = 500
 internal const val AUTO_CURRENT_SLIDE_TRACK_THRESHOLD: Int = 80
+
+internal fun handleTimelineShortcut(
+    controller: DocumentTimelineController,
+    key: Key,
+    isCommandDown: Boolean,
+    isShiftDown: Boolean,
+    textInputHasFocus: Boolean,
+): Boolean {
+    if (!isCommandDown && key == Key.Escape) {
+        if (controller.cancelActiveGesture()) return true
+        if (controller.activeSubCompLoopId != null) {
+            controller.exitLoopSubComp()
+            return true
+        }
+        if (controller.selection != DocumentTimelineSelection.None) {
+            controller.clearSelection()
+            return true
+        }
+        return false
+    }
+    if (!textInputHasFocus && isCommandDown && key == Key.Z) {
+        if (isShiftDown) controller.performRedo() else controller.performUndo()
+        return true
+    }
+    return false
+}
 
 /**
  * Filter scope for tracks & headers shown in the analytical Timeline Studio.

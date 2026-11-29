@@ -42,7 +42,7 @@ class DeckFileSync(
     private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
     private val sweepIntervalMs: Long = DEFAULT_SWEEP_INTERVAL_MS,
     private val retentionMs: Long = DEFAULT_RETENTION_MS,
-    private val specimenRegistry: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    specimenRegistry: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
     private val migrations: DeckMigrations = DeckMigrations.Default,
     private val stepHook: suspend (SyncStep) -> Unit = {},
     private val effectsRegistry: BuildEffectRegistry = BuildEffectRegistry.Standard,
@@ -75,8 +75,17 @@ class DeckFileSync(
     private val notices: MutableList<RecoveryNotice> = mutableListOf()
 
     @Volatile
+    private var specimenRegistry: DeckSpecimenRegistry = specimenRegistry
+
+    @Volatile
     var diskHash: String? = null
         private set
+
+    fun updateSpecimens(newSpecimens: DeckSpecimenRegistry) {
+        if (specimenRegistry === newSpecimens) return
+        specimenRegistry = newSpecimens
+        store.configureValidation(specimens = newSpecimens)
+    }
 
     @Volatile
     var externalEditLintWarnings: List<DocumentIssue> = emptyList()
