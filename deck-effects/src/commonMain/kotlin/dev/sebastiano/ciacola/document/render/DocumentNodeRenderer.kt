@@ -55,6 +55,7 @@ import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -65,6 +66,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
+import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -488,7 +491,9 @@ internal fun DocumentNodeItem(
 
     // Apply Content-tier SkSL shader effect if active.
     val ce = eval.contentEffect
-    if (ce != null) {
+    // `emerge` and `melt` on a glass loupe are drawn by the lens itself (DocumentLoupeContainer).
+    val isLoupeGlassBuild = node.kind == NodeKind.Loupe && ce != null && ce.effectId in LoupeGlass.GLASS_EFFECTS
+    if (ce != null && !isLoupeGlassBuild) {
         nodeModifier = nodeModifier.applyDocumentContentEffect(
             effectId = ce.effectId,
             kind = ce.kind,
@@ -856,6 +861,7 @@ private fun DocumentLoupeContainer(
 ) {
     val density = LocalDensity.current
     val loupeProgress = if (eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f)
+    val emergence = loupeGlassEmergence(eval.contentEffect)
     val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
     val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
     val contentRecordMod = if (ctx.lookaheadStore != null) {
@@ -879,6 +885,7 @@ private fun DocumentLoupeContainer(
             progress = { loupeProgress },
             ctx = ctx,
             modifier = modifier.fillMaxSize(),
+            emergence = { emergence },
         ) {
             val childCtx = ctx.copy(
                 loupeDecorationScope = this,
@@ -899,6 +906,20 @@ private fun DocumentLoupeContainer(
             )
         }
     }
+}
+
+/**
+ * Maps an active `emerge` / `melt` build on a glass loupe to how far the lens has risen: an
+ * entrance rises (0 to 1), an exit sinks (1 to 0). `melt` spreads like a puddle, `emerge` uses the
+ * swelling droplet in either direction.
+ */
+internal fun loupeGlassEmergence(effect: ContentEffectInvocation?): GlassLoupeEmergence {
+    if (effect == null || effect.effectId !in LoupeGlass.GLASS_EFFECTS) return GlassLoupeEmergence.Resting
+    val p = effect.progress.coerceIn(0f, 1f)
+    return GlassLoupeEmergence(
+        progress = if (effect.kind == EffectBuildKind.Exit) 1f - p else p,
+        melting = effect.effectId == LoupeGlass.MELT,
+    )
 }
 
 internal fun resolveStackChildMaxWidthPx(node: NodeSpec, parentWidthPx: Int): Int {

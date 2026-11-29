@@ -110,19 +110,65 @@ class GlassLensShaderTest {
     private fun maxChannelDiff(a: Color, b: Color): Float =
         maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue), abs(a.alpha - b.alpha))
 
-    private fun capture(optics: GlassLensOptics): PixelMap {
+    @Test
+    fun `emergence starts flat, overshoots and settles, melt spreads and thins`() {
+        val start = glassEmergenceFrame(GlassLoupeEmergence(0f))
+        assertEquals(0f, start.thicknessScale)
+        assertEquals(0f, start.zoomMix)
+        assertEquals(1f, start.meniscus)
+        assertEquals(glassEmergenceFrame(GlassLoupeEmergence.Resting), glassEmergenceFrame(GlassLoupeEmergence(1f, melting = true)))
+        val rising = (0..100).map { glassEmergenceFrame(GlassLoupeEmergence(it / 100f)) }
+        assertTrue(rising.any { it.widthScale > 1.01f }, "emerge overshoots its resting size")
+        assertTrue(rising.zipWithNext().all { (a, b) -> b.zoomMix >= a.zoomMix && b.thicknessScale >= a.thicknessScale })
+        val melting = (0..100).map { glassEmergenceFrame(GlassLoupeEmergence(it / 100f, melting = true)) }
+        assertTrue(melting.all { it.widthScale >= 1f }, "melt spreads, never shrinks")
+        // Pure: the same progress always gives the same frame, so scrubbing back and forth is exact.
+        assertEquals(rising[37], glassEmergenceFrame(GlassLoupeEmergence(0.37f)))
+    }
+
+    @Test
+    fun `a lens that has not emerged yet draws the plain slide`() {
+        val plain = capture(GlassLensOptics(), progress = 0f)
+        val flat = capture(GlassLensOptics(), emergence = GlassLoupeEmergence(0f))
+        val melted = capture(GlassLensOptics(), emergence = GlassLoupeEmergence(0f, melting = true))
+        for (y in 0 until stage) for (x in 0 until stage) {
+            assertTrue(maxChannelDiff(plain[x, y], flat[x, y]) <= 2f / 255f, "emerge start differs at ($x, $y)")
+            assertTrue(maxChannelDiff(plain[x, y], melted[x, y]) <= 2f / 255f, "melt end differs at ($x, $y)")
+        }
+    }
+
+    @Test
+    fun `half-emerged glass renders a liquid rim without colour outside the lens`() {
+        val glass = capture(GlassLensOptics(dispersion = 8f), emergence = GlassLoupeEmergence(0.5f))
+        val half = glassEmergenceFrame(GlassLoupeEmergence(0.5f))
+        val r0 = radius * half.widthScale
+        for (y in 0 until stage) for (x in 0 until stage) {
+            val r = hypot(x + 0.5f - anchor.x, y + 0.5f - anchor.y) / r0
+            if (r < 1.1f || r > 1.3f) continue
+            val c = glass[x, y]
+            val spread = maxOf(abs(c.red - c.green), abs(c.green - c.blue), abs(c.red - c.blue))
+            assertTrue(spread <= 2f / 255f, "colour fringe at ($x, $y): $c")
+        }
+    }
+
+    private fun capture(
+        optics: GlassLensOptics,
+        progress: Float = 1f,
+        emergence: GlassLoupeEmergence = GlassLoupeEmergence.Resting,
+    ): PixelMap {
         var result: PixelMap? = null
         runComposeUiTest {
             setContent {
                 host {
                     GlassLoupeStage(
                         targetKey = "target",
-                        progress = { 1f },
+                        progress = { progress },
                         modifier = Modifier.fillMaxSize(),
                         anchorInStage = { anchor },
                         lensWidth = { (radius * 2).dp },
                         zoom = { 2f },
                         optics = { optics },
+                        emergence = { emergence },
                     ) {
                         // Grey-scale slide: vertical black/white stripes with white text in the middle.
                         Row(Modifier.fillMaxSize()) {

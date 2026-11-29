@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp as lerpColor
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
@@ -160,10 +161,14 @@ internal fun interpolateDocumentNodeProperties(
     val loupe = if (fromLoupe != null && toLoupe != null) {
         val base = if (clampedT >= 0.5f) toLoupe else fromLoupe
         base.copy(
-            zoom = lerpDouble(fromLoupe.zoom, toLoupe.zoom, td),
-            // An omitted field animates from (or to) the value it renders with, not to a jump.
+            // zoom and size hand over between an explicit value and the lift-derived one without a
+            // jump: when either side sets them, both sides are resolved first and then blended.
+            zoom = lerpOverride(fromLoupe.zoom, toLoupe.zoom, fromLoupe.resolvedZoom, toLoupe.resolvedZoom, td),
+            size = lerpOverride(fromLoupe.size, toLoupe.size, fromLoupe.resolvedSize, toLoupe.resolvedSize, td),
+            // Every other omitted field animates from (or to) the value it renders with.
             diameter = lerpWithDefault(fromLoupe.diameter, toLoupe.diameter, LOUPE_DEFAULT_DIAMETER, td),
-            size = lerpWithDefault(fromLoupe.size, toLoupe.size, LOUPE_DEFAULT_DIAMETER, td),
+            lift = lerpWithDefault(fromLoupe.lift, toLoupe.lift, 0.0, td),
+            baseSize = lerpWithDefault(fromLoupe.baseSize, toLoupe.baseSize, LoupeGlass.DEFAULT_SIZE, td),
             maxZoom = lerpWithDefault(fromLoupe.maxZoom, toLoupe.maxZoom, LOUPE_DEFAULT_MAX_ZOOM, td),
             cornerRadius = lerpWithDefault(fromLoupe.cornerRadius, toLoupe.cornerRadius, LOUPE_DEFAULT_CORNER_RADIUS, td),
             aspectRatio = lerpWithDefault(fromLoupe.aspectRatio, toLoupe.aspectRatio, LOUPE_DEFAULT_ASPECT_RATIO, td),
@@ -577,3 +582,11 @@ private fun lerpNullableVec2(a: Vec2?, b: Vec2?, t: Double): Vec2? = when {
     t >= 0.5 -> b ?: a
     else -> a ?: b
 }
+
+/**
+ * Blends a property that may be an explicit override or derived (for example from a glass
+ * loupe's lift). Unset on both sides stays unset, so it keeps following its source; otherwise the
+ * resolved values on each side are blended, so setting or clearing the override never jumps.
+ */
+internal fun lerpOverride(from: Double?, to: Double?, resolvedFrom: Double, resolvedTo: Double, t: Double): Double? =
+    if (from == null && to == null) null else lerpDouble(resolvedFrom, resolvedTo, t)

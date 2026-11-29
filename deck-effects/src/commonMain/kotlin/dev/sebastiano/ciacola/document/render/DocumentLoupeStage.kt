@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.LoupeBitmapSampling
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
 import dev.sebastiano.ciacola.effects.GlassLoupeBitmapSampling
+import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
 import dev.sebastiano.ciacola.effects.GlassLoupeShape
 import dev.sebastiano.ciacola.effects.GlassLoupeStage
 import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
@@ -27,6 +28,7 @@ internal fun DocumentLoupeStage(
     progress: () -> Float,
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
+    emergence: () -> GlassLoupeEmergence = { GlassLoupeEmergence.Resting },
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -42,7 +44,7 @@ internal fun DocumentLoupeStage(
             modifier = modifier,
             loupeAlignment = parseBoxAlignment(loupe.align ?: "centerEnd"),
             loupeDiameter = loupe.diameter?.toStageDp(density) ?: style.diameter,
-            zoom = loupe.zoom.toFloat(),
+            zoom = loupe.resolvedZoom.toFloat(),
             lensBackgroundColor = lensBg,
             content = content,
         )
@@ -53,9 +55,12 @@ internal fun DocumentLoupeStage(
         thickness = loupe.thickness?.toFloat() ?: resting.thickness,
         ior = loupe.ior?.toFloat() ?: resting.ior,
         dispersion = loupe.dispersion?.toFloat() ?: resting.dispersion,
+        lift = (loupe.lift ?: 0.0).toFloat(),
     )
     val anchor = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
-    val lensWidth = loupe.size?.toStageDp(density) ?: style.diameter
+    // Lift drives size and zoom unless the author pinned them. The document model owns the glass
+    // defaults so change builds can hand over between lift-driven and explicit values smoothly.
+    val lensWidth = loupe.resolvedSize.toStageDp(density)
     GlassLoupeStage(
         targetKey = loupe.target,
         progress = progress,
@@ -65,8 +70,8 @@ internal fun DocumentLoupeStage(
         shape = if (loupe.shape == LoupeShapes.ROUNDED_RECT) GlassLoupeShape.RoundedRect else GlassLoupeShape.Circle,
         aspectRatio = loupe.aspectRatio?.toFloat() ?: style.glassAspectRatio,
         cornerRadius = loupe.cornerRadius?.toStageDp(density) ?: style.glassCornerRadius,
-        zoom = { loupe.zoom.toFloat() },
-        maxZoom = loupe.maxZoom?.toFloat() ?: style.glassMaxZoom,
+        zoom = { loupe.resolvedZoom.toFloat() },
+        maxZoom = loupe.resolvedMaxZoom.toFloat(),
         bitmapSampling = if (loupe.bitmapSampling == LoupeBitmapSampling.NEAREST) {
             GlassLoupeBitmapSampling.Nearest
         } else {
@@ -74,6 +79,7 @@ internal fun DocumentLoupeStage(
         },
         lensBackgroundColor = lensBg,
         optics = { optics },
+        emergence = emergence,
         content = content,
     )
 }

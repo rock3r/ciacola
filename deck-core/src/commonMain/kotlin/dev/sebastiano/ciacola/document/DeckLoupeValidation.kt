@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+
 /** `loupe` node checks for [DeckDocumentCodec.validate]: target, mode fields, glass geometry and optics. */
 internal object DeckLoupeValidation {
     fun validateLoupePayload(
@@ -8,8 +11,9 @@ internal object DeckLoupeValidation {
         addr: String,
         issues: MutableList<DocumentIssue>,
     ) {
-        if (loupe.zoom <= 0.0) {
-            issues += loadError("INVALID_LOUPE_ZOOM", addr, "Loupe zoom must be > 0, got ${loupe.zoom}.")
+        val zoom = loupe.zoom
+        if (zoom != null && zoom <= 0.0) {
+            issues += loadError("INVALID_LOUPE_ZOOM", addr, "Loupe zoom must be > 0, got $zoom.")
         }
         validateLoupeModeFields(loupeNode, loupe, addr, issues)
         if (loupe.target == loupeNode.id) {
@@ -84,8 +88,11 @@ internal object DeckLoupeValidation {
                 "thickness".takeIf { loupe.thickness != null },
                 "ior".takeIf { loupe.ior != null },
                 "dispersion".takeIf { loupe.dispersion != null },
+                "lift".takeIf { loupe.lift != null },
+                "baseSize".takeIf { loupe.baseSize != null },
             )
         }
+        validateLoupeGlassBuilds(loupeNode, loupe, addr, issues)
         if (wrongModeFields.isNotEmpty()) {
             val modeName = if (loupe.isGlass) LoupeModes.GLASS else LoupeModes.CALLOUT
             val hint = if (loupe.isGlass) {
@@ -114,7 +121,17 @@ internal object DeckLoupeValidation {
                 )
             }
         }
-        for ((name, value) in listOf("size" to loupe.size, "aspectRatio" to loupe.aspectRatio, "maxZoom" to loupe.maxZoom)) {
+        loupe.lift?.let { lift ->
+            if (!(lift in 0.0..1.0)) {
+                issues += lintError("INVALID_LOUPE_LIFT", addr, "Loupe '${loupeNode.id}' lift must be in 0..1, got $lift.")
+            }
+        }
+        for ((name, value) in listOf(
+            "size" to loupe.size,
+            "aspectRatio" to loupe.aspectRatio,
+            "maxZoom" to loupe.maxZoom,
+            "baseSize" to loupe.baseSize,
+        )) {
             if (value != null && (!(value > 0.0) || value.isInfinite())) {
                 issues += lintError("INVALID_LOUPE_GEOMETRY", addr, "Loupe '${loupeNode.id}' $name must be a finite number > 0, got $value.")
             }
@@ -146,11 +163,60 @@ internal object DeckLoupeValidation {
             }
         }
         val maxZoom = loupe.maxZoom
-        if (maxZoom != null && maxZoom > 0.0 && loupe.zoom > maxZoom) {
+        if (maxZoom != null && maxZoom > 0.0 && zoom != null && zoom > maxZoom) {
             issues += lintWarning(
                 "LOUPE_ZOOM_ABOVE_MAX",
                 addr,
                 "Loupe '${loupeNode.id}' zoom ${loupe.zoom} is above its maxZoom $maxZoom; it renders at $maxZoom.",
+            )
+        }
+    }
+
+    /**
+     * `emerge` / `melt` only exist for glass loupes; `lift` needs a `maxZoom` to know how far it
+     * zooms; and a lift that both `zoom` and `size` override everywhere does nothing.
+     */
+    private fun validateLoupeGlassBuilds(
+        loupeNode: NodeSpec,
+        loupe: LoupePayload,
+        addr: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        val glassEffects = loupeNode.builds.mapNotNull { build ->
+            when (build) {
+                is Build.Enter -> build.effect
+                is Build.Exit -> build.effect
+                else -> null
+            }?.takeIf { it in LoupeGlass.GLASS_EFFECTS }
+        }.distinct()
+        if (!loupe.isGlass && glassEffects.isNotEmpty()) {
+            issues += lintError(
+                "LOUPE_GLASS_ONLY_BUILD",
+                addr,
+                "Loupe '${loupeNode.id}' uses ${glassEffects.joinToString()}, which only glass loupes support. " +
+                    "Set \"mode\": \"glass\" or use another effect.",
+            )
+        }
+        if (!loupe.isGlass) return
+        val changes = loupeNode.builds.filterIsInstance<Build.Change>().mapNotNull { it.set["loupe"] as? JsonObject }
+        val usesLift = loupe.lift != null || changes.any { it["lift"].let { v -> v != null && v !is JsonNull } }
+        if (!usesLift) return
+        if (loupe.maxZoom == null && changes.none { it["maxZoom"].let { v -> v != null && v !is JsonNull } }) {
+            issues += lintWarning(
+                "LOUPE_LIFT_WITHOUT_MAX_ZOOM",
+                addr,
+                "Loupe '${loupeNode.id}' animates lift without a maxZoom, so a full lift zooms to the default " +
+                    "${LoupeGlass.DEFAULT_MAX_ZOOM}×. Set maxZoom to choose how far it magnifies.",
+            )
+        }
+        fun overriddenThroughout(key: String, atRest: Any?): Boolean =
+            atRest != null && changes.none { it[key] is JsonNull }
+        if (overriddenThroughout("zoom", loupe.zoom) && overriddenThroughout("size", loupe.size)) {
+            issues += lintWarning(
+                "LOUPE_LIFT_NO_EFFECT",
+                addr,
+                "Loupe '${loupeNode.id}' sets both zoom and size and never clears them, so lift changes nothing. " +
+                    "Drop one of them (or set it to null in a change build) to let lift drive it.",
             )
         }
     }

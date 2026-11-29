@@ -61,6 +61,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         val width: Dp,
         val zoom: Float,
         val optics: GlassLensOptics,
+        val emergence: GlassLoupeEmergence = GlassLoupeEmergence.Resting,
     )
 
     private data class FrameTimes(val p50Ms: Double, val p95Ms: Double, val maxMs: Double)
@@ -88,7 +89,8 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         return when (f) {
             in phases[0].frames -> {
                 val e = t(phases[0].frames)
-                LensFrame(centre, (maxWidth * (0.4f + 0.45f * e)).dp, 1f + 0.5f * e, GlassLensOptics(thickness = e))
+                // The emerge build's overshoot peaks near 1.1x, so the base stays under maxWidth.
+                LensFrame(centre, (maxWidth * 0.85f).dp, 1.5f, GlassLensOptics(), GlassLoupeEmergence(e))
             }
             in phases[1].frames -> {
                 val l = t(phases[1].frames)
@@ -101,7 +103,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
             }
             else -> {
                 val melt = t(phases[3].frames)
-                LensFrame(centre, (maxWidth * (1f - 0.5f * melt)).dp, 3f - 2f * melt, GlassLensOptics(thickness = 1f - melt, lift = 0.5f * (1f - melt)))
+                LensFrame(centre, (maxWidth * 0.9f).dp, 3f, GlassLensOptics(lift = 0.5f), GlassLoupeEmergence(1f - melt, melting = true))
             }
         }
     }
@@ -202,6 +204,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
                             zoom = { frames[frameIdx.intValue].zoom },
                             maxZoom = 8f,
                             optics = { frames[frameIdx.intValue].optics },
+                            emergence = { frames[frameIdx.intValue].emergence },
                         ) {
                             BusySlide(Modifier.decorate("focus"))
                         }
