@@ -27,6 +27,7 @@ private data class CachedDeckMeta(
 private data class CachedDirEntries(
     val dirModified: FileTime,
     val cachedAtNanos: Long,
+    val specimensEpoch: Long,
     val entries: List<DeckEntry>,
 )
 
@@ -34,6 +35,14 @@ private const val DIR_CATALOG_CACHE_TTL_NANOS = 2_000_000_000L
 
 private val deckMetaCache = ConcurrentHashMap<Path, CachedDeckMeta>()
 private val dirCatalogCache = ConcurrentHashMap<Path, CachedDirEntries>()
+
+/**
+ * Invalidates cached directory catalog entries after Compose Hot Reload so subsequent catalog
+ * lookups pick up refreshed specimen registries from [AllDocumentDecks].
+ */
+fun DeckCatalog.refreshCatalogForHotReload() {
+    dirCatalogCache.clear()
+}
 
 internal fun isValidDeckId(id: String): Boolean =
     SafeDeckIdRegex.matches(id) && ".." !in id
@@ -86,34 +95,39 @@ fun DeckEntry.Companion.forExternalFile(path: Path): DeckEntry {
     )
 }
 
+private fun builtInCatalogEntries(): List<DeckEntry> = AllDocumentDecks.entries.map { reg ->
+    DeckEntry(
+        id = reg.id,
+        title = reg.title,
+        resourcePath = reg.resourcePath,
+        specimens = reg.specimens,
+    )
+}
+
 internal fun discoverDocumentDeckEntries(
     decksDir: Path?,
     forceRefresh: Boolean = false,
 ): List<DeckEntry> {
-    val builtInEntries = AllDocumentDecks.entries.map { reg ->
-        DeckEntry(
-            id = reg.id,
-            title = reg.title,
-            resourcePath = reg.resourcePath,
-            specimens = reg.specimens,
-        )
-    }
     if (decksDir == null || !Files.isDirectory(decksDir)) {
-        return builtInEntries
+        return builtInCatalogEntries()
     }
 
     val absDir = decksDir.toAbsolutePath().normalize()
     val dirMtime = runCatching { Files.getLastModifiedTime(absDir) }.getOrNull()
     val nowNanos = System.nanoTime()
+    val currentSpecimensEpoch = AllDocumentDecks.specimensEpoch
     if (!forceRefresh && dirMtime != null) {
         dirCatalogCache[absDir]?.let { cached ->
             if (cached.dirModified == dirMtime &&
+                cached.specimensEpoch == currentSpecimensEpoch &&
                 (nowNanos - cached.cachedAtNanos) < DIR_CATALOG_CACHE_TTL_NANOS
             ) {
                 return cached.entries
             }
         }
     }
+
+    val builtInEntries = builtInCatalogEntries()
 
     val seenIds = builtInEntries.mapTo(LinkedHashSet()) { it.id }
     val discovered = mutableListOf<DeckEntry>()
@@ -151,8 +165,8 @@ internal fun discoverDocumentDeckEntries(
     }
 
     val result = builtInEntries + discovered
-    if (dirMtime != null) {
-        dirCatalogCache[absDir] = CachedDirEntries(dirMtime, System.nanoTime(), result)
+    if (dirMtime != null && AllDocumentDecks.specimensEpoch == currentSpecimensEpoch) {
+        dirCatalogCache[absDir] = CachedDirEntries(dirMtime, System.nanoTime(), currentSpecimensEpoch, result)
     }
     return result
 }

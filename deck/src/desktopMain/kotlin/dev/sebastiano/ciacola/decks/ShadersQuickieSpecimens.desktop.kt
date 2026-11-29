@@ -10,13 +10,13 @@ import dev.sebastiano.ciacola.replications.shaders.RenderShadersSpecimen
 import dev.sebastiano.ciacola.replications.shaders.ShadersSpecimenIds
 
 /**
- * Static [DeckSpecimenRegistry] wiring all 14 live SkSL / Skia `RenderEffect` specimens for
+ * Builds the [DeckSpecimenRegistry] wiring all 14 live SkSL / Skia `RenderEffect` specimens for
  * `shaders-quickie-2025.deck.json`.
  *
  * All 7 animated specimens declare `loop("time", periodMs = ...)` matching
  * `shaders-quickie-2025.deck.json`'s `loopPeriodsMs` keys (`"<ref>/time"`).
  */
-val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
+fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     specimen(ShadersSpecimenIds.TRIPPY_KALEIDOSCOPE, label = "Trippy Kaleidoscope") {
         val time = loop(
             name = "time",
@@ -329,3 +329,7 @@ val shadersQuickieSpecimens: DeckSpecimenRegistry = deckSpecimens {
         }
     }
 }
+
+/** Cached current [DeckSpecimenRegistry] for `shaders-quickie-2025.deck.json` (refreshed on hot reload). */
+val shadersQuickieSpecimens: DeckSpecimenRegistry
+    get() = AllDocumentDecks.shadersQuickie2025.specimens

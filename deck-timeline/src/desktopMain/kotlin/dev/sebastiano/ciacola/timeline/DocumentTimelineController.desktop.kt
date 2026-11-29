@@ -47,7 +47,7 @@ import java.awt.datatransfer.StringSelection
 @Stable
 class DocumentTimelineController(
     val store: DeckDocumentStore,
-    val specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
     val effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
     val viewport: TimelineViewportState = TimelineViewportState(),
     private val themeNameProvider: () -> String? = { store.document.defaultTheme },
@@ -64,6 +64,9 @@ class DocumentTimelineController(
         }
     },
 ) {
+    var specimens: DeckSpecimenRegistry by mutableStateOf(specimens, referentialEqualityPolicy())
+        private set
+
     val plannerCache: DocumentTimelinePlannerCache = DocumentTimelinePlannerCache()
 
     /** Looks up the `fvar` axes of a text node's font for the Animate inspector's axis controls. */
@@ -128,6 +131,7 @@ class DocumentTimelineController(
     private var lastSyncedDocument: DeckDocument? = null
     private var lastSyncedThemeName: String? = null
     private var lastSyncedReducedMotion: Boolean = false
+    private var lastSyncedSpecimens: DeckSpecimenRegistry? = null
 
     val hasActiveGesture: Boolean
         get() = activeGestureTx?.isActive == true
@@ -140,6 +144,16 @@ class DocumentTimelineController(
     }
 
     /**
+     * Replaces the active specimen registry (for example after Compose Hot Reload) and refreshes
+     * the timeline snapshot in place while preserving selection, playhead, and presented location.
+     */
+    fun updateSpecimens(newSpecimens: DeckSpecimenRegistry) {
+        if (specimens === newSpecimens) return
+        specimens = newSpecimens
+        refreshSnapshot(force = true)
+    }
+
+    /**
      * Synchronizes [snapshot] with [store.document] using incremental per-slide/per-transition
      * caching (re-planning ONLY changed slide `N` and transitions `N-1 -> N`, `N -> N+1`).
      */
@@ -147,10 +161,12 @@ class DocumentTimelineController(
         val doc = store.document
         val themeName = themeNameProvider()
         val reducedMotion = reducedMotionProvider()
+        val currentSpecimens = specimens
         if (!force &&
             lastSyncedDocument === doc &&
             lastSyncedThemeName == themeName &&
-            lastSyncedReducedMotion == reducedMotion
+            lastSyncedReducedMotion == reducedMotion &&
+            lastSyncedSpecimens === currentSpecimens
         ) {
             return snapshot
         }
@@ -159,13 +175,14 @@ class DocumentTimelineController(
             document = doc,
             themeName = themeName,
             reducedMotion = reducedMotion,
-            specimens = specimens,
+            specimens = currentSpecimens,
             effects = effects,
         )
         snapshot = built
         lastSyncedDocument = doc
         lastSyncedThemeName = themeName
         lastSyncedReducedMotion = reducedMotion
+        lastSyncedSpecimens = currentSpecimens
         lastRefreshDurationNanos = System.nanoTime() - t0
         viewport.contentDurationMs = built.snapshot.totalDurationMs.coerceAtLeast(1)
         playheadMs = playheadMs.coerceIn(0, built.snapshot.totalDurationMs.coerceAtLeast(0))
@@ -1064,23 +1081,11 @@ class DocumentTimelineController(
         isCommandDown: Boolean = false,
         isShiftDown: Boolean = false,
         textInputHasFocus: Boolean = false,
-    ): Boolean {
-        if (!isCommandDown && key == Key.Escape) {
-            if (cancelActiveGesture()) return true
-            if (activeSubCompLoopId != null) {
-                exitLoopSubComp()
-                return true
-            }
-            if (selection != DocumentTimelineSelection.None) {
-                clearSelection()
-                return true
-            }
-            return false
-        }
-        if (!textInputHasFocus && isCommandDown && key == Key.Z) {
-            if (isShiftDown) performRedo() else performUndo()
-            return true
-        }
-        return false
-    }
+    ): Boolean = handleTimelineShortcut(
+        controller = this,
+        key = key,
+        isCommandDown = isCommandDown,
+        isShiftDown = isShiftDown,
+        textInputHasFocus = textInputHasFocus,
+    )
 }

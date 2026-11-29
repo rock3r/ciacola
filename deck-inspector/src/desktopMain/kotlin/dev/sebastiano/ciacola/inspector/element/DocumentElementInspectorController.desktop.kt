@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -50,13 +51,22 @@ import kotlinx.serialization.json.put
 @Stable
 class DocumentElementInspectorController(
     val store: DeckDocumentStore,
-    val specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
     initialSlideId: String? = null,
     initialBeat: Int = 0,
     var onUndoRequest: (() -> Unit)? = null,
     var onRedoRequest: (() -> Unit)? = null,
     var onBeforeBeginGesture: (() -> Unit)? = null,
 ) {
+    var specimens: DeckSpecimenRegistry by mutableStateOf(specimens, referentialEqualityPolicy())
+        private set
+
+    /** Updates the active specimen registry in place (for example after Compose Hot Reload). */
+    fun updateSpecimens(newSpecimens: DeckSpecimenRegistry) {
+        if (specimens === newSpecimens) return
+        specimens = newSpecimens
+    }
+
     /** Looks up the `fvar` axes of a text node's font, so the Text section only offers axes the face has. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
 
@@ -990,14 +1000,7 @@ class DocumentElementInspectorController(
 
         val rangeEdit = explicitRangeEdit ?: DocumentThemeResolver.computeTextRangeEdit(oldText, newText)
             ?: return false
-        return commitInlineEditsInternal(
-            id = id,
-            oldText = oldText,
-            finalText = newText,
-            startSlideId = startSlideId,
-            startBeat = startBeat,
-            editsToApply = listOf(rangeEdit),
-        )
+        return commitInlineEditsInternal(id, oldText, newText, startSlideId, startBeat, listOf(rangeEdit))
     }
 
     /**
@@ -1029,14 +1032,7 @@ class DocumentElementInspectorController(
         }
         if (editsToApply.isEmpty()) return false
 
-        return commitInlineEditsInternal(
-            id = id,
-            oldText = oldText,
-            finalText = finalText,
-            startSlideId = startSlideId,
-            startBeat = startBeat,
-            editsToApply = editsToApply,
-        )
+        return commitInlineEditsInternal(id, oldText, finalText, startSlideId, startBeat, editsToApply)
     }
 
     private fun commitInlineEditsInternal(
@@ -1048,12 +1044,8 @@ class DocumentElementInspectorController(
         editsToApply: List<TextRangeEdit>,
     ): Boolean = applyTextEdits(id, targetSlideId = startSlideId, targetBeat = startBeat) { doc, slideId, nodeId, beat ->
         applyInlineRangeEditsToDocument(
-            doc = doc,
-            slideId = slideId,
-            nodeId = nodeId,
-            beat = beat,
-            oldText = oldText,
-            finalText = finalText,
+            doc = doc, slideId = slideId, nodeId = nodeId, beat = beat,
+            oldText = oldText, finalText = finalText,
             currentText = resolvedNodeText(doc, slideId, nodeId, beat),
             editsToApply = editsToApply,
         )

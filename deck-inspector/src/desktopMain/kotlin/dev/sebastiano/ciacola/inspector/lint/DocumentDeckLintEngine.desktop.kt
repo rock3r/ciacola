@@ -111,10 +111,10 @@ data class DocumentLintReport(
  *   including referenced asset content fingerprints (`size:mtime:sha256`) and font resolver key.
  */
 class DocumentDeckLintEngine(
-    private val specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
-    private val effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
-    private val fontResolverTag: String = "default",
-    private val maxCacheEntries: Int = 1_024,
+    val specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    val effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
+    internal val fontResolverTag: String = "default",
+    internal val maxCacheEntries: Int = 1_024,
 ) : AutoCloseable {
 
     private data class CachedSlideResult(

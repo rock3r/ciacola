@@ -18,11 +18,11 @@ object TypographySpecimenIds {
 }
 
 /**
- * Typography specimens that loop variable font axes on their own clock, beyond what declarative
- * builds express. Not tied to one deck: external decks resolve them through
- * [AllDocumentDecks.allSpecimens].
+ * Builds the typography [DeckSpecimenRegistry] for specimens that loop variable font axes on their
+ * own clock, beyond what declarative builds express. Not tied to one deck: external decks resolve
+ * them through [AllDocumentDecks.allSpecimens].
  */
-val typographySpecimens: DeckSpecimenRegistry = deckSpecimens {
+fun buildTypographySpecimens(): DeckSpecimenRegistry = deckSpecimens {
     specimen(TypographySpecimenIds.AXIS_BREATH, label = "Breathing Variable Axes") {
         val time = loop(
             name = "time",
@@ -61,3 +61,7 @@ val typographySpecimens: DeckSpecimenRegistry = deckSpecimens {
         }
     }
 }
+
+/** Cached current typography [DeckSpecimenRegistry] (refreshed on hot reload). */
+val typographySpecimens: DeckSpecimenRegistry
+    get() = AllDocumentDecks.typographySpecimensRegistry

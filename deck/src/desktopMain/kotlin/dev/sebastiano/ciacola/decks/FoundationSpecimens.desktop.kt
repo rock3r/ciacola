@@ -29,12 +29,12 @@ const val FOUNDATION_DOTTED_LEADER_ROW_REF: String = "foundation.dottedLeaderRow
 const val FOUNDATION_AMBIENT_MESH_PERIOD_MS: Long = 6_000L
 
 /**
- * Static [DeckSpecimenRegistry] for `foundation.deck.json`.
+ * Builds the [DeckSpecimenRegistry] for `foundation.deck.json`.
  *
  * Every animated specimen reads time exclusively from [SpecimenScope] (`loop` / `track`) so
  * Present, Still, Video, and scrub renders produce identical frames without wall-clock coupling.
  */
-val foundationSpecimens: DeckSpecimenRegistry = deckSpecimens {
+fun buildFoundationSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     specimen(FOUNDATION_AMBIENT_MESH_REF, label = "Ambient Vertex Mesh") {
         val time = loop(
             name = "time",
@@ -137,6 +137,10 @@ val foundationSpecimens: DeckSpecimenRegistry = deckSpecimens {
         }
     }
 }
+
+/** Cached current [DeckSpecimenRegistry] for `foundation.deck.json` (refreshed on hot reload). */
+val foundationSpecimens: DeckSpecimenRegistry
+    get() = AllDocumentDecks.foundation.specimens
 
 private fun scaledMeshPoints(
     phaseRadians: Float,

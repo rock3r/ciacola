@@ -24,7 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.easel.EaselWindow
+import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.openReadOnlyFileDeckStore
@@ -35,6 +37,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckMigrations
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.inspector.sync.DocumentLoadStateGate
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -96,7 +99,7 @@ suspend fun preOpenDeckSession(
                 )
             }
             val store = DeckDocumentStore(
-                validator = { DeckDocumentCodec.validate(it, specimens = entry.specimens) },
+                specimens = entry.specimens,
             )
             val sync = DeckFileSync(
                 targetFile = source.file,
@@ -215,11 +218,12 @@ fun openRecoveryCopyIntoStore(
     recoveryPath: Path,
     entry: DeckEntry,
     store: DeckDocumentStore,
+    specimens: DeckSpecimenRegistry = AllDocumentDecks.resolveSpecimensForDeck(entry.id),
 ) {
     val raw = runCatching { Files.readString(recoveryPath, StandardCharsets.UTF_8) }.getOrNull() ?: return
     val decoded = DeckDocumentCodec.decode(
         rawText = raw,
-        specimens = entry.specimens,
+        specimens = specimens,
         migrations = DeckMigrations.Default,
     )
     if (decoded is DeckDecodeResult.Success) {

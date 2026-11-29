@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,13 +128,19 @@ fun DocumentDeckLintPanel(
     onOpenInsightsSettings: (() -> Unit)? = null,
 ) {
     val storeRev = controller.store.revision
+    val currentSpecimensEpoch = controller.specimensEpoch
     val colors = JewelTheme.globalColors
     val listState = rememberLazyListState()
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
+    var lastObservedSpecimensEpoch by remember(controller) { mutableLongStateOf(currentSpecimensEpoch) }
 
-    LaunchedEffect(autoAuditCurrentSlide, currentSlideIndex, storeRev, controller.isPaused) {
+    LaunchedEffect(autoAuditCurrentSlide, currentSlideIndex, storeRev, controller.isPaused, currentSpecimensEpoch) {
+        val epochChanged = currentSpecimensEpoch != lastObservedSpecimensEpoch
+        lastObservedSpecimensEpoch = currentSpecimensEpoch
         if (autoAuditCurrentSlide && !controller.isPaused && !controller.isAuditing) {
-            controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
+            if (!epochChanged || controller.shouldAutoAuditOnSpecimensEpoch(currentSpecimensEpoch)) {
+                controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
+            }
         }
     }
 

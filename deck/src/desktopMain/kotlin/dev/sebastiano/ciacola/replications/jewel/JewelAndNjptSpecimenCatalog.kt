@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.replications.njpt.NjptGeminiDarkMarkdownChatSpecimen
 import dev.sebastiano.ciacola.replications.njpt.NjptJewelMarkdownSplitDemoSpecimen
 
@@ -20,10 +21,10 @@ data class JewelSpecimenDescriptor(
 )
 
 /**
- * Complete catalog of all 22 live Jewel (`20`) and Not Just Plain Text (`2`) UI specimens,
- * matching the exact `ref` strings and `periodMs` values emitted by the KPF converter.
+ * Builds the complete catalog of all 22 live Jewel (`20`) and Not Just Plain Text (`2`) UI
+ * specimens, matching the exact `ref` strings and `periodMs` values emitted by the KPF converter.
  */
-val ALL_JEWEL_AND_NJPT_SPECIMENS: List<JewelSpecimenDescriptor> = listOf(
+fun buildAllJewelAndNjptSpecimens(): List<JewelSpecimenDescriptor> = listOf(
     JewelSpecimenDescriptor("jewel.taskBasedProfilers", "Task-Based Profilers Home", 0L, isDark = false),
     JewelSpecimenDescriptor("jewel.addDeviceDialog", "Add Device Wizard Dialog", 12_000L, isDark = false),
     JewelSpecimenDescriptor("jewel.geminiAuthCard", "Gemini Sign-In Card", 4_000L, isDark = false),
@@ -47,6 +48,10 @@ val ALL_JEWEL_AND_NJPT_SPECIMENS: List<JewelSpecimenDescriptor> = listOf(
     JewelSpecimenDescriptor("njpt.jewelMarkdownSplitDemo", "NJPT Jewel Markdown Split Demo", 14_000L, isDark = false),
     JewelSpecimenDescriptor("njpt.geminiDarkMarkdownChat", "NJPT Gemini Dark Markdown Chat", 12_000L, isDark = true),
 )
+
+/** Cached current list of Jewel and NJPT specimen descriptors (refreshed on hot reload). */
+val ALL_JEWEL_AND_NJPT_SPECIMENS: List<JewelSpecimenDescriptor>
+    get() = AllDocumentDecks.allJewelAndNjptSpecimens
 
 /**
  * Unified dispatcher mounting any of the 22 `jewel.*` / `njpt.*` specimen refs with typed

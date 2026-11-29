@@ -10,7 +10,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,13 +17,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.application
-import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.DesktopEasel
@@ -35,6 +32,7 @@ import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.bnorm.storyboard.plus
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
@@ -77,6 +75,7 @@ import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
+import dev.sebastiano.ciacola.studio.HotReloadSpecimensSyncEffect
 import dev.sebastiano.ciacola.studio.StageShortcutToastOverlay
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
 import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
@@ -104,6 +103,7 @@ import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.installDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
+import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
 import dev.sebastiano.ciacola.studio.openRecoveryCopyIntoStore
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
@@ -113,6 +113,7 @@ import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
+import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
@@ -140,11 +141,12 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.JewelFlags
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.reload.AfterHotReloadEffect
+import org.jetbrains.compose.reload.DelicateHotReloadApi
 
 @OptIn(ExperimentalJewelApi::class)
 fun main() {
@@ -198,6 +200,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     }
 }
 
+@OptIn(DelicateHotReloadApi::class)
 @Composable
 private fun ApplicationScope.CiacolaStudioApplication(
     launch: StudioLaunch,
@@ -227,19 +230,17 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val store = activeSession.store
     val fileSync = activeSession.fileSync
 
+    var hotReloadEpoch by remember { mutableIntStateOf(0) }
+    AfterHotReloadEffect(remember { { refreshSpecimensAfterHotReload { hotReloadEpoch++ } } })
+    val activeSpecimens = remember(activeDeck.id, hotReloadEpoch) {
+        AllDocumentDecks.resolveSpecimensForDeck(activeDeck.id)
+    }
+
     val deckStoryboardDir = remember(rootStoryboardDir, activeDeck.id) {
         storyboardDirForDeck(rootStoryboardDir, activeDeck.id)
     }
     val resolvedDeckFilePath: String? = remember(deckSource, workspaceRoot) {
-        when (deckSource) {
-            is DeckSource.File -> deckSource.file.toAbsolutePath().normalize().toString()
-            is DeckSource.Resource -> workspaceRoot.resolve("deck/src/desktopMain/resources")
-                .resolve(deckSource.resourcePath)
-                .takeIf { Files.isRegularFile(it) }
-                ?.toAbsolutePath()
-                ?.normalize()
-                ?.toString()
-        }
+        resolveDeckFilePath(deckSource, workspaceRoot)
     }
     val reviewStore = remember(deckStoryboardDir, workspaceRoot) {
         ReviewCommentStore(storyboardDir = deckStoryboardDir, workspaceRoot = workspaceRoot)
@@ -249,11 +250,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
     val sessionOpenedExternalDecks = remember { mutableStateListOf<DeckEntry>() }
     val discoverAvailableDecks: (Boolean) -> List<DeckEntry> = { forceRefresh ->
-        val discovered = DeckCatalog.discoverEntries(forceRefresh = forceRefresh)
-        val extras = sessionOpenedExternalDecks.filter { ext ->
-            discovered.none { d -> d.id == ext.id && d.externalFilePath == ext.externalFilePath }
-        }
-        discovered + extras
+        mergeDiscoveredAndExternalDecks(
+            discovered = DeckCatalog.discoverEntries(forceRefresh = forceRefresh),
+            sessionOpenedExternalDecks = sessionOpenedExternalDecks,
+        )
     }
 
     LaunchedEffect(fileSync) {
@@ -302,7 +302,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val elementController = remember(store, activeDeck.id) {
         DocumentElementInspectorController(
             store = store,
-            specimens = activeDeck.specimens,
+            specimens = activeSpecimens,
         )
     }
     val themeController = remember(store, activeDeck.id) {
@@ -323,7 +323,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val lintController = remember(store, activeDeck.id, deckSource, fileSync) {
         DocumentDeckLintController(
             store = store,
-            specimens = activeDeck.specimens,
+            specimens = activeSpecimens,
             deckDir = (deckSource as? DeckSource.File)?.file?.toAbsolutePath()?.normalize()?.parent,
             assetsDir = (deckSource as? DeckSource.File)?.assetsDir,
             ignoreStore = deckSource.resolveInsightsIgnoreStore(),
@@ -336,11 +336,20 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val timelineController = remember(store, activeDeck.id) {
         DocumentTimelineController(
             store = store,
-            specimens = activeDeck.specimens,
+            specimens = activeSpecimens,
             themeNameProvider = { themeController.activeThemeName.ifBlank { store.document.defaultTheme } },
             reducedMotionProvider = { latestReducedMotion },
         )
     }
+    HotReloadSpecimensSyncEffect(
+        activeSpecimens = activeSpecimens,
+        store = store,
+        fileSync = fileSync,
+        elementController = elementController,
+        lintController = lintController,
+        timelineController = timelineController,
+        appScope = appScope,
+    )
     WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController)
 
     val reviewStageCoordinator = rememberReviewStageCoordinator()
@@ -483,7 +492,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     val liveConfig = DocumentRenderConfig(
         themeName = resolvedThemeName,
-        specimens = activeDeck.specimens,
+        specimens = activeSpecimens,
         reducedMotion = effectiveReducedMotion,
         assetsRootDir = assetsRootDir,
         fontsDir = deckFontsDir,
@@ -497,7 +506,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     val stillConfig = DocumentRenderConfig(
         themeName = resolvedThemeName,
-        specimens = activeDeck.specimens,
+        specimens = activeSpecimens,
         reducedMotion = effectiveReducedMotion,
         assetsRootDir = assetsRootDir,
         fontsDir = deckFontsDir,
@@ -526,24 +535,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     // Isolated RenderSession #5 (PDF Export, Still) & #6a/#6b (Video Export measurement vs render pass).
     val pdfExportStoryboardProvider: () -> Storyboard = remember(store, activeDeck, stillConfig) {
-        {
-            val pdfSession = RenderSession.forStill(documentSnapshot = store.document)
-            buildDocumentStoryboard(session = pdfSession, config = stillConfig)
-        }
+        { buildPdfExportStoryboard(store.document, stillConfig) }
     }
     val videoExportStoryboardProvider: () -> Storyboard = remember(store, activeDeck, stillConfig, videoExportSessionHolder) {
-        {
-            val frozenDoc = store.document
-            val measurementSession = RenderSession.forVideo(documentSnapshot = frozenDoc)
-            val renderSession = RenderSession.forVideo(documentSnapshot = frozenDoc)
-            videoExportSessionHolder.session = renderSession
-            buildDualPassVideoStoryboard(
-                frozenDoc = frozenDoc,
-                config = stillConfig,
-                measurementSession = measurementSession,
-                renderSession = renderSession,
-            )
-        }
+        { buildVideoExportStoryboard(store.document, stillConfig, videoExportSessionHolder) }
     }
     val videoHoldDurationForState = remember(videoExportSessionHolder, liveSession) {
         { index: Storyboard.Index ->
