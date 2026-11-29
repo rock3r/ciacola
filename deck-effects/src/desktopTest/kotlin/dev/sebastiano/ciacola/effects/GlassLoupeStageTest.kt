@@ -183,6 +183,57 @@ class GlassLoupeStageTest {
     }
 
     @Test
+    fun `nearest sampling keeps hidden bitmaps hidden`() {
+        val board = ImageBitmap(8, 8).also { bmp ->
+            val canvas = Canvas(bmp)
+            val white = Paint().apply { color = Color.White }
+            for (y in 0 until 8) for (x in 0 until 8) {
+                if ((x + y) % 2 == 0) canvas.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + 1f, white)
+            }
+        }
+        var pixels: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                stageHost {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        lensWidth = 200.dp,
+                        zoom = { 4f },
+                        bitmapSampling = GlassLoupeBitmapSampling.Nearest,
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color.DarkGray)) {
+                            // A node hidden by its opacity or build: the document applies the
+                            // alpha through a graphics layer and reports it to the loupe.
+                            Box(
+                                Modifier
+                                    .offset(296.dp, 184.dp)
+                                    .size(32.dp)
+                                    .decorate("target")
+                                    .loupeVisibilityAlpha { 0f }
+                                    .graphicsLayer { alpha = 0f },
+                            ) {
+                                Image(
+                                    bitmap = board,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.fillMaxSize().loupeBitmapSource(board, ContentScale.FillBounds),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val lens = pixels!!
+        for (y in 170 until 230) for (x in 280 until 344) {
+            assertEquals(Color.DarkGray, lens[x, y], "hidden bitmap redrawn inside the lens at ($x, $y)")
+        }
+    }
+
+    @Test
     fun `nearest sampling keeps the clipping of the bitmap's ancestors`() {
         val board = ImageBitmap(8, 8).also { bmp ->
             val canvas = Canvas(bmp)

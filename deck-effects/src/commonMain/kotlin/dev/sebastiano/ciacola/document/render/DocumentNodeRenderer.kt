@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
+import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.ClipPlayback
@@ -450,6 +451,18 @@ internal fun DocumentNodeItem(
             }
         }
         .then(stageHooksMod)
+        // Nearest-sampling loupes redraw bitmaps outside this node's graphics layers, so they need
+        // the alpha those layers apply (a loupe's own build drives its lens, not its children).
+        .loupeVisibilityAlpha {
+            val layerAlpha = if (node.kind == NodeKind.Loupe) {
+                ctx.unmatchedAlphaByNodeId[rawNode.id] ?: 1f
+            } else if (eval.isEffectivelyHidden) {
+                0f
+            } else {
+                eval.layerState.alpha
+            }
+            nodeAlpha * layerAlpha.coerceIn(0f, 1f)
+        }
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
     if (hasNodeTransform) {

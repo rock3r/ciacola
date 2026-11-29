@@ -12,6 +12,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -194,6 +195,21 @@ fun Modifier.loupeClipBoundary(shape: Shape = RectangleShape): Modifier = compos
         .onPlaced { clip.coordinates = it }
 }
 
+/** Visibility alpha that the document applies through graphics layers, multiplied down the tree. */
+internal val ModifierLocalLoupeAlpha = modifierLocalOf<() -> Float> { { 1f } }
+
+/**
+ * Tells nearest-sampling loupes that this node draws its content at [alpha] (node opacity, build
+ * visibility), so bitmaps below it are redrawn just as visible. It draws nothing itself.
+ */
+fun Modifier.loupeVisibilityAlpha(alpha: () -> Float): Modifier = composed {
+    val current by rememberUpdatedState(alpha)
+    var parent by remember { mutableStateOf<() -> Float>({ 1f }) }
+    Modifier
+        .modifierLocalConsumer { parent = ModifierLocalLoupeAlpha.current }
+        .modifierLocalProvider(ModifierLocalLoupeAlpha) { { parent() * current().coerceIn(0f, 1f) } }
+}
+
 /** Set by a glass loupe with nearest sampling; bitmap sources inside it register themselves. */
 val LocalLoupeBitmapRegistry = compositionLocalOf<LoupeBitmapRegistry?> { null }
 
@@ -219,7 +235,9 @@ fun Modifier.loupeBitmapSource(
     }
     Modifier
         .modifierLocalConsumer {
-            entry.alpha = ModifierLocalStageAlpha.current
+            val stageAlpha = ModifierLocalStageAlpha.current
+            val nodeAlpha = ModifierLocalLoupeAlpha.current
+            entry.alpha = { stageAlpha() * nodeAlpha() }
             entry.clips = ModifierLocalLoupeClips.current
         }
         // Coordinates are read at draw time; a move already redraws the slide and so the lens,
