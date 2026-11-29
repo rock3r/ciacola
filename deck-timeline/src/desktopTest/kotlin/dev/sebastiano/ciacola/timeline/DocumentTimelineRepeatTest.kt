@@ -81,4 +81,14 @@ class DocumentTimelineRepeatTest {
         assertEquals(1, DocumentTimelineRepeatEdits.count(Build.Emphasis(beat = 1, effect = "pulse", repeat = BuildRepeat.Loop)))
         assertEquals("", TimelineDisplayNames.repeatSuffix(Build.Emphasis(beat = 1, effect = "pulse")))
     }
+
+    @Test
+    fun `resizing a repeated bar sets the per-pass duration`() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertTrue(controller.setBuildRepeat(controller.ref(), BuildRepeat.Count(3)))
+        assertEquals(533, DocumentTimelineMutationSupport.buildDurationForTotalSpan(controller.snapshot, controller.ref(), 1600))
+        assertTrue(controller.setBuildAutoReverse(controller.ref(), true))
+        assertEquals(400, DocumentTimelineMutationSupport.buildDurationForTotalSpan(controller.snapshot, controller.ref(), 2400))
+    }
 }

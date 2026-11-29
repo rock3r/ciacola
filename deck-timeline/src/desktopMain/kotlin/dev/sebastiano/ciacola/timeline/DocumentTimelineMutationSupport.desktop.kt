@@ -590,10 +590,12 @@ internal object DocumentTimelineMutationSupport {
         if (planned.warpSchedule != null) {
             return invertWarpSpanToTokenDurationMs(clamped)
         }
-        val pieces = planned.pieces ?: return clamped
-        if (pieces.slots.isEmpty()) return clamped
+        // A repeated build's bar spans every counted pass, and `durationMs` is one pass.
+        val passes = planned.repeat?.passes?.coerceAtLeast(1) ?: 1
+        val pieces = planned.pieces
+        if (pieces == null || pieces.slots.isEmpty()) return clamped / passes
         val maxSlotStart = pieces.slots.maxOf { it.startMs }
-        return (clamped - maxSlotStart).coerceAtLeast(0)
+        return ((clamped - maxSlotStart).coerceAtLeast(0)) / passes
     }
 
     /**
