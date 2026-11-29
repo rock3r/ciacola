@@ -841,6 +841,30 @@ internal object DeckValidationHelpers {
         }
     }
 
+    /**
+     * `repeat` must be at least one iteration, and a loop should be the node's last build on its
+     * beat: later builds there start after the loop's first iteration while it keeps playing.
+     */
+    fun validateBuildRepeat(node: NodeSpec, buildIdx: Int, build: Build.Emphasis, address: String, issues: MutableList<DocumentIssue>) {
+        when (val repeat = build.repeat) {
+            is BuildRepeat.Count -> if (repeat.times < 1) {
+                issues += lintError("BUILD_REPEAT_INVALID", "$address/repeat", "'repeat' must be at least 1 or \"loop\" (got ${repeat.times}).")
+            }
+            BuildRepeat.Loop -> {
+                val later = node.builds.drop(buildIdx + 1).firstOrNull { it.beat == build.beat }
+                if (later != null) {
+                    issues += lintWarning(
+                        "BUILD_LOOP_NOT_LAST",
+                        "$address/repeat",
+                        "A looping build keeps playing while later builds on '${node.id}' in beat ${build.beat} run; " +
+                            "move them to another beat or end the loop with a count.",
+                    )
+                }
+            }
+            null -> Unit
+        }
+    }
+
     private fun loadError(code: String, address: String, message: String) =
         DocumentIssue(IssueSeverity.LoadError, code, address, message)
 

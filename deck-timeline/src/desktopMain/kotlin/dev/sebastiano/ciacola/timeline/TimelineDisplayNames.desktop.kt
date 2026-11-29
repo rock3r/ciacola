@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckDisplayNames
@@ -103,11 +104,21 @@ internal object TimelineDisplayNames {
     fun buildKindLabel(build: Build?, kind: TrackKind): String = when (build) {
         is Build.Enter -> "Enter · ${humanizeId(build.effect)}"
         is Build.Exit -> "Exit · ${humanizeId(build.effect)}"
-        is Build.Emphasis -> "Emphasis · ${humanizeId(build.effect)}"
+        is Build.Emphasis -> "Emphasis · ${humanizeId(build.effect)}${repeatSuffix(build)}"
         is Build.Change -> "Change"
         is Build.Playback -> "Playback · ${humanizeId(build.action.name)}"
         is Build.Sim -> "Particles · ${humanizeId(build.action.name)}${build.target?.let { " · ${humanizeId(it)}" }.orEmpty()}"
         null -> humanizeId(kind.name)
+    }
+
+    /** ` · ×3`, ` · loop` and ` ⇄` (auto-reverse) marks for a repeated emphasis bar; empty for one pass. */
+    fun repeatSuffix(build: Build.Emphasis): String {
+        val count = when (val repeat = build.repeat) {
+            BuildRepeat.Loop -> " · loop"
+            is BuildRepeat.Count -> if (repeat.times > 1) " · ×${repeat.times}" else ""
+            null -> ""
+        }
+        return count + if (build.autoReverse) " ⇄" else ""
     }
 
     /** `Build 1 · A scene begins…` — beat number first so two builds of one node never collide. */

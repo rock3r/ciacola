@@ -406,6 +406,7 @@ private fun SelectedTrackInspectorSection(
     if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
         BuildAxesInspectorSection(controller = controller, ref = ref)
         BuildTintInspectorSection(controller = controller, ref = ref)
+        BuildRepeatInspectorSection(controller = controller, ref = ref)
     }
 
     val fragmentSlots = controller.fragmentSlotsFor(ref)

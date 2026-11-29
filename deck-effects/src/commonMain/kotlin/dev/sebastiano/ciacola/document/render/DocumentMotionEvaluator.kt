@@ -157,6 +157,7 @@ object DocumentMotionEvaluator {
         incomingTransition: TransitionSpec? = null,
         resolveNodeAtBeat: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAtBeat,
         resolveNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
+        heldLoop: HeldLoop? = null,
     ): EvaluatedNodeFrame {
         val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
         val (fromBeat, toBeat, activeBuildBeat, isRestingOnSlide) = resolveSlideBeatsForClock(
@@ -183,6 +184,7 @@ object DocumentMotionEvaluator {
             emptyList()
         }
 
+        val heldBuilds = if (isRestingOnSlide) heldLoopBuilds(rawNode, toBeat, heldLoop, reducedMotion) else emptyList()
         val hasActiveEnter = activeBuildsWithIndex.any { it.second is Build.Enter }
         val hasActiveExit = activeBuildsWithIndex.any { it.second is Build.Exit }
 
@@ -350,11 +352,14 @@ object DocumentMotionEvaluator {
                     )
                 }
             }
-        } else if (!isRestingOnSlide && activeBuildBeat != null) {
-            for ((bIdx, build) in activeBuildsWithIndex) {
+        } else if ((!isRestingOnSlide && activeBuildBeat != null) || heldBuilds.isNotEmpty()) {
+            // A held beat replays its looping builds on the clock of the segment that entered it.
+            val buildPlan = if (heldBuilds.isEmpty()) segmentPlan else heldLoop!!.plan
+            val buildClock = if (heldBuilds.isEmpty()) clock else clock.copy(t = heldLoop!!.timeMs)
+            for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
                 when (build) {
                     is Build.Enter -> {
-                        val track = findTrackPlan(segmentPlan, rawNode.id, TrackKind.Enter, build.id, bIdx)
+                        val track = findTrackPlan(buildPlan, rawNode.id, TrackKind.Enter, build.id, bIdx)
                         applyBuildEffect(
                             rawNode = rawNode,
                             resolvedNode = resolvedNode,
@@ -366,7 +371,7 @@ object DocumentMotionEvaluator {
                             direction = build.direction,
                             curve = build.curve ?: track?.effectCurveOverride,
                             track = track,
-                            clock = clock,
+                            clock = buildClock,
                             evalContext = evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
@@ -378,7 +383,7 @@ object DocumentMotionEvaluator {
                         )
                     }
                     is Build.Exit -> {
-                        val track = findTrackPlan(segmentPlan, rawNode.id, TrackKind.Exit, build.id, bIdx)
+                        val track = findTrackPlan(buildPlan, rawNode.id, TrackKind.Exit, build.id, bIdx)
                         applyBuildEffect(
                             rawNode = rawNode,
                             resolvedNode = resolvedNode,
@@ -390,7 +395,7 @@ object DocumentMotionEvaluator {
                             direction = build.direction,
                             curve = build.curve ?: track?.effectCurveOverride,
                             track = track,
-                            clock = clock,
+                            clock = buildClock,
                             evalContext = evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
@@ -402,7 +407,7 @@ object DocumentMotionEvaluator {
                         )
                     }
                     is Build.Emphasis -> {
-                        val track = findTrackPlan(segmentPlan, rawNode.id, TrackKind.Emphasis, build.id, bIdx)
+                        val track = findTrackPlan(buildPlan, rawNode.id, TrackKind.Emphasis, build.id, bIdx)
                         applyBuildEffect(
                             rawNode = rawNode,
                             resolvedNode = resolvedNode,
@@ -414,7 +419,7 @@ object DocumentMotionEvaluator {
                             direction = build.direction,
                             curve = build.curve ?: track?.effectCurveOverride,
                             track = track,
-                            clock = clock,
+                            clock = buildClock,
                             evalContext = evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
@@ -853,7 +858,7 @@ object DocumentMotionEvaluator {
         val curveV2 = curve?.toCurveV2()
         val startMs = track.startMs
         val rawDurMs = track.durationMs
-        val rawP = rawProgress(clock.t, startMs, rawDurMs)
+        val rawP = track.progressFor(clock.t, 0, rawDurMs, reducedMotion)
         val tier = BuildEffects.declarations[effectId]?.tier ?: EffectTier.Layer
 
         // Text-level delivery (word / character / paragraph or keyboard effect on text)
@@ -864,7 +869,7 @@ object DocumentMotionEvaluator {
                 by == DeliveryBy.Paragraph)
 
         if (isTextPieceDelivery) {
-            val durMs = rawDurMs.coerceAtLeast(1)
+            val durMs = track.textSpanMs(reducedMotion).coerceAtLeast(1)
             val elapsedMs = (clock.t - startMs.toFloat()).coerceIn(0f, durMs.toFloat())
             val effectiveBy = if (effectId == BuildEffects.KEYBOARD && by == DeliveryBy.Whole) {
                 DeliveryBy.Character
@@ -878,8 +883,8 @@ object DocumentMotionEvaluator {
                     effectId = effectId,
                     kind = kind,
                     args = args,
-                    curve = curveV2,
-                    schedule = track.pieces,
+                    curve = track.textCurve(curveV2, reducedMotion),
+                    schedule = track.textSchedule(reducedMotion),
                     totalDurationMs = durMs,
                     elapsedMs = elapsedMs,
                     clockSegment = clock.segment.takeIf { clock.isActive },
@@ -895,7 +900,7 @@ object DocumentMotionEvaluator {
             for (child in rawNode.children) {
                 val slot = schedule?.slot(child.id)
                 val childRawP = if (slot != null) {
-                    rawProgress(clock.t, startMs + slot.startMs, slot.durationMs)
+                    track.progressFor(clock.t, slot.startMs, slot.durationMs, reducedMotion)
                 } else {
                     rawP
                 }
@@ -1036,17 +1041,6 @@ object DocumentMotionEvaluator {
                 ?.let { return it }
         }
         return plan.tracks.firstOrNull { it.nodeId == nodeId && it.kind == kind && it.buildIndex == buildIndex }
-    }
-
-    private fun rawProgress(tMs: Float, startMs: Int, durationMs: Int): Float {
-        if (durationMs <= 0) {
-            return if (startMs <= 0) {
-                if (tMs > 0f) 1f else 0f
-            } else {
-                if (tMs >= startMs.toFloat()) 1f else 0f
-            }
-        }
-        return ((tMs - startMs.toFloat()) / durationMs.toFloat()).coerceIn(0f, 1f)
     }
 
     private fun estimateNodeBounds(node: NodeSpec, stageSize: Size): Rect {

@@ -698,6 +698,7 @@ object DeckDocumentCodec {
                 is Build.Emphasis -> {
                     validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
+                    DeckValidationHelpers.validateBuildRepeat(node, buildIdx, build, buildAddr, issues)
                 }
                 is Build.Change -> {
                     build.morph?.let { morph ->

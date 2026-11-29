@@ -476,13 +476,16 @@ object SegmentPlanner {
                     is Build.Exit -> TrackKind.Exit
                     is Build.Emphasis -> TrackKind.Emphasis
                 }
+                // Each piece plays every counted pass; a loop counts as one iteration.
+                val repeat = (build as? Build.Emphasis)?.let { BuildRepeatTiming.trackRepeat(it.repeat, it.autoReverse, durationMs) }
+                val spanMs = durationMs * (repeat?.passes ?: 1)
 
                 if (by == DeliveryBy.Whole) {
                     TrackPlan(
                         nodeId = node.id,
                         buildId = build.id,
                         startMs = startMs,
-                        endMs = startMs + durationMs,
+                        endMs = startMs + spanMs,
                         curve = curve,
                         pieces = null,
                         kind = kind,
@@ -490,6 +493,7 @@ object SegmentPlanner {
                         useEffectDefaultCurve = useEffectDefaultCurve,
                         isSequenced = isSequenced,
                         dependencyEndMs = dependencyEndMs,
+                        repeat = repeat,
                     )
                 } else {
                     val resolvedNode = JsonMergePatch.resolveNodeAtBeat(
@@ -500,7 +504,7 @@ object SegmentPlanner {
                         node = resolvedNode,
                         by = by,
                         stagger = stagger,
-                        durationMs = durationMs,
+                        durationMs = spanMs,
                         curve = curve,
                         phase = task.phase,
                         effectDecl = effectDecl,
@@ -519,6 +523,7 @@ object SegmentPlanner {
                         useEffectDefaultCurve = useEffectDefaultCurve,
                         isSequenced = isSequenced,
                         dependencyEndMs = dependencyEndMs,
+                        repeat = repeat,
                     )
                 }
             }

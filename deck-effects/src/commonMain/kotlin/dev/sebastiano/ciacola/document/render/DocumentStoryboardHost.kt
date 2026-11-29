@@ -29,6 +29,8 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
+import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.CrossSlideOwner
@@ -66,6 +68,7 @@ import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
 import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 import dev.sebastiano.ciacola.presenter.StoryboardSpeakerNotesRegistry
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
+import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.theme.LocalSlidePalette
@@ -726,6 +729,17 @@ private fun DocumentSlideSceneBody(
         else -> SegmentPlan.Empty
     }
 
+    val exportFrame = LocalExportEmittedFrameIndex.current
+    val exportFps = LocalExportFps.current
+    val ambientPaused = LocalAmbientLoopsPaused.current
+    val heldLoop = heldLoopFor(
+        slide = slide,
+        segment = clock.segment,
+        reducedMotion = reducedMotion,
+        heldMillis = { seg -> session.heldRestMillis(seg, exportFrame, exportFps, ambientPaused) },
+        planForBeat = { renderCache.segmentPlan(slide.id, beat = it) },
+    )
+
     val currentBeatIndex = when (val seg = clock.segment) {
         is DocSegment.Rest -> if (seg.slideId == slide.id) seg.beat else 0
         is DocSegment.Beat -> if (seg.slideId == slide.id) seg.fromBeat + 1 else 0
@@ -784,6 +798,7 @@ private fun DocumentSlideSceneBody(
         beatIndex = currentBeatIndex,
         clock = clock,
         segmentPlan = segmentPlan,
+        heldLoop = heldLoop,
         frameTransition = frameTransition,
         session = session,
         config = config,

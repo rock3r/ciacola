@@ -76,7 +76,21 @@ data class TrackPlan(
     val isSequenced: Boolean = false,
     /** End time (ms) of the controlling dependency when [isSequenced] is `true`, or `0` otherwise. */
     val dependencyEndMs: Int = 0,
+    /** Repetition of an emphasis build with `repeat` or `autoReverse`, or `null` for a single pass. */
+    val repeat: TrackRepeat? = null,
 ) {
+    /**
+     * [pieces] with each slot stretched over a loop's [TrackRepeat.renderPasses], so the renderer
+     * keeps drawing while the beat is held; [pieces] itself counts one iteration. `null` unless
+     * this track loops.
+     */
+    val loopPieces: PieceSchedule? by lazy {
+        val rep = repeat?.takeIf { it.loops } ?: return@lazy null
+        val schedule = pieces ?: return@lazy null
+        val span = rep.passMs * rep.renderPasses
+        PieceSchedule(schedule.slots.map { it.copy(durationMs = span) })
+    }
+
     val durationMs: Int get() = (endMs - startMs).coerceAtLeast(0)
 
     /**

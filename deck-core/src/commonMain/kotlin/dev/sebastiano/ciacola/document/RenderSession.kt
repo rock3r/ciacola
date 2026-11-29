@@ -203,6 +203,52 @@ class RenderSession private constructor(
     var clipMirrorSource: RenderSession? = null
 
     /**
+     * Whether looping emphasis builds keep playing while a beat is held. Presenter previews turn it
+     * off so they show the settled frame. Set once at creation.
+     */
+    var playsHeldLoops: Boolean = true
+
+    private var heldRestKey: String? = null
+    private var heldRestOriginMs: Long = 0L
+
+    /**
+     * Milliseconds the rest [segment] has been held live, measured from the first frame that saw
+     * it, so looping emphasis builds keep playing; `null` while animating a segment, on stills,
+     * during Timeline scrubbing, with [ambientLoopsPaused], or when [playsHeldLoops] is off.
+     * Video export counts from emitted frames, so every export plays the same frames.
+     */
+    fun heldRestMillis(
+        segment: DocSegment,
+        emittedFrameIndex: Long? = null,
+        exportFps: Int? = null,
+        ambientLoopsPaused: Boolean = false,
+    ): Long? {
+        val rest = segment as? DocSegment.Rest
+        if (rest == null) {
+            heldRestKey = null
+            return null
+        }
+        if (!playsHeldLoops) return null
+        val raw = when (purpose) {
+            RenderPurpose.Still -> return null
+            RenderPurpose.Video -> {
+                if (emittedFrameIndex == null || exportFps == null || exportFps <= 0) return null
+                (emittedFrameIndex * 1000L) / exportFps.toLong()
+            }
+            RenderPurpose.Present -> {
+                if (ambientLoopsPaused || isPlayheadControlled || subCompositionScrubMillis() != null) return null
+                freeClockMillis()
+            }
+        }
+        val key = "${rest.slideId}#${rest.beat}"
+        if (heldRestKey != key || raw < heldRestOriginMs) {
+            heldRestKey = key
+            heldRestOriginMs = raw
+        }
+        return raw - heldRestOriginMs
+    }
+
+    /**
      * Returns a stable `movableContentOf` wrapper keyed by [slotKey] (typically
      * `"$nodeId:$specimenRef"`) for exclusive single-owner cross-slide handoffs.
      */
