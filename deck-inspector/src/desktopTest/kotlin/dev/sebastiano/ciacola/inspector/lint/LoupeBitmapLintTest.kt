@@ -1,0 +1,80 @@
+package dev.sebastiano.ciacola.inspector.lint
+
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.ImagePayload
+import dev.sebastiano.ciacola.document.LoupePayload
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LoupeBitmapLintTest {
+    private val sizes = mapOf("small.png" to (400 to 300), "big.png" to (3200 to 2400))
+    private val probe = DocumentLoupeLint.SizeProbe { sizes[it] }
+
+    private fun slide(loupe: LoupePayload, builds: List<Build> = emptyList()) = SlideSpec(
+        id = "s",
+        beats = listOf(BeatSpec(), BeatSpec()),
+        nodes = listOf(
+            NodeSpec(
+                id = "lens",
+                loupe = loupe.copy(
+                    children = listOf(
+                        NodeSpec(id = "shot", frame = FrameSpec(w = 800.0, h = 600.0), image = ImagePayload(src = loupe.target)),
+                    ),
+                ),
+                builds = builds,
+            ),
+        ),
+    )
+
+    private fun lint(slide: SlideSpec): List<DocumentLintIssue> {
+        val out = linkedMapOf<String, DocumentLintIssue>()
+        DocumentLoupeLint.collect(slide, 0, out, probe)
+        return out.values.toList()
+    }
+
+    @Test
+    fun `a low-resolution image under a high maxZoom is flagged with the zoom it softens at`() {
+        // 400x300 shown at 800x600 is already 2x; a 4x lens shows it at 8x.
+        val issues = lint(slide(LoupePayload(target = "small.png", mode = "glass", zoom = 2.0, maxZoom = 4.0)))
+        val issue = issues.single()
+        assertEquals("LOUPE_BITMAP_UPSCALED", issue.code)
+        assertEquals("shot", issue.nodeId)
+        assertTrue("0.5×" in issue.detail && "4×" in issue.detail, issue.detail)
+    }
+
+    @Test
+    fun `an image with enough source pixels is not flagged`() {
+        // 3200x2400 shown at 800x600 holds up to 4x.
+        assertEquals(emptyList(), lint(slide(LoupePayload(target = "big.png", mode = "glass", zoom = 2.0, maxZoom = 4.0))))
+        assertEquals(1, lint(slide(LoupePayload(target = "big.png", mode = "glass", maxZoom = 5.0))).size)
+    }
+
+    @Test
+    fun `callout loupes are never checked`() {
+        assertEquals(emptyList(), lint(slide(LoupePayload(target = "small.png", zoom = 6.0))))
+    }
+
+    @Test
+    fun `without maxZoom the highest change-build zoom counts`() {
+        val zoomTo5 = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("loupe") { put("zoom", 5.0) } })
+        val withBuild = slide(LoupePayload(target = "big.png", mode = "glass", zoom = 2.0), listOf(zoomTo5))
+        assertEquals(5.0, DocumentLoupeLint.highestZoom(withBuild.nodes.single()))
+        assertEquals(1, lint(withBuild).size)
+    }
+
+    @Test
+    fun `display scale follows the image fit`() {
+        val node = NodeSpec(id = "n", frame = FrameSpec(w = 400.0, h = 400.0), image = ImagePayload(src = "x"))
+        assertEquals(0.5, DocumentLoupeLint.displayScale(node, null, 800, 400))
+        assertEquals(1.0, DocumentLoupeLint.displayScale(node, "cover", 800, 400))
+        assertEquals(1.0, DocumentLoupeLint.displayScale(NodeSpec(id = "bare", image = ImagePayload(src = "x")), null, 800, 400))
+    }
+}

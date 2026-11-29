@@ -63,7 +63,6 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
-import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -842,11 +841,6 @@ private fun DocumentLoupeContainer(
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
-    val diameterDp = loupe.diameter?.toStageDp(density) ?: ctx.theme.styles.loupe.diameter
-    val lensBg = when (val fill = loupe.lensFill) {
-        is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
-        else -> Color.Unspecified
-    }
     val loupeProgress = if (eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f)
     val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
     val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
@@ -866,14 +860,11 @@ private fun DocumentLoupeContainer(
     }
 
     CompositionLocalProvider(LocalEffectiveBackgroundColor provides effectiveBg) {
-        MagnifierLoupeStage(
-            targetKey = loupe.target,
+        DocumentLoupeStage(
+            loupe = loupe,
             progress = { loupeProgress },
+            ctx = ctx,
             modifier = modifier.fillMaxSize(),
-            loupeAlignment = parseBoxAlignment(loupe.align ?: "centerEnd"),
-            loupeDiameter = diameterDp,
-            zoom = loupe.zoom.toFloat(),
-            lensBackgroundColor = lensBg,
         ) {
             val childCtx = ctx.copy(
                 loupeDecorationScope = this,

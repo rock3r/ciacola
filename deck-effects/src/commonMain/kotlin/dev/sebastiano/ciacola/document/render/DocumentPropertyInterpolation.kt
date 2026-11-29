@@ -162,6 +162,11 @@ internal fun interpolateDocumentNodeProperties(
         base.copy(
             zoom = lerpDouble(fromLoupe.zoom, toLoupe.zoom, td),
             diameter = lerpNullableDouble(fromLoupe.diameter, toLoupe.diameter, td),
+            size = lerpNullableDouble(fromLoupe.size, toLoupe.size, td),
+            maxZoom = lerpNullableDouble(fromLoupe.maxZoom, toLoupe.maxZoom, td),
+            cornerRadius = lerpNullableDouble(fromLoupe.cornerRadius, toLoupe.cornerRadius, td),
+            aspectRatio = lerpNullableDouble(fromLoupe.aspectRatio, toLoupe.aspectRatio, td),
+            anchor = lerpNullableVec2(fromLoupe.anchor, toLoupe.anchor, td),
             lensFill = interpolateFill(fromLoupe.lensFill, toLoupe.lensFill, clampedT, colorResolver),
         )
     } else {
@@ -541,6 +546,12 @@ private const val AXIS_PROGRESS_STEPS: Double = 128.0
 
 private fun lerpNullableDouble(a: Double?, b: Double?, t: Double): Double? = when {
     a != null && b != null -> lerpDouble(a, b, t)
+    t >= 0.5 -> b ?: a
+    else -> a ?: b
+}
+
+private fun lerpNullableVec2(a: Vec2?, b: Vec2?, t: Double): Vec2? = when {
+    a != null && b != null -> Vec2(lerpDouble(a.x, b.x, t), lerpDouble(a.y, b.y, t))
     t >= 0.5 -> b ?: a
     else -> a ?: b
 }

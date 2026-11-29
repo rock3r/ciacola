@@ -332,6 +332,15 @@ data class LoupeStyle(
     val defaultZoom: Float = 3.2f,
     val connectorDashOn: Dp = 4.dp,
     val connectorDashOff: Dp = 5.dp,
+    /** Glass mode: width / height of a `roundedRect` lens when the deck does not set one. */
+    val glassAspectRatio: Float = 1.6f,
+    /** Glass mode: corner radius of a `roundedRect` lens when the deck does not set one. */
+    val glassCornerRadius: Dp = 28.dp,
+    /** Glass mode: zoom ceiling when the deck does not set `maxZoom`. */
+    val glassMaxZoom: Float = 8f,
+    /** Glass mode: hairline rim drawn around the lens. */
+    val glassRimWidth: Dp = 1.5.dp,
+    val glassRimAlpha: Float = 0.35f,
 )
 
 @Immutable

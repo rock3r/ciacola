@@ -11,7 +11,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -21,7 +20,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
-import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -32,7 +30,6 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
-import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import kotlin.math.roundToInt
 
@@ -275,11 +272,6 @@ internal fun TravellingLoupeContainer(
 ) {
     val density = LocalDensity.current
     val loupe = resolvedNode.loupe ?: return
-    val diameterDp = loupe.diameter?.toStageDp(density) ?: ctx.theme.styles.loupe.diameter
-    val lensBg = when (val fill = loupe.lensFill) {
-        is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
-        else -> Color.Unspecified
-    }
     val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
     val fromLensVisible = JsonMergePatch.isNodePresentAtBeat(fromNode, fromLastBeat)
     val toLensVisible = JsonMergePatch.isNodePresentAtStart(toNode)
@@ -292,14 +284,11 @@ internal fun TravellingLoupeContainer(
     val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
 
     CompositionLocalProvider(LocalEffectiveBackgroundColor provides effectiveBg) {
-        MagnifierLoupeStage(
-            targetKey = loupe.target,
+        DocumentLoupeStage(
+            loupe = loupe,
             progress = { loupeProgress },
+            ctx = ctx,
             modifier = modifier.fillMaxSize(),
-            loupeAlignment = parseBoxAlignment(loupe.align ?: "centerEnd"),
-            loupeDiameter = diameterDp,
-            zoom = loupe.zoom.toFloat(),
-            lensBackgroundColor = lensBg,
         ) {
             val childCtx = ctx.copy(
                 loupeDecorationScope = this,

@@ -73,7 +73,10 @@ TYPED_ORDERS: Dict[str, List[str]] = {
     "SpecimenTrackOverride": ["beat", "delayMs", "durationMs", "curve"],
     "ContainerPayload": ["children", "gap", "padding", "alignItems", "justify", "surface", "clip"],
     "Padding": ["bottom", "left", "right", "top"],
-    "LoupePayload": ["children", "target", "zoom", "diameter", "align", "lensFill"],
+    "LoupePayload": [
+        "children", "target", "zoom", "diameter", "align", "lensFill",
+        "mode", "shape", "cornerRadius", "size", "aspectRatio", "anchor", "maxZoom", "bitmapSampling",
+    ],
     "Surface": ["fill", "stroke", "cornerRadius", "padding"],
     "Build": [
         "kind", "beat", "id", "effect", "direction", "args", "channels", "by", "stagger",
@@ -191,6 +194,7 @@ CHILD_SCHEMA: Dict[Tuple[str, str], str] = {
     ("ContainerPayload", "surface"): "Surface",
     ("LoupePayload", "children"): "List:Node",
     ("LoupePayload", "lensFill"): "Fill",
+    ("LoupePayload", "anchor"): "Point",
     ("Surface", "fill"): "Fill",
     ("Surface", "stroke"): "Stroke",
     ("Surface", "padding"): "Padding",

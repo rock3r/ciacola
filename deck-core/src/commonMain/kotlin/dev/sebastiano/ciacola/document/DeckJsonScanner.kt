@@ -32,7 +32,10 @@ internal object DeckJsonScanner {
         NodeKind.Stack to setOf("gap", "padding", "alignItems", "justify", "surface", "clip"),
         NodeKind.Row to setOf("gap", "padding", "alignItems", "justify", "surface", "clip"),
         NodeKind.Column to setOf("gap", "padding", "alignItems", "justify", "surface", "clip"),
-        NodeKind.Loupe to setOf("target", "zoom", "diameter", "align", "lensFill"),
+        NodeKind.Loupe to setOf(
+            "target", "zoom", "diameter", "align", "lensFill",
+            "mode", "shape", "cornerRadius", "size", "aspectRatio", "anchor", "maxZoom", "bitmapSampling",
+        ),
     )
 
     fun isValidHexColor(value: String): Boolean = VALID_COLOR_REGEX.matches(value)

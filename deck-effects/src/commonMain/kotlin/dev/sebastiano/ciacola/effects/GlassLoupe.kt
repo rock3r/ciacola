@@ -1,0 +1,393 @@
+package dev.sebastiano.ciacola.effects
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.modifier.modifierLocalConsumer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
+import dev.bnorm.storyboard.layout.decorated.Decoration
+import dev.bnorm.storyboard.layout.decorated.DecorationLayout
+import dev.bnorm.storyboard.layout.decorated.DecorationScope
+import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
+import dev.sebastiano.ciacola.inspector.ModifierLocalStageAlpha
+import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import kotlin.math.roundToInt
+
+/** Lens outline of a glass loupe. */
+enum class GlassLoupeShape { Circle, RoundedRect }
+
+/** How bitmaps are sampled inside a glass lens (the slide outside the lens is never affected). */
+enum class GlassLoupeBitmapSampling { Smooth, Nearest }
+
+/**
+ * Resolved geometry of one glass-loupe frame in the loupe stage's local pixels.
+ *
+ * The lens is centred on [anchor], and the content under it is the slide replayed under
+ * `translate(anchor) · scale(zoom) · translate(-anchor)`, so the anchor never moves on screen.
+ */
+@Immutable
+data class GlassLoupeGeometry(
+    val anchor: Offset,
+    val lensRect: Rect,
+    val cornerRadiusPx: Float,
+    val shape: GlassLoupeShape,
+    val zoom: Float,
+) {
+    /** Maps a point of the unmagnified slide to where the lens shows it. */
+    fun magnify(point: Offset): Offset = anchor + (point - anchor) * zoom
+
+    /** Lens outline as a path. */
+    fun lensPath(): Path = Path().apply {
+        when (shape) {
+            GlassLoupeShape.Circle -> addOval(lensRect)
+            GlassLoupeShape.RoundedRect -> addRoundRect(
+                RoundRect(lensRect, CornerRadius(cornerRadiusPx, cornerRadiusPx)),
+            )
+        }
+    }
+}
+
+/** Lowest zoom a glass lens renders at: below this the lens would show more than its footprint. */
+const val GLASS_LOUPE_MIN_ZOOM: Float = 0.25f
+
+/**
+ * Pure glass-loupe geometry: a lens [widthPx] wide (the diameter of a circle; a rounded rect is
+ * `widthPx / aspectRatio` tall) centred on [anchor], with [zoom] clamped into
+ * [[GLASS_LOUPE_MIN_ZOOM], [maxZoom]].
+ */
+fun computeGlassLoupeGeometry(
+    anchor: Offset,
+    widthPx: Float,
+    shape: GlassLoupeShape,
+    aspectRatio: Float,
+    cornerRadiusPx: Float,
+    zoom: Float,
+    maxZoom: Float,
+): GlassLoupeGeometry {
+    val width = widthPx.coerceAtLeast(0f)
+    val height = when (shape) {
+        GlassLoupeShape.Circle -> width
+        GlassLoupeShape.RoundedRect -> if (aspectRatio > 0f) width / aspectRatio else width
+    }
+    val rect = Rect(anchor.x - width / 2f, anchor.y - height / 2f, anchor.x + width / 2f, anchor.y + height / 2f)
+    val ceiling = maxZoom.coerceAtLeast(GLASS_LOUPE_MIN_ZOOM)
+    return GlassLoupeGeometry(
+        anchor = anchor,
+        lensRect = rect,
+        cornerRadiusPx = cornerRadiusPx.coerceIn(0f, minOf(width, height) / 2f),
+        shape = shape,
+        zoom = zoom.coerceIn(GLASS_LOUPE_MIN_ZOOM, ceiling),
+    )
+}
+
+/** Optional test observer notified whenever [GlassLoupeStage] draws a lens. */
+val LocalGlassLoupeGeometryObserver = compositionLocalOf<((GlassLoupeGeometry) -> Unit)?> { null }
+
+/**
+ * Bitmaps drawn inside a glass loupe that uses [GlassLoupeBitmapSampling.Nearest].
+ *
+ * The sampling of a `drawImage` call is baked into the recorded slide layer, so the lens cannot
+ * change it on replay. Instead each bitmap source under the loupe registers here, and the lens
+ * re-issues those draws with nearest-neighbour sampling over its magnified replay. The slide
+ * outside the lens keeps its normal sampling.
+ */
+@Stable
+class LoupeBitmapRegistry {
+    internal class Entry {
+        var bitmap: ImageBitmap? by mutableStateOf(null)
+        var contentScale: ContentScale by mutableStateOf(ContentScale.Fit)
+        var alignment: Alignment by mutableStateOf(Alignment.Center)
+        var colorFilter: ColorFilter? by mutableStateOf(null)
+        var coordinates: LayoutCoordinates? = null
+        var alpha: () -> Float = { 1f }
+    }
+
+    private val entries = LinkedHashSet<Entry>()
+    private var version by mutableIntStateOf(0)
+
+    internal fun add(entry: Entry) {
+        if (entries.add(entry)) version++
+    }
+
+    internal fun remove(entry: Entry) {
+        if (entries.remove(entry)) version++
+    }
+
+    internal fun moved() {
+        version++
+    }
+
+    /** Current entries; reading it in a draw block redraws the lens when sources come and go. */
+    internal fun snapshot(): List<Entry> = if (version >= 0) entries.toList() else emptyList()
+
+    /** Number of registered bitmap sources (for tests). */
+    val size: Int get() = entries.size
+}
+
+/** Set by a glass loupe with nearest sampling; bitmap sources inside it register themselves. */
+val LocalLoupeBitmapRegistry = compositionLocalOf<LoupeBitmapRegistry?> { null }
+
+/**
+ * Registers a bitmap drawn by this node (with [contentScale] and [alignment], like `Image`) with
+ * the enclosing nearest-sampling glass loupe, if any. A no-op everywhere else.
+ */
+fun Modifier.loupeBitmapSource(
+    bitmap: ImageBitmap?,
+    contentScale: ContentScale,
+    colorFilter: ColorFilter? = null,
+    alignment: Alignment = Alignment.Center,
+): Modifier = composed {
+    val registry = LocalLoupeBitmapRegistry.current ?: return@composed Modifier
+    val entry = remember(registry) { LoupeBitmapRegistry.Entry() }
+    entry.bitmap = bitmap
+    entry.contentScale = contentScale
+    entry.colorFilter = colorFilter
+    entry.alignment = alignment
+    DisposableEffect(registry, entry) {
+        registry.add(entry)
+        onDispose { registry.remove(entry) }
+    }
+    Modifier
+        .modifierLocalConsumer { entry.alpha = ModifierLocalStageAlpha.current }
+        .onPlaced { coords ->
+            entry.coordinates = coords
+            registry.moved()
+        }
+}
+
+/**
+ * Draws [bitmap] into a box of [size] the way `Image(contentScale, alignment)` does, clipped to
+ * the box, with the given [filterQuality].
+ */
+internal fun DrawScope.drawBitmapLikeImage(
+    bitmap: ImageBitmap,
+    size: Size,
+    contentScale: ContentScale,
+    alignment: Alignment,
+    colorFilter: ColorFilter?,
+    alpha: Float,
+    filterQuality: FilterQuality,
+) {
+    val src = Size(bitmap.width.toFloat(), bitmap.height.toFloat())
+    if (src.width <= 0f || src.height <= 0f || size.width <= 0f || size.height <= 0f) return
+    val factor = contentScale.computeScaleFactor(src, size)
+    val drawn = Size(src.width * factor.scaleX, src.height * factor.scaleY)
+    val offset = alignment.align(
+        IntSize(drawn.width.roundToInt(), drawn.height.roundToInt()),
+        IntSize(size.width.roundToInt(), size.height.roundToInt()),
+        LayoutDirection.Ltr,
+    )
+    clipRect(0f, 0f, size.width, size.height) {
+        drawImage(
+            image = bitmap,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(bitmap.width, bitmap.height),
+            dstOffset = offset,
+            dstSize = IntSize(drawn.width.roundToInt().coerceAtLeast(1), drawn.height.roundToInt().coerceAtLeast(1)),
+            alpha = alpha,
+            colorFilter = colorFilter,
+            filterQuality = filterQuality,
+        )
+    }
+}
+
+/**
+ * In-place magnifier: a lens over [targetKey] (or over [anchorInStage]) that shows the slide
+ * magnified by **re-rendering**, not by resampling pixels.
+ *
+ * The slide content is recorded once into a graphics layer. The lens replays that layer under
+ * `scale(zoom)` around the anchor, so glyphs and paths rasterise at the zoomed density and stay
+ * sharp at every zoom step. Only content that is already pixels (bitmaps) can soften; with
+ * [bitmapSampling] = [GlassLoupeBitmapSampling.Nearest] those are redrawn inside the lens with
+ * nearest-neighbour sampling.
+ *
+ * Decorations ([DecorationLayout] overlays) and the lens itself are never magnified.
+ *
+ * @param anchorInStage fixed zoom centre in stage (slide) pixels; `null` uses the target's centre.
+ * @param zoom read at draw time, so animating it never recomposes.
+ */
+@Composable
+fun GlassLoupeStage(
+    targetKey: Any,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    anchorInStage: Offset? = null,
+    lensWidth: Dp = LocalDeckTheme.current.styles.loupe.diameter,
+    shape: GlassLoupeShape = GlassLoupeShape.Circle,
+    aspectRatio: Float = LocalDeckTheme.current.styles.loupe.glassAspectRatio,
+    cornerRadius: Dp = LocalDeckTheme.current.styles.loupe.glassCornerRadius,
+    zoom: () -> Float = { 2f },
+    maxZoom: Float = LocalDeckTheme.current.styles.loupe.glassMaxZoom,
+    bitmapSampling: GlassLoupeBitmapSampling = GlassLoupeBitmapSampling.Smooth,
+    lensBackgroundColor: Color = Color.Unspecified,
+    decorations: List<Decoration> = emptyList(),
+    content: @Composable DecorationScope.() -> Unit,
+) {
+    val theme = LocalDeckTheme.current
+    val loupeStyle = theme.styles.loupe
+    val effectiveBg = effectiveBackgroundColor()
+    val rootHolder = LocalStageRootCoordinates.current
+    val geometryObserver = LocalGlassLoupeGeometryObserver.current
+    val specimenLayer = rememberGraphicsLayer()
+    var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var targetRect by remember { mutableStateOf<Rect?>(null) }
+    val bitmapRegistry = remember(bitmapSampling) {
+        if (bitmapSampling == GlassLoupeBitmapSampling.Nearest) LoupeBitmapRegistry() else null
+    }
+    val targetCaptureDecoration = remember(targetKey) {
+        Decoration { container ->
+            targetRect = container.getBoundingBox(targetKey)
+        }
+    }
+
+    Box(modifier = modifier.onPlaced { stageCoords = it }) {
+        // Record only the slide content (inside DecorationLayout) so overlays and the lens itself
+        // are never magnified.
+        DecorationLayout(
+            modifier = Modifier.fillMaxSize(),
+            decorations = decorations + targetCaptureDecoration,
+        ) {
+            val decorationScope = this
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        specimenLayer.record {
+                            drawRect(color = effectiveBg)
+                            this@drawWithContent.drawContent()
+                        }
+                        drawLayer(specimenLayer)
+                    },
+            ) {
+                CompositionLocalProvider(LocalLoupeBitmapRegistry provides bitmapRegistry) {
+                    with(decorationScope) {
+                        content()
+                    }
+                }
+            }
+        }
+
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .testTag("ciacola-glass-loupe")
+                .graphicsLayer {
+                    val a = progress().coerceIn(0f, 1f)
+                    alpha = a
+                    compositingStrategy = if (a < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                },
+        ) {
+            val p = progress().coerceIn(0f, 1f)
+            if (p <= 0f) return@Canvas
+            val anchor = if (anchorInStage != null) {
+                val origin = resolveStageBounds(stageCoords, rootHolder)?.topLeft ?: Offset.Zero
+                anchorInStage - origin
+            } else {
+                targetRect?.center ?: return@Canvas
+            }
+            val geometry = computeGlassLoupeGeometry(
+                anchor = anchor,
+                widthPx = lensWidth.toPx(),
+                shape = shape,
+                aspectRatio = aspectRatio,
+                cornerRadiusPx = cornerRadius.toPx(),
+                zoom = zoom(),
+                maxZoom = maxZoom,
+            )
+            if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
+            geometryObserver?.invoke(geometry)
+            val lensPath = geometry.lensPath()
+            clipPath(lensPath) {
+                drawRect(color = effectiveBg)
+                if (lensBackgroundColor != Color.Unspecified) {
+                    drawRect(color = lensBackgroundColor)
+                }
+                withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
+                    drawLayer(specimenLayer)
+                    if (bitmapRegistry != null) {
+                        drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords)
+                    }
+                }
+            }
+            val rimWidth = loupeStyle.glassRimWidth.toPx()
+            if (rimWidth > 0f) {
+                drawPath(
+                    path = lensPath,
+                    color = theme.colors.foreground.copy(alpha = loupeStyle.glassRimAlpha),
+                    style = Stroke(width = rimWidth),
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawRegisteredBitmapsNearest(
+    registry: LoupeBitmapRegistry,
+    stageCoords: LayoutCoordinates?,
+) {
+    val stage = stageCoords?.takeIf { it.isAttached } ?: return
+    val matrix = Matrix()
+    for (entry in registry.snapshot()) {
+        val bitmap = entry.bitmap ?: continue
+        val coords = entry.coordinates?.takeIf { it.isAttached } ?: continue
+        val alpha = entry.alpha().coerceIn(0f, 1f)
+        if (alpha <= 0f) continue
+        matrix.reset()
+        if (runCatching { stage.transformFrom(coords, matrix) }.isFailure) continue
+        withTransform({ transform(matrix) }) {
+            drawBitmapLikeImage(
+                bitmap = bitmap,
+                size = coords.size.toSize(),
+                contentScale = entry.contentScale,
+                alignment = entry.alignment,
+                colorFilter = entry.colorFilter,
+                alpha = alpha,
+                filterQuality = FilterQuality.None,
+            )
+        }
+    }
+}

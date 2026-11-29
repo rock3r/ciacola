@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -28,14 +27,12 @@ import androidx.compose.ui.unit.IntSize
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
-import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
-import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import kotlin.math.roundToInt
 
@@ -393,11 +390,6 @@ internal fun RenderStaticOverlaySubtree(
         }
         NodeKind.Loupe -> {
             val loupe = node.loupe ?: return
-            val diameterDp = loupe.diameter?.toStageDp(density) ?: ctx.theme.styles.loupe.diameter
-            val lensBg = when (val fill = loupe.lensFill) {
-                is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
-                else -> Color.Unspecified
-            }
             val isLensVisible = if (isFromSide) {
                 JsonMergePatch.isNodePresentAtBeat(node, restingBeat)
             } else {
@@ -407,14 +399,11 @@ internal fun RenderStaticOverlaySubtree(
                 it.kind == NodeKind.Loupe || if (isFromSide) JsonMergePatch.isNodePresentAtBeat(it, restingBeat) else JsonMergePatch.isNodePresentAtStart(it)
             }
             val rawChildrenById = remember(rawNode) { rawNode.children.associateBy { it.id } }
-            MagnifierLoupeStage(
-                targetKey = loupe.target,
+            DocumentLoupeStage(
+                loupe = loupe,
                 progress = { if (isLensVisible) 1f else 0f },
+                ctx = ctx,
                 modifier = effectiveMod.fillMaxSize(),
-                loupeAlignment = parseBoxAlignment(loupe.align ?: "centerEnd"),
-                loupeDiameter = diameterDp,
-                zoom = loupe.zoom.toFloat(),
-                lensBackgroundColor = lensBg,
             ) {
                 val childCtx = ctx.copy(loupeDecorationScope = this, loupeTargetId = loupe.target)
                 CompositionLocalProvider(LocalStageParentElementId provides node.id) {
