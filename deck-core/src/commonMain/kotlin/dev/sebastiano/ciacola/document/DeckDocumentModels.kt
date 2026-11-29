@@ -688,6 +688,10 @@ sealed interface Build {
         override val delayMs: Int? = null,
         override val durationMs: Int? = null,
         override val curve: Curve? = null,
+        /** Iterations (`null` plays once) or a loop while the beat is held; see [BuildRepeat]. */
+        val repeat: BuildRepeat? = null,
+        /** Plays each iteration forward, then the same pass mirrored back. */
+        val autoReverse: Boolean = false,
     ) : Build
 
     /**

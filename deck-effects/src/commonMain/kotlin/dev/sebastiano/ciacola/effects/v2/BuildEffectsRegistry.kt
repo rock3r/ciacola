@@ -528,6 +528,10 @@ object BuildEffects {
         curve: CurveV2? = null,
         nodeKind: EffectNodeKind? = null,
     ): LayerState {
+        // A repeated build folds its passes here, so effects that ignore curves (jiggle) repeat too.
+        if (curve is CurveV2.Repeat) {
+            return evaluateLayer(effectId, kind, curve.fold(progress), context, args, curve.inner, nodeKind)
+        }
         val effectiveId = if (nodeKind != null) resolveEffectiveEffectId(effectId, nodeKind) else effectId
         return when (effectiveId) {
             APPEAR -> LayerEffects.evaluateAppear(kind, progress)

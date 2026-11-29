@@ -134,6 +134,32 @@ sealed interface CurveV2 {
     /** Evaluates this curve at normalized time [fraction] (`0..1`). */
     fun sample(fraction: Float, durationMs: Float = 1000f): Float
 
+    /**
+     * A repeated build: folds [fraction] across [passes] runs of [inner] (each pass eased on its
+     * own), mirroring every other pass with [autoReverse]. A `null` [inner] is linear.
+     */
+    @Immutable
+    data class Repeat(val inner: CurveV2?, val passes: Int, val autoReverse: Boolean) : CurveV2 {
+        override fun sample(fraction: Float, durationMs: Float): Float {
+            val folded = fold(fraction)
+            return inner?.sample(folded, durationMs / passes.coerceAtLeast(1)) ?: folded
+        }
+
+        /**
+         * Linear progress within the current pass at [fraction] of the whole build, mirrored on
+         * every other pass with [autoReverse]. Effects that ignore curves take this directly.
+         */
+        fun fold(fraction: Float): Float {
+            val passes = passes.coerceAtLeast(1)
+            val f = fraction.coerceIn(0f, 1f)
+            val position = f.toDouble() * passes
+            val index = if (f >= 1f) passes - 1 else kotlin.math.floor(position).toInt()
+            val local = (position - index).toFloat().coerceIn(0f, 1f)
+            val reverse = autoReverse && index % 2 == 1
+            return if (reverse) 1f - local else local
+        }
+    }
+
     @Immutable
     data class Preset(val name: String) : CurveV2 {
         private val easing: Easing = KeynoteCurves.byName(name)

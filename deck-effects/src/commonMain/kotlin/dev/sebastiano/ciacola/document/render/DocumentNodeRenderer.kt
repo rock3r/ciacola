@@ -113,6 +113,8 @@ internal data class DocumentNodeRenderContext(
     val parentContentPadLeftPx: Double = 0.0,
     val parentContentPadTopPx: Double = 0.0,
     val parentContentCoordsHolder: Array<LayoutCoordinates?>? = null,
+    /** Looping emphasis builds still playing while the current beat is held, or `null`. */
+    val heldLoop: HeldLoop? = null,
 )
 
 /**
@@ -199,6 +201,7 @@ internal fun DocumentStackChildrenLayout(
             incomingTransition = ctx.incomingTransition,
             resolveNodeAtBeat = ctx.resolveNodeAtBeat,
             resolveNodeAfterBuild = ctx.resolveNodeAfterBuild,
+            heldLoop = ctx.heldLoop,
         )
         Triple(rawChild, eval, childFading)
     }
@@ -780,6 +783,7 @@ internal fun DocumentFlowContainer(
             incomingTransition = childCtx.incomingTransition,
             resolveNodeAtBeat = childCtx.resolveNodeAtBeat,
             resolveNodeAfterBuild = childCtx.resolveNodeAfterBuild,
+            heldLoop = childCtx.heldLoop,
         )
         Triple(rawChild, childEval, isGhostChild)
     }

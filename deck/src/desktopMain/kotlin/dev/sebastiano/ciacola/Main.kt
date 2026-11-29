@@ -431,10 +431,17 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val presenterVisible = presenterWindowHolder?.visible == true
     val liveSession = remember(store, activeDeck.id) { newPresentSession() }
     val presenterCurrentSession = remember(store, activeDeck.id, presenterVisible, liveSession) {
-        if (presenterVisible) newPresentSession().also { it.clipMirrorSource = liveSession } else null
+        if (presenterVisible) {
+            newPresentSession().also {
+                it.clipMirrorSource = liveSession
+                it.playsHeldLoops = false
+            }
+        } else {
+            null
+        }
     }
     val presenterNextSession = remember(store, activeDeck.id, presenterVisible) {
-        if (presenterVisible) newPresentSession() else null
+        if (presenterVisible) newPresentSession().also { it.playsHeldLoops = false } else null
     }
     // Committed document snapshot for Overview so mid-drag tx.update frames never rebuild Overview thumbnails.
     var committedOverviewDoc by remember(activeDeck.id) { mutableStateOf(currentDoc) }

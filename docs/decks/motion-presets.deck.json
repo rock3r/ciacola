@@ -382,6 +382,42 @@
           ]
         }
       ]
+    },
+    {
+      "id": "repeat",
+      "title": "Repeat",
+      "beats": [
+        { "notes": "Base: three lines at rest." },
+        { "notes": "Three pulses, word by word." },
+        { "notes": "Spin there and back, twice." },
+        { "notes": "Tracking breathes in a loop while this beat is held." }
+      ],
+      "nodes": [
+        {
+          "id": "repeat:count",
+          "frame": { "x": 160, "y": 120, "w": 1600, "h": 240 },
+          "text": { "value": "three pulses", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 1, "effect": "pulse", "args": { "amount": 0.12 }, "by": "word", "stagger": { "ms": 120 }, "durationMs": 500, "repeat": 3 }
+          ]
+        },
+        {
+          "id": "repeat:reverse",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "there and back", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 2, "effect": "spin", "by": "character", "stagger": { "ms": 30 }, "durationMs": 700, "repeat": 2, "autoReverse": true }
+          ]
+        },
+        {
+          "id": "repeat:loop",
+          "frame": { "x": 160, "y": 720, "w": 1600, "h": 240 },
+          "text": { "value": "BREATHE", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center" },
+          "builds": [
+            { "kind": "emphasis", "beat": 3, "effect": "trackingBreathe", "args": { "amplitude": 0.16, "fade": 0 }, "by": "character", "durationMs": 1600, "repeat": "loop", "autoReverse": true }
+          ]
+        }
+      ]
     }
   ]
 }
