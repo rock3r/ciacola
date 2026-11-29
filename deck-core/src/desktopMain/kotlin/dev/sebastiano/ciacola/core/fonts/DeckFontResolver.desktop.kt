@@ -116,6 +116,10 @@ class DeckFontResolver(
      */
     private val axisFamiliesByComposeFontFamily = java.util.WeakHashMap<FontFamily, AxisFamilyRecord>()
 
+    /** Axis-derived families currently memoized, never more than [MAX_AXIS_FAMILIES]. */
+    val axisFamilyCacheSize: Int
+        get() = synchronized(axisFamilyLock) { axisFamilies.size }
+
     /** All validation and load-time lint issues recorded while resolving [declarations]. */
     val issues: List<FontValidationIssue>
         get() = mutableIssues.toList()
@@ -779,7 +783,7 @@ class DeckFontResolver(
             listOf(100, 200, 300, 400, 500, 600, 700, 800, 900)
 
         /** Upper bound on memoized static-axis family variants per resolver. */
-        internal const val MAX_AXIS_FAMILIES: Int = 64
+        const val MAX_AXIS_FAMILIES: Int = 64
 
         internal fun computeVariableWeightSteps(
             minWeight: Int,
