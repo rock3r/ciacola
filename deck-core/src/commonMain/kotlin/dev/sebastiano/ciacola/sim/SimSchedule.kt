@@ -58,22 +58,27 @@ class SimSchedule(events: List<SimEvent> = emptyList()) {
         return events.subList(lo, end)
     }
 
-    /** Strength multiplier of force [force] at [tick], starting from [initial]. */
+    /**
+     * Strength multiplier of force [force] at [tick], starting from [initial]. A tween that starts
+     * while an earlier one is still running starts from the earlier tween's value at its start tick.
+     */
     fun forceStrengthAt(force: Int, tick: Long, initial: Float): Float {
         val tweens = forceTweens[force] ?: return initial
-        var value = initial
+        var active: SimEvent.ForceStrength? = null
+        var activeFrom = initial
         for (tween in tweens) {
             if (tween.tick > tick) break
-            val from = value
-            val end = tween.tick + tween.durationTicks
-            value = if (tween.durationTicks <= 0L || tick >= end) {
-                tween.to
-            } else {
-                val f = (tick - tween.tick).toFloat() / tween.durationTicks.toFloat()
-                from + (tween.to - from) * tween.ease(f)
-            }
+            val from = active?.let { valueOf(it, activeFrom, tween.tick) } ?: initial
+            active = tween
+            activeFrom = from
         }
-        return value
+        return active?.let { valueOf(it, activeFrom, tick) } ?: initial
+    }
+
+    private fun valueOf(tween: SimEvent.ForceStrength, from: Float, tick: Long): Float {
+        if (tween.durationTicks <= 0L || tick >= tween.tick + tween.durationTicks) return tween.to
+        val f = (tick - tween.tick).toFloat() / tween.durationTicks.toFloat()
+        return from + (tween.to - from) * tween.ease(f)
     }
 
     /**

@@ -111,6 +111,25 @@ class SimClockTest {
     }
 
     @Test
+    fun canonicalModeIgnoresRecordedLiveTimings() {
+        val fresh = SimClock(beatMs = 2000.0, stillMs = 1000.0)
+        val d = Driver()
+        d.segment(SimSegment.Entrance, 500f)
+        d.rest(0, 7000.0)
+        d.segment(SimSegment.Beat(0), 400f)
+        d.rest(1, 5000.0)
+        for (segment in listOf(SimSegment.Rest(1), SimSegment.Beat(1), SimSegment.Leaving(3))) {
+            assertEquals(
+                fresh.update(segment, 120f, 400f, 0.0, SimClockMode.Canonical),
+                d.clock.update(segment, 120f, 400f, d.now, SimClockMode.Canonical),
+            )
+            assertEquals(fresh.segmentStartMs(2), d.clock.segmentStartMs(2))
+        }
+        // Back to live, the recorded history is still there.
+        assertTrue(d.clock.update(SimSegment.Rest(1), 0f, 0f, d.now, SimClockMode.Live) > 7000.0)
+    }
+
+    @Test
     fun pausedRestsDoNotAdvance() {
         val d = Driver()
         d.segment(SimSegment.Entrance, 500f)

@@ -237,6 +237,15 @@ class ParticleSimulationTest {
         assertEquals(0.5f, schedule.forceStrengthAt(0, 150, 1f))
         assertEquals(0f, schedule.forceStrengthAt(0, 250, 1f))
         assertEquals(2f, schedule.forceStrengthAt(0, 300, 1f))
+        val overlapping = SimSchedule(
+            listOf(
+                SimEvent.ForceStrength(0, 0, to = 0f, durationTicks = 100),
+                SimEvent.ForceStrength(50, 0, to = 2f, durationTicks = 100),
+            ),
+        )
+        assertEquals(0.5f, overlapping.forceStrengthAt(0, 50, 1f), 1e-6f)
+        assertEquals(1.25f, overlapping.forceStrengthAt(0, 100, 1f), 1e-6f)
+        assertEquals(2f, overlapping.forceStrengthAt(0, 150, 1f), 1e-6f)
     }
 
     @Test

@@ -47,8 +47,11 @@ enum class SimClockMode {
  * - Resting on a beat runs the simulation in real time; a forward step continues from there.
  * - Stepping backward rewinds the simulation during the beat segment and lands exactly on the state
  *   the audience saw when they first entered the earlier beat (the beat-entry state).
- * - Jumps, stills and scrubbing use canonical timings: [beatMs] per beat after the last beat whose
- *   timing was recorded live, and stills show the state [stillMs] into a beat.
+ * - Live jumps continue canonically: [beatMs] per beat after the last beat whose timing was
+ *   recorded live.
+ * - [SimClockMode.Canonical] (stills, scrubbing) ignores recorded timings altogether: beat `b`
+ *   starts at `b * beatMs` and stills show the state [stillMs] into a beat, so a canonical frame is
+ *   the same however long the presenter rested on earlier beats.
  *
  * Instances are mutable and meant to be retained per slide and node for one render session.
  */
@@ -61,6 +64,9 @@ class SimClock(
 
     /** Recorded live arrival times (slide ms) at each beat's rest. */
     private val restEntries = HashMap<Int, Double>()
+
+    /** Whether the last update was canonical; timing lookups then ignore recorded history. */
+    private var canonicalTimings: Boolean = false
 
     private var lastSegment: SimSegment? = null
     private var lastT: Float = 0f
@@ -85,7 +91,8 @@ class SimClock(
      * [nowMs], and returns the simulation time to show.
      */
     fun update(segment: SimSegment, t: Float, effMs: Float, nowMs: Double, mode: SimClockMode): Double {
-        if (mode == SimClockMode.Canonical) {
+        canonicalTimings = mode == SimClockMode.Canonical
+        if (canonicalTimings) {
             simMs = canonicalTime(segment, t)
             scheduledThroughBeat = canonicalScheduledThrough(segment)
             lastSegment = null
@@ -123,9 +130,13 @@ class SimClock(
         return simMs
     }
 
-    /** Start time (slide ms) of the segment entering [beat]: recorded live, else canonical. */
+    /**
+     * Start time (slide ms) of the segment entering [beat]: recorded live, else canonical. After a
+     * canonical update, always canonical.
+     */
     fun segmentStartMs(beat: Int): Double {
         if (beat < 0) return 0.0
+        if (canonicalTimings) return beat * beatMs
         segmentStarts[beat]?.let { return it }
         if (beat == 0) return 0.0
         // Continue canonically from the latest earlier beat with a recorded timing.
@@ -137,7 +148,8 @@ class SimClock(
     }
 
     /** Arrival time (slide ms) at [beat]'s rest: recorded live, else the canonical segment start. */
-    fun restEntryMs(beat: Int): Double = restEntries[beat] ?: segmentStartMs(beat)
+    fun restEntryMs(beat: Int): Double =
+        if (canonicalTimings) segmentStartMs(beat) else restEntries[beat] ?: segmentStartMs(beat)
 
     /** Forgets every recorded timing (a slide re-entered from elsewhere starts fresh). */
     fun reset() {
@@ -145,6 +157,7 @@ class SimClock(
         restEntries.clear()
         lastSegment = null
         lastNowMs = null
+        canonicalTimings = false
         simMs = 0.0
         scheduledThroughBeat = -1
     }
