@@ -324,8 +324,10 @@ fun GlassLoupeStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
+                        // The background stays out of the recording so the lens fill shows
+                        // through wherever the magnified slide is transparent.
+                        drawRect(color = effectiveBg)
                         specimenLayer.record {
-                            drawRect(color = effectiveBg)
                             this@drawWithContent.drawContent()
                         }
                         drawLayer(specimenLayer)

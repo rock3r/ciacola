@@ -155,6 +155,34 @@ class GlassLoupeStageTest {
     }
 
     @Test
+    fun `lens fill shows beneath transparent slide content`() {
+        var pixels: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                stageHost {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        lensWidth = 200.dp,
+                        zoom = { 2f },
+                        lensBackgroundColor = Color.Red,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.offset(308.dp, 196.dp).size(8.dp).decorate("target"))
+                        }
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val image = pixels!!
+        // Empty slide inside the lens shows the lens fill; outside it, the slide background.
+        assertEquals(Color.Red, image[342, 200], "lens fill covered by the replayed slide background")
+        assertTrue(image[20, 20] != Color.Red, "lens fill leaked outside the lens")
+    }
+
+    @Test
     fun `nearest sampling keeps the clipping of the bitmap's ancestors`() {
         val board = ImageBitmap(8, 8).also { bmp ->
             val canvas = Canvas(bmp)
