@@ -73,7 +73,7 @@ class ParticlePhysicsValidationTest {
         val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck(everyShape))).document
         val physics = assertNotNull(doc.slides[0].nodes[1].particles?.physics)
         // Two letters' worth of piece boxes stand in for the laid-out title.
-        return ParticlesPhysicsMapping.map(physics, seed, 800f, 600f) { floatArrayOf(150f, 250f, 40f, 60f, 200f, 250f, 40f, 60f) }
+        return ParticlesPhysicsMapping.map(physics, seed, 800f, 600f, textPieces = { floatArrayOf(150f, 250f, 40f, 60f, 200f, 250f, 40f, 60f) })
     }
 
     @Test
@@ -179,7 +179,7 @@ class ParticlePhysicsValidationTest {
             ]""",
         )
         for (code in listOf("SIM_UNKNOWN_TARGET", "SIM_BAD_RANGE")) assertTrue(code in bad, "$code missing from $bad")
-        val stagger = codes(everyShape, """[ { "kind": "sim", "beat": 2, "action": "burst", "count": 10, "staggerMs": 50 } ]""")
+        val stagger = codes(everyShape, """[ { "kind": "sim", "beat": 2, "action": "burst", "target": "a", "count": 10, "staggerMs": 50 } ]""")
         assertTrue("SIM_STAGGER_IGNORED" in stagger, "$stagger")
         val unheld = """{ "bodies": [ { "id": "b", "w": 10, "h": 10 } ] }"""
         assertTrue("SIM_NOTHING_HELD" in codes(unheld, """[ { "kind": "sim", "beat": 1, "action": "release" } ]"""))
