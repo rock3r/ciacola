@@ -152,9 +152,15 @@ private fun ParticlesCanvas(
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
     val retainKey = particleRuntimeKey(slide.id, rawNode.id)
-    // Goal fields follow their text nodes, so an edit to the text rebuilds the simulation.
+    // Goal fields follow their text nodes, so an edit to the text, or a move of the text or of this
+    // system (or of a container of either), rebuilds the simulation.
     val goalTexts = payload.fields.mapNotNull { f -> f.target?.let { id -> findSlideNode(slide.nodes, id) } }
-    val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts)
+    val goalOrigins = if (goalTexts.isEmpty()) {
+        emptyList()
+    } else {
+        (goalTexts.map { it.id } + rawNode.id).map { slideOrigin(slide.nodes, it) }
+    }
+    val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts, goalOrigins)
     // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
     val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }
     val fontFamilyResolver = LocalFontFamilyResolver.current
@@ -278,6 +284,24 @@ private fun resolveLook(look: ParticleLook, colorResolver: DocumentColorResolver
         rotationLut = lut(look.rotation, 0.0),
         additive = look.blend == ParticleBlendModes.ADD,
     )
+}
+
+/**
+ * The slide position of [id]'s frame origin: its own frame x/y plus those (and the padding) of its containers, or
+ * `null` when the node is not on the slide. Stack layout is not followed, so a child a stack places
+ * counts only its containers' explicit positions.
+ */
+internal fun slideOrigin(nodes: List<NodeSpec>, id: String, originX: Double = 0.0, originY: Double = 0.0): Pair<Double, Double>? {
+    for (node in nodes) {
+        val x = originX + (node.frame?.x ?: 0.0)
+        val y = originY + (node.frame?.y ?: 0.0)
+        if (node.id == id) return x to y
+        // Children sit inside the container's padding (and its surface's).
+        val container = node.stack ?: node.row ?: node.column
+        val pad = combinePadding(container?.padding, container?.surface?.padding)
+        slideOrigin(node.children, id, x + pad.left, y + pad.top)?.let { return it }
+    }
+    return null
 }
 
 internal fun findSlideNode(nodes: List<NodeSpec>, id: String): NodeSpec? {

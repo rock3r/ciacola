@@ -7,6 +7,10 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertTrue
@@ -45,5 +49,15 @@ class ParticleTextTargetsTest {
         val b = sampleGlyphs(layout, spacing = 4f, dx = 0f, dy = 0f)
         assertContentEquals(a, sampleGlyphs(layout, spacing = 4f, dx = 10f, dy = 20f))
         assertContentEquals(b.mapIndexed { i, v -> v + if (i % 2 == 0) 10f else 20f }.toFloatArray(), a)
+    }
+
+    @Test
+    fun slideOriginsAddUpThroughContainers() {
+        val word = NodeSpec(id = "word", frame = FrameSpec(x = 50.0, y = 10.0))
+        val box = NodeSpec(id = "box", frame = FrameSpec(x = 300.0, y = 40.0), stack = ContainerPayload(children = listOf(word), padding = PaddingSpec(left = 8.0, top = 4.0)))
+        val nodes = listOf(box, NodeSpec(id = "sys", frame = FrameSpec(x = 20.0, y = 5.0)))
+        kotlin.test.assertEquals(358.0 to 54.0, slideOrigin(nodes, "word"))
+        kotlin.test.assertEquals(20.0 to 5.0, slideOrigin(nodes, "sys"))
+        kotlin.test.assertEquals(null, slideOrigin(nodes, "missing"))
     }
 }

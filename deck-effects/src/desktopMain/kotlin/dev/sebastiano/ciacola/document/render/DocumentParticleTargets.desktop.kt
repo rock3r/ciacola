@@ -42,8 +42,12 @@ internal actual fun particleTextTargets(
     )
     val text = layout.layoutInput.text.text
     if (text.isEmpty()) return FloatArray(0)
-    val offsetX = ((frame?.x ?: 0.0) + (padding?.left ?: 0.0) - (particlesNode.frame?.x ?: 0.0)).toFloat()
-    val offsetY = ((frame?.y ?: 0.0) + (padding?.top ?: 0.0) - (particlesNode.frame?.y ?: 0.0)).toFloat()
+    // Both positions in slide coordinates, so a target in another container still lines up.
+    val (textX, textY) = slideOrigin(ctx.slide.nodes, targetId) ?: ((frame?.x ?: 0.0) to (frame?.y ?: 0.0))
+    val (systemX, systemY) = slideOrigin(ctx.slide.nodes, particlesNode.id)
+        ?: ((particlesNode.frame?.x ?: 0.0) to (particlesNode.frame?.y ?: 0.0))
+    val offsetX = (textX + (padding?.left ?: 0.0) - systemX).toFloat()
+    val offsetY = (textY + (padding?.top ?: 0.0) - systemY).toFloat()
     return sampleGlyphs(layout, (field.spacing ?: DEFAULT_SPACING).toFloat().coerceAtLeast(1f), offsetX, offsetY)
 }
 
