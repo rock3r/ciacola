@@ -805,7 +805,7 @@ object DeckDocumentCodec {
         }
     }
 
-    private val COLOR_TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")
+    private val COLOR_TOKEN: Regex = Regex("^[A-Za-z][A-Za-z0-9._-]*$")
 
     /**
      * Build colour args take a hex literal or a theme/palette token (resolved when the build plays),

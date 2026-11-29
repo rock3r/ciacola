@@ -132,6 +132,8 @@ class DocumentTimelineAxisEditsTest {
         assertEquals("accent", DocumentTimelineTintEdits.normalize("accent"))
         assertEquals(null, DocumentTimelineTintEdits.normalize("#12"))
         assertEquals(null, DocumentTimelineTintEdits.normalize("not a colour"))
+        // Tokens are bare names, as everywhere else in the deck; an "@" prefix would not resolve.
+        assertEquals(null, DocumentTimelineTintEdits.normalize("@secondary"))
 
         val edited = DocumentTimelineAxisEdits.setEffectArg(doc(listOf(pulse)), "s1", "t", 0, "color", JsonPrimitive("#22C55E"))
         assertEquals(JsonPrimitive("#22C55E"), (node(edited).builds.single() as Build.Emphasis).args["color"])

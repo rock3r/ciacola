@@ -40,7 +40,7 @@ import org.jetbrains.jewel.ui.component.TextField
 
 /** Colour arguments of motion presets (for example `colorPulse`'s `color`), edited as hex or theme token. */
 internal object DocumentTimelineTintEdits {
-    private val TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")
+    private val TOKEN: Regex = Regex("^[A-Za-z][A-Za-z0-9._-]*$")
 
     /** The colour arguments [build]'s preset declares, in declaration order. */
     fun colorArgs(build: Build): List<ParamSpec.ColorParam> {
