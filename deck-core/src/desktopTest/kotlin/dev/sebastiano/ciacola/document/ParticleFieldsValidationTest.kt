@@ -135,13 +135,15 @@ class ParticleFieldsValidationTest {
             """[
                 { "kind": "sim", "beat": 1, "action": "strength", "target": "a", "value": 1 },
                 { "kind": "sim", "beat": 1, "action": "strength", "target": "swirl" },
-                { "kind": "sim", "beat": 2, "action": "strength", "value": 1, "tweenMs": -5 },
-                { "kind": "sim", "beat": 2, "action": "freeze", "value": 1 }
+                { "kind": "sim", "beat": 2, "action": "strength", "value": 1, "tweenMs": -5 }
             ]""",
         )
-        for (code in listOf("SIM_UNKNOWN_TARGET", "SIM_BAD_RANGE", "SIM_MISSING_TARGET", "SIM_TWEEN_IGNORED")) {
+        for (code in listOf("SIM_UNKNOWN_TARGET", "SIM_BAD_RANGE", "SIM_MISSING_TARGET")) {
             assertTrue(code in bad, "$code missing from $bad")
         }
+        // Lint warnings run only on a deck that loads, so the ignored tween gets a deck of its own.
+        val ignored = codes(fields, """[ { "kind": "sim", "beat": 1, "action": "freeze", "value": 1 } ]""")
+        assertEquals(listOf("SIM_TWEEN_IGNORED"), ignored)
     }
 
     @Test
