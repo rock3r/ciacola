@@ -136,6 +136,8 @@ class TimelineHeaderBandTest {
             val segmentsHeight = transitionBounds.height.roundToInt().coerceAtMost(pixels.height)
             val pillSampleFill = pixels[(transitionBounds.center.x - bandBounds.left).roundToInt(), 3]
             val bandBg = pixels[2, segmentsHeight - 1]
+            // Row 0 above the pill (which starts 1.5dp down) shows the bare band background.
+            val panelBg = pixels[(transitionBounds.center.x - bandBounds.left).roundToInt(), 0]
             // Right edge interior inside the pill (away from centered "Magic Move" text) should match pill fill,
             // never incoming title ink.
             for (y in 5..(segmentsHeight - 6)) {
@@ -174,8 +176,9 @@ class TimelineHeaderBandTest {
             assertTrue(
                 colorsClose(rightBorderPx, expectedAccent, tolerance = 0.25f) ||
                     colorsClose(rightBorderPx, pillSampleFill, tolerance = 0.14f) ||
-                    colorsClose(rightBorderPx, bandBg, tolerance = 0.08f),
-                "isDark=$isDark wide: beat-0 accent tick painted over pill right border at x=$pillBorderRightX ($rightBorderPx)",
+                    colorsClose(rightBorderPx, panelBg, tolerance = 0.08f),
+                "isDark=$isDark wide: beat-0 accent tick painted over pill right border at x=$pillBorderRightX " +
+                    "($rightBorderPx; pill fill $pillSampleFill, panel $panelBg)",
             )
 
             // True minHitWidth-clamped narrow zoom on a multi-slide deck (200ms * ~0.02 dp/ms < 12dp,
