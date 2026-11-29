@@ -132,7 +132,9 @@ class SimBeatFixtureTest {
             show.step(beat - 1, backward = true)
             assertEquals(entries[beat - 1], show.rest(beat - 1, 0.0), "back to beat ${beat - 1}")
         }
-        // Forward again from beat 1: the release beat replays from the same entry state.
+        // Forward again from beat 1 after resting as long as the first time: live rests run in real
+        // time, so the release beat replays from the same entry state.
+        show.rest(1, 1700.0)
         show.step(1)
         assertEquals(entries[2], show.rest(2, 0.0))
     }
