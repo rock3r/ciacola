@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
+import dev.sebastiano.ciacola.effects.loupeBitmapSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -370,12 +372,20 @@ actual fun DocumentImagePayloadView(
         DocumentAssetLoader.loadPainter(deckId, src, assetsRootDir)
     }
     if (painter != null) {
+        val contentScale = DocumentAssetLoader.parseContentScale(fit)
+        val colorFilter = tint?.let { ColorFilter.tint(it) }
+        // Inside a nearest-sampling glass loupe the lens redraws this bitmap itself.
+        val lensBitmap = if (LocalLoupeBitmapRegistry.current != null) {
+            remember(deckId, src, assetsRootDir) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
+        } else {
+            null
+        }
         Image(
             painter = painter,
             contentDescription = src,
-            contentScale = DocumentAssetLoader.parseContentScale(fit),
-            colorFilter = tint?.let { ColorFilter.tint(it) },
-            modifier = modifier,
+            contentScale = contentScale,
+            colorFilter = colorFilter,
+            modifier = modifier.loupeBitmapSource(lensBitmap, contentScale, colorFilter),
         )
     } else {
         Box(

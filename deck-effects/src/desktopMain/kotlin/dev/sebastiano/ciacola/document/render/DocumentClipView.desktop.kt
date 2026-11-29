@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.effects.loupeBitmapSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -214,7 +215,7 @@ private fun ClipImage(
         contentDescription = src,
         contentScale = contentScale,
         colorFilter = colorFilter,
-        modifier = modifier,
+        modifier = modifier.loupeBitmapSource(bitmap, contentScale, colorFilter),
     )
 }
 

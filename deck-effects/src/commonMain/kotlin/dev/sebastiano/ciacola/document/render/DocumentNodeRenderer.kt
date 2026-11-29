@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
+import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.ClipPlayback
@@ -63,7 +65,6 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
-import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -450,6 +451,18 @@ internal fun DocumentNodeItem(
             }
         }
         .then(stageHooksMod)
+        // Nearest-sampling loupes redraw bitmaps outside this node's graphics layers, so they need
+        // the alpha those layers apply (a loupe's own build drives its lens, not its children).
+        .loupeVisibilityAlpha {
+            val layerAlpha = if (node.kind == NodeKind.Loupe) {
+                ctx.unmatchedAlphaByNodeId[rawNode.id] ?: 1f
+            } else if (eval.isEffectivelyHidden) {
+                0f
+            } else {
+                eval.layerState.alpha
+            }
+            nodeAlpha * layerAlpha.coerceIn(0f, 1f)
+        }
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
     if (hasNodeTransform) {
@@ -663,7 +676,7 @@ private fun DocumentStackContainer(
         parentContentCoordsHolder = contentCoordsHolder,
     )
     val containerMod = modifier
-        .let { if (container.clip) it.clipToBounds() else it }
+        .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
         .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
     val contentRecordMod = if (ctx.lookaheadStore != null) {
         Modifier.layout { measurable, constraints ->
@@ -720,7 +733,7 @@ internal fun DocumentFlowContainer(
         parentContentCoordsHolder = contentCoordsHolder,
     )
     val containerMod = modifier
-        .let { if (container.clip) it.clipToBounds() else it }
+        .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
         .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
     val contentRecordMod = if (ctx.lookaheadStore != null) {
         Modifier.layout { measurable, constraints ->
@@ -842,11 +855,6 @@ private fun DocumentLoupeContainer(
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
-    val diameterDp = loupe.diameter?.toStageDp(density) ?: ctx.theme.styles.loupe.diameter
-    val lensBg = when (val fill = loupe.lensFill) {
-        is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
-        else -> Color.Unspecified
-    }
     val loupeProgress = if (eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f)
     val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
     val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
@@ -866,14 +874,11 @@ private fun DocumentLoupeContainer(
     }
 
     CompositionLocalProvider(LocalEffectiveBackgroundColor provides effectiveBg) {
-        MagnifierLoupeStage(
-            targetKey = loupe.target,
+        DocumentLoupeStage(
+            loupe = loupe,
             progress = { loupeProgress },
+            ctx = ctx,
             modifier = modifier.fillMaxSize(),
-            loupeAlignment = parseBoxAlignment(loupe.align ?: "centerEnd"),
-            loupeDiameter = diameterDp,
-            zoom = loupe.zoom.toFloat(),
-            lensBackgroundColor = lensBg,
         ) {
             val childCtx = ctx.copy(
                 loupeDecorationScope = this,

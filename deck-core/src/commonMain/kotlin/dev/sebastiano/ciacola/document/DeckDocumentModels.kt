@@ -462,17 +462,6 @@ data class ContainerPayload(
     val clip: Boolean = false,
 )
 
-@Immutable
-@Serializable
-data class LoupePayload(
-    val children: List<NodeSpec> = emptyList(),
-    val target: String,
-    val zoom: Double = 2.0,
-    val diameter: Double? = null,
-    val align: String? = null,
-    val lensFill: Fill? = null,
-)
-
 enum class NodeKind(val payloadKey: String) {
     Text("text"),
     Code("code"),

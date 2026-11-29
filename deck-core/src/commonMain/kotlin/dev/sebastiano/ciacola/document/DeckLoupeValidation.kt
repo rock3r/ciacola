@@ -1,0 +1,144 @@
+package dev.sebastiano.ciacola.document
+
+/** `loupe` node checks for [DeckDocumentCodec.validate]: target, mode fields, glass geometry and optics. */
+internal object DeckLoupeValidation {
+    fun validateLoupePayload(
+        loupeNode: NodeSpec,
+        loupe: LoupePayload,
+        addr: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        if (loupe.zoom <= 0.0) {
+            issues += loadError("INVALID_LOUPE_ZOOM", addr, "Loupe zoom must be > 0, got ${loupe.zoom}.")
+        }
+        validateLoupeModeFields(loupeNode, loupe, addr, issues)
+        if (loupe.target == loupeNode.id) {
+            issues += loadError("LOUPE_TARGET_SELF", addr, "Loupe '${loupeNode.id}' cannot target itself.")
+            return
+        }
+        val strictDescendants = hashSetOf<String>()
+        fun collectDescendants(children: List<NodeSpec>) {
+            for (child in children) {
+                strictDescendants += child.id
+                collectDescendants(child.children)
+            }
+        }
+        collectDescendants(loupe.children)
+        if (loupe.target !in strictDescendants) {
+            issues += loadError(
+                "LOUPE_TARGET_NOT_DESCENDANT",
+                addr,
+                "Loupe '${loupeNode.id}' target '${loupe.target}' must be a strict descendant.",
+            )
+        }
+    }
+
+    /**
+     * Glass/callout field checks: unknown enum values are errors, fields that only one mode reads
+     * are warnings (they would be silently ignored), and glass numbers must be usable.
+     */
+    private fun validateLoupeModeFields(
+        loupeNode: NodeSpec,
+        loupe: LoupePayload,
+        addr: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        val mode = loupe.mode
+        if (mode != null && mode !in LoupeModes.ALL) {
+            issues += lintError(
+                "INVALID_LOUPE_MODE",
+                addr,
+                "Loupe '${loupeNode.id}' mode must be one of ${LoupeModes.ALL.joinToString()}, got '$mode'.",
+            )
+            return
+        }
+        if (loupe.shape != null && loupe.shape !in LoupeShapes.ALL) {
+            issues += lintError(
+                "INVALID_LOUPE_SHAPE",
+                addr,
+                "Loupe '${loupeNode.id}' shape must be one of ${LoupeShapes.ALL.joinToString()}, got '${loupe.shape}'.",
+            )
+        }
+        if (loupe.bitmapSampling != null && loupe.bitmapSampling !in LoupeBitmapSampling.ALL) {
+            issues += lintError(
+                "INVALID_LOUPE_BITMAP_SAMPLING",
+                addr,
+                "Loupe '${loupeNode.id}' bitmapSampling must be one of ${LoupeBitmapSampling.ALL.joinToString()}, " +
+                    "got '${loupe.bitmapSampling}'.",
+            )
+        }
+        val wrongModeFields = if (loupe.isGlass) {
+            listOfNotNull(
+                "align".takeIf { loupe.align != null },
+                "diameter".takeIf { loupe.diameter != null },
+            )
+        } else {
+            listOfNotNull(
+                "shape".takeIf { loupe.shape != null },
+                "cornerRadius".takeIf { loupe.cornerRadius != null },
+                "size".takeIf { loupe.size != null },
+                "aspectRatio".takeIf { loupe.aspectRatio != null },
+                "anchor".takeIf { loupe.anchor != null },
+                "maxZoom".takeIf { loupe.maxZoom != null },
+                "bitmapSampling".takeIf { loupe.bitmapSampling != null },
+            )
+        }
+        if (wrongModeFields.isNotEmpty()) {
+            val modeName = if (loupe.isGlass) LoupeModes.GLASS else LoupeModes.CALLOUT
+            val hint = if (loupe.isGlass) {
+                "Use size for the lens width and anchor for its centre."
+            } else {
+                "Set \"mode\": \"glass\" to use them."
+            }
+            issues += lintWarning(
+                "LOUPE_FIELD_WRONG_MODE",
+                addr,
+                "Loupe '${loupeNode.id}' is a $modeName loupe, which ignores ${wrongModeFields.joinToString()}. $hint",
+            )
+        }
+        if (!loupe.isGlass) return
+        if (loupe.shape != LoupeShapes.ROUNDED_RECT) {
+            val rectOnly = listOfNotNull(
+                "cornerRadius".takeIf { loupe.cornerRadius != null },
+                "aspectRatio".takeIf { loupe.aspectRatio != null },
+            )
+            if (rectOnly.isNotEmpty()) {
+                issues += lintWarning(
+                    "LOUPE_FIELD_WRONG_MODE",
+                    addr,
+                    "Loupe '${loupeNode.id}' is a circle, which ignores ${rectOnly.joinToString()}. " +
+                        "Set \"shape\": \"roundedRect\" to use them.",
+                )
+            }
+        }
+        for ((name, value) in listOf("size" to loupe.size, "aspectRatio" to loupe.aspectRatio, "maxZoom" to loupe.maxZoom)) {
+            if (value != null && (!(value > 0.0) || value.isInfinite())) {
+                issues += lintError("INVALID_LOUPE_GEOMETRY", addr, "Loupe '${loupeNode.id}' $name must be a finite number > 0, got $value.")
+            }
+        }
+        if (loupe.cornerRadius != null && (loupe.cornerRadius < 0.0 || loupe.cornerRadius.isInfinite())) {
+            issues += lintError(
+                "INVALID_LOUPE_GEOMETRY",
+                addr,
+                "Loupe '${loupeNode.id}' cornerRadius must be a finite number >= 0, got ${loupe.cornerRadius}.",
+            )
+        }
+        val maxZoom = loupe.maxZoom
+        if (maxZoom != null && maxZoom > 0.0 && loupe.zoom > maxZoom) {
+            issues += lintWarning(
+                "LOUPE_ZOOM_ABOVE_MAX",
+                addr,
+                "Loupe '${loupeNode.id}' zoom ${loupe.zoom} is above its maxZoom $maxZoom; it renders at $maxZoom.",
+            )
+        }
+    }
+
+    private fun loadError(code: String, address: String, message: String) =
+        DocumentIssue(IssueSeverity.LoadError, code, address, message)
+
+    private fun lintError(code: String, address: String, message: String) =
+        DocumentIssue(IssueSeverity.LintError, code, address, message)
+
+    private fun lintWarning(code: String, address: String, message: String) =
+        DocumentIssue(IssueSeverity.LintWarning, code, address, message)
+}

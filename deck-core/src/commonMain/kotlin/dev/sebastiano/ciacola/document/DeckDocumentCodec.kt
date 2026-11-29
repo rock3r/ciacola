@@ -514,7 +514,7 @@ object DeckDocumentCodec {
             }
 
             node.loupe?.let { loupe ->
-                validateLoupePayload(node, loupe, addr, issues)
+                DeckLoupeValidation.validateLoupePayload(node, loupe, addr, issues)
             }
 
             // Validate builds
@@ -588,36 +588,6 @@ object DeckDocumentCodec {
                     issues = issues,
                 )
             }
-        }
-    }
-
-    private fun validateLoupePayload(
-        loupeNode: NodeSpec,
-        loupe: LoupePayload,
-        addr: String,
-        issues: MutableList<DocumentIssue>,
-    ) {
-        if (loupe.zoom <= 0.0) {
-            issues += loadError("INVALID_LOUPE_ZOOM", addr, "Loupe zoom must be > 0, got ${loupe.zoom}.")
-        }
-        if (loupe.target == loupeNode.id) {
-            issues += loadError("LOUPE_TARGET_SELF", addr, "Loupe '${loupeNode.id}' cannot target itself.")
-            return
-        }
-        val strictDescendants = hashSetOf<String>()
-        fun collectDescendants(children: List<NodeSpec>) {
-            for (child in children) {
-                strictDescendants += child.id
-                collectDescendants(child.children)
-            }
-        }
-        collectDescendants(loupe.children)
-        if (loupe.target !in strictDescendants) {
-            issues += loadError(
-                "LOUPE_TARGET_NOT_DESCENDANT",
-                addr,
-                "Loupe '${loupeNode.id}' target '${loupe.target}' must be a strict descendant.",
-            )
         }
     }
 
