@@ -47,6 +47,8 @@ internal class ParticleRuntime(
     val clock: SimClock,
     val events: List<BeatSimEvent>,
     val preRollMs: Double,
+    /** The payload's `beatMs` and `stillMs`, which [clock] was built with. */
+    val clockTimings: Pair<Int?, Int?>,
 )
 
 /** Particle look resolved once per payload: colours, and over-life lookup tables. */
@@ -206,9 +208,11 @@ private fun obtainRuntime(
         colorOf = { token -> colorResolver.resolveOrNull(token)?.toArgb() },
         defaultColor = defaultColor,
     )
-    // Keep the recorded beat timings across edits so a live slide does not jump back to canonical.
-    val clock = current?.clock ?: ParticlesSimMapping.clock(payload)
-    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs)
+    // Keep the recorded beat timings across unrelated edits so a live slide does not jump back to
+    // canonical; new beat or still timings need a new clock.
+    val timings = payload.beatMs to payload.stillMs
+    val clock = current?.takeIf { it.clockTimings == timings }?.clock ?: ParticlesSimMapping.clock(payload)
+    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings)
     val holder = session.getOrPutRetained(retainKey) { ParticleRuntimeHolder() }
     holder.runtime = runtime
     holder.builds = rawNode.builds
