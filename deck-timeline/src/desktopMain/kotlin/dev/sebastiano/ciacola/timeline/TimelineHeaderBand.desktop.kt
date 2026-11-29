@@ -26,8 +26,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -41,11 +43,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -60,7 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
@@ -89,6 +99,9 @@ internal fun TimelineHeaderBand(
     controller: DocumentTimelineController,
     surface: TimelineSurface,
     modifier: Modifier = Modifier,
+    handleScrollEvents: Boolean = false,
+    showPlayheadCap: Boolean = false,
+    onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
     onFocusRange: (startMs: Int, segmentMs: Int) -> Unit = { startMs, _ ->
         controller.viewport.ensureTimeVisible(startMs.toFloat(), surface = surface)
     },
@@ -115,8 +128,11 @@ internal fun TimelineHeaderBand(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache(maxEntries = 512) }
+    val scope = rememberCoroutineScope()
     val viewport = controller.viewport
     val latestOnFocusRange by rememberUpdatedState(onFocusRange)
+    val latestOnActiveDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
+    val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
     val totalMs = docSnapshot.snapshot.totalDurationMs.coerceAtLeast(1)
     val activeScene = controller.currentPresentedSceneIndex
     val selection = controller.selection
@@ -188,6 +204,20 @@ internal fun TimelineHeaderBand(
             .height(HEADER_BAND_HEIGHT)
             .background(colors.panelBackground)
             .clipToBounds()
+            .let { base ->
+                if (handleScrollEvents) {
+                    base.timelineScrollAndZoom(
+                        controller = controller,
+                        surface = surface,
+                        densityKey = density.density,
+                        canvasOriginXPx = { 0f },
+                        headerAndRulerBottomPx = { Float.MAX_VALUE },
+                        alwaysOnHeaderOrRuler = true,
+                    )
+                } else {
+                    base
+                }
+            }
             .semantics { contentDescription = "Deck header band: ${slides.size} slides" }
             .testTag("ciacola-timeline-header-band"),
     ) {
@@ -241,15 +271,96 @@ internal fun TimelineHeaderBand(
             )
         }
 
-        // 1. Slide clips (meeting at transition midpoints) + Premiere-style straddling transitions + playhead.
-        Canvas(
+        // 1..3. Segments area: slide clips + beat ticks + transition joins.
+        // Horizontal drag >= 3dp scrubs the playhead (enabling scrubbing in the collapsed bar too)
+        // while shorter presses pass straight through to click-to-jump / context menus.
+        val activeSlide = slides.firstOrNull { it.sceneIndex == activeScene }
+        val activeBtnPx = with(density) { ADD_BEAT_SIZE.toPx() }
+        val activeAddButtonLeft = if (activeSlide != null && !hasSelectedTransition && !controller.store.isReadOnly && controller.activeSubCompLoopId == null) {
+            val activeSpan = slideVisualSpan(activeSlide)
+            addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, activeBtnPx, minSlackPx = 8f * density.density)
+        } else {
+            null
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(segmentsHeight)
+                .pointerInput(surface, controller, viewport) {
+                    val dragSlopPx = 3.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) {
+                            return@awaitEachGesture
+                        }
+                        var scrubbing = false
+                        var latestPointerX = down.position.x
+                        val panGate = EdgeAutoPanGate(
+                            downX = down.position.x,
+                            dragSlopPx = dragSlopPx,
+                            hotZonePx = EDGE_AUTO_PAN_HOT_ZONE_DP.toPx(),
+                            widthPx = size.width.toFloat(),
+                        )
+                        var edgePanJob: Job? = null
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+                                if (!change.pressed) {
+                                    if (scrubbing) change.consume()
+                                    break
+                                }
+                                latestPointerX = change.position.x
+                                panGate.update(latestPointerX, size.width.toFloat())
+                                if (!scrubbing) {
+                                    val dx = abs(latestPointerX - down.position.x)
+                                    val dy = abs(change.position.y - down.position.y)
+                                    if (dy >= dragSlopPx && dy > dx) {
+                                        break
+                                    }
+                                    if (dx >= dragSlopPx && dx >= dy) {
+                                        scrubbing = true
+                                        viewport.markSurfaceActive(surface)
+                                        controller.isScrubbingRuler = true
+                                        latestOnActiveDragCursorChange(scrubCursor)
+                                    }
+                                }
+                                if (scrubbing) {
+                                    change.consume()
+                                    seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
+                                    edgePanJob = updateEdgeAutoPanJob(
+                                        existingJob = edgePanJob,
+                                        scope = scope,
+                                        controller = controller,
+                                        surface = surface,
+                                        density = density,
+                                        pointerX = { latestPointerX },
+                                        canvasWidthPx = { size.width.toFloat() },
+                                        gate = panGate,
+                                    )
+                                }
+                            }
+                        } finally {
+                            edgePanJob?.cancel()
+                            if (scrubbing) {
+                                latestOnActiveDragCursorChange(null)
+                                controller.isScrubbingRuler = false
+                            }
+                        }
+                    }
+                },
+        ) {
+        // 1. Slide clips (meeting at transition midpoints) + Premiere-style straddling transitions + playhead.
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
                 // Keyed on the controller/viewport so a deck switch (new controller) restarts the
                 // gesture; the focus callback is read through `rememberUpdatedState`.
                 .pointerInput(surface, controller, viewport) {
                     detectTapGestures { offset ->
+                        viewport.markSurfaceActive(surface)
                         val ms = viewport.timeForX(offset.x, surface).roundToInt()
                         val slide = latestSlides.lastOrNull { ms >= it.startMs } ?: latestSlides.firstOrNull()
                             ?: return@detectTapGestures
@@ -278,43 +389,30 @@ internal fun TimelineHeaderBand(
                     slide.sceneIndex % 2 == 0 -> mutedFill
                     else -> altFill
                 }
+                val clipLeft = x0 + 0.5f
+                val clipW = (x1 - x0 - 1f).coerceAtLeast(1f)
                 drawRoundRect(
                     color = fill,
-                    topLeft = Offset(x0 + 0.5f, 1f),
-                    size = Size((x1 - x0 - 1f).coerceAtLeast(1f), segPx - 2f),
+                    topLeft = Offset(clipLeft, 1f),
+                    size = Size(clipW, segPx - 2f),
                     cornerRadius = CornerRadius(3f, 3f),
                 )
                 if (isSlideSelected) {
                     drawRoundRect(
                         color = accent,
-                        topLeft = Offset(x0 + 0.5f, 1f),
-                        size = Size((x1 - x0 - 1f).coerceAtLeast(1f), segPx - 2f),
+                        topLeft = Offset(clipLeft, 1f),
+                        size = Size(clipW, segPx - 2f),
                         cornerRadius = CornerRadius(3f, 3f),
                         style = Stroke(width = 1f * density.density),
                     )
                 } else if (isActive) {
                     drawRoundRect(
                         color = colors.borders.normal,
-                        topLeft = Offset(x0 + 0.5f, 1f),
-                        size = Size((x1 - x0 - 1f).coerceAtLeast(1f), segPx - 2f),
+                        topLeft = Offset(clipLeft, 1f),
+                        size = Size(clipW, segPx - 2f),
                         cornerRadius = CornerRadius(3f, 3f),
                         style = Stroke(width = 1f * density.density),
                     )
-                }
-                val baseLabelLeft = (x0.coerceAtLeast(0f) + 6f * density.density + span.leftTitleNudgePx)
-                    .coerceAtLeast(x0 + 3f * density.density)
-                val reservedRight = if (isSlideSelected) with(density) { (ADD_BEAT_SIZE + 4.dp).toPx() } else 4f * density.density
-                val labelMax = (x1.coerceAtMost(size.width) - baseLabelLeft - reservedRight).toInt()
-                if (labelMax > 18 * density.density) {
-                    val measured = textCache.measure(
-                        textMeasurer = textMeasurer,
-                        text = slide.label,
-                        style = if (isSlideSelected) activeLabelStyle else labelStyle,
-                        density = density.density,
-                        maxWidthPx = labelMax,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    drawText(measured, topLeft = Offset(baseLabelLeft, ((segPx - measured.size.height) / 2f).coerceAtLeast(0f)))
                 }
             }
 
@@ -380,21 +478,20 @@ internal fun TimelineHeaderBand(
                     )
 
                     val inkColor = if (isSel) Color.White else segmentInk
-                    if (pillW >= 42f * density.density) {
-                        val pillLabel = TimelineDisplayNames.transitionTypeName(t.info.transitionSpec.type)
-                        val measured = textCache.measure(
-                            textMeasurer = textMeasurer,
-                            text = pillLabel,
-                            style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = inkColor),
-                            density = density.density,
-                            maxWidthPx = (pillW - 8f * density.density).toInt().coerceAtLeast(10),
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    val pillLabel = TimelineDisplayNames.transitionTypeName(t.info.transitionSpec.type)
+                    val pillStyle = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = inkColor)
+                    val measuredFull = textCache.measure(
+                        textMeasurer = textMeasurer,
+                        text = pillLabel,
+                        style = pillStyle,
+                        density = density.density,
+                    )
+                    if (pillW >= measuredFull.size.width + 8f * density.density) {
                         drawText(
-                            measured,
+                            measuredFull,
                             topLeft = Offset(
-                                midX - measured.size.width / 2f,
-                                (pillTop + (pillH - measured.size.height) / 2f).coerceAtLeast(0f),
+                                midX - measuredFull.size.width / 2f,
+                                (pillTop + (pillH - measuredFull.size.height) / 2f).coerceAtLeast(0f),
                             ),
                         )
                     } else {
@@ -427,9 +524,68 @@ internal fun TimelineHeaderBand(
                 }
             }
 
+            // Draw the playhead hairline AFTER transition pills so it stays visible across transitions,
+            // then draw slide labels above the hairline and the collapsed-bar cap at the very top.
             val playX = viewport.xForTime(controller.playheadMs.toFloat(), surface)
             if (playX in -2f..(size.width + 2f)) {
                 drawLine(Color(0xFFFF6B57), Offset(playX, 0f), Offset(playX, segPx), strokeWidth = 1.5f * density.density)
+            }
+
+            for (slide in slides) {
+                val span = slideVisualSpan(slide)
+                val x0 = span.leftX
+                val x1 = span.rightX
+                if (x1 < -2f || x0 > size.width + 2f) continue
+                val isActive = slide.sceneIndex == activeScene
+                val isSlideSelected = isActive && !hasSelectedTransition
+                val reservedRight = if (isSlideSelected && activeAddButtonLeft != null) {
+                    with(density) { (ADD_BEAT_SIZE + 4.dp).toPx() }
+                } else {
+                    4f * density.density
+                }
+                val labelBounds = slideLabelBoundsPx(
+                    spanLeftX = x0,
+                    spanRightX = x1,
+                    inPillHalfPx = 0f,
+                    outPillHalfPx = 0f,
+                    canvasWidthPx = size.width,
+                    leftTitleNudgePx = span.leftTitleNudgePx,
+                    reservedRightPx = reservedRight,
+                    density = density.density,
+                )
+                if (labelBounds != null) {
+                    val (labelLeft, labelMax) = labelBounds
+                    val measured = textCache.measure(
+                        textMeasurer = textMeasurer,
+                        text = slide.label,
+                        style = if (isSlideSelected) activeLabelStyle else labelStyle,
+                        density = density.density,
+                        maxWidthPx = labelMax,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val baseLabelTop = ((segPx - measured.size.height) / 2f).coerceAtLeast(0f)
+                    val labelTop = if (showPlayheadCap) {
+                        (baseLabelTop + 1.2f * density.density).coerceAtMost((segPx - measured.size.height).coerceAtLeast(0f))
+                    } else {
+                        baseLabelTop
+                    }
+                    drawText(measured, topLeft = Offset(labelLeft, labelTop))
+                }
+            }
+
+            if (showPlayheadCap && playX in -6f..(size.width + 6f)) {
+                val capHalfW = 4f * density.density
+                val capShoulderY = 2.0f * density.density
+                val capTipY = 4.0f * density.density
+                val cap = Path().apply {
+                    moveTo(playX - capHalfW, 0f)
+                    lineTo(playX + capHalfW, 0f)
+                    lineTo(playX + capHalfW, capShoulderY)
+                    lineTo(playX, capTipY)
+                    lineTo(playX - capHalfW, capShoulderY)
+                    close()
+                }
+                drawPath(cap, color = Color(0xFFFF6B57))
             }
         }
 
@@ -475,7 +631,8 @@ internal fun TimelineHeaderBand(
                         modifier = Modifier
                             .fillMaxSize()
                             .clickable {
-                                controller.seekToMs(info.startMs)
+                                viewport.markSurfaceActive(surface)
+                                controller.seekToMs(info.startMs, allowCrossSlide = true)
                                 controller.selectBeatHeader(info.slideId, info.beatIndex)
                                 onFocusRange(info.startMs, info.segmentMs)
                             }
@@ -593,6 +750,7 @@ internal fun TimelineHeaderBand(
                             if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
                         }
                         .clickable {
+                            viewport.markSurfaceActive(surface)
                             // Keep 0 ms seams anchored to the outgoing slide so selecting a cut
                             // transition never accidentally highlights the next slide.
                             val seekMs = if (t.info.segmentMs > 0) t.info.startMs else (t.info.startMs - 1).coerceAtLeast(0)
@@ -605,36 +763,29 @@ internal fun TimelineHeaderBand(
                 )
             }
         }
+        }
 
         // 4. `+` at the end of the active slide segment appends a beat (hidden while a transition seam is selected).
-        val activeSlide = slides.firstOrNull { it.sceneIndex == activeScene }
-        if (activeSlide != null && !hasSelectedTransition && !controller.store.isReadOnly && controller.activeSubCompLoopId == null) {
-            val activeSpan = slideVisualSpan(activeSlide)
-            val btnPx = with(density) { ADD_BEAT_SIZE.toPx() }
-            // Only inside the active segment, and only when it is wide enough: never spill over
-            // earlier slides' labels or transitions in narrow (`All` scope / collapsed) segments.
-            val left = addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, btnPx, minSlackPx = 8f * density.density)
-            if (left != null) {
-                Tooltip(
-                    tooltip = { Text("Add a build to ${activeSlide.title}") },
+        if (activeSlide != null && activeAddButtonLeft != null) {
+            Tooltip(
+                tooltip = { Text("Add a build to ${activeSlide.title}") },
+                modifier = Modifier
+                    .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) }
+                    .width(ADD_BEAT_SIZE)
+                    .height(ADD_BEAT_SIZE),
+            ) {
+                Box(
                     modifier = Modifier
-                        .offset { IntOffset(left.roundToInt(), ((segPx - btnPx) / 2f).roundToInt().coerceAtLeast(0)) }
-                        .width(ADD_BEAT_SIZE)
-                        .height(ADD_BEAT_SIZE),
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent, RoundedCornerShape(4.dp))
+                        .clickable { controller.insertBeat(activeSlide.slideId, activeSlide.beatCount) }
+                        .semantics { contentDescription = "Add beat to ${activeSlide.title}" }
+                        .testTag("ciacola-doc-timeline-insert-beat"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(accent.copy(alpha = 0.16f))
-                            .border(1.dp, accent, RoundedCornerShape(4.dp))
-                            .clickable { controller.insertBeat(activeSlide.slideId, activeSlide.beatCount) }
-                            .semantics { contentDescription = "Add beat to ${activeSlide.title}" }
-                            .testTag("ciacola-doc-timeline-insert-beat"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("+", style = studioCaptionStyle().copy(fontWeight = FontWeight.SemiBold), color = colors.text.normal)
-                    }
+                    Text("+", style = studioCaptionStyle().copy(fontWeight = FontWeight.SemiBold), color = colors.text.normal)
                 }
             }
         }
@@ -680,7 +831,10 @@ private fun ViewportScrubber(
                     viewport.scrollHorizontallyTo(startMs * viewport.pxPerMs(surface), surface)
                 }
                 detectHorizontalDragGestures(
-                    onDragStart = { centerOn(it.x) },
+                    onDragStart = {
+                        viewport.markSurfaceActive(surface)
+                        centerOn(it.x)
+                    },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
                         centerOn(change.position.x)
@@ -689,6 +843,7 @@ private fun ViewportScrubber(
             }
             .pointerInput(surface, controller, viewport) {
                 detectTapGestures { offset ->
+                    viewport.markSurfaceActive(surface)
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val ms = (offset.x / w).coerceIn(0f, 1f) * latestTotal
                     val visibleMs = viewport.timeForX(viewport.viewportWidthPx(surface), surface) - viewport.timeForX(0f, surface)
@@ -769,4 +924,27 @@ internal fun addBeatButtonLeft(startX: Float, endX: Float, widthPx: Float, btnPx
     val minLeft = visibleStart + 2f
     val maxLeft = visibleEnd - btnPx - 2f
     return (endX - btnPx - 3f).coerceIn(minLeft, maxLeft.coerceAtLeast(minLeft))
+}
+
+internal fun slideLabelBoundsPx(
+    spanLeftX: Float,
+    spanRightX: Float,
+    inPillHalfPx: Float,
+    outPillHalfPx: Float,
+    canvasWidthPx: Float,
+    leftTitleNudgePx: Float,
+    reservedRightPx: Float,
+    density: Float,
+): Pair<Float, Int>? {
+    val padLeft = 6f * density
+    val defaultLeft = (spanLeftX.coerceAtLeast(0f) + padLeft + leftTitleNudgePx).coerceAtLeast(spanLeftX + 3f * density)
+    val pillClearedLeft = if (inPillHalfPx > 0f) {
+        (spanLeftX + inPillHalfPx + 4f * density).coerceAtLeast(4f * density)
+    } else {
+        Float.NEGATIVE_INFINITY
+    }
+    val labelLeft = maxOf(defaultLeft, pillClearedLeft)
+    val rightEdge = minOf(spanRightX - outPillHalfPx, canvasWidthPx)
+    val labelMax = (rightEdge - labelLeft - reservedRightPx).toInt()
+    return if (labelMax > 18 * density) labelLeft to labelMax else null
 }

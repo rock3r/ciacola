@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
 
@@ -236,4 +237,66 @@ internal object DocumentTimelineTrackEdits {
         }
         is DocumentTimelineTrackRef.LoopTrackBar -> false
     }
+
+    fun setLoopPeriodMs(c: DocumentTimelineController, loopId: String, periodMs: Long, useActiveGesture: Boolean): Boolean =
+        c.applyDocumentMutation("Update loop period $loopId", useActiveGesture) { doc ->
+            val safePeriod = periodMs.coerceAtLeast(100L)
+            val updatedPeriods = LinkedHashMap(doc.loopPeriodsMs).apply { put(loopId, safePeriod) }
+            val existingCfg = doc.loopConfigs[loopId]
+            val existingPause = existingCfg?.pauseMs
+            val updatedConfigs = if (existingCfg != null && existingPause != null && existingPause >= safePeriod) {
+                LinkedHashMap(doc.loopConfigs).apply {
+                    put(loopId, existingCfg.copy(pauseMs = (safePeriod - 50L).coerceAtLeast(0L)))
+                }
+            } else {
+                doc.loopConfigs
+            }
+            doc.copy(loopPeriodsMs = updatedPeriods, loopConfigs = updatedConfigs)
+        }
+
+    fun setLoopPauseMs(c: DocumentTimelineController, loopId: String, pauseMs: Long, useActiveGesture: Boolean): Boolean =
+        c.applyDocumentMutation("Update loop pause $loopId", useActiveGesture) { doc ->
+            val ref = c.snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
+            val effectivePeriod = doc.loopPeriodsMs[loopId] ?: ref?.defaultPeriodMs ?: 1_000L
+            val maxPause = (effectivePeriod - 1L).coerceAtLeast(0L)
+            val clampedPause = pauseMs.coerceIn(0L, maxPause)
+            val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
+            val next = prev.copy(pauseMs = clampedPause)
+            doc.copy(loopConfigs = LinkedHashMap(doc.loopConfigs).apply { put(loopId, next) })
+        }
+
+    fun setLoopIterations(c: DocumentTimelineController, loopId: String, iterations: Int?, useActiveGesture: Boolean): Boolean =
+        c.applyDocumentMutation("Update loop repeat $loopId", useActiveGesture) { doc ->
+            val ref = c.snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
+            val defaultIterations = ref?.defaultIterations
+            val stored = when {
+                iterations == null || iterations == LoopConfigSpec.INFINITE_ITERATIONS ->
+                    if (defaultIterations != null) LoopConfigSpec.INFINITE_ITERATIONS else null
+                else -> iterations.coerceIn(1, 99)
+            }
+            val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
+            val next = prev.copy(iterations = stored)
+            val updated = LinkedHashMap(doc.loopConfigs)
+            if (next.pauseMs == null && next.iterations == null) {
+                updated.remove(loopId)
+            } else {
+                updated[loopId] = next
+            }
+            doc.copy(loopConfigs = updated)
+        }
+
+    fun resetLoopPeriodMs(c: DocumentTimelineController, loopId: String): Boolean =
+        c.applyDocumentMutation("Reset loop period $loopId", useActiveGesture = false) { doc ->
+            if (loopId !in doc.loopPeriodsMs) return@applyDocumentMutation doc
+            doc.copy(loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) })
+        }
+
+    fun resetLoopConfig(c: DocumentTimelineController, loopId: String): Boolean =
+        c.applyDocumentMutation("Reset loop settings $loopId", useActiveGesture = false) { doc ->
+            if (loopId !in doc.loopPeriodsMs && loopId !in doc.loopConfigs) return@applyDocumentMutation doc
+            doc.copy(
+                loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) },
+                loopConfigs = LinkedHashMap(doc.loopConfigs).apply { remove(loopId) },
+            )
+        }
 }

@@ -66,6 +66,25 @@ fun computeSelectionChipOffset(
     return Offset(x, y)
 }
 
+internal fun isTrackRefVisibleOnPresentedSlide(
+    ref: DocumentTimelineTrackRef,
+    presentedSceneIndex: Int,
+    presentedSlideId: String?,
+): Boolean = when (ref) {
+    is DocumentTimelineTrackRef.SlideBuildTrack ->
+        ref.sceneIndex == presentedSceneIndex || (presentedSlideId != null && ref.slideId == presentedSlideId)
+    is DocumentTimelineTrackRef.SpecimenTrackBar ->
+        ref.sceneIndex == presentedSceneIndex || (presentedSlideId != null && ref.slideId == presentedSlideId)
+    is DocumentTimelineTrackRef.TransitionTrackBar ->
+        ref.fromSceneIndex == presentedSceneIndex ||
+            ref.toSceneIndex == presentedSceneIndex ||
+            (presentedSlideId != null && (ref.fromSlideId == presentedSlideId || ref.toSlideId == presentedSlideId))
+    is DocumentTimelineTrackRef.LoopTrackBar ->
+        presentedSceneIndex in ref.sceneIndices ||
+            ref.sceneIndex == presentedSceneIndex ||
+            (presentedSlideId != null && ref.slideId == presentedSlideId)
+}
+
 /**
  * Restored Stage Timeline Overlay bound to [DocumentTimelineController] and [LocalStageInspectionRegistry]:
  * draws the selected Timeline track's live bounding box + high-contrast label chip, plus a dashed
@@ -84,8 +103,26 @@ fun DocumentTimelineStageOverlay(
     if (LocalOverviewOpen.current || LocalPresentingFullscreen.current) return
     if (LocalSceneMode.current != SceneMode.Story) return
 
-    val hoveredRef = controller.hoveredTrackId?.let { controller.snapshot.trackRefsByTrackId[it] }
-    val selectedRef = hoveredRef ?: controller.selectedTrackRef() ?: return
+    val rawHoveredRef = controller.hoveredTrackId?.let { controller.snapshot.trackRefsByTrackId[it] }
+    if (rawHoveredRef != null &&
+        !isTrackRefVisibleOnPresentedSlide(
+            rawHoveredRef,
+            controller.currentPresentedSceneIndex,
+            controller.currentPresentedSlideId,
+        )
+    ) {
+        return
+    }
+    val hoveredRef = rawHoveredRef
+    val selectedRef = (hoveredRef ?: controller.selectedTrackRef())
+        ?.takeIf {
+            isTrackRefVisibleOnPresentedSlide(
+                it,
+                controller.currentPresentedSceneIndex,
+                controller.currentPresentedSlideId,
+            )
+        }
+        ?: return
     val decision = timelineStageOverlayDecision(
         targetNodeId = selectedRef.referencedNodeId(),
         hoveringTrack = hoveredRef != null,

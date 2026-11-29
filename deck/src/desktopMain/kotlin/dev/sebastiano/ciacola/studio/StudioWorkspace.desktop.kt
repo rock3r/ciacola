@@ -847,14 +847,28 @@ fun StudioWorkspaceSyncEffects(
         workspace.keyboardController?.onActiveSlideChanged(activeSlideId)
     }
 
-    LaunchedEffect(timelineController, activeSlideId, activeSceneIndex, activeBeatIndex, pauseTimelineSync) {
-        if (!pauseTimelineSync && activeSceneIndex != null) {
-            timelineController.updatePresentedLocation(
-                slideId = activeSlideId,
-                sceneIndex = activeSceneIndex,
-                beatIndex = activeBeatIndex,
-            )
+    LaunchedEffect(
+        timelineController,
+        activeSlideId,
+        activeSceneIndex,
+        activeBeatIndex,
+        pauseTimelineSync,
+        timelineController.isScrubbingRuler,
+        timelineController.isTimelineSeekInFlight,
+        animatic?.scrubSettling,
+    ) {
+        if (pauseTimelineSync || activeSceneIndex == null) return@LaunchedEffect
+        if (timelineController.isScrubbingRuler || timelineController.isTimelineSeekInFlight || animatic?.scrubSettling == true) {
+            return@LaunchedEffect
         }
+        if (animatic != null && shouldSkipWorkspacePresentedLocationSync(timelineController, animatic, activeSlideId)) {
+            return@LaunchedEffect
+        }
+        timelineController.updatePresentedLocation(
+            slideId = activeSlideId,
+            sceneIndex = activeSceneIndex,
+            beatIndex = activeBeatIndex,
+        )
     }
 
     LaunchedEffect(activeSlideId, activeBeatIndex, pauseTimelineSync) {
@@ -887,4 +901,30 @@ fun StudioWorkspaceSyncEffects(
         activeBeatIndex = activeBeatIndex,
         animatic = animatic,
     )
+}
+
+internal fun shouldSkipWorkspacePresentedLocationSync(
+    timelineController: DocumentTimelineController,
+    animatic: Animatic,
+    activeSlideId: String?,
+): Boolean {
+    val activeDesc = animatic.stateDescriptors.getOrNull(animatic.activeFromStateIndex)
+    val atLockedBoundaryStart = activeDesc?.isBoundaryStart == true &&
+        animatic.activeFraction <= 0f &&
+        activeDesc.sceneIndex == timelineController.currentPresentedSceneIndex
+    if (atLockedBoundaryStart) return true
+
+    val snap = timelineController.snapshot.snapshot
+    if (snap.stateSpans.isEmpty()) return false
+
+    val (expectedState, expectedFrac) = snap.stateFractionForTimeMs(timelineController.playheadMs)
+    val inActiveZeroDurationSegment = animatic.activeFromStateIndex != animatic.activeToStateIndex &&
+        animatic.effectiveDurationNanos() == 0L
+    val matchesPlayhead = animatic.activeFromStateIndex == expectedState &&
+        (kotlin.math.abs(animatic.activeFraction - expectedFrac) <= 1e-3f ||
+            (animatic.activeFraction == 0f && inActiveZeroDurationSegment))
+    val expectedSceneIdx = snap.stateSpans.firstOrNull { it.stateIndex == expectedState }?.sceneIndex
+    val matchesSlideId = timelineController.currentPresentedSlideId == activeSlideId ||
+        (animatic.activeFraction > 0f && timelineController.currentPresentedSceneIndex == expectedSceneIdx)
+    return matchesPlayhead && matchesSlideId
 }
