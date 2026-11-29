@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import dev.sebastiano.ciacola.document.ParticleLook
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.ParticlesSimMapping
+import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SimulationSegments
@@ -51,6 +52,8 @@ internal class ParticleRuntime(
     val preRollMs: Double,
     /** The payload's `beatMs` and `stillMs`, which [clock] was built with. */
     val clockTimings: Pair<Int?, Int?>,
+    /** How the `physics` block's bodies are drawn, or `null` without one. */
+    val physics: PhysicsVisuals?,
 )
 
 /** Particle look resolved once per payload: colours, and over-life lookup tables. */
@@ -152,9 +155,10 @@ private fun ParticlesCanvas(
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
     val retainKey = particleRuntimeKey(slide.id, rawNode.id)
-    // Goal fields follow their text nodes, so an edit to the text, or a move of the text or of this
-    // system (or of a container of either), rebuilds the simulation.
-    val goalTexts = payload.fields.mapNotNull { f -> f.target?.let { id -> findSlideNode(slide.nodes, id) } }
+    // Goal fields and text and node bodies follow their nodes, so an edit to one, or a move of one or
+    // of this system (or of a container of either), rebuilds the simulation.
+    val goalTexts = (payload.fields.mapNotNull { it.target } + payload.physics?.bodies.orEmpty().mapNotNull { it.text ?: it.node })
+        .mapNotNull { id -> findSlideNode(slide.nodes, id) }
     val goalOrigins = if (goalTexts.isEmpty()) {
         emptyList()
     } else {
@@ -166,7 +170,8 @@ private fun ParticlesCanvas(
     val fontFamilyResolver = LocalFontFamilyResolver.current
     val runtime = remember(session, retainKey, configKey, rawNode.builds) {
         val textTargets = { field: ParticleFieldSpec -> particleTextTargets(field, rawNode, ctx, fontFamilyResolver) }
-        obtainRuntime(session, retainKey, configKey, payload, rawNode, frameW, frameH, colorResolver, defaultColor, textTargets)
+        val textPieces = { spec: PhysicsBodySpec -> physicsTextPieces(spec, rawNode, ctx, fontFamilyResolver) }
+        obtainRuntime(session, retainKey, configKey, payload, rawNode, slide.nodes, frameW, frameH, colorResolver, defaultColor, textTargets, textPieces)
     }
     val look = remember(payload.look, colorResolver) { resolveLook(payload.look, colorResolver) }
     val cache = remember { ParticleDrawCache() }
@@ -202,8 +207,8 @@ private fun ParticlesCanvas(
         // Read the frame clock up front so a mirror redraws as the stage advances.
         val frameTick = frameNanos.longValue
         val source = mirrorSource?.particleRuntimeOrNull(retainKey)
-        val state = if (source != null) {
-            source.simulation.stateAtMs(source.clock.simMs)
+        val shown = if (source != null) {
+            source to source.simulation.stateAtMs(source.clock.simMs)
         } else {
             val segment = SimulationSegments.of(clock, slide.id, lastBeat) ?: return@Canvas
             val nowMs = when {
@@ -213,9 +218,14 @@ private fun ParticlesCanvas(
             }
             val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode)
             runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
-            runtime.simulation.stateAtMs(simMs)
+            runtime to runtime.simulation.stateAtMs(simMs)
         }
+        val (owner, state) = shown
         val scale = size.width / unitW
+        val bodies = state.bodies
+        val physics = owner.physics
+        // Bodies first, so particles fly in front of the letters they bounce off.
+        if (bodies != null && physics != null) drawPhysicsBodies(bodies, physics, scale)
         drawParticleBatch(state, look, scale, cache, ctx.fontResolverHandle)
     }
 }
@@ -226,16 +236,19 @@ private fun obtainRuntime(
     configKey: Any,
     payload: ParticlesPayload,
     rawNode: NodeSpec,
+    slideNodes: List<NodeSpec>,
     frameW: Float,
     frameH: Float,
     colorResolver: DocumentColorResolver,
     defaultColor: Int,
     textTargets: (ParticleFieldSpec) -> FloatArray?,
+    textPieces: (PhysicsBodySpec) -> PhysicsTextPieces?,
 ): ParticleRuntime {
     val existing = session.retainedOrNull<ParticleRuntimeHolder>(retainKey)
-    val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds)
     val current = existing?.runtime
     if (current != null && current.configKey == configKey && existing.builds == rawNode.builds) return current
+    val physics = resolvePhysics(payload, rawNode, slideNodes, frameW, frameH, colorResolver, textPieces)
+    val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds, physics?.mapping)
     val config = ParticlesSimMapping.config(
         payload = payload,
         frameW = frameW,
@@ -243,12 +256,13 @@ private fun obtainRuntime(
         colorOf = { token -> colorResolver.resolveOrNull(token)?.toArgb() },
         defaultColor = defaultColor,
         textTargets = textTargets,
+        physics = physics?.mapping,
     )
     // Keep the recorded beat timings across unrelated edits so a live slide does not jump back to
     // canonical; new beat or still timings need a new clock.
     val timings = payload.beatMs to payload.stillMs
     val clock = current?.takeIf { it.clockTimings == timings }?.clock ?: ParticlesSimMapping.clock(payload)
-    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings)
+    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics)
     val holder = session.getOrPutRetained(retainKey) { ParticleRuntimeHolder() }
     holder.runtime = runtime
     holder.builds = rawNode.builds

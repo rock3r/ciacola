@@ -36,6 +36,7 @@ object ParticlesSimMapping {
         colorOf: (String) -> Int?,
         defaultColor: Int,
         textTargets: (ParticleFieldSpec) -> FloatArray? = { null },
+        physics: PhysicsMapping? = null,
     ): SimConfig {
         val emitterIndex = payload.emitters.withIndex().associate { (i, e) -> e.id to i }
         val fields = payload.fields.map { field(it, frameW, frameH, emitterIndex, payload.emitters.size, textTargets) }
@@ -53,6 +54,10 @@ object ParticlesSimMapping {
             emitters = payload.emitters.map { emitter(it, frameW, frameH, colorOf, defaultColor) },
             forces = fields,
             initialForceStrengths = payload.fields.map { it.strength.toFloat() },
+            rigid = physics?.world,
+            particlesCollide = payload.physics?.particlesCollide == true && physics != null,
+            particleBounce = (payload.physics?.particleBounce ?: 0.3).toFloat().coerceIn(0f, 1f),
+            particleFriction = (payload.physics?.particleFriction ?: 0.1).toFloat().coerceIn(0f, 1f),
         )
     }
 
@@ -62,11 +67,20 @@ object ParticlesSimMapping {
         stillMs = (payload.stillMs ?: SimClock.DEFAULT_STILL_MS.toInt()).coerceAtLeast(0).toDouble(),
     )
 
-    /** The beat-scheduled events of [builds] for [payload]; builds with unknown targets are skipped. */
-    fun beatEvents(payload: ParticlesPayload, builds: List<Build>): List<BeatSimEvent> {
+    /**
+     * The beat-scheduled events of [builds] for [payload]; builds with unknown targets are skipped.
+     * [physics] is the system's resolved `physics` block, which `release` builds need.
+     */
+    fun beatEvents(
+        payload: ParticlesPayload,
+        builds: List<Build>,
+        physics: PhysicsMapping? = null,
+    ): List<BeatSimEvent> {
         val indexById = payload.emitters.withIndex().associate { (i, e) -> e.id to i }
         val fieldById = payload.fields.withIndex().associate { (i, f) -> f.id to i }
-        return builds.filterIsInstance<Build.Sim>().sortedBy { it.beat }.mapNotNull { build ->
+        val sims = builds.filterIsInstance<Build.Sim>().sortedBy { it.beat }
+        val releases = sims.filter { it.action == SimAction.Release }.flatMap { releaseEvents(it, physics) }
+        return releases + sims.mapNotNull { build ->
             val delay = (build.delayMs ?: 0).coerceAtLeast(0)
             when (build.action) {
                 SimAction.Start, SimAction.Stop -> {
@@ -81,6 +95,7 @@ object ParticlesSimMapping {
                 }
                 SimAction.Freeze -> BeatSimEvent(build.beat, delay) { tick -> SimEvent.Freeze(tick, true) }
                 SimAction.Resume -> BeatSimEvent(build.beat, delay) { tick -> SimEvent.Freeze(tick, false) }
+                SimAction.Release -> null
                 SimAction.Strength -> {
                     val index = build.target?.let { fieldById[it] } ?: return@mapNotNull null
                     val to = build.value?.toFloat() ?: return@mapNotNull null
@@ -134,6 +149,25 @@ object ParticlesSimMapping {
             spinDegPerSec = spec.spin.toFloat(),
             spinVarianceDegPerSec = spec.spinVariance.toFloat(),
         )
+    }
+
+    /**
+     * One event per released piece: the target's held bodies (every held body without a target) go
+     * [Build.Sim.staggerMs] apart, in declaration and reading order. Static and unheld bodies take
+     * no stagger slot, so adding a collider never delays a release.
+     */
+    private fun releaseEvents(build: Build.Sim, physics: PhysicsMapping?): List<BeatSimEvent> {
+        val mapping = physics ?: return emptyList()
+        val delay = (build.delayMs ?: 0).coerceAtLeast(0)
+        val target = build.target
+        val selected = if (target == null) mapping.ranges.values.flatten().sorted() else mapping.ranges[target]?.toList() ?: return emptyList()
+        val bodies = selected.filter { mapping.world.bodies[it].let { body -> body.held && body.dynamic } }
+        if (bodies.isEmpty()) return emptyList()
+        val stagger = (build.staggerMs ?: 0).coerceAtLeast(0)
+        if (stagger == 0) return listOf(BeatSimEvent(build.beat, delay) { tick -> SimEvent.Release(tick, bodies) })
+        return bodies.mapIndexed { k, body ->
+            BeatSimEvent(build.beat, delay + k * stagger) { tick -> SimEvent.Release(tick, listOf(body)) }
+        }
     }
 
     private fun field(

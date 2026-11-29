@@ -73,10 +73,10 @@ class ParticleFieldsValidationTest {
         val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck(everyKind))).document
         val payload = assertNotNull(doc.slides[0].nodes[1].particles)
         var askedFor: String? = null
-        val config = ParticlesSimMapping.config(payload, 800f, 600f, { null }, -1) { field ->
+        val config = ParticlesSimMapping.config(payload, 800f, 600f, { null }, -1, textTargets = { field ->
             askedFor = field.target
             floatArrayOf(1f, 2f)
-        }
+        })
         assertEquals("word", askedFor)
         assertEquals(9, config.forces.size)
         assertIs<DirectionField>(config.forces[0])

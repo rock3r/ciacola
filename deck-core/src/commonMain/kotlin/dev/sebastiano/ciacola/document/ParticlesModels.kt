@@ -42,6 +42,8 @@ data class ParticlesPayload(
     val emitters: List<ParticleEmitterSpec> = emptyList(),
     /** Stacked fields, applied in order after gravity every step. */
     val fields: List<ParticleFieldSpec> = emptyList(),
+    /** Rigid bodies (Forge Dynamics) sharing this system's gravity and clock. */
+    val physics: ParticlePhysics? = null,
 )
 
 /** Gravity as a Cavalry-style strength (slide units per second²) and direction (degrees, 90 = down). */
@@ -156,6 +158,108 @@ data class ParticleFalloff(
 )
 
 /**
+ * Rigid-body physics for a particles node (after Cavalry's Forge Dynamics): ground walls, bodies
+ * and constraints. Bodies fall under the system's `gravity`.
+ */
+@Immutable
+@Serializable
+data class ParticlePhysics(
+    /** One of [PhysicsGroundModes]: no walls, a floor at the frame's bottom, or all four edges. */
+    val ground: String = PhysicsGroundModes.OFF,
+    val groundFriction: Double = 0.6,
+    val groundBounce: Double = 0.1,
+    /** Solver velocity iterations (Forge's Velocity Iterations). */
+    val iterations: Int = 8,
+    /** Whether particles bounce off bodies and walls. */
+    val particlesCollide: Boolean = false,
+    val particleBounce: Double = 0.3,
+    val particleFriction: Double = 0.1,
+    val bodies: List<PhysicsBodySpec> = emptyList(),
+    val constraints: List<PhysicsConstraintSpec> = emptyList(),
+)
+
+/**
+ * A rigid body, or with `shape: "text"` one body per piece of a text node (Forge's Level Mode).
+ * Positions are node units; `at` is the body's centre.
+ */
+@Immutable
+@Serializable
+data class PhysicsBodySpec(
+    val id: String,
+    /** One of [PhysicsBodyShapes]. */
+    val shape: String = PhysicsBodyShapes.BOX,
+    val at: Vec2? = null,
+    val w: Double? = null,
+    val h: Double? = null,
+    val radius: Double? = null,
+    /** `polygon`: convex outline relative to `at`. */
+    val points: List<Vec2>? = null,
+    /** `path`: SVG path data in node units; a static chain of segments. */
+    val path: String? = null,
+    /** `text`: the text node whose pieces become bodies. */
+    val text: String? = null,
+    /** `text`: `character` (default), `word` or `line`. */
+    val by: String? = null,
+    /** `node`: the top-level slide node whose frame becomes a static box collider. */
+    val node: String? = null,
+    val angle: Double = 0.0,
+    val dynamic: Boolean = true,
+    /** Held bodies wait in place until a `release` sim build. */
+    val held: Boolean = false,
+    val density: Double = 1.0,
+    val friction: Double = 0.4,
+    val bounce: Double = 0.1,
+    val linearDamping: Double = 0.0,
+    val angularDamping: Double = 0.0,
+    val maxSpeed: Double? = null,
+    /** Starting velocity in units/s, applied when the body is released (or at once). */
+    val velocity: Vec2? = null,
+    /** Starting spin in degrees per second. */
+    val spin: Double = 0.0,
+    /** Seeded per-piece variation of the starting velocity (a fraction of 200 units/s) and spin (± degrees/s). */
+    val velocityVariance: Double = 0.0,
+    val spinVariance: Double = 0.0,
+    /** Collision group `1..31` (default 1). */
+    val group: Int? = null,
+    /** Groups this body collides with (default: all). */
+    val collidesWith: List<Int>? = null,
+    /** Colour the body is drawn in; without one, a non-text body is an invisible collider. */
+    val fill: String? = null,
+)
+
+/** A `pin` (holds a body's anchor where it starts) or a `distance` link to another body or point. */
+@Immutable
+@Serializable
+data class PhysicsConstraintSpec(
+    /** `pin` or `distance`. */
+    val kind: String,
+    val body: String,
+    /** `distance`: the other body (omit to link to the fixed point `toAnchor`). */
+    val to: String? = null,
+    /** Anchor in the body, relative to its centre (default: the centre). */
+    val anchor: Vec2? = null,
+    /** `distance`: anchor in [to] relative to its centre, or a node-space point without [to]. */
+    val toAnchor: Vec2? = null,
+)
+
+object PhysicsGroundModes {
+    const val OFF: String = "off"
+    const val BOTTOM: String = "bottom"
+    const val EDGES: String = "edges"
+    val ALL: Set<String> = setOf(OFF, BOTTOM, EDGES)
+}
+
+object PhysicsBodyShapes {
+    const val BOX: String = "box"
+    const val CIRCLE: String = "circle"
+    const val POLYGON: String = "polygon"
+    const val PATH: String = "path"
+    const val TEXT: String = "text"
+    const val NODE: String = "node"
+    val ALL: Set<String> = setOf(BOX, CIRCLE, POLYGON, PATH, TEXT, NODE)
+}
+
+/**
  * How particles are drawn, and how they change over their life (our take on Cavalry's Visual
  * modifier). Over-life channels use the motion channel model over the particle's life `0..1`;
  * [opacity] and [scale] multiply, [rotation] adds degrees.
@@ -190,6 +294,7 @@ enum class SimAction {
     @SerialName("freeze") Freeze,
     @SerialName("resume") Resume,
     @SerialName("strength") Strength,
+    @SerialName("release") Release,
 }
 
 object ParticleEmitterShapes {
