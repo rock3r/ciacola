@@ -213,7 +213,8 @@
                 }
               }
             ],
-            "target": "lens-target"
+            "target": "lens-target",
+            "zoom": 2
           }
         }
       ],
