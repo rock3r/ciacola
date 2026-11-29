@@ -62,13 +62,14 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge with `Arrow` (`1 dp`) / `Shift+Arrow` (`10 dp`). Delete selected elements with `⌘⌫`.
 - **`Design` tab:** edit placement, alignment, styling, text payload properties, code language/fit, and custom parameters for live specimens.
 - **`Animate` tab:** inspect and sculpt enter, exit, emphasis, and `change` builds, curves, stagger, and intra-text morph settings.
+- **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). At a build beat the sliders author that beat's `change` patch. In `Animate`, a `change` build on that element shows `Axis targets`, and `axisWave` / `axisRise` builds show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
 ### Timeline & Issues Dock (`F5` / `F6` / `F8`)
 - **`Timeline` (`F5`):** opens the bottom Timeline track editor (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**.
 - **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, and WCAG contrast across dark and light themes. Clicking an issue jumps straight to the slide, beat, and element.
 
 ### Deck Theme & Motion (`F7`)
-- **`Deck Theme` (`F7`):** opens the right-aligned Theme sheet to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles, configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`.
+- **`Deck Theme` (`F7`):** opens the right-aligned Theme sheet to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`.
 - **Theme ▸ Motion menu:** choose **`System`**, **`Full Motion`**, **`Reduced Motion`**, or **`Pause Ambient Loops`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`).
 
 ### Undo / Redo & Live File Sync

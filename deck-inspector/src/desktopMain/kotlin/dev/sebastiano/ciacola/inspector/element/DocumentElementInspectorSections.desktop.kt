@@ -279,6 +279,44 @@ internal fun DocumentTextSection(
             }
         }
 
+        // Variable font axes: one slider per `fvar` axis of the node's face (none for static fonts).
+        // At a build beat the sliders author the beat's change patch, which animates along its curve.
+        val roleStyle = themeSpec.typography[textPayload.style ?: "body"]
+        val axisFamily = textPayload.font ?: roleStyle?.font
+        val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
+        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
+            controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
+        }
+        val weightInEffect = (textPayload.weight ?: roleStyle?.weight)?.toDouble()
+        val axisValues = buildMap {
+            if (weightInEffect != null) put("wght", weightInEffect)
+            putAll(roleStyle?.axes.orEmpty())
+            putAll(textPayload.axes)
+        }
+        val modifiedAxes = nodeAxes.mapNotNullTo(HashSet()) { axis ->
+            axis.tag.takeIf { tag ->
+                textTargets.any { t ->
+                    if (beat > 0) {
+                        isKeyPatchedAtBeat(t.base, beat, listOf("text", "axes", tag))
+                    } else {
+                        t.base.text?.axes?.containsKey(tag) == true
+                    }
+                }
+            }
+        }
+        FontAxisSliders(
+            axes = nodeAxes,
+            values = axisValues,
+            modifiedTags = modifiedAxes,
+            tagPrefix = "doc-text",
+            onGestureStart = { _, label -> controller.beginGesture("Adjust text $label") },
+            onChange = { tag, value ->
+                controller.setTextProperty("axes", buildJsonObject { put(tag, value) }, useActiveGesture = true)
+            },
+            onGestureEnd = { controller.commitGesture() },
+            onReset = { tag -> controller.resetPropertyAtCurrentBeat("Reset text axis $tag", listOf("text", "axes", tag)) },
+        )
+
         Text("Morph by", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
         val currentGranularity = TextMorphGranularity.entries.firstOrNull { it.morphBy == textPayload.morph?.by }
             ?: TextMorphGranularity.Whole

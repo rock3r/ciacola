@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -57,6 +58,9 @@ class DocumentThemeInspectorController(
     )
 
     var selectedTypographyRole: String by mutableStateOf("body")
+
+    /** Looks up the `fvar` axes of a role's font, so the Type section only offers axes the face has. */
+    var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
 
     var selectedPaletteName: String? by mutableStateOf(store.document.palettes.keys.firstOrNull())
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -56,6 +57,9 @@ class DocumentElementInspectorController(
     var onRedoRequest: (() -> Unit)? = null,
     var onBeforeBeginGesture: (() -> Unit)? = null,
 ) {
+    /** Looks up the `fvar` axes of a text node's font, so the Text section only offers axes the face has. */
+    var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
+
     var activeSlideId: String by mutableStateOf(
         initialSlideId ?: store.document.slides.firstOrNull { !it.skipped }?.id.orEmpty(),
     )

@@ -201,10 +201,21 @@ class DeckFontResolver(
         italic: Boolean = false,
     ): AxisResolution? {
         val family = resolveFamily(familyName) ?: return null
-        val face = family.faces.firstOrNull { it.italic == italic && it.inspection != null }
-            ?: family.faces.firstOrNull { it.inspection != null }
-        return FontAxes.resolve(axes, face?.inspection?.variationAxes.orEmpty())
+        return FontAxes.resolve(axes, inspectableFace(family, italic)?.inspection?.variationAxes.orEmpty())
     }
+
+    /**
+     * The `fvar` axes of [familyName]'s face for [italic] (the face [resolveAxes] checks against),
+     * or an empty list for unknown, static, or system-fallback families.
+     */
+    fun variationAxes(familyName: String, italic: Boolean = false): List<VariationAxisRange> {
+        val family = resolveFamily(familyName) ?: return emptyList()
+        return inspectableFace(family, italic)?.inspection?.variationAxes.orEmpty()
+    }
+
+    private fun inspectableFace(family: ResolvedFontFamily, italic: Boolean): ResolvedFontFace? =
+        family.faces.firstOrNull { it.italic == italic && it.inspection != null }
+            ?: family.faces.firstOrNull { it.inspection != null }
 
     /**
      * Returns a family that renders [family]'s faces with static [axes] coordinates applied on

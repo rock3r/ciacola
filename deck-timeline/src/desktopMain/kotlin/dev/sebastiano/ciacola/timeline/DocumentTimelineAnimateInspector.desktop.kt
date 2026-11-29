@@ -285,6 +285,10 @@ private fun SelectedTrackInspectorSection(
         )
     }
 
+    if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
+        BuildAxesInspectorSection(controller = controller, ref = ref)
+    }
+
     val fragmentSlots = controller.fragmentSlotsFor(ref)
     if (fragmentSlots.isNotEmpty() || controller.currentTextMorphSpec(ref) != null) {
         IntraTextFragmentStaggerEditor(controller = controller, trackRef = ref)

@@ -69,6 +69,19 @@ class FontAxesTest {
     }
 
     @Test
+    fun `display names prefer registered names, then the font's name, then known names, then the tag`() {
+        assertEquals("Optical size", FontAxes.displayName(VariationAxisRange("opsz", 8f, 14f, 144f, name = "Size")))
+        assertEquals("Slant", FontAxes.displayName(VariationAxisRange("slnt", -10f, 0f, 0f)))
+        assertEquals("Casual", FontAxes.displayName(VariationAxisRange("CASL", 0f, 0f, 1f, name = "Casual")))
+        assertEquals("Grade", FontAxes.displayName(VariationAxisRange("GRAD", -50f, 0f, 150f)))
+        assertEquals("XOPQ", FontAxes.displayName(VariationAxisRange("XOPQ", 27f, 96f, 175f)))
+
+        val hidden = VariationAxisRange("YTUC", 528f, 712f, 760f, flags = VariationAxisRange.HIDDEN_AXIS_FLAG)
+        assertTrue(hidden.isHidden)
+        assertEquals(listOf("wght"), FontAxes.editableAxes(listOf(VariationAxisRange("wght", 100f, 400f, 900f), hidden)).map { it.tag })
+    }
+
+    @Test
     fun `axis tags must be four printable ASCII characters with trailing-only padding`() {
         for (valid in listOf("wght", "wdth", "GRAD", "opsz", "XOPQ", "ab  ", "a1_-")) {
             assertTrue(FontAxes.isValidTag(valid), "'$valid' should be valid")
