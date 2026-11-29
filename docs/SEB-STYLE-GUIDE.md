@@ -1,8 +1,8 @@
-# Presentation Craft & Style Guide
+# Sebastiano's Presentation Style Guide
 
-An opinionated craft and design guide distilled from three ported Keynote talks (`shaders-quickie-2025`, `jewel-talk-2024`, and `not-just-plain-text-2024` — **259 slides**, **502 beats**, **739 builds**, and **36 live Compose/SkSL specimens**).
+An opinionated reference style guide distilled from Sebastiano Poggi's three ported Keynote talks (`shaders-quickie-2025`, `jewel-talk-2024`, and `not-just-plain-text-2024` — **259 slides**, **502 beats**, **739 builds**, and **36 live Compose/SkSL specimens**).
 
-Every rule below separates **cross-deck invariants** (consistent craft standards across talks) from **talk-specific flavors** (choices that adapt to each talk's topic and mood) and explicitly strips out Keynote/KPF importer artifacts. Use this guide both when authoring new Ciacola decks and as a calibration rubric for automated design critique.
+Every rule below separates **cross-deck invariants** (consistent craft standards across talks) from **talk-specific flavors** (choices that adapt to each talk's topic and mood) and explicitly strips out Keynote/KPF importer artifacts. Use this guide as the craft reference for Sebastiano's own decks and as an example calibration rubric for automated design critique (other speakers should distill their own guide rather than adopting these opinionated defaults verbatim).
 
 ---
 
