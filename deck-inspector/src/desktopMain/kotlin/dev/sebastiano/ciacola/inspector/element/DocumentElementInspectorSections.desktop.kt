@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -193,19 +194,29 @@ internal fun DocumentTextSection(
             ) { Text(textPayload.font ?: "Theme default", style = inspectorBodyStyle()) }
         }
 
-        val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
-        InspectorLabeledRow("Weight") {
-            Dropdown(
-                modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-weight-dropdown"),
-                menuContent = {
-                    for (w in weights) {
-                        selectableItem(
-                            selected = textPayload.weight == w,
-                            onClick = { controller.setTextProperty("weight", JsonPrimitive(w)) },
-                        ) { Text("$w", style = inspectorBodyStyle()) }
-                    }
-                },
-            ) { Text("${textPayload.weight ?: 400}", style = inspectorBodyStyle()) }
+        val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
+        val axisFamily = textPayload.font ?: roleStyle?.font
+        val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
+        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
+            controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
+        }
+        // A face with a variable `wght` axis gets the Weight axis slider below instead, so the two
+        // controls never show different weights.
+        if (FontAxes.editableAxes(nodeAxes).none { it.tag == "wght" }) {
+            val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
+            InspectorLabeledRow("Weight") {
+                Dropdown(
+                    modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-weight-dropdown"),
+                    menuContent = {
+                        for (w in weights) {
+                            selectableItem(
+                                selected = textPayload.weight == w,
+                                onClick = { controller.setTextProperty("weight", JsonPrimitive(w)) },
+                            ) { Text("$w", style = inspectorBodyStyle()) }
+                        }
+                    },
+                ) { Text("${textPayload.weight ?: 400}", style = inspectorBodyStyle()) }
+            }
         }
 
         val sizeProperty = remember(themeSpec) {
@@ -282,12 +293,6 @@ internal fun DocumentTextSection(
 
         // Variable font axes: one slider per `fvar` axis of the node's face (none for static fonts).
         // At a build beat the sliders author the beat's change patch, which animates along its curve.
-        val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
-        val axisFamily = textPayload.font ?: roleStyle?.font
-        val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
-        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
-            controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
-        }
         val weightInEffect = (textPayload.weight ?: roleStyle?.weight ?: DeckThemes.defaultRoleWeight(textPayload.style))?.toDouble()
         val axisValues = buildMap {
             if (weightInEffect != null) put("wght", weightInEffect)

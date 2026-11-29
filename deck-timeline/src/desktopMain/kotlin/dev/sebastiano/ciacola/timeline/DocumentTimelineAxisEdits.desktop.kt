@@ -91,6 +91,17 @@ internal object DocumentTimelineAxisEdits {
         else -> emptyList()
     }
 
+    /**
+     * Short slider label for axis-unit argument [name], so it fits the inspector's label column;
+     * the declared label (which spells out the unit) goes in the tooltip.
+     */
+    fun axisUnitArgLabel(name: String): String = when (name) {
+        "amplitude" -> "Swing"
+        "offset" -> "Bias"
+        "axisFrom" -> "Start offset"
+        else -> name
+    }
+
     /** The declared argument spec of [effectId] named [name]. */
     fun argSpec(effectId: String, name: String): ParamSpec<*>? =
         MotionPresetDeclarations.all.firstOrNull { it.id == effectId }?.args?.firstOrNull { it.name == name }

@@ -106,6 +106,7 @@ class DocumentTimelineAxisEditsTest {
         assertTrue(DocumentTimelineAxisEdits.isAxisPreset("axisRise"))
         assertEquals(listOf("amplitude", "offset"), DocumentTimelineAxisEdits.axisUnitArgs("axisWave"))
         assertEquals(listOf("axisFrom"), DocumentTimelineAxisEdits.axisUnitArgs("axisRise"))
+        assertEquals(listOf("Swing", "Bias"), DocumentTimelineAxisEdits.axisUnitArgs("axisWave").map(DocumentTimelineAxisEdits::axisUnitArgLabel))
         assertEquals("wght", DocumentTimelineAxisEdits.presetAxis(wave))
         assertEquals(200.0, DocumentTimelineAxisEdits.numericArg(wave, "amplitude"))
 
