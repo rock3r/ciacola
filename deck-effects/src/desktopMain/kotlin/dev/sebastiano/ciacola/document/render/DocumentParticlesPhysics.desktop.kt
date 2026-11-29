@@ -90,6 +90,7 @@ internal actual fun physicsTextPieces(
  * The glyph outlines of [range] in [layout] coordinates, shaped with the font of its first
  * character, or `null` when a glyph has no outline (a bitmap emoji) or the font cannot be resolved.
  * The text's own selection region is a box around the line, so it cannot stand in for the letters.
+ * With tracking, each character is placed where the layout put it, so letter spacing is kept.
  */
 internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolver: DeckFontResolver?): Path? {
     val text = layout.layoutInput.text
@@ -107,27 +108,42 @@ internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolve
     ) ?: return null
     val density = layout.layoutInput.density
     val sizePx = if (span.fontSize.isSpecified) span.fontSize.value * density.density * density.fontScale else DEFAULT_TEXT_PX
-    val line = layout.getLineForOffset(range.first)
-    val originX = layout.getHorizontalPosition(range.first, usePrimaryDirection = true)
-    val baseline = layout.getLineBaseline(line)
+    val tracked = span.letterSpacing.isSpecified && span.letterSpacing.value != 0f
     val out = Path()
     Font(typeface, sizePx).use { font ->
         font.isSubpixel = true
         font.hinting = FontHinting.NONE
-        TextLine.make(text.text.substring(range.first, range.last + 1), font).use { shaped ->
-            val glyphs = shaped.glyphs
-            val positions = shaped.positions
-            for (g in glyphs.indices) {
-                val path = font.getPath(glyphs[g]) ?: run {
-                    out.close()
-                    return null
-                }
-                out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
-                path.close()
+        if (!tracked) {
+            if (!addShaped(out, font, text.text.substring(range.first, range.last + 1), layout, range.first)) return null
+        } else {
+            var i = range.first
+            while (i <= range.last) {
+                val size = if (text.text[i].isHighSurrogate() && i < range.last) 2 else 1
+                if (!text.text[i].isWhitespace() && !addShaped(out, font, text.text.substring(i, i + size), layout, i)) return null
+                i += size
             }
         }
     }
     return out
+}
+
+/** Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false (and [out] closed) when a glyph has no outline. */
+private fun addShaped(out: Path, font: Font, chars: String, layout: TextLayoutResult, offset: Int): Boolean {
+    val originX = layout.getHorizontalPosition(offset, usePrimaryDirection = true)
+    val baseline = layout.getLineBaseline(layout.getLineForOffset(offset))
+    TextLine.make(chars, font).use { shaped ->
+        val glyphs = shaped.glyphs
+        val positions = shaped.positions
+        for (g in glyphs.indices) {
+            val path = font.getPath(glyphs[g]) ?: run {
+                out.close()
+                return false
+            }
+            out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
+            path.close()
+        }
+    }
+    return true
 }
 
 private const val DEFAULT_TEXT_PX = 16f

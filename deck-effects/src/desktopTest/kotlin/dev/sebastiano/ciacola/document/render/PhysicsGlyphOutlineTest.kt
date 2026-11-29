@@ -7,7 +7,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -15,10 +17,10 @@ import kotlin.test.assertTrue
 
 class PhysicsGlyphOutlineTest {
 
-    private fun layout(text: String): TextLayoutResult {
+    private fun layout(text: String, letterSpacing: TextUnit = TextUnit.Unspecified): TextLayoutResult {
         val density = Density(1f, 1f)
         val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
-        return measurer.measure(text, TextStyle(fontSize = 120.sp))
+        return measurer.measure(text, TextStyle(fontSize = 120.sp, letterSpacing = letterSpacing))
     }
 
     @Test
@@ -42,5 +44,16 @@ class PhysicsGlyphOutlineTest {
         val first = assertNotNull(glyphOutline(layout, 0..1, fontResolver = null)).bounds
         assertTrue(second.left > first.right, "second word starts after the first")
         assertTrue(second.left >= layout.getHorizontalPosition(3, true) - 4f)
+    }
+
+    @Test
+    fun trackedWordPiecesKeepTheLayoutsLetterSpacing() {
+        val tight = assertNotNull(glyphOutline(layout("HH"), 0..1, fontResolver = null)).bounds
+        val spaced = layout("HH", letterSpacing = 60.sp)
+        val word = assertNotNull(glyphOutline(spaced, 0..1, fontResolver = null)).bounds
+        val second = assertNotNull(glyphOutline(spaced, 1..1, fontResolver = null)).bounds
+        // The word ends exactly where its own second letter does, about 60 units wider than untracked.
+        assertTrue(abs(word.right - second.right) < 0.5f, "word ends at ${word.right}, letter at ${second.right}")
+        assertTrue(word.width - tight.width in 50f..70f, "tracked ${word.width} vs ${tight.width}")
     }
 }

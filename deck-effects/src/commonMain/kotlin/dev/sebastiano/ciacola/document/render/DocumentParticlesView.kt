@@ -248,7 +248,7 @@ private fun obtainRuntime(
     val current = existing?.runtime
     if (current != null && current.configKey == configKey && existing.builds == rawNode.builds) return current
     val physics = resolvePhysics(payload, rawNode, slideNodes, frameW, frameH, colorResolver, textPieces)
-    val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds, physics?.mapping?.ranges.orEmpty())
+    val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds, physics?.mapping)
     val config = ParticlesSimMapping.config(
         payload = payload,
         frameW = frameW,

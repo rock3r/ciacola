@@ -192,7 +192,7 @@ class ParticlePhysicsValidationTest {
         val node = doc.slides[0].nodes[1]
         val payload = assertNotNull(node.particles)
         val m = mapping(payload.seed)
-        val events = ParticlesSimMapping.beatEvents(payload, node.builds, m.ranges)
+        val events = ParticlesSimMapping.beatEvents(payload, node.builds, m)
         val clock = SimClock(beatMs = 2000.0, stillMs = 1000.0)
         clock.update(SimSegment.Rest(2), 0f, 0f, 0.0, SimClockMode.Canonical)
         val schedule = SimScript.schedule(events, clock, 0.0)
@@ -205,6 +205,22 @@ class ParticlePhysicsValidationTest {
             return ParticleSimulation(config, schedule).stateAtMs(clock.simMs).contentHash()
         }
         assertEquals(run(), run())
+    }
+
+    @Test
+    fun `untargeted staggered releases skip static and unheld bodies`() {
+        val text = deck(everyShape, """[ { "kind": "sim", "beat": 1, "action": "release", "staggerMs": 100 } ]""")
+        val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(text)).document
+        val node = doc.slides[0].nodes[1]
+        val payload = assertNotNull(node.particles)
+        val events = ParticlesSimMapping.beatEvents(payload, node.builds, mapping(payload.seed))
+        val clock = SimClock(beatMs = 2000.0, stillMs = 1000.0)
+        clock.update(SimSegment.Rest(2), 0f, 0f, 0.0, SimClockMode.Canonical)
+        val releases = SimScript.schedule(events, clock, 0.0).events.filterIsInstance<SimEvent.Release>()
+        // The held ball and the two held letters, one stagger apart; the crate, wedge and ramp take no slot.
+        assertEquals(listOf(listOf(1), listOf(5), listOf(6)), releases.map { it.bodies })
+        assertEquals(SimTime.ticksAt(100.0), releases[1].tick - releases[0].tick)
+        assertEquals(SimTime.ticksAt(100.0), releases[2].tick - releases[1].tick)
     }
 
     @Test
