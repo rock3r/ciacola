@@ -425,6 +425,13 @@ internal fun RenderStaticOverlaySubtree(
                 }
             }
         }
+        NodeKind.Particles -> DocumentParticlesPayloadView(
+            rawNode = rawNode,
+            resolvedNode = node,
+            payload = node.particles!!,
+            ctx = ctx,
+            modifier = effectiveMod,
+        )
         null -> Unit
     }
 }

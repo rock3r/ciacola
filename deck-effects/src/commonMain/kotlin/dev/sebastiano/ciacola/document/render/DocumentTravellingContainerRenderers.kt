@@ -858,6 +858,13 @@ private fun RenderTravellingChildEntry(
                         isTravelling = true,
                     )
                 }
+                NodeKind.Particles -> DocumentParticlesPayloadView(
+                    rawNode = eval.toNode,
+                    resolvedNode = node,
+                    payload = node.particles!!,
+                    ctx = ctx,
+                    modifier = childMod,
+                )
                 null -> Unit
             }
         }

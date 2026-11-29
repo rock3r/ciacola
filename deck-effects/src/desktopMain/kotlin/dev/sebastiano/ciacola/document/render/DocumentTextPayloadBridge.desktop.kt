@@ -780,6 +780,7 @@ fun measureDocumentTextLayoutForAudit(
     measurer: androidx.compose.ui.text.TextMeasurer,
     maxWidthPx: Int,
     disableLigatures: Boolean = false,
+    minWidthPx: Int = 0,
 ): androidx.compose.ui.text.TextLayoutResult {
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
     val themeTypography = colorResolver.themeSpec?.typography ?: activeThemeSpec?.typography.orEmpty()
@@ -792,6 +793,8 @@ fun measureDocumentTextLayoutForAudit(
         density = density,
         maxWidthPx = maxWidthPx,
         disableLigatures = disableLigatures,
-    )
+    // [minWidthPx] is the minimum the stage lays the text out with (a frame width), so centred or
+    // end-aligned lines sit where the stage draws them.
+    ).let { if (minWidthPx > 0) it.copy(minWidthPx = minWidthPx.coerceAtMost(maxWidthPx)) else it }
     return dev.sebastiano.ciacola.text.v2.TwoConditionPartitioner.measureWholeParagraph(styled, measurer)
 }

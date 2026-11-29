@@ -35,7 +35,11 @@ internal object DeckJsonScanner {
         NodeKind.Loupe to setOf(
             "target", "zoom", "diameter", "align", "lensFill",
             "mode", "shape", "cornerRadius", "size", "aspectRatio", "anchor", "maxZoom", "bitmapSampling",
-            "thickness", "ior", "dispersion",
+            "thickness", "ior", "dispersion", "lift", "baseSize",
+        ),
+        NodeKind.Particles to setOf(
+            "seed", "maxParticles", "lifespanMs", "lifespanVariance", "gravity", "drag", "mass",
+            "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters", "fields", "physics",
         ),
     )
 

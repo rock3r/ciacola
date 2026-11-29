@@ -207,6 +207,12 @@ class Animatic internal constructor(
         private set
 
     /**
+     * Incremented whenever [advance] or [jumpTo] is invoked (never by [seekToSegment]).
+     */
+    var navigationEpoch: Int by mutableIntStateOf(0)
+        private set
+
+    /**
      * `true` while a rebuilt scene subtree settles on its segment's `from` state. [Easel] keeps
      * presenting the previous frame during this window so the settle frames are never visible.
      */
@@ -716,9 +722,12 @@ class Animatic internal constructor(
      * reverses it), exactly like the original navigation model. Segments are animated by seeking
      * (see [runSegmentBySeeking]), so presenting and timeline scrubbing render identical frames.
      */
-    suspend fun advance(direction: AdvanceDirection): Boolean = exclusive {
-        advanceLocked(direction)
-    } ?: true
+    suspend fun advance(direction: AdvanceDirection): Boolean {
+        navigationEpoch += 1
+        return exclusive {
+            advanceLocked(direction)
+        } ?: true
+    }
 
     private suspend fun advanceLocked(direction: AdvanceDirection): Boolean {
         val currentDirection = if (!restingMidSegment && currentState != targetState) {
@@ -781,8 +790,10 @@ class Animatic internal constructor(
         return true
     }
 
-    suspend fun jumpTo(index: Storyboard.Index): Boolean = exclusive {
-        restingMidSegment = false
+    suspend fun jumpTo(index: Storyboard.Index): Boolean {
+        navigationEpoch += 1
+        return exclusive {
+            restingMidSegment = false
         retainedScrubSegment = -1
         sceneCleanlySettled = true
         // TODO a little inefficient?
@@ -810,7 +821,8 @@ class Animatic internal constructor(
         currentState = target
         if (changed) needsRestFrame = true
         true
-    } ?: true
+        } ?: true
+    }
 
     private fun findTargetFrame(direction: AdvanceDirection): LinkedState<*>? {
         require(transitionState.currentState == transitionState.targetState) {

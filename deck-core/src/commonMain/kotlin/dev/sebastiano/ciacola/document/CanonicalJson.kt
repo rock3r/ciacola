@@ -56,6 +56,7 @@ object CanonicalJson {
         "emphasis" to Build.Emphasis.serializer().descriptor,
         "change" to Build.Change.serializer().descriptor,
         "playback" to Build.Playback.serializer().descriptor,
+        "sim" to Build.Sim.serializer().descriptor,
     )
 
     /** Encodes [document] to a canonical [JsonObject] (`encodeDefaults = false`, nulls only in `set`). */

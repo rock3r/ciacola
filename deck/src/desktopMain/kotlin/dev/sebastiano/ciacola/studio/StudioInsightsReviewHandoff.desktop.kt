@@ -79,9 +79,12 @@ internal fun prepareIssueReviewPayload(
     val nonSkipped = document.slides.filterNot { it.skipped }
     if (nonSkipped.isEmpty()) return null
     val rawSlide = document.slides.firstOrNull { it.id == issue.slideId }
-    val sceneIndex = nonSkipped.indexOfFirst { it.id == issue.slideId }
-        .takeIf { it >= 0 }
-        ?: issue.slideIndex.coerceIn(0, nonSkipped.lastIndex)
+    if (rawSlide?.skipped == true) return null
+    val sceneIndex = if (issue.slideId.isNotBlank()) {
+        nonSkipped.indexOfFirst { it.id == issue.slideId }.takeIf { it >= 0 } ?: return null
+    } else {
+        issue.slideIndex.takeIf { it in nonSkipped.indices } ?: return null
+    }
     val slide = nonSkipped[sceneIndex]
     val frameCount = slide.beats.size.coerceAtLeast(1)
     val frameIndex = issue.beatIndex.coerceIn(0, frameCount - 1)
@@ -122,6 +125,7 @@ internal fun prepareIssueReviewPayload(
         NodeKind.Specimen -> "Specimen"
         NodeKind.Connector -> "Connector"
         NodeKind.Loupe -> "Loupe"
+        NodeKind.Particles -> "Particles"
         null -> if (issue.nodeId == null) "Slide" else "Element"
     }
     val nodeLabel = node?.let { InspectorDisplayNames.nodeDisplayName(it) }

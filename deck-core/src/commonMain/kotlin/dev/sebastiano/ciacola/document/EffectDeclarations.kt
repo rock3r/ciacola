@@ -506,6 +506,20 @@ class BuildEffectRegistry(
                     tier = EffectTier.Content,
                     defaultDurationMs = 900,
                 ),
+                // Glass loupes only (lint flags them on a callout loupe): the lens itself rises out
+                // of, or sinks back into, the slide.
+                BuildEffectDeclaration(
+                    id = LoupeGlass.EMERGE,
+                    tier = EffectTier.Content,
+                    supportedNodeKinds = setOf(NodeKind.Loupe),
+                    defaultDurationMs = 900,
+                ),
+                BuildEffectDeclaration(
+                    id = LoupeGlass.MELT,
+                    tier = EffectTier.Content,
+                    supportedNodeKinds = setOf(NodeKind.Loupe),
+                    defaultDurationMs = 800,
+                ),
                 BuildEffectDeclaration(
                     id = "jiggle",
                     tier = EffectTier.Layer,

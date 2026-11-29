@@ -164,7 +164,7 @@ fun loadClasspathDeckDocument(entry: DeckEntry): DeckDocument =
  * Creates a read-only [DeckDocumentStore] backed by [DeckSource.Resource].
  */
 fun openReadOnlyResourceDeckStore(entry: DeckEntry): DeckDocumentStore {
-    val store = DeckDocumentStore()
+    val store = DeckDocumentStore(specimens = entry.specimens)
     when (val decoded = loadClasspathDeckDecodeResult(entry)) {
         is DeckDecodeResult.Success -> {
             store.loadInitial(
@@ -195,8 +195,26 @@ fun openReadOnlyFileDeckStore(
     file: Path,
     assetsDir: Path? = null,
 ): DeckDocumentStore {
+    val deckDir = file.toAbsolutePath().normalize().parent
+    val assetExists: (String) -> Boolean = { src ->
+        val norm = src.trim().removePrefix("/")
+        if (norm.isEmpty()) {
+            false
+        } else {
+            fun existsInside(baseDir: Path?): Boolean {
+                if (baseDir == null) return false
+                val base = baseDir.toAbsolutePath().normalize()
+                val resolved = runCatching { base.resolve(norm).normalize() }.getOrNull() ?: return false
+                return resolved.startsWith(base) && Files.isRegularFile(resolved)
+            }
+            existsInside(assetsDir) ||
+                existsInside(deckDir?.resolve("${entry.id}.assets")) ||
+                existsInside(deckDir)
+        }
+    }
     val store = DeckDocumentStore(
-        validator = { DeckDocumentCodec.validate(it, specimens = entry.specimens) },
+        specimens = entry.specimens,
+        assetExists = assetExists,
     )
     val rawText = runCatching { Files.readString(file, StandardCharsets.UTF_8) }.getOrElse { err ->
         store.markLoadInvalid(
@@ -211,27 +229,11 @@ fun openReadOnlyFileDeckStore(
         )
         return store
     }
-    val deckDir = file.toAbsolutePath().normalize().parent
     val decoded = DeckDocumentCodec.decode(
         rawText = rawText,
         specimens = entry.specimens,
         migrations = DeckMigrations.Default,
-        assetExists = { src ->
-            val norm = src.trim().removePrefix("/")
-            if (norm.isEmpty()) {
-                false
-            } else {
-                fun existsInside(baseDir: Path?): Boolean {
-                    if (baseDir == null) return false
-                    val base = baseDir.toAbsolutePath().normalize()
-                    val resolved = runCatching { base.resolve(norm).normalize() }.getOrNull() ?: return false
-                    return resolved.startsWith(base) && Files.isRegularFile(resolved)
-                }
-                existsInside(assetsDir) ||
-                    existsInside(deckDir?.resolve("${entry.id}.assets")) ||
-                    existsInside(deckDir)
-            }
-        },
+        assetExists = assetExists,
     )
     when (decoded) {
         is DeckDecodeResult.Success -> {

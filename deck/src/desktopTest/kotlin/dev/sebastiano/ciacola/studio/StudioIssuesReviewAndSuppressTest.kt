@@ -441,4 +441,23 @@ class StudioIssuesReviewAndSuppressTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun `prepareIssueReviewPayload returns null for skipped slides instead of substituting another slide`() {
+        val base = testDoc()
+        val skippedDoc = base.copy(
+            slides = base.slides.mapIndexed { idx, s -> if (idx == 1) s.copy(skipped = true) else s },
+        )
+        val skippedIssue = DocumentLintIssue(
+            id = "i-skipped",
+            severity = LintSeverity.Error,
+            source = DocumentLintSource.StaticContrast,
+            code = "MISSING_IMAGE",
+            title = "Missing image",
+            detail = "Missing image on skipped slide",
+            slideIndex = 1,
+            slideId = skippedDoc.slides[1].id,
+        )
+        assertNull(prepareIssueReviewPayload(skippedIssue, skippedDoc, activeThemeName = "dark"))
+    }
 }

@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -90,11 +91,15 @@ internal object DocumentLoupeLint {
     internal fun highestZoom(loupeNode: NodeSpec): Double {
         val loupe = loupeNode.loupe ?: return 1.0
         loupe.maxZoom?.let { return it }
-        var highest = loupe.zoom
+        var highest = loupe.resolvedZoom
         for (build in loupeNode.builds) {
             if (build !is Build.Change) continue
-            val patched = (build.set["loupe"] as? JsonObject)?.get("zoom") as? JsonPrimitive ?: continue
-            patched.doubleOrNull?.let { highest = max(highest, it) }
+            val patch = build.set["loupe"] as? JsonObject ?: continue
+            (patch["zoom"] as? JsonPrimitive)?.doubleOrNull?.let { highest = max(highest, it) }
+            // A lifted glass lens magnifies by its lift, up to the default ceiling.
+            (patch["lift"] as? JsonPrimitive)?.doubleOrNull?.let {
+                highest = max(highest, LoupeGlass.zoomForLift(it, loupe.resolvedMaxZoom))
+            }
         }
         return highest
     }

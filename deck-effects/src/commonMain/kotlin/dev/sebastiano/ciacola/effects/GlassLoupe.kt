@@ -303,6 +303,8 @@ internal fun DrawScope.drawBitmapLikeImage(
  * read at draw time, so emerging, moving, resizing, zooming and melting never recompose.
  *
  * @param optics glass parameters, read at draw time like [zoom]; see [GlassLensOptics].
+ * @param emergence how far the glass has risen out of the slide (`emerge`) or sunk back into it
+ *   (`melt`), read at draw time; see [glassEmergenceFrame].
  */
 @Composable
 fun GlassLoupeStage(
@@ -319,6 +321,7 @@ fun GlassLoupeStage(
     bitmapSampling: GlassLoupeBitmapSampling = GlassLoupeBitmapSampling.Smooth,
     lensBackgroundColor: Color = Color.Unspecified,
     optics: () -> GlassLensOptics = LocalDeckTheme.current.styles.loupe.glassOptics().let { resting -> { resting } },
+    emergence: () -> GlassLoupeEmergence = { GlassLoupeEmergence.Resting },
     decorations: List<Decoration> = emptyList(),
     content: @Composable DecorationScope.() -> Unit,
 ) {
@@ -387,17 +390,22 @@ fun GlassLoupeStage(
             } else {
                 targetRect?.center ?: return@Canvas
             }
+            val frame = glassEmergenceFrame(emergence())
+            val restingZoom = zoom()
             val geometry = computeGlassLoupeGeometry(
                 anchor = anchor,
-                widthPx = lensWidth().toPx(),
+                widthPx = lensWidth().toPx() * frame.widthScale,
                 shape = shape,
                 aspectRatio = aspectRatio,
-                cornerRadiusPx = cornerRadius.toPx(),
-                zoom = zoom(),
+                cornerRadiusPx = cornerRadius.toPx() * frame.widthScale,
+                zoom = 1f + (restingZoom - 1f) * frame.zoomMix,
                 maxZoom = maxZoom,
             )
             if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
             geometryObserver?.invoke(geometry)
+            // Flat and unzoomed (an emerge's first frame, a melt's last), the lens would only
+            // redraw the slide over itself; skipping it keeps those frames exactly the slide.
+            if (frame.zoomMix <= 0f && frame.thicknessScale <= 0f) return@Canvas
             val lensPath = geometry.lensPath()
             // The lens is recorded into its own layer (lens plus room for the contact shadow) so
             // the glass shader runs on the already-magnified pixels of that region only.
@@ -416,24 +424,99 @@ fun GlassLoupeStage(
                         val lensTopLeft = geometry.lensRect.topLeft
                         val lensSize = geometry.lensRect.size
                         drawRect(color = effectiveBg, topLeft = lensTopLeft, size = lensSize)
-                        if (lensBackgroundColor != Color.Unspecified) {
-                            drawRect(color = lensBackgroundColor, topLeft = lensTopLeft, size = lensSize)
+                        // The fill fades with the zoom, so an emerge starts (and a melt ends) on
+                        // exactly the plain slide.
+                        if (lensBackgroundColor != Color.Unspecified && frame.zoomMix > 0f) {
+                            val fill = lensBackgroundColor.copy(alpha = lensBackgroundColor.alpha * frame.zoomMix)
+                            drawRect(color = fill, topLeft = lensTopLeft, size = lensSize)
                         }
                         withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
                             drawLayer(specimenLayer)
                             if (bitmapRegistry != null) {
-                                drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords)
+                                // Faded with the zoom too, so a flat lens leaves bitmaps as on the slide.
+                                drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords, frame.zoomMix)
                             }
                         }
                     }
                 }
             }
-            lensLayer.renderEffect = lensEffects.effectFor(glassLensUniforms(geometry, origin, layerSize, optics()))
+            val resting = optics()
+            lensLayer.renderEffect = lensEffects.effectFor(
+                glassLensUniforms(
+                    geometry = geometry,
+                    layerOrigin = origin,
+                    layerSize = layerSize,
+                    optics = resting.copy(thickness = resting.thickness * frame.thicknessScale),
+                    meniscus = frame.meniscus,
+                ),
+            )
             translate(origin.x, origin.y) {
                 drawLayer(lensLayer)
             }
         }
     }
+}
+
+/**
+ * How far a glass loupe has risen out of the slide or sunk back into it.
+ *
+ * @param progress 0 is flat on the slide (invisible: no zoom, no glass), 1 is the resting lens.
+ * @param melting `true` while sinking back (`melt`), which spreads the lens like a puddle instead of
+ *   the overshoot used when it rises (`emerge`).
+ */
+@Immutable
+data class GlassLoupeEmergence(val progress: Float, val melting: Boolean = false) {
+    companion object {
+        val Resting: GlassLoupeEmergence = GlassLoupeEmergence(1f)
+    }
+}
+
+/** Per-frame shape of the lens while it emerges or melts; a pure function of [GlassLoupeEmergence]. */
+@Immutable
+data class GlassEmergenceFrame(
+    /** Multiplies the lens width (and corner radius). */
+    val widthScale: Float,
+    /** 0 shows the slide at 1x, 1 at the resting zoom. */
+    val zoomMix: Float,
+    /** Multiplies the glass thickness; 0 draws no glass at all. */
+    val thicknessScale: Float,
+    /** 0 is a crisp edge, 1 a wide liquid meniscus. */
+    val meniscus: Float,
+)
+
+/**
+ * Emerging, the lens starts as a small flat droplet, swells past its size with a little
+ * overshoot and settles while the glass thickens and the zoom ramps in. Melting, it spreads a
+ * few percent while the glass thins, the zoom eases back to 1x and the rim turns into a wide
+ * meniscus. Both ends at progress 0 draw exactly the plain slide, so the builds have no pop.
+ */
+fun glassEmergenceFrame(emergence: GlassLoupeEmergence): GlassEmergenceFrame {
+    val e = emergence.progress.coerceIn(0f, 1f)
+    if (e >= 1f) return RestingEmergenceFrame
+    val eased = emergenceSmoothstep(e)
+    val widthScale = if (emergence.melting) {
+        1f + GLASS_MELT_SPREAD * (1f - eased)
+    } else {
+        GLASS_EMERGE_START_WIDTH + (1f - GLASS_EMERGE_START_WIDTH) * backOut(e)
+    }
+    return GlassEmergenceFrame(
+        widthScale = widthScale,
+        zoomMix = eased,
+        thicknessScale = emergenceSmoothstep((e / 0.6f).coerceIn(0f, 1f)),
+        meniscus = 1f - eased,
+    )
+}
+
+private val RestingEmergenceFrame = GlassEmergenceFrame(widthScale = 1f, zoomMix = 1f, thicknessScale = 1f, meniscus = 0f)
+private const val GLASS_EMERGE_START_WIDTH = 0.55f
+private const val GLASS_MELT_SPREAD = 0.07f
+private const val GLASS_EMERGE_OVERSHOOT = 1.4f
+
+private fun emergenceSmoothstep(t: Float): Float = t * t * (3f - 2f * t)
+
+private fun backOut(t: Float): Float {
+    val u = t - 1f
+    return 1f + u * u * ((GLASS_EMERGE_OVERSHOOT + 1f) * u + GLASS_EMERGE_OVERSHOOT)
 }
 
 /** Room around the lens layer for the contact shadow (its blur plus its drop at full lift). */
@@ -477,6 +560,7 @@ internal data class GlassLensUniforms(
     val rimGreen: Float,
     val rimBlue: Float,
     val rimAlpha: Float,
+    val meniscus: Float,
 )
 
 internal fun glassLensUniforms(
@@ -484,6 +568,7 @@ internal fun glassLensUniforms(
     layerOrigin: Offset,
     layerSize: IntSize,
     optics: GlassLensOptics,
+    meniscus: Float = 0f,
 ): GlassLensUniforms {
     val rect = geometry.lensRect
     val halfW = rect.width / 2f
@@ -508,6 +593,7 @@ internal fun glassLensUniforms(
         rimGreen = optics.rimColor.green,
         rimBlue = optics.rimColor.blue,
         rimAlpha = optics.rimColor.alpha,
+        meniscus = meniscus.coerceIn(0f, 1f),
     )
 }
 
@@ -523,13 +609,15 @@ internal expect class GlassLensEffectCache() {
 private fun DrawScope.drawRegisteredBitmapsNearest(
     registry: LoupeBitmapRegistry,
     stageCoords: LayoutCoordinates?,
+    opacity: Float = 1f,
 ) {
+    if (opacity <= 0f) return
     val stage = stageCoords?.takeIf { it.isAttached } ?: return
     val matrix = Matrix()
     for (entry in registry.snapshot()) {
         val bitmap = entry.bitmap ?: continue
         val coords = entry.coordinates?.takeIf { it.isAttached } ?: continue
-        val alpha = entry.alpha().coerceIn(0f, 1f)
+        val alpha = entry.alpha().coerceIn(0f, 1f) * opacity.coerceAtMost(1f)
         if (alpha <= 0f) continue
         matrix.reset()
         if (runCatching { stage.transformFrom(coords, matrix) }.isFailure) continue
@@ -548,6 +636,15 @@ private fun DrawScope.drawRegisteredBitmapsNearest(
         }
     }
 }
+
+/** The theme's resting glass. */
+fun LoupeStyle.glassOptics(): GlassLensOptics = GlassLensOptics(
+    thickness = glassThickness,
+    ior = glassIor,
+    dispersion = glassDispersion,
+    shadowStrength = glassShadowStrength,
+    rimColor = glassRimColor,
+)
 
 /** Applies each clipping ancestor's shape (mapped into the stage) around [block], outermost first. */
 private fun DrawScope.withAncestorClips(stage: LayoutCoordinates, clips: List<LoupeClip>, block: DrawScope.() -> Unit) {
@@ -577,12 +674,3 @@ private fun stageToLocal(point: Offset, local: LayoutCoordinates?, rootHolder: S
     }
     return point - (resolveStageBounds(c, rootHolder)?.topLeft ?: Offset.Zero)
 }
-
-/** The theme's resting glass. */
-fun LoupeStyle.glassOptics(): GlassLensOptics = GlassLensOptics(
-    thickness = glassThickness,
-    ior = glassIor,
-    dispersion = glassDispersion,
-    shadowStrength = glassShadowStrength,
-    rimColor = glassRimColor,
-)

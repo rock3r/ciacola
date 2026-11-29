@@ -8,7 +8,11 @@ import kotlinx.serialization.Serializable
 data class LoupePayload(
     val children: List<NodeSpec> = emptyList(),
     val target: String,
-    val zoom: Double = 2.0,
+    /**
+     * Magnification. Unset means [LoupeGlass.DEFAULT_ZOOM], except on a glass loupe with [lift],
+     * where it follows the lift. Setting it overrides the lift for zoom only.
+     */
+    val zoom: Double? = null,
     val diameter: Double? = null,
     val align: String? = null,
     val lensFill: Fill? = null,
@@ -34,8 +38,62 @@ data class LoupePayload(
     val ior: Double? = null,
     /** Glass only: red/blue split at the rim, in slide units. Default: the theme's. */
     val dispersion: Double? = null,
+    /**
+     * Glass only: 0 (lying on the slide) to 1 (lifted to its [maxZoom]). While set, it drives both
+     * the zoom and the lens width physically; an explicit [zoom] or [size] overrides that one
+     * property, and clearing it (`null` in a `change`) hands it back to the lift.
+     */
+    val lift: Double? = null,
+    /** Glass only: lens width on the slide before lift grows it. Default [LoupeGlass.DEFAULT_SIZE]. */
+    val baseSize: Double? = null,
 ) {
     val isGlass: Boolean get() = mode == LoupeModes.GLASS
+
+    /** The zoom this loupe renders at, resolving the default and the lift. */
+    val resolvedZoom: Double
+        get() = zoom ?: lift?.takeIf { isGlass }?.let { LoupeGlass.zoomForLift(it, resolvedMaxZoom) } ?: LoupeGlass.DEFAULT_ZOOM
+
+    /** Glass zoom ceiling. */
+    val resolvedMaxZoom: Double get() = maxZoom ?: LoupeGlass.DEFAULT_MAX_ZOOM
+
+    /** Glass lens width in slide units, resolving the default and the lift. */
+    val resolvedSize: Double
+        get() = size ?: (baseSize ?: LoupeGlass.DEFAULT_SIZE).let { base ->
+            lift?.takeIf { isGlass }?.let { LoupeGlass.sizeForLift(it, base) } ?: base
+        }
+}
+
+/**
+ * Glass-loupe defaults and the lift model.
+ *
+ * Lift is treated as the lens-to-page distance `h` of a thin lens with focal length `f`, with
+ * `0 ≤ h < f`. For an object inside the focal length, `1/d_o + 1/d_i = 1/f` and `m = −d_i/d_o`
+ * give an upright virtual image magnified by `m = f / (f − h)`: 1 when the lens lies on the page,
+ * growing faster and faster as it rises. `lift` maps `0..1` onto `h/f = 0..(1 − 1/maxZoom)`, so a
+ * full lift lands exactly on `maxZoom` and the curve never diverges. The lens also looks bigger as
+ * it comes towards the viewer: its width grows linearly by [LIFT_SIZE_GAIN] over the lift.
+ */
+object LoupeGlass {
+    const val DEFAULT_ZOOM: Double = 2.0
+    const val DEFAULT_MAX_ZOOM: Double = 8.0
+    const val DEFAULT_SIZE: Double = 260.0
+    const val LIFT_SIZE_GAIN: Double = 0.5
+
+    /** Enter effect: the lens rises out of the slide like a bulge of liquid glass. */
+    const val EMERGE: String = "emerge"
+
+    /** Exit effect: the lens flattens and sinks back into the slide. */
+    const val MELT: String = "melt"
+
+    val GLASS_EFFECTS: Set<String> = setOf(EMERGE, MELT)
+
+    fun zoomForLift(lift: Double, maxZoom: Double): Double {
+        val ceiling = maxZoom.coerceAtLeast(1.0)
+        val h = lift.coerceIn(0.0, 1.0) * (1.0 - 1.0 / ceiling)
+        return 1.0 / (1.0 - h)
+    }
+
+    fun sizeForLift(lift: Double, baseSize: Double): Double = baseSize * (1.0 + LIFT_SIZE_GAIN * lift.coerceIn(0.0, 1.0))
 }
 
 object LoupeModes {

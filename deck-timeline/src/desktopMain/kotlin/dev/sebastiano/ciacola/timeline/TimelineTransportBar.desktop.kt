@@ -266,7 +266,7 @@ internal fun DocumentTimelineTransportBar(
                         if (activeSubLoopRef.effectivePauseMs > 0L) {
                             append(" (${activeSubLoopRef.effectivePauseMs}ms pause)")
                         }
-                        append(activeSubLoopRef.effectiveIterations?.let { " · ${it}×" } ?: " · ∞")
+                        append(" · ${formatLoopRepeatLabel(activeSubLoopRef.effectiveIterations)}")
                     }
                 }
                 Text(

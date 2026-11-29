@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.effects.v2
 
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 
 /**
@@ -197,6 +198,20 @@ object BuildEffects {
                 EffectParamSpec("highlightColor", EffectParamType.Color),
                 EffectParamSpec("intensity", EffectParamType.Float, minValue = 0f, maxValue = 3f),
             ),
+        ),
+        // Glass loupes only: the evaluator reports them as Content-tier invocations and the loupe
+        // renderer turns their progress into the lens's emergence instead of running a shader.
+        EffectDeclaration(
+            id = LoupeGlass.EMERGE,
+            tier = EffectTier.Content,
+            supportedKinds = setOf(EffectBuildKind.Enter),
+            supportedNodeKinds = setOf(EffectNodeKind.Group),
+        ),
+        EffectDeclaration(
+            id = LoupeGlass.MELT,
+            tier = EffectTier.Content,
+            supportedKinds = setOf(EffectBuildKind.Exit),
+            supportedNodeKinds = setOf(EffectNodeKind.Group),
         ),
         EffectDeclaration(
             id = KEYBOARD,

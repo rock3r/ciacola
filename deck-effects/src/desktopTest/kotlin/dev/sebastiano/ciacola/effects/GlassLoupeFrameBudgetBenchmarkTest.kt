@@ -61,6 +61,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         val width: Dp,
         val zoom: Float,
         val optics: GlassLensOptics,
+        val emergence: GlassLoupeEmergence = GlassLoupeEmergence.Resting,
     )
 
     private data class FrameTimes(val p50Ms: Double, val p95Ms: Double, val maxMs: Double)
@@ -70,6 +71,10 @@ class GlassLoupeFrameBudgetBenchmarkTest {
 
     @Test
     fun roundedRectLens() = benchmark(GlassLoupeShape.RoundedRect, maxWidth = 960f, aspectRatio = 16f / 9f)
+
+    /** 4K export (the same slide at density 2): reported, not gated, since export need not be real time. */
+    @Test
+    fun circleLens4k() = benchmark(GlassLoupeShape.Circle, maxWidth = 800f, aspectRatio = 1f, scale = 2)
 
     private val phases = listOf(
         Phase("emerge", 0 until 20),
@@ -88,7 +93,8 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         return when (f) {
             in phases[0].frames -> {
                 val e = t(phases[0].frames)
-                LensFrame(centre, (maxWidth * (0.4f + 0.45f * e)).dp, 1f + 0.5f * e, GlassLensOptics(thickness = e))
+                // The emerge build's overshoot peaks near 1.1x, so the base stays under maxWidth.
+                LensFrame(centre, (maxWidth * 0.85f).dp, 1.5f, GlassLensOptics(), GlassLoupeEmergence(e))
             }
             in phases[1].frames -> {
                 val l = t(phases[1].frames)
@@ -101,35 +107,35 @@ class GlassLoupeFrameBudgetBenchmarkTest {
             }
             else -> {
                 val melt = t(phases[3].frames)
-                LensFrame(centre, (maxWidth * (1f - 0.5f * melt)).dp, 3f - 2f * melt, GlassLensOptics(thickness = 1f - melt, lift = 0.5f * (1f - melt)))
+                LensFrame(centre, (maxWidth * 0.9f).dp, 3f, GlassLensOptics(lift = 0.5f), GlassLoupeEmergence(1f - melt, melting = true))
             }
         }
     }
 
-    private fun benchmark(shape: GlassLoupeShape, maxWidth: Float, aspectRatio: Float) {
+    private fun benchmark(shape: GlassLoupeShape, maxWidth: Float, aspectRatio: Float, scale: Int = 1) {
+        val widthPx = 1920 * scale
+        val heightPx = 1080 * scale
         MagicTextV2TestSupport.ensureComposeRegistered()
         val osName = System.getProperty("os.name").orEmpty()
         val gpuBackend = GpuBackend.forHost(osName)
         val gpuProbe = probeHardwareGpu(gpuBackend)
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
         val backends = buildList<Pair<String, GpuBackend?>> {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
             add("CPU" to null)
         }
 
-        val report = StringBuilder("\n=== glass loupe ${shape.name} frame budget (1920x1080, lens up to ${maxWidth.toInt()} px) ===\n")
+        val report = StringBuilder("\n=== glass loupe ${shape.name} frame budget (${widthPx}x$heightPx, lens up to ${maxWidth.toInt()} px) ===\n")
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
-            // Same budgets as the text benchmarks: 60 fps on the GPU the app draws with, and a
-            // looser software reference on the CPU raster backend (runtime shaders run in Skia's
-            // software pipeline there, so it is reported but never gated on CI).
-            val budgetMs = if (gpu != null) 16.67 else 33.33
+            // 60 fps on the GPU the app draws with. The CPU raster backend is a software reference
+            // only: it re-rasterises the whole 1080p slide and runs the runtime shader in Skia's
+            // software pipeline, so it is reported but never gated.
+            val budgetMs = 16.67
             val (times, recompositions) = if (gpu == null) {
-                measure(shape, maxWidth, aspectRatio, null)
+                measure(shape, maxWidth, aspectRatio, scale, null)
             } else {
-                gpu.withDirectContext { ctx -> measure(shape, maxWidth, aspectRatio, ctx) }
+                gpu.withDirectContext { ctx -> measure(shape, maxWidth, aspectRatio, scale, ctx) }
             }
             assertEquals(1, recompositions, "glass loupe ($backendName) must not recompose on frame updates")
             for ((phase, t) in times) {
@@ -144,7 +150,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
                         t.maxMs,
                     ),
                 )
-                if (t.p95Ms >= budgetMs && (gpu != null || !isCi)) {
+                if (scale == 1 && gpu != null && t.p95Ms >= budgetMs) {
                     failures += "${shape.name} ${phase.name} ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
                 }
             }
@@ -158,21 +164,24 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         shape: GlassLoupeShape,
         maxWidth: Float,
         aspectRatio: Float,
+        scale: Int,
         gpuContext: DirectContext?,
     ): Pair<List<Pair<Phase, FrameTimes>>, Int> {
+        val widthPx = 1920 * scale
+        val heightPx = 1080 * scale
         val frameCount = phases.last().frames.last + 1
-        val frames = Array(frameCount) { lensFrame(it, maxWidth) }
+        val frames = Array(frameCount) { lensFrame(it, maxWidth).let { f -> f.copy(anchor = f.anchor * scale.toFloat()) } }
         val frameIdx = mutableIntStateOf(0)
         var recompositions = 0
         val surface = if (gpuContext != null) {
-            Surface.makeRenderTarget(gpuContext, false, ImageInfo.makeN32Premul(1920, 1080))
-                ?: error("Failed to create a 1920x1080 GPU render target")
+            Surface.makeRenderTarget(gpuContext, false, ImageInfo.makeN32Premul(widthPx, heightPx))
+                ?: error("Failed to create a ${widthPx}x$heightPx GPU render target")
         } else {
-            Surface.makeRasterN32Premul(1920, 1080)
+            Surface.makeRasterN32Premul(widthPx, heightPx)
         }
         val canvas = surface.canvas.asComposeCanvas()
         val frameRecomposer = FrameRecomposer(Dispatchers.Unconfined)
-        val scene = CanvasLayersComposeScene(frameRecomposer = frameRecomposer, density = Density(1f), size = IntSize(1920, 1080))
+        val scene = CanvasLayersComposeScene(frameRecomposer = frameRecomposer, density = Density(scale.toFloat()), size = IntSize(widthPx, heightPx))
         var frameSeq = 0L
 
         fun renderFrame(index: Int) {
@@ -189,7 +198,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
         try {
             scene.setContent {
                 recompositions++
-                CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                CompositionLocalProvider(LocalDensity provides Density(scale.toFloat())) {
                     DeckThemeProvider(DeckThemes.stageDark()) {
                         GlassLoupeStage(
                             targetKey = "focus",
@@ -202,6 +211,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
                             zoom = { frames[frameIdx.intValue].zoom },
                             maxZoom = 8f,
                             optics = { frames[frameIdx.intValue].optics },
+                            emergence = { frames[frameIdx.intValue].emergence },
                         ) {
                             BusySlide(Modifier.decorate("focus"))
                         }

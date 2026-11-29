@@ -65,6 +65,7 @@ fun nodeTypeLabel(node: NodeSpec): String = when {
     node.row != null -> "Row"
     node.column != null -> "Column"
     node.loupe != null -> "Loupe"
+    node.particles != null -> "Particles"
     else -> "Element"
 }
 
@@ -99,6 +100,9 @@ fun nodeDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
     }
     if (node.connector != null) {
         return "Connector"
+    }
+    if (node.particles != null) {
+        return "Particles"
     }
     node.specimen?.let { specimenPayload ->
         val explicit = specimenLabel?.trim()?.takeIf { it.isNotEmpty() }

@@ -101,7 +101,7 @@ Bundled families available in `deck/src/desktopMain/resources/fonts/`:
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, or `loupe`).
+Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, or `particles`).
 
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
@@ -171,17 +171,51 @@ Common layout/transform properties on `NodeSpec`:
    - `surface`: `SurfaceSpec?`
    - `clip`: `Boolean` (default `false`)
 8. **`loupe` (`LoupePayload`)**:
-   - `children`: `List<NodeSpec>`, `target`: node ID to magnify, `zoom`: `Double` (default `2.0`), `lensFill`: `Fill?`
+   - `children`: `List<NodeSpec>`, `target`: node ID to magnify, `zoom`: `Double?` (default `2.0`; on a glass loupe with `lift`, the lift decides it), `lensFill`: `Fill?`
    - `mode`: `"callout"` (default) or `"glass"`.
      - **`callout`**: a circular lens off to the side (`align`, default `"centerEnd"`; `diameter`), joined to a pill around the target by dotted leaders.
      - **`glass`**: an in-place lens centred over `anchor` (slide coordinates; default: the target's centre). The lens re-renders the slide at `zoom` around the anchor instead of upscaling pixels, so text and vectors stay sharp at every zoom and the anchor never moves. Glass-only fields:
        - `shape`: `"circle"` (default) or `"roundedRect"`, with `cornerRadius` and `aspectRatio` (width / height, default `1.6`);
-       - `size`: lens width in slide units (the diameter of a circle; default: the theme's loupe diameter);
+       - `size`: lens width in slide units (the diameter of a circle; default `260`, or `baseSize` grown by `lift`);
        - `maxZoom`: zoom ceiling (default `8`); `zoom` above it renders at `maxZoom`;
+       - `lift` (0..1) and `baseSize` (default `260`): how far the lens is lifted off the slide. Lift drives zoom and size like a real magnifier raised towards the eye: zoom = 1 / (1 − lift · (1 − 1/`maxZoom`)), so `lift: 0` is 1× and `lift: 1` reaches `maxZoom`, and size = `baseSize` · (1 + 0.5 · `lift`). Lift also drops and spreads the contact shadow. An explicit `zoom` or `size` overrides the lift for that property only; a `change` build that sets it to `null` hands it back to the lift, and the handover interpolates without a jump. Animate lift with `change` builds (`"set": { "loupe": { "lift": 1 } }`).
+       - Builds: `emerge` (enter) raises the lens out of the slide: it starts as a small flat droplet, swells with a little overshoot while the glass thickens and the zoom ramps in. `melt` (exit) sinks it back: it spreads a few percent while the glass thins into a wide liquid rim and the zoom eases to 1×. Both start or end on exactly the plain slide. With reduced motion the lens keeps its resting shape and dissolves in or out instead. They only apply to glass loupes; on a callout they are a lint error (`LOUPE_GLASS_ONLY_BUILD`).
+       - A worked example (emerge over code and a screenshot, two lift beats, a beat that pins `zoom` on its own, melt, and a `"nearest"` lens) lives in [`docs/decks/glass-loupe.deck.json`](decks/glass-loupe.deck.json). In Studio, the Loupe section of the inspector edits all of these per beat, previews the lift curves (a dashed curve is pinned and no longer follows lift, with a **Follow lift** button to hand it back), and a selected glass loupe shows a draggable anchor handle on the stage.
+       - Emerging, melting, lift, move, resize and zoom are all applied at draw time without recomposing; `GlassLoupeFrameBudgetBenchmarkTest` checks the frame budget for a lens up to a quarter of a 1080p slide.
        - `thickness` (0..1, default `1`), `ior` (>= 1, default `1.5`) and `dispersion` (slide units, default `2.5`): the glass optics. The lens adds a slight barrel pull and a red/blue split only in a band along its rim (the outer 18% of its radius), plus a rim highlight and a soft contact shadow; away from the rim it shows the magnified slide untouched. `thickness: 0` is flat, invisible glass. Defaults come from the theme's `LoupeStyle`.
        - Animating: `change` builds and magic moves interpolate `size`, `cornerRadius`, `aspectRatio`, `maxZoom` and `zoom`, starting from the default when a side omits one. The default `anchor` is the target's centre, which is only known at layout time, so to animate the anchor set it explicitly on both sides; between an omitted and an explicit anchor it switches at the midpoint.
        - `bitmapSampling`: `"smooth"` (default, interpolated) or `"nearest"` (hard pixel blocks), for bitmaps inside the lens only. With `"nearest"` the lens redraws each `image` node over its magnified view, so keep content that must sit on top of a bitmap outside such a lens. The redraw keeps the clipping and the opacity and build visibility of the bitmap's containers; translucent bitmap pixels composite over their smooth copy, so `"nearest"` suits opaque bitmaps such as screenshots and pixel art.
-   - Lint: `INVALID_LOUPE_MODE` / `INVALID_LOUPE_SHAPE` / `INVALID_LOUPE_BITMAP_SAMPLING` for unknown values, `INVALID_LOUPE_GEOMETRY` for non-positive `size`, `aspectRatio` or `maxZoom`, `INVALID_LOUPE_OPTICS` for `thickness` outside 0..1, `ior` below 1 or negative `dispersion`, `LOUPE_FIELD_WRONG_MODE` for a field the loupe's mode or shape ignores (for example `align` on a glass loupe or `anchor` on a callout), and `LOUPE_ZOOM_ABOVE_MAX`. `lintDeck` also warns `LOUPE_BITMAP_UPSCALED` when a glass loupe's `maxZoom` (or, without one, the highest `zoom` it reaches through `change` builds) would show an `image` beyond its native resolution at the 1920×1080 reference output, naming the zoom at which it starts to soften.
+   - Lint: `INVALID_LOUPE_MODE` / `INVALID_LOUPE_SHAPE` / `INVALID_LOUPE_BITMAP_SAMPLING` for unknown values, `INVALID_LOUPE_GEOMETRY` for non-positive `size`, `aspectRatio` or `maxZoom`, `INVALID_LOUPE_OPTICS` for `thickness` outside 0..1, `ior` below 1 or negative `dispersion`, `LOUPE_FIELD_WRONG_MODE` for a field the loupe's mode or shape ignores (for example `align` on a glass loupe or `anchor` on a callout), `LOUPE_ZOOM_ABOVE_MAX`, `INVALID_LOUPE_LIFT` for `lift` outside 0..1, `LOUPE_GLASS_ONLY_BUILD`, `LOUPE_LIFT_WITHOUT_MAX_ZOOM` when lift animates with the default ceiling, and `LOUPE_LIFT_NO_EFFECT` when `zoom` and `size` are both pinned for the whole slide. `lintDeck` also warns `LOUPE_BITMAP_UPSCALED` when a glass loupe's `maxZoom` (or, without one, the highest `zoom` it reaches directly or through `lift` in `change` builds) would show an `image` beyond its native resolution at the 1920×1080 reference output, naming the zoom at which it starts to soften.
+9. **`particles` (`ParticlesPayload`)**: a particle system, drawn in one batch (see [Particle systems](#particle-systems)). Coordinates are node-local slide units (origin at the frame's top left), angles are degrees with `0` pointing right and `90` down, times are milliseconds. Without `frame.w`/`frame.h` the system fills its parent.
+   - System: `seed` (default `1`), `maxParticles` (default `2000`; new particles are dropped while the cap is reached), `lifespanMs` (default `2000`) and `lifespanVariance` (0..1, a ± fraction), `gravity` (`{ "strength": 600, "direction": 90 }`, units/s²), `drag` (per-second velocity decay, divided by `mass`), `mass` (default `1`; heavier particles respond more slowly to drag and fields, gravity is unaffected), `preRollMs` (simulation already run when the slide appears, so a system starts warm), `beatMs` and `stillMs` (canonical beat length and still sample point, defaults `2000` and `1000`), `clip` (clip to the node frame).
+   - `emitters`: list of `{ "id": "embers", "shape": ..., ... }` (`id` unique within the node):
+     - `shape`: `"point"` (at `at`, default the frame centre), `"line"` (from `at` to `to`), `"rect"` / `"ellipse"` (centred on `at`, `w` × `h`; inside, or on the outline with `"edge": true`), or `"path"` (along SVG `path` data in node units).
+     - `rate` (particles per second), `active` (default `true`; whether it emits when the slide appears), `speed` (default `100`) and `speedVariance`, `direction` (default `-90`, up) and `spread` (full cone width, 0..360), `radial` (emit away from the shape's centre instead), `lifespanMs` (overrides the system's), `size` (default `6`) and `sizeVariance`, `colors` (tokens or hex; each particle picks one; default the accent), `rotation` / `rotationVariance` (degrees), `spin` / `spinVariance` (degrees per second).
+   - `look`: how particles are drawn:
+     - `kind`: `"dot"` (default; the dot's diameter is the particle size), `"square"`, `"glyph"` (characters of `glyphs`, one picked per particle, in the deck font `font` when given), or `"shape"` (SVG `path`, scaled to fit the particle size).
+     - `blend`: `"normal"` or `"add"` (additive glow); `alignToVelocity` turns each particle to face where it travels.
+     - Over life (`0` = born, `1` = dies): `opacity` and `scale` multiply, `rotation` adds degrees. Each is a motion channel (`{ "keyframes": [{ "at": 0, "value": 0 }, { "at": 0.1, "value": 1 }, { "at": 1, "value": 0 }] }`, see §5.1). `color` is a gradient stop list (`[{ "at": 0, "color": "#FFE08A" }, { "at": 1, "color": "#FF4D2E" }]`) that replaces the emitter colours.
+   - `fields`: stacked fields applied in order after gravity every step (Cavalry's particle modifiers and Forge fields). Each is `{ "id": "swirl", "kind": ..., "strength": 1 }` plus its kind's attributes. Fields push with forces, so `mass` divides them. Common to all kinds:
+     - `strength`: multiplier the field starts at (default `1`, `0` is off); `sim` `strength` builds animate it.
+     - `affects`: emitter ids the field acts on (default: all).
+     - `falloff`: `{ "radius": 300, "at": { "x": 400, "y": 300 }, "curve": "easeIn" }`: full strength at `at` (default: the field's `at`, else the frame centre), none at `radius`, fading along `curve` (default linear).
+     - Kinds (defaults in brackets):
+       - `"direction"`: a constant push, `force` units/s² [100] toward `direction` degrees [90, down], plus `rotationalForce` degrees/s² of spin [0].
+       - `"drag"`: extra drag, velocity decays by `drag` per second [1].
+       - `"speed"`: keeps speed within `minSpeed` [0] and `maxSpeed` [no limit] units/s; `strength` blends toward the clamped speed.
+       - `"turbulence"`: seeded swirling noise (curl noise, so particles eddy without bunching): `scale` eddy size in units [120], `force` units/s² [200], `evolution` how fast the pattern changes [0.5]. The pattern comes from the system `seed`.
+       - `"attractor"`: pulls toward `at` [frame centre] with `force` per unit of distance [2], so the pull grows with distance like Cavalry's Attractor; a negative `force` repels.
+       - `"vortex"`: swirls around `at` within `radius` [400]: `spiral` units/s² along the orbit [200], `centripetal` toward the centre [0, negative pushes out], `angular` degrees/s² of spin on each particle's own axis [0], `clockwise` [true]. Fades linearly to the radius unless `falloff` is set.
+       - `"path"`: follows the SVG `path` (node units): farther than `captureMargin` [0] it pulls particles onto the path with `capture` units/s² [200]; within `flowMargin` [40] it pushes them along the path's direction with `flow` [200], varied per particle by ± `flowVariance` [0], and `damping` [0] per second bleeds off their sideways speed so they stay in the stream.
+       - `"goal"`: steers each particle to its own target point, a spring of `force` per unit of distance [40] with `damping` per second [12]. Targets are `points` (node units), or the letters of the `text` node `target` on the same slide, sampled on a grid `spacing` units apart [6]. Particles are dealt targets in a seeded shuffled order, so the word fills evenly; aim for about as many particles as points. The target text node needs an explicit `frame` `x`/`y` (it is usually left at `"opacity": 0` so the particles draw the word). The text and the system may sit in different containers: their positions are added up through their containers' frame `x`/`y`, but a position that `align`, a `row` or a `column` lays out is not followed, so give both nodes (and any `stack` around them) explicit positions. Tween its strength up to assemble the word and down (with a repelling attractor or turbulence) to scatter it.
+   - `physics`: 2D rigid bodies that share the system's gravity, seed and clock (Cavalry's Forge Dynamics). `{ "ground": "bottom", "bodies": [...], "constraints": [...] }`:
+     - World: `ground` (`"off"` [default], `"bottom"` a floor along the frame's bottom edge, `"edges"` floor, walls and ceiling), `groundFriction` [0.6], `groundBounce` (0..1) [0.1], `iterations` (solver passes, 1..50) [8]; `particlesCollide` [false] makes particles bounce off bodies and the ground with `particleBounce` [0.3] and `particleFriction` [0.1].
+     - Bodies: `{ "id": "crate", "shape": "box", "at": { "x": 400, "y": 100 }, "w": 80, "h": 60 }`. `shape` is `"box"` (`w`, `h`), `"circle"` (`radius`), `"polygon"` (convex `points`, relative to `at`), `"path"` (an SVG `path` in node units, always static: a ramp, floor or bowl made of segments) or `"text"` (the `text` node `text` on the same slide, split `by` `"character"` [default], `"word"` or `"line"` into one box body per piece, each drawn with its glyphs) or `"node"` (a static box collider over the frame of the slide node `node`, which needs an explicit `x`, `y`, `w` and `h` (positions add up through containers as for goal targets); the node draws itself). `at` is the body's centre (default: the frame centre); text pieces start exactly where the text node lays them out.
+     - Body attributes: `angle` (degrees), `dynamic` [true] (false is a fixed obstacle), `held` [false] (waits in place, without colliding, until a `release` build), `density` [1], `friction` [0.4], `bounce` (0..1) [0.1], `linearDamping` and `angularDamping` (per second) [0], `maxSpeed` (units/s), `velocity` (units/s) and `spin` (degrees/s) given on release (or at once when not held), `velocityVariance` (a fraction of 200 units/s) and `spinVariance` (± degrees/s) varied per piece from the seed, `group` (1..31) [1] and `collidesWith` (groups, default all), `fill` (colour; a non-text body without one is an invisible collider, a text body defaults to its text colour).
+     - Collision events (Cavalry's Color, Visibility and Impulse Collision Events): `"onCollision": { "color": "accent", "fadeMs": 400 }` on a body changes it when it starts touching another body or the ground. `collisions` picks which of its collisions trigger (0 = the first, default all); `color`, or `colors` used in turn by collision number, changes its colour; `opacity` (0..1) changes its opacity; with `fadeMs` the change fades back (to `thenColor` instead of the body's own colour when set), without it the change stays; `impulse` (units/s, y down), `bounceFactor` (extra velocity along the bounce, as a multiple of the velocity after it) and `spin` (degrees/s) kick the body. A contact counts once until the bodies separate. Events come from the simulation, so they replay identically.
+     - Constraints: `{ "kind": "pin", "body": "sign", "anchor": { "x": 0, "y": -40 } }` holds the body's anchor (relative to its centre) where it starts, so it swings; `{ "kind": "distance", "body": "a", "to": "b", "anchor": ..., "toAnchor": ... }` keeps two anchors at their starting distance, or links to the fixed node point `toAnchor` without `to`.
+     - The text node a `text` body splits is drawn by the physics system, so give it `"opacity": 0` and an explicit `frame` `x`/`y`. Fields move particles only, not bodies. Bodies never sleep: keep worlds to a few hundred bodies.
+   - Lint: load errors `PARTICLES_BAD_RANGE` (a value outside its range), `PARTICLES_DUPLICATE_EMITTER`, `PARTICLES_MISSING_EMITTER_SOURCE` (`line` without `to`, `rect`/`ellipse` without `w`/`h`, `path` without `path`), `PARTICLES_BAD_PATH`, `PARTICLES_UNKNOWN_EMITTER_SHAPE`, `PARTICLES_UNKNOWN_LOOK`, `PARTICLES_MISSING_GLYPHS`, `PARTICLES_UNKNOWN_BLEND`, `PARTICLES_BAD_COLOR`, `PARTICLES_DUPLICATE_FIELD`, `PARTICLES_UNKNOWN_FIELD`, `PARTICLES_UNKNOWN_EMITTER` (in `affects`), `PARTICLES_MISSING_FIELD_SOURCE` (`path` without `path`, `goal` without `target` or `points`), `PARTICLES_UNKNOWN_GOAL` (a goal `target` that is not a text node on the slide), `PHYSICS_UNKNOWN_GROUND`, `PHYSICS_BAD_RANGE`, `PHYSICS_DUPLICATE_BODY`, `PHYSICS_UNKNOWN_SHAPE`, `PHYSICS_MISSING_SHAPE`, `PHYSICS_CONCAVE_POLYGON`, `PHYSICS_UNKNOWN_TEXT`, `PHYSICS_UNKNOWN_CONSTRAINT`, `PHYSICS_UNKNOWN_BODY`, `PHYSICS_MISSING_ANCHOR`; warnings `PARTICLES_GOAL_UNPLACED`, `PHYSICS_PATH_STATIC`, `PHYSICS_TEXT_UNPLACED`, `PHYSICS_TEXT_VISIBLE`, `PHYSICS_TEXT_TWICE`, `PHYSICS_HELD_STATIC`, `PHYSICS_CONSTRAINT_ON_TEXT` (constraints hold only a text body's first piece), `PHYSICS_THEN_COLOR_IGNORED`, `PARTICLES_FIELD_ATTRIBUTE_IGNORED` (an attribute the field's kind does not read), `PARTICLES_NO_EMITTERS` and `PARTICLES_CAP_EXCEEDED` (`maxParticles` over the 10,000 particle budget, or a burst larger than `maxParticles`).
 
 ---
 
@@ -201,6 +235,13 @@ Discriminated by `"kind"`:
   - `"seek"`: move to `atMs` (the trim start when omitted), keeping the play/pause state.
   - `"rate"`: change the playback rate to `rate` (required). `rate` is also accepted on the other actions.
   - Playback builds take no `effect`, `after`, `delayMs`, `durationMs` or `curve`, and add no time to the beat's segment.
+- `"sim"`: drives a `particles` node's simulation at `beat` with `action`, optional `target` (emitter `id`), `count` and `delayMs` (after the step into the beat began):
+  - `"start"` / `"stop"`: switch emitter `target` on or off.
+  - `"burst"`: emit `count` particles from `target` at once.
+  - `"freeze"` / `"resume"`: hold every particle in place, or let the system run again (no `target`).
+  - `"strength"`: tween field `target`'s strength to `value` over `tweenMs` (default `0`, a switch) along `ease` (a curve, default linear), starting from wherever the strength is at that moment.
+  - `"release"`: let go of the held bodies of body `target` (every held body without one). With `staggerMs`, pieces are released one at a time in order, `staggerMs` apart, so a title can fall letter by letter.
+  - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment (a `strength` tween keeps running into the rest). Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, a `strength` build without `value`, or a negative `delayMs`, `tweenMs` or `staggerMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED` / `SIM_TWEEN_IGNORED` / `SIM_STAGGER_IGNORED` / `SIM_NOTHING_HELD` / `SIM_RELEASE_CONFLICT` (an earlier `release` already lets go of the same bodies) / `SIM_OUTLASTS_STILL` (a tween or staggered release still running at the beat's `stillMs`, so stills, PDF and jumps catch it half done; raise the system's `stillMs` or shorten the build).
 
 ### Animated images
 
@@ -224,6 +265,40 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
     { "kind": "playback", "beat": 2, "action": "pause", "atMs": 4500 },
     { "kind": "playback", "beat": 3, "action": "play", "rate": 2.0 }
   ]
+}
+```
+
+### Particle systems
+
+A `particles` node runs a deterministic simulation: every random value is derived from `seed` and the particle's emitter and serial number, and the simulation steps at a fixed 240 Hz. The same seed and settings always play the same way, at any frame rate, in show mode, previews, stills, PDF and video export.
+
+- **Resting on a beat** runs the simulation in real time (paused when ambient loops are paused).
+- **Stepping forward** continues the live simulation. `sim` builds on the new beat fire `delayMs` after the step began.
+- **Stepping back** rewinds the simulation over the beat transition and lands on exactly the state the audience saw when they first entered the earlier beat, so stepping forward again replays the same particles.
+- **Jumping, stills, PDF, reduced motion and Timeline scrubbing** use canonical timings: beat `b` starts `b × beatMs` into the slide and a still shows the state `stillMs` into its beat, whatever the presenter did before. Video export runs live on the export frame clock.
+- The presenter's `Current` preview mirrors the stage's simulation.
+- **Across slides** a simulation never carries over: each slide's `particles` node runs its own. In a slide transition an unmatched system leaves (or arrives) with its slide. Under `magicMove`, a particles node matched by `id` moves and resizes as a box and shows the destination slide's system (the same one the slide keeps running once the move lands); the outgoing system is not carried over. Give the destination a `preRollMs` when the arriving system should already look busy.
+- Collision events, releases and every other `sim` build come from the simulation and the beat clock, never from input, so they replay identically going forward and back and in export.
+- The particle budget: `maxParticles` up to 10,000 is the target to hold 60 fps; over that `PARTICLES_CAP_EXCEEDED` warns.
+
+Field cost grows with the particle count: direction, drag, speed, attractor and vortex are cheap; turbulence and path cost a few times more per particle, so keep systems that use them well under the budget.
+
+A worked example (a line of rising embers, a radial burst, a fountain started and stopped, freeze and resume, particles that assemble into a word and scatter again, and a title that falls apart letter by letter onto the floor) lives in [`docs/decks/particles.deck.json`](decks/particles.deck.json).
+
+```json
+{
+  "id": "sparks",
+  "frame": { "x": 0, "y": 0, "w": 1920, "h": 1080 },
+  "particles": {
+    "seed": 7, "maxParticles": 3000, "lifespanMs": 1800, "lifespanVariance": 0.3,
+    "gravity": { "strength": 400, "direction": 90 }, "drag": 0.4,
+    "look": { "kind": "dot", "blend": "add", "scale": { "keyframes": [{ "at": 0, "value": 1 }, { "at": 1, "value": 0.3 }] } },
+    "emitters": [
+      { "id": "burst", "shape": "ellipse", "at": { "x": 960, "y": 540 }, "w": 120, "h": 120, "edge": true,
+        "radial": true, "active": false, "speed": 500, "speedVariance": 0.4, "colors": ["accent", "#FFE08A"] }
+    ]
+  },
+  "builds": [ { "kind": "sim", "beat": 1, "action": "burst", "target": "burst", "count": 600 } ]
 }
 ```
 
@@ -270,6 +345,8 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
 | `trace` | Content | All | No | 8-way | `1000 ms` | — |
 | `sparkle` | Content | All | No | 8-way | `900 ms` | — |
 | `shimmer` | Content | All | No | — | `900 ms` | — |
+| `emerge` | Content | `loupe` (glass) | No | — | `900 ms` | — |
+| `melt` | Content | `loupe` (glass) | No | — | `800 ms` | — |
 | `jiggle` (emphasis) | Layer | All | Yes | — | `500 ms` | `amplitude` (`6`), `cycles` (`3`) |
 | `rise` | Layer | All | Yes | `up`, `down`, `left`, `right` | `750 ms` | `distance` (em, `0.9`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
 | `focusPull` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `radius` (em, `0.3`), `restOpacity` (`0.45`), `fromScale` (`1.06`), `focusFrom` (`0`), `focusTo` (`1`), `focusWidth` (em, `1.2`), `settle` (`true`) |

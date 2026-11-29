@@ -941,6 +941,15 @@ class CanonicalJsonAndValidationTest {
             "SpecimenPayload" to SpecimenPayload.serializer().descriptor,
             "ContainerPayload" to ContainerPayload.serializer().descriptor,
             "LoupePayload" to LoupePayload.serializer().descriptor,
+            "ParticlesPayload" to ParticlesPayload.serializer().descriptor,
+            "ParticleEmitterSpec" to ParticleEmitterSpec.serializer().descriptor,
+            "ParticleFieldSpec" to ParticleFieldSpec.serializer().descriptor,
+            "ParticleFalloff" to ParticleFalloff.serializer().descriptor,
+            "ParticlePhysics" to ParticlePhysics.serializer().descriptor,
+            "PhysicsBodySpec" to PhysicsBodySpec.serializer().descriptor,
+            "PhysicsCollisionEvent" to PhysicsCollisionEvent.serializer().descriptor,
+            "PhysicsConstraintSpec" to PhysicsConstraintSpec.serializer().descriptor,
+            "ParticleLook" to ParticleLook.serializer().descriptor,
             "NodeSpec" to NodeSpec.serializer().descriptor,
             "Timing" to Timing.serializer().descriptor,
             "Phases" to Phases.serializer().descriptor,
@@ -954,6 +963,7 @@ class CanonicalJsonAndValidationTest {
             "Build.Emphasis" to Build.Emphasis.serializer().descriptor,
             "Build.Change" to Build.Change.serializer().descriptor,
             "Build.Playback" to Build.Playback.serializer().descriptor,
+            "Build.Sim" to Build.Sim.serializer().descriptor,
             "TransitionSpec" to TransitionSpec.serializer().descriptor,
         )
         val actualOrder = buildString {
@@ -1338,5 +1348,95 @@ class CanonicalJsonAndValidationTest {
         val infSession = RenderSession.forPresent(store = infStore, freeClockMillis = { 12_000L })
         assertEquals(null, infSession.effectiveLoopIterations("demo/time", declaredIterations = 1))
         assertEquals(2_000L, infSession.loopMillis("demo/time", declaredPeriodMs = 8_000L, declaredIterations = 1))
+    }
+
+    @Test
+    fun infiniteLoopStartsAtZeroOnMountAcrossPresentMasterVideoAndClockSwitches() {
+        val doc = DeckDocument(
+            id = "infinite-loop-origin",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            loopConfigs = mapOf(
+                "demo/paused" to LoopConfigSpec(pauseMs = 1_000L),
+            ),
+            slides = listOf(
+                SlideSpec(id = "s1", beats = listOf(BeatSpec())),
+                SlideSpec(id = "s2", beats = listOf(BeatSpec())),
+                SlideSpec(id = "s3", beats = listOf(BeatSpec())),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+
+        // 1. Present mode: mounted infinite loop on Slide 2 starts at 0ms despite freeClock = 2953ms,
+        //    and shared loop stays continuous across Slide 2 -> Slide 3 transition overlap.
+        var freeMs = 2_953L
+        var masterMs: Long? = null
+        var explicitOriginMs: Long? = null
+        val presentSession = RenderSession.forPresent(
+            store = store,
+            freeClockMillis = { freeMs },
+            masterPlayheadMillis = { masterMs },
+            loopActivationOriginMillis = { _, _ -> explicitOriginMs },
+        )
+        presentSession.onLoopMounted("demo/pulse")
+        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        assertEquals(0.0, presentSession.loopActiveFraction("demo/pulse", declaredPeriodMs = 2_000L), 1e-6)
+        presentSession.onLoopMounted("demo/paused")
+        assertEquals(0L, presentSession.loopMillis("demo/paused", declaredPeriodMs = 4_000L))
+        assertEquals(0.0, presentSession.loopActiveFraction("demo/paused", declaredPeriodMs = 4_000L), 1e-6)
+
+        freeMs = 3_453L // +500ms
+        assertEquals(500L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        assertEquals(0.25, presentSession.loopActiveFraction("demo/pulse", declaredPeriodMs = 2_000L), 1e-6)
+        // Cross-slide overlap: Slide 3 mounts before Slide 2 unmounts -> origin stays at 2953ms!
+        presentSession.onLoopMounted("demo/pulse")
+        presentSession.onLoopUnmounted("demo/pulse")
+        freeMs = 3_953L // +1000ms from original activation
+        assertEquals(1_000L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        presentSession.onLoopUnmounted("demo/pulse")
+        presentSession.onLoopUnmounted("demo/paused")
+
+        // 2. Clock-domain switch (MasterPlayhead <-> FreeClock) clears stale mounted origins.
+        freeMs = 10_000L
+        presentSession.onLoopMounted("demo/pulse")
+        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        freeMs = 10_600L
+        assertEquals(600L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+
+        // Switch to MasterPlayhead (e.g. toggling Loops preview OFF in Edit mode):
+        masterMs = 5_400L
+        explicitOriginMs = 5_000L
+        assertEquals(400L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+
+        // Switch back to FreeClock (toggling Loops preview ON): must NOT reuse stale 10_000L origin!
+        masterMs = null
+        explicitOriginMs = null
+        freeMs = 12_345L
+        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        freeMs = 12_545L
+        assertEquals(200L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+
+        // Even when MasterPlayhead had no explicitOrigin (populated mountedLoopOrigins with masterMs),
+        // switching to FreeClock with a larger timestamp must NOT subtract the old master timestamp.
+        masterMs = 1_500L
+        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        masterMs = 1_900L
+        assertEquals(400L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        masterMs = null
+        freeMs = 20_000L
+        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        presentSession.onLoopUnmounted("demo/pulse")
+
+        // 3. Video mode: Slide 2 infinite loop mounted at exported frame 90 (3000ms @ 30fps) starts at 0ms.
+        val videoSession = RenderSession.forVideo(doc)
+        // Measurement pass (emittedFrameIndex == null) returns 0 without recording an origin.
+        assertEquals(0L, videoSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        videoSession.onLoopMounted("demo/pulse")
+        assertEquals(0L, videoSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L, emittedFrameIndex = 90L, exportFps = 30))
+        assertEquals(500L, videoSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L, emittedFrameIndex = 105L, exportFps = 30))
+        // Shared loop continuity across Slide 2 -> Slide 3 during video export:
+        videoSession.onLoopMounted("demo/pulse")
+        videoSession.onLoopUnmounted("demo/pulse")
+        assertEquals(1_000L, videoSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L, emittedFrameIndex = 120L, exportFps = 30))
+        videoSession.onLoopUnmounted("demo/pulse")
     }
 }

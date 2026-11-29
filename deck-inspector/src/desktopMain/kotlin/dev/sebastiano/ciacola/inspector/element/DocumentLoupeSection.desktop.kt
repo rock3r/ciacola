@@ -1,0 +1,376 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LoupeBitmapSampling
+import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.LoupeModes
+import dev.sebastiano.ciacola.document.LoupePayload
+import dev.sebastiano.ciacola.document.LoupeShapes
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
+import dev.sebastiano.ciacola.inspector.design.InspectorTokens
+import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
+import dev.sebastiano.ciacola.inspector.design.inspectorAccent
+import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
+import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jetbrains.jewel.ui.component.Dropdown
+import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.Text
+
+/** Writes `loupe.<field>` at the active beat (`null` clears it: for zoom and size, back to lift). */
+internal fun DocumentElementInspectorController.setLoupeField(
+    field: String,
+    value: JsonElement?,
+    useActiveGesture: Boolean = false,
+): Boolean = applyPatchAtCurrentBeat(
+    label = "Edit loupe.$field",
+    patch = JsonMergePatch.nestedPatch(listOf("loupe", field), value ?: JsonNull),
+    useActiveGesture = useActiveGesture,
+)
+
+internal fun DocumentElementInspectorController.resetLoupeField(field: String): Boolean =
+    resetPropertyAtCurrentBeat("Reset loupe.$field", listOf("loupe", field))
+
+/** Glass anchor in slide units, or `null` to follow the target's centre. */
+internal fun DocumentElementInspectorController.setLoupeAnchor(x: Double, y: Double, useActiveGesture: Boolean = false): Boolean =
+    setLoupeField(
+        "anchor",
+        buildJsonObject {
+            put("x", x)
+            put("y", y)
+        },
+        useActiveGesture,
+    )
+
+/**
+ * The anchor the lens is drawn at, in slide units: the explicit anchor, else the target's centre
+ * (where `DocumentLoupeStage` places it), else the slide centre when the target has no known bounds.
+ * Editing one axis keeps the other at this value, so the lens does not jump on the untouched axis.
+ */
+internal fun DocumentElementInspectorController.displayedLoupeAnchor(loupe: LoupePayload): Pair<Double, Double> {
+    loupe.anchor?.let { return it.x to it.y }
+    val centre = nodeStageBounds(loupe.target)?.center
+    val stage = store.document.stage
+    return (centre?.x?.toDouble() ?: (stage.width.toDouble() / 2)) to (centre?.y?.toDouble() ?: (stage.height.toDouble() / 2))
+}
+
+/** Whether [field] is overridden by the author rather than following lift (zoom / size only). */
+internal fun LoupePayload.overridesLift(field: String): Boolean = isGlass && lift != null && when (field) {
+    "zoom" -> zoom != null
+    "size" -> size != null
+    else -> false
+}
+
+/**
+ * The `loupe` inspector: mode, and for glass the lens shape, size, lift (with its zoom and size
+ * curves), optics, anchor and bitmap sampling. Every edit follows the active beat like the other
+ * sections, so a beat > 0 writes a `change` build.
+ */
+@Composable
+internal fun DocumentLoupeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+    val loupe = node.loupe ?: return
+    val base = controller.selectedBaseNode()
+    val beat = controller.activeBeat
+    fun modified(field: String): Boolean = when {
+        base == null -> false
+        beat > 0 -> isKeyPatchedAtBeat(base, beat, listOf("loupe", field))
+        else -> base.loupe?.let { field in loupeFieldsSet(it) } == true
+    }
+
+    @Composable
+    fun slider(
+        field: String,
+        label: String,
+        value: Double,
+        range: ClosedFloatingPointRange<Float>,
+        step: Float,
+        key: String = field,
+        onSet: (Float, Boolean) -> Unit = { v, inTx -> controller.setLoupeField(field, JsonPrimitive(v.toDouble()), inTx) },
+    ) = DocumentSliderControl(
+        label = label,
+        value = value.toFloat(),
+        valueRange = range,
+        valueLabel = formatSteppedFloatLabel(value.toFloat(), step),
+        tagPrefix = "loupe-$field",
+        controller = controller,
+        step = step,
+        formatValue = { formatSteppedFloatLabel(it, step) },
+        onChanged = onSet,
+        onReset = { controller.resetLoupeField(key) },
+        onApplyAll = null,
+        modified = modified(key),
+    )
+
+    FlatCollapsibleSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
+        LoupeChoiceRow("Mode", "mode", LoupeModes.ALL.toList(), loupe.mode ?: LoupeModes.CALLOUT, modified("mode"), controller)
+        if (!loupe.isGlass) {
+            slider("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
+            slider("diameter", "Diameter", loupe.diameter ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f)
+            return@FlatCollapsibleSection
+        }
+        LoupeChoiceRow("Shape", "shape", LoupeShapes.ALL.toList(), loupe.shape ?: LoupeShapes.CIRCLE, modified("shape"), controller)
+        if (loupe.shape == LoupeShapes.ROUNDED_RECT) {
+            slider("cornerRadius", "Corners", loupe.cornerRadius ?: 28.0, 0f..200f, 1f)
+            slider("aspectRatio", "Aspect", loupe.aspectRatio ?: 1.6, 0.25f..4f, 0.05f)
+        }
+
+        slider("lift", "Lift", loupe.lift ?: 0.0, 0f..1f, 0.01f)
+        slider("maxZoom", "Max zoom", loupe.resolvedMaxZoom, 1f..16f, 0.5f)
+        LoupeLiftPreview(loupe)
+        slider("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
+        FollowLiftRow(loupe, "zoom", "Zoom", controller)
+        slider("baseSize", "Base size", loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f)
+        slider("size", "Size", loupe.resolvedSize, 40f..1200f, 1f)
+        FollowLiftRow(loupe, "size", "Size", controller)
+
+        slider("thickness", "Thickness", loupe.thickness ?: 1.0, 0f..1f, 0.01f)
+        slider("ior", "IOR", loupe.ior ?: 1.5, 1f..2.5f, 0.01f)
+        slider("dispersion", "Dispersion", loupe.dispersion ?: 2.5, 0f..12f, 0.1f)
+
+        val anchor = loupe.anchor
+        val stageWidth = controller.store.document.stage.width.toDouble().coerceAtLeast(1.0)
+        val stageHeight = controller.store.document.stage.height.toDouble().coerceAtLeast(1.0)
+        val (anchorX, anchorY) = controller.displayedLoupeAnchor(loupe)
+        slider("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, key = "anchor") { v, inTx ->
+            controller.setLoupeAnchor(v.toDouble(), anchorY, inTx)
+        }
+        slider("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, key = "anchor") { v, inTx ->
+            controller.setLoupeAnchor(anchorX, v.toDouble(), inTx)
+        }
+        if (anchor != null) {
+            Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { controller.setLoupeField("anchor", null) },
+                    modifier = Modifier.testTag("ciacola-loupe-anchor-target"),
+                ) { Text("Centre on target", style = inspectorBodyStyle()) }
+            }
+        }
+        LoupeChoiceRow(
+            "Bitmaps",
+            "bitmapSampling",
+            LoupeBitmapSampling.ALL.toList(),
+            loupe.bitmapSampling ?: LoupeBitmapSampling.SMOOTH,
+            modified("bitmapSampling"),
+            controller,
+        )
+    }
+}
+
+private fun loupeFieldsSet(loupe: LoupePayload): Set<String> = buildSet {
+    if (loupe.mode != null) add("mode")
+    if (loupe.zoom != null) add("zoom")
+    if (loupe.diameter != null) add("diameter")
+    if (loupe.shape != null) add("shape")
+    if (loupe.cornerRadius != null) add("cornerRadius")
+    if (loupe.aspectRatio != null) add("aspectRatio")
+    if (loupe.size != null) add("size")
+    if (loupe.baseSize != null) add("baseSize")
+    if (loupe.lift != null) add("lift")
+    if (loupe.maxZoom != null) add("maxZoom")
+    if (loupe.anchor != null) add("anchor")
+    if (loupe.thickness != null) add("thickness")
+    if (loupe.ior != null) add("ior")
+    if (loupe.dispersion != null) add("dispersion")
+    if (loupe.bitmapSampling != null) add("bitmapSampling")
+}
+
+@Composable
+private fun LoupeChoiceRow(
+    label: String,
+    field: String,
+    choices: List<String>,
+    current: String,
+    modified: Boolean,
+    controller: DocumentElementInspectorController,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        ModifiedDot(modified, label, "ciacola-loupe-$field") { controller.resetLoupeField(field) }
+        Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+        Dropdown(
+            modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-loupe-$field"),
+            menuContent = {
+                for (choice in choices) {
+                    selectableItem(
+                        selected = current == choice,
+                        onClick = { controller.setLoupeField(field, JsonPrimitive(choice)) },
+                    ) { Text(humanizeTokenKey(choice), style = inspectorBodyStyle()) }
+                }
+            },
+        ) { Text(humanizeTokenKey(current), style = inspectorBodyStyle()) }
+    }
+}
+
+/** Says when [field] is pinned instead of following lift, with a one-click hand-back. */
+@Composable
+private fun FollowLiftRow(loupe: LoupePayload, field: String, label: String, controller: DocumentElementInspectorController) {
+    if (!loupe.overridesLift(field)) return
+    Row(
+        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            "$label is pinned, not following lift",
+            style = inspectorBodyStyle(),
+            color = inspectorAccent(),
+            modifier = Modifier.weight(1f).testTag("ciacola-loupe-$field-pinned"),
+        )
+        OutlinedButton(
+            onClick = { controller.setLoupeField(field, null) },
+            modifier = Modifier.testTag("ciacola-loupe-$field-follow-lift"),
+        ) { Text("Follow lift", style = inspectorBodyStyle()) }
+    }
+}
+
+/** Lift (x) against zoom and size (y, each normalised to its own range). */
+internal data class LoupeLiftCurves(val zoom: List<Offset>, val size: List<Offset>)
+
+internal fun loupeLiftCurves(maxZoom: Double, baseSize: Double, samples: Int = 32): LoupeLiftCurves {
+    val zoomTop = maxZoom.coerceAtLeast(1.0 + 1e-6)
+    val sizeTop = LoupeGlass.sizeForLift(1.0, baseSize)
+    val zoom = ArrayList<Offset>(samples + 1)
+    val size = ArrayList<Offset>(samples + 1)
+    for (i in 0..samples) {
+        val lift = i / samples.toDouble()
+        val z = LoupeGlass.zoomForLift(lift, maxZoom)
+        val s = LoupeGlass.sizeForLift(lift, baseSize)
+        zoom += Offset(lift.toFloat(), ((z - 1.0) / (zoomTop - 1.0)).toFloat())
+        size += Offset(lift.toFloat(), ((s - baseSize) / (sizeTop - baseSize).coerceAtLeast(1e-6)).toFloat())
+    }
+    return LoupeLiftCurves(zoom, size)
+}
+
+@Composable
+private fun LoupeLiftPreview(loupe: LoupePayload) {
+    val accent = inspectorAccent()
+    val secondary = inspectorSecondaryTextColor()
+    val maxZoom = loupe.resolvedMaxZoom
+    val baseSize = loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE
+    val curves = loupeLiftCurves(maxZoom, baseSize)
+    val lift = (loupe.lift ?: 0.0).coerceIn(0.0, 1.0).toFloat()
+    val description = "Lift curve: zoom 1x to ${"%.1f".format(maxZoom)}x, size ${baseSize.toInt()} to " +
+        "${LoupeGlass.sizeForLift(1.0, baseSize).toInt()}" +
+        (if (loupe.overridesLift("zoom")) ", zoom pinned" else "") +
+        (if (loupe.overridesLift("size")) ", size pinned" else "")
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(start = 9.dp, top = 4.dp, bottom = 4.dp)
+            .semantics { contentDescription = description }
+            .testTag("ciacola-loupe-lift-preview"),
+    ) {
+        fun toPx(p: Offset) = Offset(p.x * size.width, (1f - p.y) * size.height)
+        fun curve(points: List<Offset>, color: Color, dashed: Boolean) {
+            val path = Path()
+            points.forEachIndexed { i, p -> toPx(p).let { if (i == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
+            drawPath(
+                path,
+                color,
+                style = Stroke(width = 1.5.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4f, 4f)) else null),
+            )
+        }
+        // A pinned property is drawn dashed: lift no longer moves it.
+        curve(curves.size, secondary, dashed = loupe.overridesLift("size"))
+        curve(curves.zoom, accent, dashed = loupe.overridesLift("zoom"))
+        val x = lift * size.width
+        drawLine(secondary.copy(alpha = 0.6f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+    }
+}
+
+/**
+ * On-stage handle for a selected glass loupe's anchor (the zoom centre). Dragging it writes
+ * `loupe.anchor` at the active beat as one undo step; [nodeRect] gives a node's stage rectangle,
+ * used for the target's centre when the loupe has no explicit anchor.
+ */
+@Composable
+internal fun LoupeAnchorHandle(
+    controller: DocumentElementInspectorController,
+    node: NodeSpec,
+    stageScale: Float,
+    nodeRect: (NodeSpec) -> Rect?,
+) {
+    val loupe = node.loupe?.takeIf { it.isGlass } ?: return
+    val anchor = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
+        ?: controller.activeSlide()
+            ?.let { DocumentThemeResolver.findNode(it.nodes, loupe.target) }
+            ?.let(nodeRect)
+            ?.center
+        ?: return
+    val current by rememberUpdatedState(anchor)
+    val scale by rememberUpdatedState(stageScale)
+    val accent = inspectorAccent()
+    Box(
+        Modifier
+            .offset {
+                val half = 7.dp.toPx()
+                IntOffset((anchor.x * stageScale - half).roundToInt(), (anchor.y * stageScale - half).roundToInt())
+            }
+            .size(14.dp)
+            .background(Color.White.copy(alpha = 0.85f), CircleShape)
+            .border(2.dp, accent, CircleShape)
+            .semantics { contentDescription = "Loupe anchor" }
+            .testTag("ciacola-loupe-anchor-handle")
+            .pointerInput(node.id) {
+                var start = Offset.Zero
+                var moved = Offset.Zero
+                detectDragGestures(
+                    onDragStart = {
+                        start = current
+                        moved = Offset.Zero
+                        controller.beginGesture("Move loupe anchor")
+                    },
+                    onDrag = { change, delta ->
+                        change.consume()
+                        moved += delta / scale.coerceAtLeast(0.05f)
+                        val p = start + moved
+                        controller.setLoupeAnchor(p.x.roundToInt().toDouble(), p.y.roundToInt().toDouble(), useActiveGesture = true)
+                    },
+                    onDragEnd = { controller.commitGesture() },
+                    onDragCancel = { controller.cancelGesture() },
+                )
+            },
+    )
+}

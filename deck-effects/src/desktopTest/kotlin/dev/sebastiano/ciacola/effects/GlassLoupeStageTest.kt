@@ -47,6 +47,7 @@ import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import kotlin.math.abs
 import kotlin.math.sqrt
+import dev.sebastiano.ciacola.document.LoupeGlass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -103,6 +104,20 @@ class GlassLoupeStageTest {
             edgeSharpness(upscaled) < native4 * 0.6,
             "an upscaled raster must read as soft (${edgeSharpness(upscaled)} vs native $native4)",
         )
+    }
+
+    @Test
+    fun `magnified text stays sharp at the in-between zooms of an animated lift`() {
+        // Lift drives zoom through fractional values; each must still be a re-render, not a resample.
+        for (lift in listOf(0.3, 0.55, 0.8)) {
+            val zoom = LoupeGlass.zoomForLift(lift, 4.0).toFloat()
+            val lensSharpness = edgeSharpness(captureLensText(zoom))
+            val nativeSharpness = edgeSharpness(captureNativeText(zoom))
+            assertTrue(
+                lensSharpness >= nativeSharpness * 0.8,
+                "lift $lift (zoom ${zoom}x): lens sharpness $lensSharpness must match native $nativeSharpness",
+            )
+        }
     }
 
     @Test
@@ -185,6 +200,17 @@ class GlassLoupeStageTest {
         // Empty slide inside the lens shows the lens fill; outside it, the slide background.
         assertEquals(Color.Red, image[342, 200], "lens fill covered by the replayed slide background")
         assertTrue(image[20, 20] != Color.Red, "lens fill leaked outside the lens")
+    }
+
+    @Test
+    fun `nearest sampling leaves bitmaps untouched before emerging and after melting`() {
+        val plain = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, progress = 0f)
+        val emerging = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, emergence = GlassLoupeEmergence(0f))
+        val melted = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, emergence = GlassLoupeEmergence(0f, melting = true))
+        for (y in 0 until stageH) for (x in 0 until stageW) {
+            assertTrue(channelDiff(plain[x, y], emerging[x, y]) <= 2f / 255f, "emerge start differs at ($x, $y)")
+            assertTrue(channelDiff(plain[x, y], melted[x, y]) <= 2f / 255f, "melt end differs at ($x, $y)")
+        }
     }
 
     @Test
@@ -397,7 +423,14 @@ class GlassLoupeStageTest {
         return out.toPixelMap()
     }
 
-    private fun captureCheckerboard(sampling: GlassLoupeBitmapSampling): PixelMap {
+    private fun channelDiff(a: Color, b: Color): Float =
+        maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue), abs(a.alpha - b.alpha))
+
+    private fun captureCheckerboard(
+        sampling: GlassLoupeBitmapSampling,
+        progress: Float = 1f,
+        emergence: GlassLoupeEmergence = GlassLoupeEmergence.Resting,
+    ): PixelMap {
         val board = ImageBitmap(8, 8).also { bmp ->
             val canvas = Canvas(bmp)
             val white = Paint().apply { color = Color.White }
@@ -412,12 +445,13 @@ class GlassLoupeStageTest {
                 stageHost {
                     GlassLoupeStage(
                         targetKey = "target",
-                        progress = { 1f },
+                        progress = { progress },
                         optics = { FlatGlass },
                         modifier = Modifier.fillMaxSize(),
                         lensWidth = { 200.dp },
                         zoom = { 4f },
                         bitmapSampling = sampling,
+                        emergence = { emergence },
                     ) {
                         Box(Modifier.fillMaxSize().background(Color.DarkGray)) {
                             listOf(20 to 20, 304 to 184).forEachIndexed { index, (x, y) ->

@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -7,16 +10,17 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class GlassLoupeValidationTest {
-    private fun issuesFor(loupe: LoupePayload): List<DocumentIssue> {
+    private fun issuesFor(loupe: LoupePayload, builds: List<Build> = emptyList()): List<DocumentIssue> {
         val doc = DeckDocument(
             id = "glass",
             slides = listOf(
                 SlideSpec(
                     id = "s0",
-                    beats = listOf(BeatSpec()),
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
                     nodes = listOf(
                         NodeSpec(
                             id = "lens",
+                            builds = builds,
                             loupe = loupe.copy(
                                 children = listOf(
                                     NodeSpec(id = "target", text = TextPayload(value = RichTextValue.Plain("zoom me"))),
@@ -132,5 +136,58 @@ class GlassLoupeValidationTest {
         val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed)).document
         assertEquals(doc, decoded)
         assertEquals(printed, CanonicalJson.print(decoded))
+    }
+
+    @Test
+    fun `emerge and melt are glass-only builds`() {
+        val builds = listOf(Build.Enter(beat = 0, effect = LoupeGlass.EMERGE), Build.Exit(beat = 2, effect = LoupeGlass.MELT))
+        assertEquals(emptyList(), issuesFor(LoupePayload(target = "target", mode = "glass"), builds))
+        val callout = issuesFor(LoupePayload(target = "target"), builds).single()
+        assertEquals("LOUPE_GLASS_ONLY_BUILD", callout.code)
+        assertEquals(IssueSeverity.LintError, callout.severity)
+    }
+
+    @Test
+    fun `lift resolves zoom and size and explicit values win`() {
+        val lifted = LoupePayload(target = "target", mode = "glass", lift = 1.0, maxZoom = 4.0, baseSize = 200.0)
+        assertEquals(4.0, lifted.resolvedZoom, 1e-9)
+        assertEquals(300.0, lifted.resolvedSize, 1e-9)
+        val resting = lifted.copy(lift = 0.0)
+        assertEquals(1.0, resting.resolvedZoom, 1e-9)
+        assertEquals(200.0, resting.resolvedSize, 1e-9)
+        val pinned = lifted.copy(zoom = 2.5, size = 180.0)
+        assertEquals(2.5, pinned.resolvedZoom, 1e-9)
+        assertEquals(180.0, pinned.resolvedSize, 1e-9)
+        // Zoom grows monotonically with lift and never passes maxZoom.
+        var previous = 0.0
+        for (i in 0..20) {
+            val z = LoupeGlass.zoomForLift(i / 20.0, 4.0)
+            assertTrue(z >= previous && z <= 4.0 + 1e-9, "zoom $z at lift ${i / 20.0}")
+            previous = z
+        }
+        // Callout loupes ignore lift.
+        assertEquals(LoupeGlass.DEFAULT_ZOOM, LoupePayload(target = "target", lift = 1.0).resolvedZoom, 1e-9)
+    }
+
+    @Test
+    fun `lift lints`() {
+        val liftChange = Build.Change(beat = 1, set = buildJsonObject { put("loupe", buildJsonObject { put("lift", 1.0) }) })
+        val noMax = issuesFor(LoupePayload(target = "target", mode = "glass"), listOf(liftChange))
+        assertEquals(listOf("LOUPE_LIFT_WITHOUT_MAX_ZOOM"), noMax.map { it.code })
+        assertEquals(emptyList(), issuesFor(LoupePayload(target = "target", mode = "glass", maxZoom = 4.0), listOf(liftChange)))
+
+        val pinned = issuesFor(LoupePayload(target = "target", mode = "glass", maxZoom = 4.0, zoom = 2.0, size = 300.0), listOf(liftChange))
+        assertEquals(listOf("LOUPE_LIFT_NO_EFFECT"), pinned.map { it.code })
+        val handedBack = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("loupe", buildJsonObject { put("lift", 1.0); put("zoom", JsonNull) }) },
+        )
+        assertEquals(
+            emptyList(),
+            issuesFor(LoupePayload(target = "target", mode = "glass", maxZoom = 4.0, zoom = 2.0, size = 300.0), listOf(handedBack)),
+        )
+
+        val badLift = issuesFor(LoupePayload(target = "target", mode = "glass", maxZoom = 4.0, lift = 1.5))
+        assertTrue(badLift.any { it.code == "INVALID_LOUPE_LIFT" }, "$badLift")
     }
 }
