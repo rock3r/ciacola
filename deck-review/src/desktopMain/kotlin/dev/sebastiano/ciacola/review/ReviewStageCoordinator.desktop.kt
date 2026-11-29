@@ -106,6 +106,8 @@ data class PendingReviewSelection(
     val sceneHeader: String,
     val stageFormatSize: IntSize,
     val capturedBitmap: ImageBitmap?,
+    val initialNote: String? = null,
+    val skipDraftRestoredBanner: Boolean = false,
 )
 
 private data class RegisteredEntry(
@@ -126,6 +128,10 @@ class ReviewStageCoordinator : ReviewStageBridge {
     internal var stageBoundsInRoot by mutableStateOf<Rect?>(null)
     internal var stageFormatSize by mutableStateOf(IntSize(1920, 1080))
     internal var activeGraphicsLayer: GraphicsLayer? = null
+
+    /** Captures a clean stage snapshot bitmap from the active GraphicsLayer, or `null` if unavailable. */
+    suspend fun captureCleanStageBitmap(): ImageBitmap? =
+        runCatching { activeGraphicsLayer?.toImageBitmap() }.getOrNull()
 
     var currentSceneHeader by mutableStateOf("")
         private set

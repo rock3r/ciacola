@@ -1027,6 +1027,7 @@ fun launchStudio(
                 )
             }
 
+            val overlayAnimaticRef = remember { arrayOfNulls<Animatic>(1) }
             val directEditStageDecorator = remember(
                 elementController,
                 timelineController,
@@ -1059,6 +1060,19 @@ fun launchStudio(
                                 activeBeatIndex = timelineController.currentPresentedBeatIndex,
                                 isInspectionVisible = studioWorkspace.isLinterVisible,
                                 stageFormatSize = IntSize(stageSpec.width, stageSpec.height),
+                                onSelectIssue = { issue ->
+                                    val activeAnimatic = overlayAnimaticRef[0] ?: return@DocumentDeckLintStageOverlay
+                                    studioWorkspace.openNodeInElementInspector(
+                                        nodeId = issue.nodeId,
+                                        animatic = activeAnimatic,
+                                        scope = appScope,
+                                        sceneIndex = store.document.slides
+                                            .filterNot { it.skipped }
+                                            .indexOfFirst { it.id == issue.slideId }
+                                            .takeIf { it >= 0 },
+                                        beatIndex = issue.beatIndex,
+                                    )
+                                },
                             )
                             StageShortcutToastOverlay(
                                 toast = studioWorkspace.lastShortcutToast,
@@ -1169,7 +1183,10 @@ fun launchStudio(
                     initialIndex = Storyboard.Index(0, 0),
                     storyboard = { storyboard },
                 )
-            }.also(animaticRef::set)
+            }.also {
+                animaticRef.set(it)
+                overlayAnimaticRef[0] = it
+            }
 
             // Bidirectional Timeline <-> Animatic conflated scrub worker matching Main.kt.
             val pendingScrubRequest = remember(animatic) { kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, Int>?>(null) }
@@ -1411,7 +1428,29 @@ fun launchStudio(
                     null
                 },
                 alternateBottomContent = if (studioWorkspace.issuesDockOpen) {
-                    { StudioBottomIssuesDockBody(workspace = studioWorkspace, animatic = animatic, scope = appScope) }
+                    {
+                        StudioBottomIssuesDockBody(
+                            workspace = studioWorkspace,
+                            animatic = animatic,
+                            scope = appScope,
+                            onSendToReview = { issue, editBeforeSending ->
+                                dev.sebastiano.ciacola.studio.handleIssueSendToReview(
+                                    issue = issue,
+                                    editBeforeSending = editBeforeSending,
+                                    workspace = studioWorkspace,
+                                    animatic = animatic,
+                                    reviewStore = reviewStore,
+                                    reviewStageCoordinator = reviewStageCoordinator,
+                                    specimens = activeSpecimens,
+                                    assetsRootDir = resolvedAssetsRootDir,
+                                    fontsDir = null,
+                                    deckId = activeDeck.id,
+                                    deckFilePath = resolvedDeckFilePath,
+                                    scope = appScope,
+                                )
+                            },
+                        )
+                    }
                 } else {
                     null
                 },
@@ -1498,7 +1537,29 @@ fun launchStudio(
                 issuesDock = if (studioWindow.dockedInStoryWindow) {
                     null
                 } else {
-                    { StudioIssuesDock(workspace = studioWorkspace, animatic = animatic, scope = appScope) }
+                    {
+                        StudioIssuesDock(
+                            workspace = studioWorkspace,
+                            animatic = animatic,
+                            scope = appScope,
+                            onSendToReview = { issue, editBeforeSending ->
+                                dev.sebastiano.ciacola.studio.handleIssueSendToReview(
+                                    issue = issue,
+                                    editBeforeSending = editBeforeSending,
+                                    workspace = studioWorkspace,
+                                    animatic = animatic,
+                                    reviewStore = reviewStore,
+                                    reviewStageCoordinator = reviewStageCoordinator,
+                                    specimens = activeSpecimens,
+                                    assetsRootDir = resolvedAssetsRootDir,
+                                    fontsDir = null,
+                                    deckId = activeDeck.id,
+                                    deckFilePath = resolvedDeckFilePath,
+                                    scope = appScope,
+                                )
+                            },
+                        )
+                    }
                 },
             )
 

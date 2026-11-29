@@ -47,6 +47,7 @@ enum class LintSeverityFilter {
     All,
     ErrorsOnly,
     WarningsOnly,
+    InsightsOnly,
 }
 
 /**

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -12,7 +13,12 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDocument
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreEntry
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import java.nio.file.Path
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -34,9 +40,20 @@ class DocumentDeckLintController(
     val engine: DocumentDeckLintEngine = DocumentDeckLintEngine(),
     var deckDir: Path? = null,
     var assetsDir: Path? = null,
-    var ignoreStore: InsightsIgnoreStore? = null,
+    ignoreStore: InsightsIgnoreStore? = null,
     private val externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
 ) : AutoCloseable {
+
+    private var ignoreStoreBacking: InsightsIgnoreStore? by mutableStateOf(ignoreStore)
+
+    var ignoreStore: InsightsIgnoreStore?
+        get() = ignoreStoreBacking
+        set(value) {
+            if (ignoreStoreBacking !== value) {
+                ignoreStoreBacking = value
+                ignoreRevision++
+            }
+        }
 
     private data class PendingFullDeckAudit(
         val themeNames: List<String>,
@@ -81,6 +98,10 @@ class DocumentDeckLintController(
         private set
     var selectedIssueId: String? by mutableStateOf(null)
 
+    /** Monotonic counter bumped whenever the bound [ignoreStore] or its entries mutate in Studio. */
+    var ignoreRevision: Long by mutableLongStateOf(0L)
+        private set
+
     /** What has been checked so far; `None` until the first slide or deck audit completes. */
     var auditScope: LintAuditScope by mutableStateOf(LintAuditScope.None)
         private set
@@ -101,6 +122,7 @@ class DocumentDeckLintController(
             LintSeverityFilter.All -> issues
             LintSeverityFilter.ErrorsOnly -> issues.filter { it.severity == LintSeverity.Error }
             LintSeverityFilter.WarningsOnly -> issues.filter { it.severity == LintSeverity.Warning }
+            LintSeverityFilter.InsightsOnly -> issues.filter { it.severity == LintSeverity.Insight }
         }
 
     val errorCount: Int
@@ -111,6 +133,104 @@ class DocumentDeckLintController(
 
     val insightCount: Int
         get() = issues.count { it.severity == LintSeverity.Insight }
+
+    /** Resolves the effective [InsightsIgnoreStore] (explicit override or deck-resolved default). */
+    fun effectiveIgnoreStore(): InsightsIgnoreStore? =
+        ignoreStore ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(
+            deckId = store.document.id,
+            deckDir = deckDir,
+            assetsDir = assetsDir,
+        )
+
+    /** Loads the canonicalized ignore entries from [effectiveIgnoreStore]. */
+    fun loadSuppressedIgnores(): InsightsIgnoreDecodeResult {
+        val resolved = effectiveIgnoreStore() ?: return InsightsIgnoreDecodeResult.Loaded(InsightsIgnoreDocument.Empty)
+        return resolved.loadWithResult()
+    }
+
+    /**
+     * Suppresses [issue] at [scope] with an optional [note] in the deck's `<deckId>.insights-ignores.json`
+     * sidecar, then removes matching active Insights from [issues].
+     */
+    fun suppressInsight(
+        issue: DocumentLintIssue,
+        scope: InsightsIgnoreScope,
+        note: String? = null,
+    ): InsightsIgnoreUpdateResult {
+        val storeTarget = effectiveIgnoreStore()
+            ?: return InsightsIgnoreUpdateResult.ReadOnly("Suppression is unavailable because this deck is read-only or has no sidecar path.")
+        val entry = InsightsIgnoreEntry(
+            rule = issue.code,
+            scope = scope,
+            slideId = issue.slideId,
+            nodeId = issue.nodeId,
+            note = note,
+        ).normalized()
+        if (!entry.isApplicable()) {
+            return InsightsIgnoreUpdateResult.Rejected("Cannot suppress at ${scope.name.lowercase()} scope without a matching target ID.")
+        }
+        val result = storeTarget.update { current ->
+            current.copy(ignores = current.ignores + entry)
+        }
+        if (result is InsightsIgnoreUpdateResult.Updated) {
+            ignoreRevision++
+            val remaining = issues.filterNot { candidate ->
+                candidate.severity == LintSeverity.Insight &&
+                    result.document.isIgnored(
+                        rule = candidate.code,
+                        slideId = candidate.slideId,
+                        nodeId = candidate.nodeId,
+                    )
+            }
+            if (remaining.size != issues.size) {
+                issues = remaining
+                if (selectedIssueId != null && remaining.none { it.id == selectedIssueId }) {
+                    selectedIssueId = null
+                }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Restores a previously suppressed [entry] in the deck's ignore sidecar and optionally refreshes
+     * the currently audited scope so newly unsuppressed insights appear promptly.
+     */
+    fun restoreSuppressedIgnore(
+        entry: InsightsIgnoreEntry,
+        refreshScope: CoroutineScope? = null,
+        currentSlideIndex: Int = 0,
+        themeNames: List<String> = emptyList(),
+        onExternalRefreshDeck: (() -> Unit)? = null,
+        onExternalRefreshSlide: ((Int) -> Unit)? = null,
+    ): Boolean {
+        val storeTarget = effectiveIgnoreStore() ?: return false
+        val restored = storeTarget.restoreIgnore(entry)
+        if (!restored) return false
+        ignoreRevision++
+        if (!isPaused && !closed) {
+            when (auditScope) {
+                LintAuditScope.Deck -> {
+                    if (onExternalRefreshDeck != null) {
+                        onExternalRefreshDeck()
+                    } else if (refreshScope != null) {
+                        startFullDeckAudit(scope = refreshScope, themeNames = themeNames)
+                    }
+                }
+                LintAuditScope.Slide -> {
+                    if (onExternalRefreshSlide != null) {
+                        onExternalRefreshSlide(currentSlideIndex)
+                    } else if (refreshScope != null) {
+                        refreshScope.launch {
+                            lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNames)
+                        }
+                    }
+                }
+                LintAuditScope.None -> Unit
+            }
+        }
+        return true
+    }
 
     /**
      * Returns filtered issues with non-empty [DocumentLintIssue.stageBounds] matching the active

@@ -226,15 +226,22 @@ private fun ReviewOuterWindowOverlay(
     val rawPending = coordinator.pendingSelection
     if (rawPending != null && rawPending !== lastSeenPending) {
         if (rawPending !== rebuildRestoredSelection) {
-            val savedDraft = coordinator.composerDraftText
-            if (savedDraft.isNotBlank()) {
-                restoredFromTarget = coordinator.composerDraftTarget
-                composerNoteState.setTextAndPlaceCursorAtEnd(savedDraft)
-                draftWasRestored = true
-            } else {
+            val prefilled = rawPending.initialNote?.trim()?.takeIf { it.isNotEmpty() }
+            if (prefilled != null) {
                 restoredFromTarget = null
-                composerNoteState.setTextAndPlaceCursorAtEnd("")
-                draftWasRestored = false
+                composerNoteState.setTextAndPlaceCursorAtEnd(prefilled)
+                draftWasRestored = !rawPending.skipDraftRestoredBanner
+            } else {
+                val savedDraft = coordinator.composerDraftText
+                if (savedDraft.isNotBlank()) {
+                    restoredFromTarget = coordinator.composerDraftTarget
+                    composerNoteState.setTextAndPlaceCursorAtEnd(savedDraft)
+                    draftWasRestored = true
+                } else {
+                    restoredFromTarget = null
+                    composerNoteState.setTextAndPlaceCursorAtEnd("")
+                    draftWasRestored = false
+                }
             }
         }
         lastSeenPending = rawPending

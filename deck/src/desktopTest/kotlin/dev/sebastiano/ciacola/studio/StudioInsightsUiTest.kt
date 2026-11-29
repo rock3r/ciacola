@@ -50,6 +50,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfigStore
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsLogger
+import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.InsightsVerdictCache
 import dev.sebastiano.ciacola.inspector.insights.SlideInsightCheckIds
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
@@ -498,6 +499,7 @@ class StudioInsightsUiTest {
 
             // Test connection commits fields, writes insights.json, and renders inline success.
             onNodeWithTag("ciacola-insights-test-connection").performClick()
+            waitUntil(timeoutMillis = 5_000) { controller.testConnectionState !is InsightsTestConnectionState.Testing }
             waitForIdle()
 
             onNodeWithTag("ciacola-insights-test-status")

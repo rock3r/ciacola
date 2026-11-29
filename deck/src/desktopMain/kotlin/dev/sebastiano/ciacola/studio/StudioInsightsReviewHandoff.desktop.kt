@@ -1,0 +1,408 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.material.MaterialTheme
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.unit.IntSize
+import dev.bnorm.storyboard.ContentDecorator
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.DeckTextRendererProvider
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.element.InspectorDisplayNames
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.lintSlideTitle
+import dev.sebastiano.ciacola.inspector.lint.plainLintSentence
+import dev.sebastiano.ciacola.review.PendingReviewSelection
+import dev.sebastiano.ciacola.review.ReviewCommentStatus
+import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.review.ReviewTargetHit
+import dev.sebastiano.ciacola.review.SlideReviewComment
+import dev.sebastiano.ciacola.review.StageRectDto
+import dev.sebastiano.ciacola.review.clampStagePoint
+import dev.sebastiano.ciacola.review.clampStageRect
+import dev.sebastiano.ciacola.review.encodeAnnotatedStagePng
+import dev.sebastiano.ciacola.review.generateReviewCommentId
+import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
+
+private const val CAPTURE_RENDER_WIDTH_PX = 960
+private const val CAPTURE_RENDER_HEIGHT_PX = 540
+
+internal data class PreparedIssueReviewPayload(
+    val sceneIndex: Int,
+    val frameIndex: Int,
+    val sceneCount: Int,
+    val frameCount: Int,
+    val sceneTitle: String,
+    val sceneHeader: String,
+    val themePresetName: String,
+    val stageFormatSize: IntSize,
+    val stageX: Float,
+    val stageY: Float,
+    val selectionBounds: StageRectDto?,
+    val target: ReviewTargetHit,
+    val note: String,
+    val slideId: String,
+)
+
+internal fun prepareIssueReviewPayload(
+    issue: DocumentLintIssue,
+    document: DeckDocument,
+    activeThemeName: String?,
+): PreparedIssueReviewPayload? {
+    val nonSkipped = document.slides.filterNot { it.skipped }
+    if (nonSkipped.isEmpty()) return null
+    val rawSlide = document.slides.firstOrNull { it.id == issue.slideId }
+    val sceneIndex = nonSkipped.indexOfFirst { it.id == issue.slideId }
+        .takeIf { it >= 0 }
+        ?: issue.slideIndex.coerceIn(0, nonSkipped.lastIndex)
+    val slide = nonSkipped[sceneIndex]
+    val frameCount = slide.beats.size.coerceAtLeast(1)
+    val frameIndex = issue.beatIndex.coerceIn(0, frameCount - 1)
+    val stageSize = IntSize(
+        width = document.stage.width.coerceAtLeast(1),
+        height = document.stage.height.coerceAtLeast(1),
+    )
+
+    val node = issue.nodeId?.let { nodeId ->
+        DocumentThemeResolver.findNode((rawSlide ?: slide).nodes, nodeId)
+    }
+    val targetBoundsRect = issue.stageBounds
+        .takeIf { it.width > 0.5f && it.height > 0.5f }
+        ?.let { clampStageRect(it, stageSize) }
+        ?: node?.frame?.let { frame ->
+            val x = frame.x?.toFloat()
+            val y = frame.y?.toFloat()
+            val w = frame.w?.toFloat()
+            val h = frame.h?.toFloat()
+            if (x != null && y != null && w != null && h != null && w > 0.5f && h > 0.5f) {
+                clampStageRect(Rect(x, y, x + w, y + h), stageSize)
+            } else {
+                null
+            }
+        }
+    val selectionBounds = targetBoundsRect?.let { StageRectDto.fromRect(it) }
+    val anchor = clampStagePoint(
+        point = targetBoundsRect?.center ?: Offset(stageSize.width / 2f, stageSize.height / 2f),
+        stageSize = stageSize,
+    )
+
+    val kind = when (node?.kind) {
+        NodeKind.Text -> "Text"
+        NodeKind.Code -> "Code"
+        NodeKind.Image -> "Image"
+        NodeKind.Shape -> "Shape"
+        NodeKind.Stack, NodeKind.Row, NodeKind.Column -> "Container"
+        NodeKind.Specimen -> "Specimen"
+        NodeKind.Connector -> "Connector"
+        NodeKind.Loupe -> "Loupe"
+        null -> if (issue.nodeId == null) "Slide" else "Element"
+    }
+    val nodeLabel = node?.let { InspectorDisplayNames.nodeDisplayName(it) }
+        ?: issue.nodeId?.substringAfterLast(':')?.let { InspectorDisplayNames.humanizeIdentifier(it) }
+        ?: lintSlideTitle(rawSlide ?: slide).ifBlank { "Slide ${sceneIndex + 1}" }
+    val textSnippet = node?.text?.value?.plainText?.trim()?.take(240).orEmpty()
+    val resolvedTheme = activeThemeName?.takeIf { it.isNotBlank() }
+        ?: DocumentThemeResolver.resolveActiveThemeName(document)
+    val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, resolvedTheme)
+    val presetName = if (themeSpec.preset == "stageLight") {
+        DeckThemePreset.KeynoteLight.name
+    } else {
+        DeckThemePreset.StageDark.name
+    }
+
+    val slideTitle = lintSlideTitle(rawSlide ?: slide)
+    val sceneHeader = formatStudioBreadcrumb(
+        sceneIndex = sceneIndex,
+        sceneCount = nonSkipped.size,
+        title = slideTitle,
+        beatIndex = frameIndex,
+        beatCount = frameCount,
+    )
+    val note = plainLintSentence(issue, document)
+
+    return PreparedIssueReviewPayload(
+        sceneIndex = sceneIndex,
+        frameIndex = frameIndex,
+        sceneCount = nonSkipped.size,
+        frameCount = frameCount,
+        sceneTitle = slideTitle,
+        sceneHeader = sceneHeader,
+        themePresetName = presetName,
+        stageFormatSize = stageSize,
+        stageX = anchor.x,
+        stageY = anchor.y,
+        selectionBounds = selectionBounds,
+        target = ReviewTargetHit(
+            kind = kind,
+            label = nodeLabel,
+            textSnippet = textSnippet,
+            bounds = selectionBounds,
+            nodeId = issue.nodeId,
+        ),
+        note = note,
+        slideId = slide.id,
+    )
+}
+
+internal fun renderIssueStageBitmapInProcess(
+    document: DeckDocument,
+    themeName: String,
+    specimens: DeckSpecimenRegistry,
+    assetsRootDir: String?,
+    fontsDir: String?,
+    sceneIndex: Int,
+    beatIndex: Int,
+    widthPx: Int = CAPTURE_RENDER_WIDTH_PX,
+    heightPx: Int = CAPTURE_RENDER_HEIGHT_PX,
+): ImageBitmap? = runCatching {
+    val hostTheme = resolveDeckTheme(document, themeName)
+    val materialColors = hostTheme.toMaterialColors()
+    val materialTypography = hostTheme.toMaterialTypography()
+    val isDark = !hostTheme.isLight
+    val stageDecorator = ContentDecorator { inner ->
+        DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
+            CiacolaJewelTheme(isDark = isDark) {
+                MaterialTheme(
+                    colors = materialColors,
+                    typography = materialTypography,
+                ) {
+                    inner()
+                }
+            }
+        }
+    }
+    val session = RenderSession.forStill(documentSnapshot = document)
+    val config = DocumentRenderConfig(
+        themeName = themeName,
+        specimens = specimens,
+        reducedMotion = true,
+        assetsRootDir = assetsRootDir,
+        fontsDir = fontsDir,
+        isEditMode = false,
+        keyboardController = null,
+        stageDecorator = stageDecorator,
+    )
+    val storyboard = buildDocumentStoryboard(session = session, config = config)
+    val boundedScene = sceneIndex.coerceIn(0, (storyboard.scenes.size - 1).coerceAtLeast(0))
+    val sceneFrames = storyboard.scenes.getOrNull(boundedScene)?.frames?.size ?: 1
+    val boundedBeat = beatIndex.coerceIn(0, (sceneFrames - 1).coerceAtLeast(0))
+    val initialIndex = Storyboard.Index(boundedScene, boundedBeat)
+
+    val scene = ImageComposeScene(
+        width = widthPx,
+        height = heightPx,
+        density = androidx.compose.ui.unit.Density(1f),
+        coroutineContext = Dispatchers.Unconfined,
+    ) {
+        val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
+        Easel(animatic, mode = SceneMode.Preview)
+    }
+
+    val info = ImageInfo(widthPx, heightPx, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
+    val bitmap = Bitmap().apply { allocPixels(info) }
+    try {
+        var tick = 0L
+        fun nextNanos(): Long = (tick++) * 16_000_000L
+        scene.render(nextNanos()).close()
+        var settle = 0
+        while (scene.hasInvalidations() && settle < 3) {
+            scene.render(nextNanos()).close()
+            settle++
+        }
+        val skiaImage = scene.render(nextNanos())
+        try {
+            if (!skiaImage.readPixels(bitmap, 0, 0)) return@runCatching null
+            bitmap.asComposeImageBitmap()
+        } finally {
+            skiaImage.close()
+        }
+    } finally {
+        scene.close()
+    }
+}.getOrNull()
+
+/**
+ * Hands off an Issues panel row (`Send to Review`) into [ReviewCommentStore] and [ReviewStageCoordinator]:
+ * - Default click: captures the annotated slide PNG in-process and queues a standard [SlideReviewComment] immediately.
+ * - Alt/Option-click (`editBeforeSending = true`): navigates to the slide/beat and opens [AnchoredCommentComposerPopup] pre-filled.
+ */
+internal fun handleIssueSendToReview(
+    issue: DocumentLintIssue,
+    editBeforeSending: Boolean,
+    workspace: StudioWorkspaceController,
+    animatic: Animatic,
+    reviewStore: ReviewCommentStore?,
+    reviewStageCoordinator: ReviewStageCoordinator?,
+    specimens: DeckSpecimenRegistry,
+    assetsRootDir: String?,
+    fontsDir: String?,
+    deckId: String?,
+    deckFilePath: String?,
+    scope: CoroutineScope,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    val store = workspace.store
+    val document = store.document
+    val themeName = workspace.themeController.activeThemeName.ifBlank {
+        DocumentThemeResolver.resolveActiveThemeName(document)
+    }
+    val payload = prepareIssueReviewPayload(
+        issue = issue,
+        document = document,
+        activeThemeName = themeName,
+    ) ?: return
+
+    val targetIndex = Storyboard.Index(payload.sceneIndex, payload.frameIndex)
+    val currentPresented = animatic.presentedIndex
+    val sameLiveBeat = currentPresented.sceneIndex == payload.sceneIndex &&
+        currentPresented.frameIndex == payload.frameIndex
+
+    if (editBeforeSending) {
+        val coordinator = reviewStageCoordinator ?: return
+        scope.launch {
+            if (animatic.targetIndex != targetIndex && targetIndex in animatic.storyboard.indices) {
+                animatic.jumpTo(targetIndex)
+            }
+            if (issue.nodeId != null) {
+                workspace.elementController.selectNode(issue.nodeId)
+            }
+            val capturedBitmap = (
+                if (sameLiveBeat) {
+                    coordinator.captureCleanStageBitmap()
+                } else {
+                    null
+                }
+                ) ?: renderIssueStageBitmapInProcess(
+                document = document,
+                themeName = themeName,
+                specimens = specimens,
+                assetsRootDir = assetsRootDir,
+                fontsDir = fontsDir,
+                sceneIndex = payload.sceneIndex,
+                beatIndex = payload.frameIndex,
+            )
+            coordinator.selectedPinCommentId = null
+            coordinator.pendingSelection = PendingReviewSelection(
+                sceneIndex = payload.sceneIndex,
+                frameIndex = payload.frameIndex,
+                sceneCount = payload.sceneCount,
+                frameCount = payload.frameCount,
+                sceneTitle = payload.sceneTitle,
+                stageX = payload.stageX,
+                stageY = payload.stageY,
+                selectionBounds = payload.selectionBounds,
+                target = payload.target,
+                sceneHeader = payload.sceneHeader,
+                stageFormatSize = payload.stageFormatSize,
+                capturedBitmap = capturedBitmap,
+                initialNote = payload.note,
+                skipDraftRestoredBanner = true,
+            )
+        }
+        return
+    }
+
+    val targetReviewStore = reviewStore ?: return
+    scope.launch {
+        val bitmap = (
+            if (sameLiveBeat) {
+                reviewStageCoordinator?.captureCleanStageBitmap()
+            } else {
+                null
+            }
+            ) ?: renderIssueStageBitmapInProcess(
+            document = document,
+            themeName = themeName,
+            specimens = specimens,
+            assetsRootDir = assetsRootDir,
+            fontsDir = fontsDir,
+            sceneIndex = payload.sceneIndex,
+            beatIndex = payload.frameIndex,
+        )
+        val pngBytes = withContext(ioDispatcher) {
+            encodeAnnotatedStagePng(
+                stageBitmap = bitmap,
+                stageWidth = payload.stageFormatSize.width.toFloat(),
+                stageHeight = payload.stageFormatSize.height.toFloat(),
+                stageX = payload.stageX,
+                stageY = payload.stageY,
+                highlightRect = payload.selectionBounds,
+            )
+        }
+        val comment = SlideReviewComment(
+            id = generateReviewCommentId(),
+            sceneIndex = payload.sceneIndex,
+            frameIndex = payload.frameIndex,
+            sceneCount = payload.sceneCount,
+            frameCount = payload.frameCount,
+            sceneTitle = payload.sceneTitle,
+            sceneHeader = payload.sceneHeader,
+            themePreset = payload.themePresetName,
+            stageX = payload.stageX,
+            stageY = payload.stageY,
+            selectionBounds = payload.selectionBounds,
+            target = payload.target,
+            note = payload.note,
+            status = ReviewCommentStatus.Queued,
+            createdAt = Instant.now().toString(),
+            deckId = deckId ?: targetReviewStore.defaultDeckId,
+            deckFilePath = deckFilePath ?: targetReviewStore.defaultDeckFilePath,
+            slideId = payload.slideId,
+            nodeId = payload.target.nodeId,
+        )
+        targetReviewStore.submitComment(
+            comment = comment,
+            dispatchImmediate = false,
+            pngBytes = pngBytes,
+        )
+    }
+}
+
+/** Navigates to [issue]'s slide/beat and selects its element in the Element Inspector when available. */
+internal fun selectLintIssueOnStage(
+    issue: DocumentLintIssue,
+    animatic: Animatic?,
+    workspace: StudioWorkspaceController,
+    document: DeckDocument,
+    scope: CoroutineScope,
+) {
+    val activeAnimatic = animatic ?: return
+    workspace.openNodeInElementInspector(
+        nodeId = issue.nodeId,
+        animatic = activeAnimatic,
+        scope = scope,
+        sceneIndex = document.slides
+            .filterNot { it.skipped }
+            .indexOfFirst { it.id == issue.slideId }
+            .takeIf { it >= 0 },
+        beatIndex = issue.beatIndex,
+    )
+}
+
