@@ -70,6 +70,7 @@ private val SCRUBBER_HEIGHT = 5.dp
 private val BEAT_TICK_HIT_WIDTH = 10.dp
 private val ADD_BEAT_SIZE = 16.dp
 internal val TRANSITION_MIN_HIT_WIDTH = 12.dp
+internal val TRANSITION_PILL_GAP = 2.dp
 private val TRANSITION_ADD_SQUIRCLE_SIZE = 18.dp
 private val TRANSITION_SEAM_HALF_SQUEEZE = 10.dp
 private val TRANSITION_LEFT_TITLE_BUMP = 3.dp
@@ -195,27 +196,48 @@ internal fun TimelineHeaderBand(
         val halfSqueezePx = with(density) { TRANSITION_SEAM_HALF_SQUEEZE.toPx() }
         val leftTitleBumpPx = with(density) { TRANSITION_LEFT_TITLE_BUMP.toPx() }
         val minHitPx = with(density) { TRANSITION_MIN_HIT_WIDTH.toPx() }
+        val pillGapPx = with(density) { TRANSITION_PILL_GAP.toPx() }
         val addSquirclePx = with(density) { TRANSITION_ADD_SQUIRCLE_SIZE.toPx() }
         val segmentInk = colors.text.normal
         val mutedFill = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
         val altFill = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)
         val hasSelectedTransition = selectedTrans != null
 
+        fun activeTransitionPillSpan(transition: HeaderBandEntry.Transition?): Pair<Float, Float>? {
+            if (transition == null || !transition.hasActiveTransition()) return null
+            val tx0 = viewport.xForTime(transition.startMs.toFloat(), surface)
+            val tx1 = viewport.xForTime(transition.endMs.toFloat(), surface)
+            val midX = (tx0 + tx1) / 2f
+            val pillW = (tx1 - tx0).coerceAtLeast(minHitPx)
+            return (midX - pillW / 2f) to (midX + pillW / 2f)
+        }
+
+        fun activePillHalfReservePx(transition: HeaderBandEntry.Transition?): Float {
+            val (pillLeft, pillRight) = activeTransitionPillSpan(transition) ?: return 0f
+            return (pillRight - pillLeft) / 2f + pillGapPx
+        }
+
         fun slideVisualSpan(slide: HeaderBandEntry.Slide): SlideHeaderVisualSpan {
             val inTr = transitionsByToScene[slide.sceneIndex]
             val outTr = transitionsByFromScene[slide.sceneIndex]
-            // Neighboring slide clips meet cleanly at each transition midpoint (Premiere Pro style).
+            // Neighboring slide clips meet cleanly at each transition midpoint (Premiere Pro style),
+            // then step back around active transition pills and popping empty seams so borders,
+            // titles, and `+` buttons never overlap a straddling transition pill.
             val baseLeftMs = inTr?.let { (it.startMs + it.endMs) / 2f } ?: slide.startMs.toFloat()
             val baseRightMs = outTr?.let { (it.startMs + it.endMs) / 2f } ?: slide.endMs.toFloat()
             val baseLeftX = viewport.xForTime(baseLeftMs, surface)
             val baseRightX = viewport.xForTime(baseRightMs, surface).coerceAtLeast(baseLeftX + 2f)
+            val leftActive = inTr?.hasActiveTransition() == true
+            val rightActive = outTr?.hasActiveTransition() == true
             return computeSlideHeaderVisualSpan(
                 baseLeftX = baseLeftX,
                 baseRightX = baseRightX,
-                leftSeamPop = emptyPopProgress(inTr?.key),
-                rightSeamPop = emptyPopProgress(outTr?.key),
+                leftSeamPop = if (leftActive) 0f else emptyPopProgress(inTr?.key),
+                rightSeamPop = if (rightActive) 0f else emptyPopProgress(outTr?.key),
                 halfGapPx = halfSqueezePx,
                 leftNeighborTitleBumpPx = leftTitleBumpPx,
+                leftFixedReservePx = activePillHalfReservePx(inTr),
+                rightFixedReservePx = activePillHalfReservePx(outTr),
             )
         }
 
@@ -317,6 +339,13 @@ internal fun TimelineHeaderBand(
                         else -> transitionAccent.copy(alpha = 0.30f + 0.22f * hoverBoost)
                     }
                     val radius = CornerRadius(4f * density.density, 4f * density.density)
+                    // Opaque backing prevents compressed neighbor borders/fills from bleeding through at narrow zoom.
+                    drawRoundRect(
+                        color = colors.panelBackground,
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pillW, pillH),
+                        cornerRadius = radius,
+                    )
                     drawRoundRect(
                         color = pillFill,
                         topLeft = Offset(pillLeft, pillTop),
@@ -386,47 +415,14 @@ internal fun TimelineHeaderBand(
                     if (midX < -addSquirclePx || midX > size.width + addSquirclePx) continue
                     val pop = emptyPopProgress(t.key)
                     if (pop <= 0.02f) {
-                        // Clean subtle seam notch at rest.
+                        // Clean subtle seam notch at rest; popped `+` squircles render in the overlay Canvas
+                        // above the playhead line and beat ticks.
                         drawLine(
                             color = colors.borders.normal.copy(alpha = 0.85f),
                             start = Offset(midX, 3f * density.density),
                             end = Offset(midX, segPx - 3f * density.density),
                             strokeWidth = 1f * density.density,
                         )
-                    } else {
-                        val clampedPop = pop.coerceIn(0f, 1.15f)
-                        val sqW = (4f * density.density + (addSquirclePx - 4f * density.density) * clampedPop)
-                            .coerceAtLeast(4f * density.density)
-                        val sqH = ((segPx - 2f * density.density) * (0.65f + 0.35f * clampedPop.coerceAtMost(1.06f)))
-                            .coerceIn(4f, segPx)
-                        val sqLeft = midX - sqW / 2f
-                        val sqTop = (segPx - sqH) / 2f
-                        val sqRadius = CornerRadius(5f * density.density, 5f * density.density)
-                        val sqFill = if (isSel) {
-                            transitionAccent.copy(alpha = 0.92f)
-                        } else {
-                            transitionAccent.copy(alpha = (0.20f + 0.16f * pop.coerceIn(0f, 1f)))
-                        }
-                        drawRoundRect(
-                            color = sqFill,
-                            topLeft = Offset(sqLeft, sqTop),
-                            size = Size(sqW, sqH),
-                            cornerRadius = sqRadius,
-                        )
-                        drawRoundRect(
-                            color = if (isSel && isDark) Color.White else transitionAccent,
-                            topLeft = Offset(sqLeft, sqTop),
-                            size = Size(sqW, sqH),
-                            cornerRadius = sqRadius,
-                            style = Stroke(width = (if (isSel) 1.5f else 1.25f) * density.density),
-                        )
-                        val plusAlpha = pop.coerceIn(0f, 1f)
-                        val arm = 3.5f * density.density * clampedPop.coerceAtMost(1.08f)
-                        val cy = segPx / 2f
-                        val plusColor = (if (isSel) Color.White else transitionAccent).copy(alpha = plusAlpha)
-                        val strokeW = 1.5f * density.density
-                        drawLine(plusColor, Offset(midX - arm, cy), Offset(midX + arm, cy), strokeWidth = strokeW, cap = StrokeCap.Round)
-                        drawLine(plusColor, Offset(midX, cy - arm), Offset(midX, cy + arm), strokeWidth = strokeW, cap = StrokeCap.Round)
                     }
                 }
             }
@@ -446,6 +442,23 @@ internal fun TimelineHeaderBand(
             val isSel = selectedBeat?.slideId == info.slideId && selectedBeat.beatIndex == info.beatIndex
             val slideTitle = slides.firstOrNull { it.sceneIndex == info.sceneIndex }?.title ?: "Slide ${info.sceneIndex + 1}"
             val canDelete = info.beatIndex >= 1 && !controller.store.isReadOnly
+            // When beat 0 shares a 0 ms seam with a popping `+` add-transition squircle, or when a
+            // beat tick's visual bar overlaps an adjacent active transition pill (including beat 0 at
+            // `inTr.endMs` and narrow-zoom `minHitWidth`-clamped pills), hide the bottom tick bar
+            // while keeping the tick's hit target, tooltip, and context menu mounted.
+            val seamInTr = if (info.beatIndex == 0) transitionsByToScene[info.sceneIndex] else null
+            val coveredByPoppedSquircle = seamInTr != null &&
+                !seamInTr.hasActiveTransition() &&
+                seamInTr.startMs == beat.startMs &&
+                emptyPopProgress(seamInTr.key) > 0.02f
+            val tickVisualHalfPx = with(density) { (if (isSel) 1.5.dp else 1.dp).toPx() }
+            fun overlapsActiveTransition(tr: HeaderBandEntry.Transition?): Boolean {
+                val (pillLeft, pillRight) = activeTransitionPillSpan(tr) ?: return false
+                return x + tickVisualHalfPx >= pillLeft && x - tickVisualHalfPx <= pillRight
+            }
+            val coveredByActiveTransition =
+                overlapsActiveTransition(transitionsByToScene[info.sceneIndex]) ||
+                    overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             Box(Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)) {
             ContextMenuArea(
@@ -472,15 +485,74 @@ internal fun TimelineHeaderBand(
                     ) {
                         // Ruler-style tick in the lower part of the band so it never strikes through labels;
                         // the selected beat gets a taller accent marker.
-                        Box(
-                            Modifier
-                                .width(if (isSel) 3.dp else 2.dp)
-                                .height(if (isSel) 10.dp else 6.dp)
-                                .background(if (isSel) accent else colors.text.info.copy(alpha = 0.9f)),
-                        )
+                        if (!coveredByPoppedSquircle && !coveredByActiveTransition) {
+                            Box(
+                                Modifier
+                                    .width(if (isSel) 3.dp else 2.dp)
+                                    .height(if (isSel) 10.dp else 6.dp)
+                                    .background(if (isSel) accent else colors.text.info.copy(alpha = 0.9f)),
+                            )
+                        }
                     }
                 }
             }
+            }
+        }
+
+        // 2b. Popped `+` add-transition squircles rendered above both the playhead line and beat ticks,
+        // with an opaque backing fill so translucent purple never lets lines underneath bleed through.
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(segmentsHeight),
+        ) {
+            for (t in transitions) {
+                if (t.hasActiveTransition()) continue
+                val midMs = (t.startMs + t.endMs) / 2f
+                val midX = viewport.xForTime(midMs, surface)
+                if (midX < -addSquirclePx || midX > size.width + addSquirclePx) continue
+                val pop = emptyPopProgress(t.key)
+                if (pop <= 0.02f) continue
+                val isSel = selectedTrans?.fromSlideId == t.info.fromSlideId && selectedTrans.toSlideId == t.info.toSlideId
+                val clampedPop = pop.coerceIn(0f, 1.15f)
+                val sqW = (4f * density.density + (addSquirclePx - 4f * density.density) * clampedPop)
+                    .coerceAtLeast(4f * density.density)
+                val sqH = ((segPx - 2f * density.density) * (0.65f + 0.35f * clampedPop.coerceAtMost(1.06f)))
+                    .coerceIn(4f, segPx)
+                val sqLeft = midX - sqW / 2f
+                val sqTop = (segPx - sqH) / 2f
+                val sqRadius = CornerRadius(5f * density.density, 5f * density.density)
+                val sqFill = if (isSel) {
+                    transitionAccent.copy(alpha = 0.92f)
+                } else {
+                    transitionAccent.copy(alpha = (0.20f + 0.16f * pop.coerceIn(0f, 1f)))
+                }
+                drawRoundRect(
+                    color = colors.panelBackground,
+                    topLeft = Offset(sqLeft, sqTop),
+                    size = Size(sqW, sqH),
+                    cornerRadius = sqRadius,
+                )
+                drawRoundRect(
+                    color = sqFill,
+                    topLeft = Offset(sqLeft, sqTop),
+                    size = Size(sqW, sqH),
+                    cornerRadius = sqRadius,
+                )
+                drawRoundRect(
+                    color = if (isSel && isDark) Color.White else transitionAccent,
+                    topLeft = Offset(sqLeft, sqTop),
+                    size = Size(sqW, sqH),
+                    cornerRadius = sqRadius,
+                    style = Stroke(width = (if (isSel) 1.5f else 1.25f) * density.density),
+                )
+                val plusAlpha = pop.coerceIn(0f, 1f)
+                val arm = 3.5f * density.density * clampedPop.coerceAtMost(1.08f)
+                val cy = segPx / 2f
+                val plusColor = (if (isSel) Color.White else transitionAccent).copy(alpha = plusAlpha)
+                val strokeW = 1.5f * density.density
+                drawLine(plusColor, Offset(midX - arm, cy), Offset(midX + arm, cy), strokeWidth = strokeW, cap = StrokeCap.Round)
+                drawLine(plusColor, Offset(midX, cy - arm), Offset(midX, cy + arm), strokeWidth = strokeW, cap = StrokeCap.Round)
             }
         }
 
@@ -662,9 +734,11 @@ internal fun computeSlideHeaderVisualSpan(
     rightSeamPop: Float,
     halfGapPx: Float,
     leftNeighborTitleBumpPx: Float,
+    leftFixedReservePx: Float = 0f,
+    rightFixedReservePx: Float = 0f,
 ): SlideHeaderVisualSpan {
-    val leftSqueeze = (halfGapPx * leftSeamPop).coerceAtLeast(0f)
-    val rightSqueeze = (halfGapPx * rightSeamPop).coerceAtLeast(0f)
+    val leftSqueeze = leftFixedReservePx.coerceAtLeast(0f) + (halfGapPx * leftSeamPop).coerceAtLeast(0f)
+    val rightSqueeze = rightFixedReservePx.coerceAtLeast(0f) + (halfGapPx * rightSeamPop).coerceAtLeast(0f)
     val rawWidth = (baseRightX - baseLeftX).coerceAtLeast(2f)
     val maxSqueezeTotal = (rawWidth - 4f).coerceAtLeast(0f)
     val totalRequested = leftSqueeze + rightSqueeze

@@ -58,6 +58,14 @@ fun ApplicationScope.DesktopEasel(
     videoExportStoryboardProvider: (() -> Storyboard)? = null,
     holdDurationForState: ((Storyboard.Index) -> Duration)? = null,
     onRegisterExportActions: ((DesktopExportActions) -> Unit)? = null,
+    windowHost: @Composable (
+        onCloseRequest: () -> Unit,
+        state: WindowState,
+        title: String,
+        content: @Composable FrameWindowScope.() -> Unit,
+    ) -> Unit = { onClose, state, title, content ->
+        Window(onCloseRequest = onClose, state = state, title = title, content = content)
+    },
 ) {
     // One coordinator/exporter pair for the app's lifetime: the storyboard is rebuilt on every
     // override or theme change, and a new coordinator would drop a running export's status and
@@ -129,10 +137,10 @@ fun ApplicationScope.DesktopEasel(
         return
     }
 
-    Window(
-        onCloseRequest = onCloseRequest,
-        state = storyWindowState,
-        title = "${animatic.storyboard.title} - Story",
+    windowHost(
+        onCloseRequest,
+        storyWindowState,
+        "${animatic.storyboard.title} - Story",
     ) {
         storyWindow = window
         SideEffect {
@@ -189,10 +197,10 @@ fun ApplicationScope.DesktopEasel(
                 persist = easelWindow.visible,
             )
             if (state != null && easelWindow.visible) {
-                Window(
-                    title = "${animatic.storyboard.title} - ${easelWindow.name}",
-                    state = state,
-                    onCloseRequest = { easelWindow.visible = false },
+                windowHost(
+                    { easelWindow.visible = false },
+                    state,
+                    "${animatic.storyboard.title} - ${easelWindow.name}",
                 ) {
                     SideEffect {
                         easelWindow.minimumSize?.let { min ->
