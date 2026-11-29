@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.text.v2
 
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,13 +36,14 @@ class AxisVariationCacheTest {
         val axis = assertNotNull(rest.variationAxes?.single { it.tag == "wght" })
 
         val bolder = assertNotNull(AxisVariationCache.withOffsets(rest, mapOf("wght" to 250f)))
-        assertTrue(abs(bolder.coordinate("wght") - 650f) <= (axis.maxValue - axis.minValue) / 512f, "${bolder.coordinate("wght")}")
+        val step = AxisVariationCache.stepFor(axis.minValue, axis.maxValue)
+        assertTrue(abs(bolder.coordinate("wght") - 650f) <= step / 2f, "${bolder.coordinate("wght")}")
 
         val clamped = assertNotNull(AxisVariationCache.withOffsets(rest, mapOf("wght" to 5000f)))
         assertEquals(axis.maxValue, clamped.coordinate("wght"), 0.01f)
 
         // Same quantized coordinates come from the cache.
-        assertSame(bolder, AxisVariationCache.withOffsets(rest, mapOf("wght" to 250.2f)))
+        assertSame(bolder, AxisVariationCache.withOffsets(rest, mapOf("wght" to 250.9f)))
     }
 
     @Test
@@ -70,5 +73,39 @@ class AxisVariationCacheTest {
             AxisVariationCache.liveCount <= AxisVariationCache.CAPACITY + AxisVariationCache.RETIRED_LIMIT,
             "${AxisVariationCache.liveCount}",
         )
+    }
+
+    @Test
+    fun `weight snaps to steps of four to eight units`() {
+        val rest = variableFace("HankenGrotesk-VariableFont_wght.ttf")
+        val axis = assertNotNull(rest.variationAxes?.single { it.tag == "wght" })
+        val step = AxisVariationCache.stepFor(axis.minValue, axis.maxValue)
+        assertTrue(step in 4f..8f, "wght step $step")
+        // One axis takes fewer distinct values than the cache holds, so a wave never thrashes.
+        assertTrue(AxisVariationCache.STEPS_PER_RANGE + 1 < AxisVariationCache.CAPACITY)
+    }
+
+    @Test
+    fun `a per-character weight wave keeps hitting the cache`() {
+        val rest = variableFace("HankenGrotesk-VariableFont_wght.ttf")
+        val restWght = rest.variations?.firstOrNull { it.tag == "wght" }?.value
+            ?: assertNotNull(rest.variationAxes?.single { it.tag == "wght" }).defaultValue
+        val glyphs = 48
+        val frames = 1_200
+        // Every glyph sweeps the whole axis at its own phase: the worst case for distinct values.
+        repeat(frames) { frame ->
+            for (glyph in 0 until glyphs) {
+                val phase = (frame / 60.0 + glyph / 12.0) * 2.0 * PI
+                AxisVariationCache.withOffsets(rest, mapOf("wght" to (500f + 400f * sin(phase).toFloat()) - restWght))
+            }
+        }
+        val lookups = AxisVariationCache.hits + AxisVariationCache.misses
+        assertTrue(lookups > 0)
+        // Only the first sweep clones; after that every frame is served from the cache.
+        assertTrue(
+            AxisVariationCache.misses <= AxisVariationCache.STEPS_PER_RANGE + 1,
+            "misses ${AxisVariationCache.misses} of $lookups lookups",
+        )
+        assertTrue(AxisVariationCache.liveCount <= AxisVariationCache.CAPACITY, "${AxisVariationCache.liveCount}")
     }
 }

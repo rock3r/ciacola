@@ -37,22 +37,44 @@ import org.jetbrains.skia.shaper.ShapingOptions
  * Bounded cache of Skia typeface clones at animated variable-axis coordinates.
  *
  * Axis animation never goes through Compose's `FontFamily` cache: each frame asks for a clone of the
- * piece's resting typeface at quantized coordinates (1/512 of each axis's range, well below what
- * the eye can tell apart). At most [CAPACITY] clones are kept in LRU order. Evicted clones are
- * closed only after [RETIRED_LIMIT] further evictions, so a clone fetched by a concurrent renderer
- * (for example a video export) is never freed while it is being drawn. Native handles therefore
- * stay bounded at `CAPACITY + RETIRED_LIMIT` however long a looping animation runs.
+ * piece's resting typeface at quantized coordinates. Every axis is split into [STEPS_PER_RANGE]
+ * buckets, which puts a 100 to 900 `wght` axis on 4 unit steps: below what the eye can tell apart
+ * at projector sizes, and few enough distinct values that a per-character wave keeps hitting the
+ * cache instead of cloning. Settled text never comes here (an offset that rounds to rest returns
+ * `null`, and callers draw the exact resting face).
+ *
+ * At most [CAPACITY] clones are kept in LRU order. Clones cost about 14 KB of native memory each and
+ * Skia does not return it when they are closed, so the cache is bounded rather than keyed by exact
+ * values; [CAPACITY] is sized above the distinct values one axis can take ([STEPS_PER_RANGE] + 1),
+ * because an LRU smaller than the set of values a wave cycles through misses on every lookup and
+ * re-clones every glyph every frame. Evicted clones are closed only after [RETIRED_LIMIT] further
+ * evictions, so a clone fetched by a concurrent renderer (for example a video export) is never freed
+ * while it is being drawn (a Skia `Font` keeps its typeface alive once created). Native handles
+ * therefore stay bounded at `CAPACITY + RETIRED_LIMIT` however long a looping animation runs.
  */
 internal object AxisVariationCache {
-    const val CAPACITY: Int = 256
+    const val CAPACITY: Int = 512
     const val RETIRED_LIMIT: Int = 64
-    private const val STEPS_PER_RANGE: Float = 512f
+    const val STEPS_PER_RANGE: Int = 200
 
     private data class Key(val restId: Int, val coordinates: List<Pair<String, Float>>)
 
     private val lock = Any()
     private val clones = LinkedHashMap<Key, SkiaTypeface>(64, 0.75f, true)
     private val retired = ArrayDeque<SkiaTypeface>()
+    private var hitCount = 0L
+    private var missCount = 0L
+
+    /** Lookups served from the cache since the last [clearForTests]. */
+    val hits: Long
+        get() = synchronized(lock) { hitCount }
+
+    /** Lookups that had to clone since the last [clearForTests]. */
+    val misses: Long
+        get() = synchronized(lock) { missCount }
+
+    /** The quantization step, in axis units, for an axis spanning [minValue] to [maxValue]. */
+    fun stepFor(minValue: Float, maxValue: Float): Float = ((maxValue - minValue) / STEPS_PER_RANGE).coerceAtLeast(1e-3f)
 
     /** Live native clones held by the cache, including retired ones not yet closed. */
     val liveCount: Int
@@ -76,8 +98,9 @@ internal object AxisVariationCache {
             val restValue = current[axis.tag] ?: axis.defaultValue
             val offset = offsets[axis.tag]
             val target = if (offset == null) restValue else (restValue + offset).coerceIn(axis.minValue, axis.maxValue)
-            val step = ((axis.maxValue - axis.minValue) / STEPS_PER_RANGE).coerceAtLeast(1e-3f)
-            val quantized = (target / step).roundToInt() * step
+            val step = stepFor(axis.minValue, axis.maxValue)
+            // Buckets start at the axis minimum, so an axis takes at most STEPS_PER_RANGE + 1 values.
+            val quantized = (axis.minValue + ((target - axis.minValue) / step).roundToInt() * step).coerceIn(axis.minValue, axis.maxValue)
             if (offset != null && (quantized - restValue).let { it > step / 2f || it < -step / 2f }) moved = true
             coordinates += axis.tag to quantized
         }
@@ -85,7 +108,11 @@ internal object AxisVariationCache {
 
         val key = Key(rest.uniqueId, coordinates)
         synchronized(lock) {
-            clones[key]?.let { return it }
+            clones[key]?.let {
+                hitCount++
+                return it
+            }
+            missCount++
         }
         val clone = try {
             rest.makeClone(coordinates.map { (tag, value) -> SkiaFontVariation(tag, value) }.toTypedArray(), 0)
@@ -117,6 +144,8 @@ internal object AxisVariationCache {
             clones.clear()
             retired.forEach { it.close() }
             retired.clear()
+            hitCount = 0
+            missCount = 0
         }
     }
 }
