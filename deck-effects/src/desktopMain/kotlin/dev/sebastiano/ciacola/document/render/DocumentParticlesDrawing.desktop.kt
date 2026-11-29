@@ -7,7 +7,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.ParticleLookKinds
 import dev.sebastiano.ciacola.sim.SimRandom
 import dev.sebastiano.ciacola.sim.SimState
-import dev.sebastiano.ciacola.text.v2.VariableAxisText
+import dev.sebastiano.ciacola.text.v2.VariableAxisTextLayout
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -243,7 +243,7 @@ private fun buildAtlas(look: ResolvedParticleLook, fontResolverHandle: Any?): Pa
 private fun glyphTypeface(family: String?, fontResolverHandle: Any?): Typeface {
     if (family != null) {
         (fontResolverHandle as? DeckFontResolver)?.let { resolver ->
-            VariableAxisText.restTypeface(resolver, family)?.let { return it }
+            VariableAxisTextLayout.restTypeface(resolver, family)?.let { return it }
         }
         FontMgr.default.matchFamilyStyle(family, FontStyle.NORMAL)?.let { return it }
     }
