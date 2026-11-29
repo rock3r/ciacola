@@ -241,7 +241,9 @@ internal object AxisPiecePainter {
             return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
         }
 
-        val singleGlyph = if (raw.length == 1 && !raw[0].isSurrogate()) {
+        // Fonts with GSUB FeatureVariations (for example a dollar sign that drops its bar at heavy
+        // weights) pick glyphs by axis position, so they keep shaping the varied face every frame.
+        val singleGlyph = if (raw.length == 1 && !raw[0].isSurrogate() && !ScrambleGlyphs.hasFeatureVariations(rest)) {
             ScrambleGlyphs.shapedSingleGlyph(raw, rest, sizePx, style.fontFeatureSettings, options)
         } else {
             null
@@ -249,7 +251,8 @@ internal object AxisPiecePainter {
         if (singleGlyph != null) {
             // Per-character delivery: the piece's glyph (with its OpenType substitutions) is shaped
             // once and cached, so a 48-glyph wave only looks up advances each frame. Variation
-            // clones share the resting face's glyph ids.
+            // clones share the resting face's glyph ids, and without FeatureVariations the axis
+            // position cannot change which glyph shaping picks.
             return paint@{ canvas ->
                 val glyphs = shortArrayOf(singleGlyph)
                 val restAdvance = SkiaFont(rest, sizePx).use { font ->
@@ -554,6 +557,38 @@ internal object ScrambleGlyphs {
             }
         }
         synchronized(lock) { oneToOne[key] = result }
+        return result
+    }
+
+    private val featureVariations = object : LinkedHashMap<Int, Boolean>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Boolean>?): Boolean = size > CAPACITY
+    }
+
+    /**
+     * True when [typeface]'s GSUB table carries FeatureVariations (GSUB 1.1 with a non-zero
+     * `featureVariationsOffset`), so the glyphs shaping picks can depend on axis coordinates. An
+     * unreadable table counts as true, which keeps the always-correct per-frame shaping.
+     */
+    fun hasFeatureVariations(typeface: SkiaTypeface): Boolean {
+        synchronized(lock) { featureVariations[typeface.uniqueId]?.let { return it } }
+        val result = try {
+            val table = typeface.getTableData("GSUB")
+            if (table == null) {
+                false
+            } else {
+                val bytes = table.use { it.bytes }
+                fun u16(at: Int) = ((bytes[at].toInt() and 0xFF) shl 8) or (bytes[at + 1].toInt() and 0xFF)
+                when {
+                    bytes.size < 10 -> true
+                    u16(2) < 1 -> false
+                    bytes.size < 14 -> true
+                    else -> (0 until 4).any { bytes[10 + it].toInt() != 0 }
+                }
+            }
+        } catch (_: Throwable) {
+            true
+        }
+        synchronized(lock) { featureVariations[typeface.uniqueId] = result }
         return result
     }
 

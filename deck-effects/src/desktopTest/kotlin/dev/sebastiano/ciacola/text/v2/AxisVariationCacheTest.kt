@@ -124,4 +124,11 @@ class AxisVariationCacheTest {
         assertNotNull(alternate)
         assertTrue(alternate != nominal, "ss01 should select an alternate g")
     }
+
+    @Test
+    fun `fonts whose glyphs change with their axes keep shaping every frame`() {
+        // Montserrat swaps its dollar sign at heavy weights through GSUB FeatureVariations.
+        assertTrue(ScrambleGlyphs.hasFeatureVariations(variableFace("Montserrat-VariableFont_wght.ttf")))
+        assertTrue(!ScrambleGlyphs.hasFeatureVariations(variableFace("HankenGrotesk-VariableFont_wght.ttf")))
+    }
 }
