@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -223,7 +224,7 @@ internal fun TravellingStackContainer(
     val toPad = combinePadding(toNode.stack?.padding, toNode.stack?.surface?.padding)
     val effectivePad = DocumentMotionEvaluator.interpolatePadding(fromPad, toPad, moveProgress.toDouble())
     val containerMod = modifier
-        .let { if (container.clip) it.clipToBounds() else it }
+        .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
         .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
 
     Box(modifier = containerMod, propagateMinConstraints = true) {
@@ -497,7 +498,7 @@ internal fun TravellingFlowContainer(
     val toPad = combinePadding(toContainer?.padding, toContainer?.surface?.padding)
     val effectivePad = DocumentMotionEvaluator.interpolatePadding(fromPad, toPad, moveProgress.toDouble())
     val containerMod = modifier
-        .let { if (container.clip) it.clipToBounds() else it }
+        .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
         .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
 
     val rawFromById = remember(rawFromNode) { rawFromNode.children.associateBy { it.id } }

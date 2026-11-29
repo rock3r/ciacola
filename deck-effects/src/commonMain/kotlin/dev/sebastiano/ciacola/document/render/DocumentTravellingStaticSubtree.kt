@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
@@ -258,7 +259,7 @@ internal fun RenderStaticOverlaySubtree(
             val pad = combinePadding(container.padding, container.surface?.padding)
             val contentCoordsHolder = remember(node.id) { arrayOfNulls<LayoutCoordinates>(1) }
             val containerMod = effectiveMod
-                .let { if (container.clip) it.clipToBounds() else it }
+                .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
                 .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
             val visibleChildren = node.children.filter {
                 it.kind == NodeKind.Loupe || if (isFromSide) JsonMergePatch.isNodePresentAtBeat(it, restingBeat) else JsonMergePatch.isNodePresentAtStart(it)
@@ -295,7 +296,7 @@ internal fun RenderStaticOverlaySubtree(
             val gapDp = (container.gap ?: 0.0).toStageDp(density)
             val contentCoordsHolder = remember(node.id) { arrayOfNulls<LayoutCoordinates>(1) }
             val containerMod = effectiveMod
-                .let { if (container.clip) it.clipToBounds() else it }
+                .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
                 .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
             val visibleChildren = node.children.filter {
                 it.kind == NodeKind.Loupe || if (isFromSide) JsonMergePatch.isNodePresentAtBeat(it, restingBeat) else JsonMergePatch.isNodePresentAtStart(it)

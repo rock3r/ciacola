@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectDirection8
@@ -685,7 +686,7 @@ fun Modifier.applyDocumentSurfaceChrome(
         }
     }
     if (clipToShape && radiusDp > 0.dp) {
-        mod = mod.clip(shape)
+        mod = mod.loupeClipBoundary(shape).clip(shape)
     }
     return mod
 }

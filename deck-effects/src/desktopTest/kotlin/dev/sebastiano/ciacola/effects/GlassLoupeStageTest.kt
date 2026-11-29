@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -149,6 +151,59 @@ class GlassLoupeStageTest {
             for (x in outside.left until outside.right) {
                 assertEquals(smooth[x, y], nearest[x, y], "outside pixel ($x, $y) changed with lens sampling")
             }
+        }
+    }
+
+    @Test
+    fun `nearest sampling keeps the clipping of the bitmap's ancestors`() {
+        val board = ImageBitmap(8, 8).also { bmp ->
+            val canvas = Canvas(bmp)
+            val white = Paint().apply { color = Color.White }
+            val black = Paint().apply { color = Color.Black }
+            for (y in 0 until 8) for (x in 0 until 8) {
+                canvas.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + 1f, if ((x + y) % 2 == 0) white else black)
+            }
+        }
+        var pixels: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                stageHost {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        lensWidth = 200.dp,
+                        zoom = { 4f },
+                        bitmapSampling = GlassLoupeBitmapSampling.Nearest,
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color.DarkGray)) {
+                            // A 16 px wide clipping parent shows only the left half of a 32 px image.
+                            Box(
+                                Modifier
+                                    .offset(304.dp, 184.dp)
+                                    .size(16.dp, 32.dp)
+                                    .decorate("target")
+                                    .loupeClipBoundary()
+                                    .clipToBounds(),
+                            ) {
+                                Image(
+                                    bitmap = board,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.requiredSize(32.dp).offset(8.dp, 0.dp).loupeBitmapSource(board, ContentScale.FillBounds),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val lens = pixels!!
+        // The clipped-away right half, magnified 4x around the target's centre (312, 200), lands
+        // at x 344..408: inside the lens it must stay background, as on the slide.
+        for (y in 170 until 230) for (x in 350 until 400) {
+            assertEquals(Color.DarkGray, lens[x, y], "clipped bitmap pixel leaked into the lens at ($x, $y)")
         }
     }
 

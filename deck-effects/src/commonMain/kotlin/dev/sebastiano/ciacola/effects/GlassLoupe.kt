@@ -29,6 +29,9 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -42,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.modifier.modifierLocalConsumer
+import androidx.compose.ui.modifier.modifierLocalOf
+import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -53,6 +58,7 @@ import dev.bnorm.storyboard.layout.decorated.DecorationLayout
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
 import dev.sebastiano.ciacola.inspector.ModifierLocalStageAlpha
+import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import kotlin.math.roundToInt
 
@@ -143,6 +149,8 @@ class LoupeBitmapRegistry {
         var colorFilter: ColorFilter? by mutableStateOf(null)
         var coordinates: LayoutCoordinates? = null
         var alpha: () -> Float = { 1f }
+        /** Clipping ancestors, outermost first, so the nearest redraw shows exactly what the slide shows. */
+        var clips: List<LoupeClip> = emptyList()
     }
 
     // Plain collections, deliberately not snapshot state: sources register in a DisposableEffect,
@@ -163,6 +171,27 @@ class LoupeBitmapRegistry {
 
     /** Number of registered bitmap sources (for tests). */
     val size: Int get() = entries.size
+}
+
+/** A clipping ancestor of a bitmap source: its coordinates (set on placement) and clip shape. */
+class LoupeClip internal constructor(internal val shape: Shape) {
+    internal var coordinates: LayoutCoordinates? = null
+}
+
+/** Clipping ancestors seen by descendants, outermost first. */
+internal val ModifierLocalLoupeClips = modifierLocalOf<List<LoupeClip>> { emptyList() }
+
+/**
+ * Marks this node as clipping its content to [shape] for nearest-sampling loupes. Put it right
+ * before the matching `clip` / `clipToBounds`; it draws nothing itself.
+ */
+fun Modifier.loupeClipBoundary(shape: Shape = RectangleShape): Modifier = composed {
+    val clip = remember(shape) { LoupeClip(shape) }
+    var parent by remember { mutableStateOf(emptyList<LoupeClip>()) }
+    Modifier
+        .modifierLocalConsumer { parent = ModifierLocalLoupeClips.current }
+        .modifierLocalProvider(ModifierLocalLoupeClips) { parent + clip }
+        .onPlaced { clip.coordinates = it }
 }
 
 /** Set by a glass loupe with nearest sampling; bitmap sources inside it register themselves. */
@@ -189,7 +218,10 @@ fun Modifier.loupeBitmapSource(
         onDispose { registry.remove(entry) }
     }
     Modifier
-        .modifierLocalConsumer { entry.alpha = ModifierLocalStageAlpha.current }
+        .modifierLocalConsumer {
+            entry.alpha = ModifierLocalStageAlpha.current
+            entry.clips = ModifierLocalLoupeClips.current
+        }
         // Coordinates are read at draw time; a move already redraws the slide and so the lens,
         // so no state is written from placement.
         .onPlaced { coords -> entry.coordinates = coords }
@@ -320,8 +352,7 @@ fun GlassLoupeStage(
             val p = progress().coerceIn(0f, 1f)
             if (p <= 0f) return@Canvas
             val anchor = if (anchorInStage != null) {
-                val origin = resolveStageBounds(stageCoords, rootHolder)?.topLeft ?: Offset.Zero
-                anchorInStage - origin
+                stageToLocal(anchorInStage, stageCoords, rootHolder)
             } else {
                 targetRect?.center ?: return@Canvas
             }
@@ -374,16 +405,47 @@ private fun DrawScope.drawRegisteredBitmapsNearest(
         if (alpha <= 0f) continue
         matrix.reset()
         if (runCatching { stage.transformFrom(coords, matrix) }.isFailure) continue
-        withTransform({ transform(matrix) }) {
-            drawBitmapLikeImage(
-                bitmap = bitmap,
-                size = coords.size.toSize(),
-                contentScale = entry.contentScale,
-                alignment = entry.alignment,
-                colorFilter = entry.colorFilter,
-                alpha = alpha,
-                filterQuality = FilterQuality.None,
-            )
+        withAncestorClips(stage, entry.clips) {
+            withTransform({ transform(matrix) }) {
+                drawBitmapLikeImage(
+                    bitmap = bitmap,
+                    size = coords.size.toSize(),
+                    contentScale = entry.contentScale,
+                    alignment = entry.alignment,
+                    colorFilter = entry.colorFilter,
+                    alpha = alpha,
+                    filterQuality = FilterQuality.None,
+                )
+            }
         }
     }
+}
+
+/** Applies each clipping ancestor's shape (mapped into the stage) around [block], outermost first. */
+private fun DrawScope.withAncestorClips(stage: LayoutCoordinates, clips: List<LoupeClip>, block: DrawScope.() -> Unit) {
+    if (clips.isEmpty()) return block()
+    val clip = clips.first()
+    val coords = clip.coordinates?.takeIf { it.isAttached }
+    val m = Matrix()
+    if (coords == null || runCatching { stage.transformFrom(coords, m) }.isFailure) {
+        return withAncestorClips(stage, clips.drop(1), block)
+    }
+    val path = Path().apply {
+        addOutline(clip.shape.createOutline(coords.size.toSize(), layoutDirection, this@withAncestorClips))
+        transform(m)
+    }
+    clipPath(path) { withAncestorClips(stage, clips.drop(1), block) }
+}
+
+/**
+ * Maps a point in slide (stage root) coordinates into the loupe stage's local coordinates through
+ * every transform in between (scale and rotation included), not only the bounding-box offset.
+ */
+private fun stageToLocal(point: Offset, local: LayoutCoordinates?, rootHolder: StageRootCoordinatesHolder?): Offset {
+    val c = local?.takeIf { it.isAttached } ?: return point
+    val root = rootHolder?.coordinates?.takeIf { it.isAttached }
+    if (root != null) {
+        runCatching { return c.localPositionOf(root, point) }
+    }
+    return point - (resolveStageBounds(c, rootHolder)?.topLeft ?: Offset.Zero)
 }
