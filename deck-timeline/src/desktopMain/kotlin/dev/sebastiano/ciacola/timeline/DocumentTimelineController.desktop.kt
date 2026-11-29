@@ -94,6 +94,9 @@ class DocumentTimelineController(
     /** `true` while actively dragging the master timeline ruler (temporarily pauses live loop preview). */
     var isScrubbingRuler: Boolean by mutableStateOf(false)
 
+    /** `true` while master timeline playback is actively sweeping [playheadMs] (suspends live loop preview so loops follow [playheadMs]). */
+    var isSweepingTimeline: Boolean by mutableStateOf(false)
+
     var trackSearchQuery: String by mutableStateOf("")
 
     var trackFilterMode: TimelineTrackFilterMode by mutableStateOf(TimelineTrackFilterMode.AllSlides)

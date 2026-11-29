@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -130,6 +132,14 @@ internal fun SectionOverflowMenu(tag: String, items: List<Triple<String, String,
     }
 }
 
+/** Formats loop repetition count for inspector captions, sub-comp headers, and transport titles. */
+internal fun formatLoopRepeatLabel(iterations: Int?): String = when {
+    iterations == null -> "∞"
+    iterations == 1 -> "Once"
+    else -> "${iterations}×"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoopPeriodInspectorSection(
     controller: DocumentTimelineController,
@@ -147,7 +157,7 @@ private fun LoopPeriodInspectorSection(
     } else {
         ""
     }
-    val repeatText = ref.effectiveIterations?.let { " · ${it}×" } ?: " · ∞"
+    val repeatText = " · ${formatLoopRepeatLabel(ref.effectiveIterations)}"
     AnimateInspectorHeader(
         title = "Loop · ${ref.label}",
         caption = "$slideScopeText$pauseText$repeatText",
@@ -224,32 +234,39 @@ private fun LoopPeriodInspectorSection(
                 onCommitGesture = { controller.commitActiveGesture() },
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("Repeat", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
-            val isInfinite = ref.effectiveIterations == null
+            val iterations = ref.effectiveIterations
+            val isOnce = iterations == 1
+            val isCount = iterations != null && iterations >= 2
+            val isInfinite = iterations == null
             CompactToggleChip(
-                label = "∞",
-                selected = isInfinite,
-                onClick = { controller.setLoopIterations(ref.loopId, null) },
-                tag = "ciacola-loop-repeat-infinite-${ref.loopId}",
+                label = "Once",
+                selected = isOnce,
+                onClick = { if (!isOnce) controller.setLoopIterations(ref.loopId, 1) },
+                tag = "ciacola-loop-repeat-once-${ref.loopId}",
             )
             CompactToggleChip(
-                label = if (isInfinite) "Count" else "${ref.effectiveIterations}×",
-                selected = !isInfinite,
+                label = if (isCount) "${iterations}×" else "Count",
+                selected = isCount,
                 onClick = {
-                    if (isInfinite) {
-                        controller.setLoopIterations(ref.loopId, ref.defaultIterations ?: 1)
+                    if (!isCount) {
+                        controller.setLoopIterations(ref.loopId, ref.defaultIterations?.takeIf { it >= 2 } ?: 2)
                     }
                 },
                 tag = "ciacola-loop-repeat-finite-${ref.loopId}",
             )
-            if (!isInfinite) {
-                val count = ref.effectiveIterations ?: 1
+            if (isCount) {
+                val count = iterations!!
                 CompactTextButton(
                     label = "−",
-                    onClick = { controller.setLoopIterations(ref.loopId, (count - 1).coerceAtLeast(1)) },
+                    onClick = { controller.setLoopIterations(ref.loopId, (count - 1).coerceAtLeast(2)) },
                     tag = "ciacola-loop-repeat-minus-${ref.loopId}",
-                    enabled = count > 1,
+                    enabled = count > 2,
                 )
                 CompactTextButton(
                     label = "+",
@@ -258,6 +275,12 @@ private fun LoopPeriodInspectorSection(
                     enabled = count < 99,
                 )
             }
+            CompactToggleChip(
+                label = "∞",
+                selected = isInfinite,
+                onClick = { if (!isInfinite) controller.setLoopIterations(ref.loopId, null) },
+                tag = "ciacola-loop-repeat-infinite-${ref.loopId}",
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (controller.activeSubCompLoopId != ref.loopId) {

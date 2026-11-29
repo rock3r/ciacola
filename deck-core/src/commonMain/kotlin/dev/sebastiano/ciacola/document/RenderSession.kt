@@ -53,6 +53,12 @@ class RenderSession private constructor(
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()
     private val mountedLoopCounts = HashMap<String, Int>()
     private val mountedLoopOrigins = HashMap<String, Long>()
+    private var lastPresentClockDomain: PresentClockDomain? = null
+
+    private enum class PresentClockDomain {
+        MasterPlayhead,
+        FreeClock,
+    }
 
     @Volatile
     private var boundRootTransition: Transition<out Animatic.State<*>>? = null
@@ -234,6 +240,17 @@ class RenderSession private constructor(
         }
     }
 
+    private fun currentPresentRawMillis(): Long {
+        val masterMs = masterPlayheadMillis()
+        val domain = if (masterMs != null) PresentClockDomain.MasterPlayhead else PresentClockDomain.FreeClock
+        if (lastPresentClockDomain != null && lastPresentClockDomain != domain) {
+            // Do not carry mounted-loop timestamps across incompatible clock domains.
+            mountedLoopOrigins.clear()
+        }
+        lastPresentClockDomain = domain
+        return masterMs ?: freeClockMillis()
+    }
+
     private fun elapsedLoopSinceActivation(loopId: String, rawMs: Long): Long {
         val explicitOrigin = loopActivationOriginMillis(loopId, rawMs)
         if (explicitOrigin != null) {
@@ -275,11 +292,7 @@ class RenderSession private constructor(
             if (pause > 0L && msInCycle >= activeMs) 1.0 else (msInCycle.toDouble() / activeMs.toDouble()).coerceIn(0.0, 1.0)
 
         fun resolveFraction(rawMs: Long): Double {
-            val elapsedMs = if (iterations != null && iterations > 0) {
-                elapsedLoopSinceActivation(loopId, rawMs)
-            } else {
-                rawMs
-            }
+            val elapsedMs = elapsedLoopSinceActivation(loopId, rawMs)
             if (iterations != null && iterations > 0 && elapsedMs >= 0L) {
                 val maxTotalMs = period * iterations.toLong()
                 if (elapsedMs >= maxTotalMs) return 1.0
@@ -303,7 +316,7 @@ class RenderSession private constructor(
                     val clamped = subScrub.coerceIn(0L, period)
                     if (clamped >= activeMs) 1.0 else (clamped.toDouble() / activeMs.toDouble()).coerceIn(0.0, 1.0)
                 } else {
-                    resolveFraction(masterPlayheadMillis() ?: freeClockMillis())
+                    resolveFraction(currentPresentRawMillis())
                 }
             }
         }
@@ -345,11 +358,7 @@ class RenderSession private constructor(
         val iterations = effectiveLoopIterations(loopId, declaredIterations)
 
         fun resolveUnpausedMs(rawMs: Long): Long {
-            val elapsedMs = if (iterations != null && iterations > 0) {
-                elapsedLoopSinceActivation(loopId, rawMs)
-            } else {
-                rawMs
-            }
+            val elapsedMs = elapsedLoopSinceActivation(loopId, rawMs)
             if (iterations != null && iterations > 0 && elapsedMs >= 0L) {
                 val maxTotalMs = period * iterations.toLong()
                 if (elapsedMs >= maxTotalMs) return (period - 1L).coerceAtLeast(0L)
@@ -372,7 +381,7 @@ class RenderSession private constructor(
                 if (subScrub != null) {
                     subScrub.coerceIn(0L, period)
                 } else {
-                    resolveUnpausedMs(masterPlayheadMillis() ?: freeClockMillis())
+                    resolveUnpausedMs(currentPresentRawMillis())
                 }
             }
         }

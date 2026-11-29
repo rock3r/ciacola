@@ -4,7 +4,7 @@ import dev.bnorm.storyboard.Storyboard
 import java.util.Locale
 
 /** Visual rest between beats: the deck waits for a click here (not part of real playback time). */
-internal const val CLICK_HOLD_MS = 400
+internal const val CLICK_HOLD_MS = 1_500
 
 data class SlideSectionBar(
     val sceneIndex: Int,
