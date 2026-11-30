@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ClipPlayback
+import dev.sebastiano.ciacola.document.ClipPlayhead
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
@@ -14,6 +15,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.clipRetainKey
 import dev.sebastiano.ciacola.document.render.isPlayableDocumentClip
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.util.Locale
@@ -124,9 +126,11 @@ object DocumentDeckPlaybackInsights {
     /**
      * Determines whether a resting slide beat has continuous active motion (mounted specimen loops,
      * live particles simulation, an emphasis build looping on the beat, or a playing animated clip)
-     * when ambient loops are allowed. [isPlayableClip] decides whether a GIF/WebP really animates;
-     * callers that can read the deck's assets pass [playableClipProbe] so single-frame files count
-     * as stills, as they do in the renderer.
+     * when ambient loops are allowed. Nodes are resolved at [beatIndex], so a `change` build that
+     * swaps an image is judged on what is actually drawn. [isPlayableClip] decides whether a
+     * GIF/WebP is animating now; callers that can read the deck's assets and live playheads pass
+     * [playableClipProbe] so single-frame files and finished or paused clips count as stills, as
+     * they do in the renderer.
      */
     fun hasContinuousMotionAtBeat(
         slide: SlideSpec,
@@ -135,11 +139,11 @@ object DocumentDeckPlaybackInsights {
         session: RenderSession? = null,
         reducedMotion: Boolean = false,
         ambientLoopsPaused: Boolean = false,
-        isPlayableClip: (ImagePayload) -> Boolean = { it.isAnimatedAsset() },
+        isPlayableClip: PlayableClipProbe = PlayableClipProbe { _, _, image -> image.isAnimatedAsset() },
     ): Boolean {
         if (reducedMotion || ambientLoopsPaused) return false
         var hasLoopingOrLiveNode = false
-        visitNodes(slide.nodes, beatIndex) { node, hiddenByAncestor ->
+        visitNodes(JsonMergePatch.resolveSlideNodesAtBeat(slide, beatIndex), beatIndex) { node, hiddenByAncestor ->
             // The renderer keeps an emphasis with `repeat: loop` running while its beat is held.
             if (node.builds.any { it is Build.Emphasis && it.beat == beatIndex && it.repeat == BuildRepeat.Loop }) {
                 hasLoopingOrLiveNode = true
@@ -156,7 +160,7 @@ object DocumentDeckPlaybackInsights {
                     }
                 }
                 node.kind == NodeKind.Image && node.image != null && node.image!!.isAnimatedAsset() &&
-                    isPlayableClip(node.image!!) -> {
+                    isPlayableClip.isPlaying(slide.id, node.id, node.image!!) -> {
                     // Mirrors the renderer: a clip before its `enter`, after its `exit`, or inside a
                     // container that is not present is held and does not play.
                     val present = !hiddenByAncestor && JsonMergePatch.isNodePresentAtBeat(node, beatIndex)
@@ -169,9 +173,15 @@ object DocumentDeckPlaybackInsights {
     }
 
     /**
-     * Resolves the `(slideId, beatIndex)` currently owning active motion from [segment].
+     * Resolves the `(slideId, beatIndex)` currently owning active motion from [segment]. The
+     * outgoing half of a cross-slide transition belongs to the slide's final beat ([lastBeatOf]),
+     * which is the beat the renderer draws it at.
      */
-    fun activeLocationForSegment(segment: DocSegment?, progress: Float): PlaybackBeatKey? = when (segment) {
+    fun activeLocationForSegment(
+        segment: DocSegment?,
+        progress: Float,
+        lastBeatOf: (slideId: String) -> Int = { 0 },
+    ): PlaybackBeatKey? = when (segment) {
         is DocSegment.Rest -> PlaybackBeatKey(segment.slideId, segment.beat)
         is DocSegment.AtStart -> PlaybackBeatKey(segment.slideId, 0)
         is DocSegment.Entrance -> PlaybackBeatKey(segment.slideId, 0)
@@ -180,7 +190,7 @@ object DocumentDeckPlaybackInsights {
             if (progress >= 0.5f) {
                 PlaybackBeatKey(segment.toSlideId, 0)
             } else {
-                PlaybackBeatKey(segment.fromSlideId, 0)
+                PlaybackBeatKey(segment.fromSlideId, lastBeatOf(segment.fromSlideId).coerceAtLeast(0))
             }
         }
         null -> null
@@ -243,9 +253,22 @@ object DocumentDeckPlaybackInsights {
         is Build.Exit -> false
     }
 
-    /** Probes the deck's assets the way the renderer does, so single-frame GIF/WebP files are stills. */
-    fun playableClipProbe(deckId: String, assetsRootDir: String?): (ImagePayload) -> Boolean =
-        { image -> isPlayableDocumentClip(deckId, image.src, assetsRootDir) }
+    /**
+     * Probes the deck's assets the way the renderer does, so single-frame GIF/WebP files are stills,
+     * and, when [session] is given, its live playheads, so a clip that finished (non-looping),
+     * was paused, or shows its poster no longer counts as motion. A clip whose playhead does not
+     * exist yet is treated as playing.
+     */
+    fun playableClipProbe(deckId: String, assetsRootDir: String?, session: RenderSession? = null): PlayableClipProbe =
+        PlayableClipProbe { slideId, nodeId, image ->
+            isPlayableDocumentClip(deckId, image.src, assetsRootDir) &&
+                session?.retainedOrNull<ClipPlayhead>(clipRetainKey(slideId, nodeId, image))?.isIdle != true
+        }
+
+    /** Final beat index of [slideId] in [document], for [activeLocationForSegment]. */
+    fun lastBeatIn(document: DeckDocument): (String) -> Int = { slideId ->
+        document.slides.firstOrNull { it.id == slideId }?.beats?.lastIndex ?: 0
+    }
 
     private fun ImagePayload.isAnimatedAsset(): Boolean {
         val lower = src.lowercase()
@@ -281,4 +304,9 @@ object DocumentDeckPlaybackInsights {
             visitNodes(node.children, beatIndex, hidesChildren, block)
         }
     }
+}
+
+/** Whether an animated image node is producing new frames right now. */
+fun interface PlayableClipProbe {
+    fun isPlaying(slideId: String, nodeId: String, image: ImagePayload): Boolean
 }

@@ -5,10 +5,14 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -26,7 +30,7 @@ class PlaybackContinuousMotionTest {
         slide = slide,
         beatIndex = beat,
         specimens = DeckSpecimenRegistry.Empty,
-        isPlayableClip = isPlayableClip,
+        isPlayableClip = PlayableClipProbe { _, _, image -> isPlayableClip(image) },
     )
 
     @Test
@@ -91,5 +95,53 @@ class PlaybackContinuousMotionTest {
         assertFalse(motionAt(slide, 0))
         assertTrue(motionAt(slide, 1))
         assertFalse(motionAt(slide, 2))
+    }
+
+    @Test
+    fun changeBuildSwappingInAClipIsJudgedOnTheResolvedImage() {
+        val toClip = buildJsonObject { put("image", buildJsonObject { put("src", JsonPrimitive("loop.webp")) }) }
+        val toStill = buildJsonObject { put("image", buildJsonObject { put("src", JsonPrimitive("still.png")) }) }
+        val slide = SlideSpec(
+            id = "s",
+            beats = beats,
+            nodes = listOf(
+                NodeSpec(
+                    id = "swap",
+                    image = ImagePayload(src = "still.png"),
+                    builds = listOf(Build.Change(beat = 1, set = toClip), Build.Change(beat = 2, set = toStill)),
+                ),
+            ),
+        )
+        assertFalse(motionAt(slide, 0))
+        assertTrue(motionAt(slide, 1))
+        assertFalse(motionAt(slide, 2))
+    }
+
+    @Test
+    fun liveProbeSeesTheResolvedNodeIdentity() {
+        val seen = mutableListOf<Triple<String, String, String>>()
+        val slide = SlideSpec(id = "s", beats = beats, nodes = listOf(clip()))
+        DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+            slide = slide,
+            beatIndex = 0,
+            specimens = DeckSpecimenRegistry.Empty,
+            isPlayableClip = PlayableClipProbe { slideId, nodeId, image ->
+                seen += Triple(slideId, nodeId, image.src)
+                false
+            },
+        )
+        assertEquals(listOf(Triple("s", "clip", "loop.webp")), seen)
+    }
+
+    @Test
+    fun outgoingCrossHalfBelongsToTheFinalBeat() {
+        val cross = DocSegment.Cross(fromSlideId = "a", toSlideId = "b")
+        val lastBeat = { id: String -> if (id == "a") 2 else 0 }
+        val outgoing = DocumentDeckPlaybackInsights.activeLocationForSegment(cross, 0.25f, lastBeat)
+        assertEquals("a", outgoing?.slideId)
+        assertEquals(2, outgoing?.beatIndex)
+        val incoming = DocumentDeckPlaybackInsights.activeLocationForSegment(cross, 0.75f, lastBeat)
+        assertEquals("b", incoming?.slideId)
+        assertEquals(0, incoming?.beatIndex)
     }
 }

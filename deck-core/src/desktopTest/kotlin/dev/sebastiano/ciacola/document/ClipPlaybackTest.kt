@@ -359,4 +359,17 @@ class ClipPlaybackTest {
         assertFalse("\"loop\":false" in printed)
         assertTrue("\"kind\":\"playback\"" in printed, printed)
     }
+
+    @Test
+    fun `a finished non-looping clip is idle until it plays again`() {
+        val head = ClipPlayhead()
+        head.enterBeat(0, ClipPlayback.stateAtBeat(image, emptyList(), 0), window)
+        assertFalse(head.isIdle)
+        head.advance(window.endMs + 500.0, window)
+        assertTrue(head.atEnd)
+        assertTrue(head.isIdle)
+        head.togglePause(window) // resuming a clip held at its end replays it
+        assertFalse(head.atEnd)
+        assertFalse(head.isIdle)
+    }
 }

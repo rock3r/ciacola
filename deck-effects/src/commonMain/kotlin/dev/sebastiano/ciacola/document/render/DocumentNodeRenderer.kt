@@ -1031,7 +1031,8 @@ private fun clipBeat(ctx: DocumentNodeRenderContext): Int? =
 private fun isNodePresent(ctx: DocumentNodeRenderContext, rawNode: NodeSpec, beat: Int? = clipBeat(ctx)): Boolean =
     beat == null || beat < 0 || JsonMergePatch.isNodePresentAtBeat(rawNode, beat)
 
-private fun clipRetainKey(slideId: String, nodeId: String, image: ImagePayload): String = "clip:$slideId/$nodeId/${image.src}"
+/** Key of the [ClipPlayhead] a [RenderSession] retains for [image] on node [nodeId] of slide [slideId]. */
+fun clipRetainKey(slideId: String, nodeId: String, image: ImagePayload): String = "clip:$slideId/$nodeId/${image.src}"
 
 /**
  * Playback for an image drawn by a magicMove overlay: in show mode it shows the frame the node's

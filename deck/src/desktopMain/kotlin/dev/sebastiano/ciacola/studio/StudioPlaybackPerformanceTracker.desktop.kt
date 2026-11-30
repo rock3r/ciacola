@@ -19,7 +19,6 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
-import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.LocalDeckClock
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
@@ -28,6 +27,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckPlaybackInsights
+import dev.sebastiano.ciacola.inspector.lint.PlayableClipProbe
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetSampler
 import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds
@@ -175,7 +175,7 @@ class StudioPlaybackPerformanceTracker(
         sessionActiveProvider: () -> Boolean,
         isTimelinePlayingProvider: () -> Boolean,
         isWindowMinimizedProvider: () -> Boolean = { false },
-        isPlayableClip: (ImagePayload) -> Boolean = { true },
+        isPlayableClip: PlayableClipProbe = PlayableClipProbe { _, _, _ -> true },
     ): ContentDecorator = ContentDecorator { content ->
         val clock = LocalDeckClock.current
         val reducedMotion = LocalReducedMotion.current
@@ -227,6 +227,7 @@ class StudioPlaybackPerformanceTracker(
                 val beatLoc = DocumentDeckPlaybackInsights.activeLocationForSegment(
                     segment = clockSeg,
                     progress = clock?.progress() ?: 0f,
+                    lastBeatOf = DocumentDeckPlaybackInsights.lastBeatIn(doc),
                 )
                 val slide = beatLoc?.let { loc -> doc.slides.firstOrNull { it.id == loc.slideId } }
                 val hasTransitionOrSweep = (clock?.isActive == true && (clock.effMs > 0f)) || timelinePlayingState.value
@@ -351,7 +352,7 @@ fun rememberPlaybackDecoratedConfig(
 ): DocumentRenderConfig {
     val assetsRootDir = baseConfig.assetsRootDir
     val decorator = remember(tracker, session, specimens, workspace, timelineController, animaticBox, assetsRootDir) {
-        val isPlayableClip = DocumentDeckPlaybackInsights.playableClipProbe(session.document.id, assetsRootDir)
+        val isPlayableClip = DocumentDeckPlaybackInsights.playableClipProbe(session.document.id, assetsRootDir, session)
         ContentDecorator { content ->
             val currentAnimatic = animaticBox.animatic
             if (currentAnimatic != null) {
