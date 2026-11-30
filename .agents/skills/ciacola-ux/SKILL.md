@@ -1,0 +1,98 @@
+---
+name: ciacola-ux
+description: Design, implement, refactor, or review Ciacola Studio desktop UI in Compose and standalone JetBrains Jewel (inspector, timeline, app bar, stage overlays, popups, shortcuts, and theming). Use when changing Studio chrome, fixing interaction or scrubbing bugs, replacing hand-rolled controls with Jewel, or reviewing Studio UX PRs — not when authoring `.deck.json` slide content.
+license: Apache-2.0
+---
+
+# Ciacola Studio UX
+
+Build and review Ciacola Studio desktop UI as one coherent standalone JetBrains Jewel application (`jewel 0.42.0`,
+`swingCompatMode = false`, JetBrains Runtime 25). Every rule below prevents regressions seen in Studio's inspector,
+timeline, app bar, popups, and keyboard flows.
+
+## Architecture & Module Boundaries
+
+- **Compositions render; controllers and stores decide.** Keep composables focused on rendering immutable state and
+  emitting events; ephemeral visual state (hover, focus, drag delta, expansion) may stay local. Structural deck edits
+  belong in `DeckStructureEdits` (`deck-core`) routed through undoable controller mutations.
+- **Share cross-module chrome in `deck-core`.** Both `deck-inspector` and `deck-timeline` (plus `deck`, `deck-review`,
+  and `deck-presenter`) depend on `api(project(":deck-core"))`. Shared Studio controls, tokens, and popup wrappers live
+  in `deck-core/.../ciacola/ui/` — never copy-paste a control between `deck-inspector` and `deck-timeline`.
+- **Native desktop popups are enabled.** Studio windows open via `CiacolaJewelWindow`
+  (`JewelFlags.useCustomPopupRenderer = true`), rendering `PopupMenu`, `Dropdown`, and `Tooltip` in native `JDialog`
+  surfaces so popups do not clip to the parent canvas.
+
+## Non-Negotiable Studio Invariants
+
+1. **Use Jewel and `deck-core` built-ins first.** Use `GroupHeader`, `TabStrip`, `SegmentedControl`, `ListComboBox`,
+   `DefaultSplitButton` / `OutlinedSplitButton`, `SearchTextField`, `InlineInformationBanner`, `IconActionButton`,
+   `SelectableIconActionButton`, `ToggleableIconActionButton`, `Tooltip`, `Divider`, `CiacolaPrimaryButton`, and
+   `AllIconsKeys` / `IconKey` instead of hand-rolling pills, `"..."` text buttons, chevrons, dropdowns, or Material
+   widgets. Avoid web-style rounded pills altogether (use plain icon + text, or Jewel badge components sparingly when
+   strictly warranted).
+   - **Never use stock `ContextMenuArea` in Studio.** Stock `ContextMenuArea` opens on secondary-button *press*, which
+     causes native `JDialog` popups to dismiss on the *release* of the same right-click. Always use
+     `CiacolaContextMenuArea`.
+   - **Earned custom-component exception:** High-density surfaces like Layers may keep a custom lazy list instead of
+     Jewel `LazyTree` when full-row selection or vertical density conflicts with the design, provided arrow-key
+     navigation, stage-selection parity, speed search, and `CiacolaContextMenuArea` work cleanly.
+2. **Theme everything; never hardcode literals or cache by `JewelTheme.name`.** Resolve colors, borders, outlines, and
+   typography through `JewelTheme` (`globalColors`, `colorPalette`, `typography`) with matching semantic roles (never
+   paint a background with `borders.*`). Key theme-derived `remember` caches by concrete values or
+   `JewelTheme.instanceUuid` — never by `JewelTheme.name`. Support both `StageDark` and `KeynoteLight`.
+3. **One inspector language across Design and Animate.** Both tabs share the same `GroupHeader` collapsible section,
+   fixed-label-column row grid (so every text/numeric field aligns vertically regardless of label length), sticky
+   header, `ListComboBox` pickers, and one scrubbable numeric `TextField`
+   (`JewelTheme.defaultTextStyle.copy(fontFeatureSettings = "tnum")`, select-all on focus, Esc reverts and blurs,
+   horizontal drag-to-scrub on label and unfocused body with Shift ×10 / Alt ×0.1, `↑`/`↓` stepping, inline
+   `Outline.Error` + `JewelTheme.globalColors.text.error` instead of silent clamping, one undo per drag). Keep text
+   editing live (no `Apply` button) and omit raw internal IDs or Kotlin snippet copy buttons from authoring panes.
+4. **Actionable empty states and truthful selection.** Never leave a dead-end sentence ("no builds yet") without the
+   primary creation control right next to it. Keep selection synchronized across Stage, Layers, Design, and Animate:
+   switching nodes clears both stale `Track` and stale `Loop` selections, and a node's Animate tab never presents a
+   slide Magic Move transition track as that element's own build.
+5. **One vocabulary across Studio.** Use **"Build Step"** for click steps on a slide and **"Animation"** for per-element
+   effects across tooltips, menus, semantics, and docs. Never use "build" and "beat" interchangeably in user-facing UI.
+6. **OS-aware shortcuts, info-text hints, and focus-scoped dispatch.** Build accelerators and labels from one registry
+   (`ctrl = !isMac, meta = isMac`; never hardcode `⌘ ⌥ ⇧ ↩` or `meta = true` on Linux/Windows) and vendor the two-lane
+   standalone Jewel dispatch from `https://specs.sebastiano.dev/actions/` into `deck-core` until merged upstream. Render
+   shortcut hints inside tooltips and menus in muted info text (`JewelTheme.globalColors.text.info`), never primary
+   text. Wrap every icon-only control in a Jewel `Tooltip` carrying action name + shortcut. Attach
+   `Modifier.trackAuthoringTextInputFocus()` to every authoring `TextField`/`TextArea`, gate stage nudging/deletion on
+   stage focus, and stop the Edit-mode `Esc` chain at deselect (Overview uses its own button and chord).
+7. **Preserve timeline scrub, scroll, and zoom invariants.** Never bypass `StudioTimelineAnimaticSync`'s conflated scrub
+   worker, `Animatic.presentedLocation()`, `restedAtBoundaryBySeek`, `suppressAutoFrameFromScrub`, or
+   `Modifier.timelineScrollAndZoom` (`PointerEventPass.Initial` + axis locking).
+8. **Measure toolbar overflow instead of clipping.** App Bar and toolbars must collapse lower-priority controls into `⋯`
+   before clipping essential actions (`⋯`, Inspector toggle, Presenter) across narrow widths (820–1000dp).
+
+## Verification Loop
+
+Before finishing any Studio UI change, run targeted checks, inspect visuals, fix regressions, and re-run:
+
+1. **Module unit and Compose UI tests:**
+   ```bash
+   ./gradlew :deck-core:desktopTest :deck-inspector:desktopTest :deck-timeline:desktopTest :deck:desktopTest
+   ```
+   - Touched timeline scrubbing, scroll, zoom, or `Animatic` sync → also run `TimelineScrollZoomAndScrubTest`,
+     `TimelineAnimaticSyncPipelineTest`, `AnimaticScrubThenAdvanceTest`, and `NjptTimelineScrubbingSpectreTest`.
+   - Touched popups or context menus → run `CiacolaContextMenuAreaTest` and `JewelNativePopupsTest`.
+2. **Visual & interaction pass:** Exercise the changed flow in both `StageDark` and `KeynoteLight`, verify narrow
+   window widths (`820dp`, `880dp`, `1280dp`), and walk focus with `Tab`/`Shift+Tab`, arrows, `Enter`, and `Esc`.
+3. **Full non-browser gate before handoff:**
+   ```bash
+   ./gradlew check --no-parallel -Pkotlin.daemon.jvmargs=-Xmx4g -x wasmJsBrowserTest
+   ```
+
+## References
+
+Load only the reference needed for the task at hand:
+
+- Choosing Jewel 0.42.0 components, native popups, icons, labels, or theme tokens →
+  [references/jewel-controls-and-theming.md](references/jewel-controls-and-theming.md)
+- Building or unifying Design / Animate inspector sections, numeric scrubbing fields, live text editing, or stage
+  authoring → [references/inspector-and-controls.md](references/inspector-and-controls.md)
+- Touching timeline scrubbing, horizontal scroll, Alt-scroll zoom, `Animatic` sync, loop rows, or timeline toolbar →
+  [references/timeline-and-scrubbing.md](references/timeline-and-scrubbing.md)
+- Adding or refactoring keyboard shortcuts, actions, tooltips, menu bars, focus traversal, `Esc` handling, or App Bar
+  overflow → [references/actions-keymap-and-focus.md](references/actions-keymap-and-focus.md)

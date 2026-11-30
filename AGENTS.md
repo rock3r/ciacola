@@ -110,6 +110,8 @@ Do not perform these without clear instruction in the current task:
 
 ## Local skills
 
+- `ciacola-ux` — design, implement, refactor, or review Ciacola Studio desktop UI (Jewel controls,
+  inspector, timeline scrubbing, shortcuts, popups, and theming).
 - `using-git-worktree` — create isolated worktrees without disturbing the active checkout.
 - `babysit-pr` — monitor a pull request through CI and review feedback under explicit mutation
   limits.
