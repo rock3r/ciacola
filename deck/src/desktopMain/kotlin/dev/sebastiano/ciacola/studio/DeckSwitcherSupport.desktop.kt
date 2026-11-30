@@ -68,6 +68,7 @@ import dev.sebastiano.ciacola.document.StudioSessionStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.sanitizeDeckId
+import dev.sebastiano.ciacola.ui.InspectorSectionState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -155,6 +156,32 @@ fun persistInspectorWidthDp(rootStoryboardDir: Path, widthDp: Float) {
         val clamped = widthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
         studioSessionStore(rootStoryboardDir).update { state ->
             state.copy(workspaceLayout = state.workspaceLayout.copy(inspectorWidthDp = clamped))
+        }
+    }
+}
+
+/** Saves [workspace]'s inspector width and collapsed sections to `.storyboard/session.json` as they change. */
+fun bindInspectorLayoutPersistence(workspace: StudioWorkspaceController, rootStoryboardDir: Path) {
+    workspace.onInspectorWidthPersisted = { widthDp -> persistInspectorWidthDp(rootStoryboardDir, widthDp) }
+    bindInspectorSectionPersistence(workspace.inspectorSections, rootStoryboardDir)
+}
+
+/**
+ * Restores the collapsed inspector sections saved in `.storyboard/session.json` into [sections], and
+ * saves them there whenever a section is collapsed or expanded.
+ */
+fun bindInspectorSectionPersistence(sections: InspectorSectionState, rootStoryboardDir: Path) {
+    val store = runCatching { studioSessionStore(rootStoryboardDir) }.getOrNull() ?: return
+    runCatching {
+        if (java.nio.file.Files.isRegularFile(store.sessionFile)) {
+            sections.restore(store.load().workspaceLayout.collapsedInspectorSections)
+        }
+    }
+    sections.onChange = { collapsed ->
+        runCatching {
+            store.update { state ->
+                state.copy(workspaceLayout = state.workspaceLayout.copy(collapsedInspectorSections = collapsed.sorted()))
+            }
         }
     }
 }

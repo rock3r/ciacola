@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.InspectorSectionState
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -148,6 +149,9 @@ class StudioWorkspaceController(
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
 
     var activeTab: StudioInspectorTab by mutableStateOf(StudioInspectorTab.Design)
+
+    /** Collapsed and expanded inspector sections, by section id, shared by the Design and Animate tabs. */
+    val inspectorSections: InspectorSectionState = InspectorSectionState()
     var mode: StudioMode by mutableStateOf(StudioMode.Edit)
         private set
     var themeSheetOpen: Boolean by mutableStateOf(false)

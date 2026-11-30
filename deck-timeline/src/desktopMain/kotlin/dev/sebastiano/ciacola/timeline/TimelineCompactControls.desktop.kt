@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
 import java.awt.Cursor
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -95,7 +95,8 @@ internal fun TimelineFlatSection(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    var expanded by rememberSaveable(tag) { mutableStateOf(initiallyExpanded) }
+    // Kept by section id in the host's shared state, the same store the Design tab uses.
+    var expanded by rememberInspectorSectionExpanded("ciacola-animate-section-$tag", initiallyExpanded)
     val colors = JewelTheme.globalColors
     Column(modifier = Modifier.fillMaxWidth().testTag("ciacola-animate-section-$tag")) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borders.normal))

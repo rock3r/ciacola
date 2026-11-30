@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
+import dev.sebastiano.ciacola.ui.LocalInspectorSectionState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.awt.Cursor
@@ -92,17 +95,25 @@ fun StudioUnifiedInspectorPane(
 
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
+        // Sections keep their expansion in the workspace, and each tab keeps its scroll position
+        // (its saveable state) while the other tab is showing.
+        val tabStates = rememberSaveableStateHolder()
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (workspace.activeTab) {
-                StudioInspectorTab.Design -> DocumentElementInspectorUi(
-                    controller = workspace.elementController,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            CompositionLocalProvider(LocalInspectorSectionState provides workspace.inspectorSections) {
+                val tab = workspace.activeTab
+                tabStates.SaveableStateProvider(tab.name) {
+                    when (tab) {
+                        StudioInspectorTab.Design -> DocumentElementInspectorUi(
+                            controller = workspace.elementController,
+                            modifier = Modifier.fillMaxSize(),
+                        )
 
-                StudioInspectorTab.Animate -> DocumentTimelineMotionInspector(
-                    controller = workspace.timelineController,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                        StudioInspectorTab.Animate -> DocumentTimelineMotionInspector(
+                            controller = workspace.timelineController,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
         }
     }
