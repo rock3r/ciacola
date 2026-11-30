@@ -9,6 +9,7 @@ package dev.sebastiano.ciacola.document
  *   values leave gaps and extra ones are ignored.
  * - `CHART_PIE_SERIES`: a pie with more than one series draws only the first.
  * - `CHART_PIE_NEGATIVE`: negative pie values draw as empty slices.
+ * - `CHART_VALUE_NOT_FINITE`: a value too large to represent (such as `1e999`) is drawn as a gap.
  */
 internal object DeckChartValidation {
 
@@ -16,7 +17,8 @@ internal object DeckChartValidation {
         check(chart, "$address/chart", issues)
         for ((index, build) in node.builds.withIndex()) {
             if (build !is Build.Change || !build.set.containsKey("chart")) continue
-            val after = JsonMergePatch.resolveNodeAfterBuild(node, index).chart ?: continue
+            // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
+            val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull()?.chart ?: continue
             if (after != chart) check(after, "$address/builds[$index]/set/chart", issues)
         }
     }
@@ -37,6 +39,9 @@ internal object DeckChartValidation {
                     "$address/series[$i]",
                     "Series '${s.name}' has ${s.values.size} values for ${chart.categories.size} categories; missing values leave gaps and extra ones are ignored.",
                 )
+            }
+            if (s.values.any { !it.isFinite() }) {
+                issues += warning("CHART_VALUE_NOT_FINITE", "$address/series[$i]", "Series '${s.name}' has a value too large to plot; it is drawn as a gap.")
             }
             if (pie && s.values.any { it < 0.0 }) {
                 issues += warning("CHART_PIE_NEGATIVE", "$address/series[$i]", "Negative values in a pie are drawn as empty slices.")

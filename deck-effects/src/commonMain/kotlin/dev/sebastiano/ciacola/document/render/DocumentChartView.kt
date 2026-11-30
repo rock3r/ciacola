@@ -52,17 +52,24 @@ internal fun chartMoment(rawNode: NodeSpec, resolved: ChartPayload, ctx: Documen
     fun track(kind: TrackKind, index: Int) = ctx.segmentPlan.tracks.firstOrNull { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index }
     fun progressOf(kind: TrackKind, index: Int): Float? =
         track(kind, index)?.let { if (ctx.reducedMotion) 1f else it.progressAt(ctx.clock.t).coerceIn(0f, 1f) }
+    // A patch that does not decode is a load error; the chart then keeps its data.
+    fun chartAt(beat: Int) = runCatching { ctx.resolveNodeAtBeat(rawNode, beat).chart }.getOrNull()
+    fun chartAfter(index: Int) = runCatching { ctx.resolveNodeAfterBuild(rawNode, index).chart }.getOrNull()
 
-    var before: ChartPayload = ctx.resolveNodeAtBeat(rawNode, beat - 1).chart ?: resolved
+    // Builds on one beat run in order (the planner starts each after the node's previous one), so the
+    // chart is at the first one still in progress, with every earlier one complete.
+    var before: ChartPayload = chartAt(beat - 1) ?: resolved
     for ((index, build) in rawNode.builds.withIndex()) {
         if (build.beat != beat) continue
         when {
             build is Build.Enter -> {
                 val p = progressOf(TrackKind.Enter, index) ?: continue
-                return ChartMoment(null, ctx.resolveNodeAfterBuild(rawNode, index).chart ?: resolved, p)
+                val to = chartAfter(index) ?: before
+                if (p < 1f) return ChartMoment(null, to, p)
+                before = to
             }
             build is Build.Change && build.set.containsKey("chart") -> {
-                val after = ctx.resolveNodeAfterBuild(rawNode, index).chart ?: continue
+                val after = chartAfter(index) ?: continue
                 val p = progressOf(TrackKind.Change, index) ?: continue
                 if (p <= 0f) return ChartMoment(null, before, 1f)
                 if (p < 1f) return ChartMoment(before, after, p)
@@ -77,7 +84,7 @@ internal fun chartMoment(rawNode: NodeSpec, resolved: ChartPayload, ctx: Documen
 internal fun ChartPayload.toChartSpec(): ChartSpec? {
     if (series.isEmpty()) return null
     val n = categories.size
-    fun values(v: List<Double>) = List(n) { i -> v.getOrNull(i) ?: Double.NaN }
+    fun values(v: List<Double>) = List(n) { i -> v.getOrNull(i)?.takeIf { it.isFinite() } ?: Double.NaN }
     return when (type) {
         ChartType.Pie -> PieChart(
             slices = categories.mapIndexed { i, label -> Slice(label, series.first().values.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0) },

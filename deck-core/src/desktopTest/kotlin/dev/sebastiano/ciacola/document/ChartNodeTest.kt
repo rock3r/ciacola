@@ -46,6 +46,8 @@ class ChartNodeTest {
         val pie = ChartPayload(type = ChartType.Pie, categories = listOf("a", "b"), series = listOf(ChartSeries("x", listOf(1.0, -2.0)), ChartSeries("y", listOf(1.0, 1.0))))
         val pieCodes = codes(deck(pie))
         assertTrue("CHART_PIE_SERIES" in pieCodes && "CHART_PIE_NEGATIVE" in pieCodes, "$pieCodes")
+        val infinite = ChartPayload(categories = listOf("a", "b"), series = listOf(ChartSeries("x", listOf(1.0, Double.POSITIVE_INFINITY))))
+        assertTrue("CHART_VALUE_NOT_FINITE" in codes(deck(infinite)))
         // A change that sets the chart is allowed and its result is checked too.
         val ok = ChartPayload(categories = quarters, series = listOf(ChartSeries("2026", listOf(1.0, 3.0, 2.0, 4.0))))
         val change = Build.Change(
@@ -63,5 +65,37 @@ class ChartNodeTest {
         assertTrue("CHART_SERIES_LENGTH" in changed, "$changed")
         assertTrue(changed.none { it.contains("UNKNOWN") || it.contains("SET_KEY") }, "$changed")
         assertEquals(codes(deck(ok, listOf(change))).sorted(), IncrementalDeckValidator().validate(deck(ok, listOf(change))).map { it.code }.sorted())
+    }
+
+    @Test
+    fun `malformed chart patches are load errors, not exceptions`() {
+        val patches = listOf(
+            """{ "type": "invalid" }""",
+            """{ "series": "nope" }""",
+            """{ "series": [{ "name": "x", "values": ["a"] }] }""",
+            """{ "categories": 3 }""",
+            """{ "labelSize": "big" }""",
+        )
+        for (patch in patches) {
+            val text = """
+                {
+                  "format": 1, "id": "bad", "title": "Bad",
+                  "slides": [{
+                    "id": "s", "beats": [{}, {}],
+                    "nodes": [{
+                      "id": "c", "frame": { "x": 0, "y": 0, "w": 400, "h": 300 },
+                      "chart": { "categories": ["A"], "series": [{ "name": "x", "values": [1] }] },
+                      "builds": [{ "kind": "change", "beat": 1, "set": { "chart": $patch } }]
+                    }]
+                  }]
+                }
+            """.trimIndent()
+            val issues = when (val decoded = DeckDocumentCodec.decode(text)) {
+                is DeckDecodeResult.Success -> decoded.lintIssues + DeckDocumentCodec.validate(decoded.document)
+                is DeckDecodeResult.Failure -> decoded.errors
+                else -> error("unexpected $decoded")
+            }
+            assertTrue(issues.any { it.code == "SET_INVALID_PATCH" && it.severity == IssueSeverity.LoadError }, "$patch: ${issues.map { it.code }}")
+        }
     }
 }
