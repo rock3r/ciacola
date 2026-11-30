@@ -106,4 +106,28 @@ class LoopSubCompNavigationTest {
         assertTrue(handleTimelineShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false, textInputHasFocus = false))
         assertNull(controller.activeSubCompLoopId)
     }
+
+    @Test
+    fun `the timing caption is readable in full at the default column width`() = runComposeUiTest {
+        val (controller, ref) = loopController()
+        controller.setLoopPauseMs(ref.loopId, 600L)
+        controller.setLoopIterations(ref.loopId, null)
+        controller.enterLoopSubComp(ref.loopId)
+        controller.viewport.resetLayerColumnWidth()
+        showPanel(controller)
+
+        val caption = onNodeWithTag("ciacola-subcomp-track-caption", useUnmergedTree = true)
+        val full = "${ref.effectivePeriodMs - 600}ms active · 600ms pause · Repeats forever"
+        val node = caption.fetchSemanticsNode()
+        assertEquals(full, node.config[SemanticsProperties.Text].joinToString { it.text })
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        assertTrue(!layouts.single().hasVisualOverflow, "the caption shows in full, not cut off with an ellipsis")
+        assertTrue(full in node.config[SemanticsProperties.ContentDescription].joinToString(), "the full timing is in the accessibility description")
+        // Hovering shows the full timing in a tooltip too: the caption's text plus the tooltip's.
+        caption.performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(3_000)
+        waitForIdle()
+        assertEquals(2, onAllNodesWithText(full, useUnmergedTree = true).fetchSemanticsNodes().size, "the tooltip carries the full timing")
+    }
 }

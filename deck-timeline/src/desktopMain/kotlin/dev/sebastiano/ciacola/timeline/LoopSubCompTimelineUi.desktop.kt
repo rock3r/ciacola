@@ -206,6 +206,7 @@ internal fun DocumentLayerColumnSplitter(
  * Scrubbing updates [DocumentTimelineController.subCompositionScrubMillis], driving live
  * `RenderSession` loop phase on the stage.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DocumentLoopSubCompTimelineView(
     controller: DocumentTimelineController,
@@ -270,7 +271,8 @@ internal fun DocumentLoopSubCompTimelineView(
 
     val ribbonPx = with(density) { SUBCOMP_RIBBON_HEIGHT.toPx() }
     val rulerPx = with(density) { SUBCOMP_HEADER_HEIGHT.toPx() }
-    val rowHeight = 44.dp
+    // Tall enough for the label and a timing caption on two lines.
+    val rowHeight = 52.dp
     val rowPx = with(density) { rowHeight.toPx() }
     val verticalScroll = rememberScrollState()
     // The loop's timing, stated once: beside its row. The header, ribbon and bar only name the parts.
@@ -328,13 +330,20 @@ internal fun DocumentLoopSubCompTimelineView(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("ciacola-subcomp-track-label"),
                     )
-                    Text(
-                        text = cycleDetail,
-                        style = studioCaptionStyle(),
-                        color = studioSecondaryTextColor(isDark),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // The loop's only statement of its timing: it wraps rather than hiding the repeat
+                    // behind an ellipsis, and the tooltip and accessibility text always carry it whole.
+                    Tooltip(tooltip = { Text(cycleDetail) }) {
+                        Text(
+                            text = cycleDetail,
+                            style = studioCaptionStyle(),
+                            color = studioSecondaryTextColor(isDark),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .semantics { contentDescription = "Loop timing: $cycleDetail" }
+                                .testTag("ciacola-subcomp-track-caption"),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
             }
