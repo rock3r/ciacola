@@ -374,6 +374,21 @@ class TimelineModelTest {
     }
 
     @Test
+    fun selectingANodeWithoutTracksClearsAPreviousNodesLoopSelection() {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s002", sceneIndex = 0, beatIndex = 0)
+
+        // Select a specimen whose primary timeline row is its ambient loop.
+        controller.selectTracksForNode("s002", "wave")
+        assertIs<DocumentTimelineSelection.Loop>(controller.selection)
+
+        // Selecting a node with no tracks of its own must not leave the loop inspector on screen.
+        controller.selectTracksForNode("s002", "no-such-node")
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+        assertEquals("no-such-node", controller.highlightedNodeId)
+    }
+
+    @Test
     fun fragmentSummaryReadsAsCountAndCascade() {
         assertEquals("12 words · 45ms cascade", fragmentSummaryLabel(12, MorphBy.Word, Stagger(ms = 45)))
         assertEquals("1 character · together", fragmentSummaryLabel(1, MorphBy.Character, Stagger(ms = 0)))

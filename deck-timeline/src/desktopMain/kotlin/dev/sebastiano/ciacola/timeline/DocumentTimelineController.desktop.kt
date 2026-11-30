@@ -296,18 +296,17 @@ class DocumentTimelineController(
     fun selectTracksForNode(slideId: String, nodeId: String?) {
         if (nodeId == null) {
             highlightedNodeId = null
-            if (selection is DocumentTimelineSelection.Track || selection is DocumentTimelineSelection.Loop) {
-                selection = DocumentTimelineSelection.None
-                expandedTextTrackId = null
-                selectedFragmentAddress = null
-            }
+            clearNodeScopedSelection()
             return
         }
         highlightedNodeId = nodeId
         val beat = if (slideId == currentPresentedSlideId) currentPresentedBeatIndex else 0
         val primary = DocumentTimelineSelectionSupport.trackIdsForNode(snapshot, slideId, nodeId, beat).firstOrNull()
         if (primary == null) {
-            if (selection is DocumentTimelineSelection.Track) selection = DocumentTimelineSelection.None
+            // The newly selected node has no track or loop of its own: drop whatever the previous
+            // node had selected (a build track *or* an ambient loop) so the Animate inspector and
+            // the stage loop outline follow the selection instead of editing an unselected node.
+            clearNodeScopedSelection()
             return
         }
         val ref = snapshot.trackRefsByTrackId[primary]
@@ -320,6 +319,14 @@ class DocumentTimelineController(
         expandedTextTrackId = if (isExpandableTextTrack(ref)) primary else null
         selectedFragmentAddress = null
         revealRequestNonce++
+    }
+
+    private fun clearNodeScopedSelection() {
+        if (selection is DocumentTimelineSelection.Track || selection is DocumentTimelineSelection.Loop) {
+            selection = DocumentTimelineSelection.None
+            expandedTextTrackId = null
+            selectedFragmentAddress = null
+        }
     }
 
     private fun notifyNodeSelected(ref: DocumentTimelineTrackRef?) {
