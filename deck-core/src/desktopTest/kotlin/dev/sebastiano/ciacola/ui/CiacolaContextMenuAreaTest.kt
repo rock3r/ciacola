@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
@@ -109,5 +111,38 @@ class CiacolaContextMenuAreaTest {
             item.left in pointer.x..(pointer.x + slack) && item.top in pointer.y..(pointer.y + slack),
             "Menu item at $item should sit just below-right of the pointer at $pointer",
         )
+    }
+
+    @Test
+    fun childThatConsumesTheSecondaryPressKeepsTheMenuClosed() = runComposeUiTest {
+        val state = ContextMenuState()
+
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                CiacolaContextMenuArea(items = { listOf(ContextMenuItem("Suppress…") {}) }, state = state) {
+                    Box(
+                        Modifier
+                            .size(200.dp, 40.dp)
+                            .testTag("row")
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        if (event.buttons.isSecondaryPressed) event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+
+        onNodeWithTag("row").performMouseInput {
+            press(MouseButton.Secondary)
+            release(MouseButton.Secondary)
+        }
+        waitForIdle()
+        assertEquals(ContextMenuState.Status.Closed, state.status)
     }
 }
