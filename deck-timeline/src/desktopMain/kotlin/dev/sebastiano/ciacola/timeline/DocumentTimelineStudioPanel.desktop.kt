@@ -99,6 +99,8 @@ fun DocumentTimelineStudioPanel(
     leadingToolbarContent: (@Composable () -> Unit)? = null,
     headerLeadingContent: (@Composable () -> Unit)? = null,
     onToggleExpanded: (() -> Unit)? = null,
+    /** Controls at the end of the toolbar (the detached window's Dock button). */
+    trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
     // Observe store revision & document mutations so Timeline recomposes incrementally.
     val revision = controller.store.revision
@@ -233,6 +235,7 @@ fun DocumentTimelineStudioPanel(
             headerLeadingContent = headerLeadingContent,
             isExpanded = true,
             onToggleExpanded = onToggleExpanded,
+            trailingToolbarContent = trailingToolbarContent,
             filterFocusRequest = filterFocusRequest,
         )
 

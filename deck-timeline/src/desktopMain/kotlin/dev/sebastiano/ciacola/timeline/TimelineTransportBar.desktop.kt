@@ -158,6 +158,7 @@ internal fun DocumentTimelineTransportBar(
     onToggleExpanded: (() -> Unit)? = null,
     showInlineUndoRedo: Boolean = false,
     filterFocusRequest: TrackFilterFocusRequest? = null,
+    trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     val activeSubLoopId = controller.activeSubCompLoopId
@@ -300,6 +301,7 @@ internal fun DocumentTimelineTransportBar(
                     modifier = Modifier.weight(1f).testTag("ciacola-timeline-subcomp-title"),
                 )
                 ExpandToggle(isExpanded, onToggleExpanded)
+                trailingToolbarContent?.invoke()
                 return@Row
             }
 
@@ -382,6 +384,7 @@ internal fun DocumentTimelineTransportBar(
                 playbackTogglesInMenu = !showPlaybackTogglesInline,
             )
             ExpandToggle(isExpanded, onToggleExpanded)
+            trailingToolbarContent?.invoke()
         }
     }
 }

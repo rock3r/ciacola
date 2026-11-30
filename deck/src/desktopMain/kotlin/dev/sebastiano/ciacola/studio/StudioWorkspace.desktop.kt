@@ -136,7 +136,15 @@ class StudioWorkspaceController(
     var insightsController: StudioInsightsController? by mutableStateOf(null)
     var syncController: DocumentSyncController? by mutableStateOf(syncController)
     var keyboardController: DocumentKeyboardCaptureController? by mutableStateOf(keyboardController)
-    var timelineWindow: DocumentTimelineWindow? by mutableStateOf(null)
+    private var timelineWindowState: DocumentTimelineWindow? by mutableStateOf(null)
+
+    /** The Story window's timeline host; its Dock button and menu dock through [dockTimelineInMainWindow]. */
+    var timelineWindow: DocumentTimelineWindow?
+        get() = timelineWindowState
+        set(value) {
+            value?.onDockInMainWindow = ::dockTimelineInMainWindow
+            timelineWindowState = value
+        }
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
 
     var activeTab: StudioInspectorTab by mutableStateOf(StudioInspectorTab.Design)
@@ -823,18 +831,29 @@ class StudioWorkspaceController(
         if (reviewInspectOpen) add(StudioActions.ReviewInspect)
     }.map { action -> keymap.shortcutText(action)?.let { "${action.title} ($it)" } ?: action.title }
 
-    /** Shows or hides the detached timeline window (`F6`). */
+    /** Detaches the timeline into its own window, or docks it back in the main window (`F6`). */
     fun toggleDetachedTimeline() {
         val custom = onToggleDetachedTimeline
         if (custom != null) {
             custom()
         } else {
             timelineWindow?.let { tw ->
-                val next = !tw.detachedWindowVisible
-                if (next) tw.dockedInStoryWindow = false
-                tw.detachedWindowVisible = next
+                if (tw.detachedWindowVisible) {
+                    dockTimelineInMainWindow()
+                } else {
+                    tw.dockedInStoryWindow = false
+                    tw.detachedWindowVisible = true
+                }
             }
         }
+        syncModeWithOpenTools()
+    }
+
+    /** Docks the detached timeline back in the main window with the Timeline tab (not Issues) showing. */
+    fun dockTimelineInMainWindow() {
+        val tw = timelineWindow ?: return
+        issuesDockOpen = false
+        tw.dockInMainWindow()
         syncModeWithOpenTools()
     }
 
