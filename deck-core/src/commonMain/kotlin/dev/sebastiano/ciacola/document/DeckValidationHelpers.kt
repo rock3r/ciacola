@@ -849,6 +849,32 @@ internal object DeckValidationHelpers {
         }
     }
 
+    /**
+     * `alignToPath` needs a motion `path`, `alignOffset` needs `alignToPath`, and an aligned build
+     * whose end rotation differs from the aligned pose eases back to it instead of holding it.
+     */
+    fun validatePathAlignment(build: Build.Change, fromDeg: Double, toDeg: Double, address: String, issues: MutableList<DocumentIssue>) {
+        if (build.alignOffset != null && !build.alignToPath) {
+            issues += lintWarning("PATH_ALIGN_OFFSET_IGNORED", "$address/alignOffset", "'alignOffset' only applies with 'alignToPath'.")
+        }
+        if (!build.alignToPath) return
+        if (build.path == null) {
+            issues += lintWarning("PATH_ALIGN_WITHOUT_PATH", "$address/alignToPath", "'alignToPath' needs a motion 'path' to follow.")
+            return
+        }
+        // A path that does not parse is reported as INVALID_MOTION_PATH.
+        val path = MotionPath.parse(build.path) ?: return
+        val aligned = PathAlignment.alignedEndDeg(path, fromDeg, build.alignOffset)
+        if (kotlin.math.abs(aligned - toDeg) > 0.5) {
+            val rounded = kotlin.math.round(aligned * 100.0) / 100.0
+            issues += lintWarning(
+                "PATH_ALIGN_END_ROTATION",
+                "$address/alignToPath",
+                "The node ends the path facing ${rounded}° but rests at ${toDeg}°, so it eases back over the build; set 'rotation' to $rounded to hold the aligned pose.",
+            )
+        }
+    }
+
     /** Warns when `by` asks for pieces the effect or node cannot deliver, naming the fallback. */
     fun validateDelivery(effect: BuildEffectDeclaration?, by: DeliveryBy, node: NodeSpec, address: String, issues: MutableList<DocumentIssue>) {
         val reason = PieceDelivery.unsupportedReason(effect, by, node) ?: return

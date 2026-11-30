@@ -749,6 +749,8 @@ sealed interface Build {
         override val id: String? = null,
         val set: JsonObject,
         val path: String? = null,
+        val alignToPath: Boolean = false, // pivot along `path`; see PathAlignment
+        val alignOffset: Double? = null,
         val morph: TextMorphSpec? = null,
         override val after: String? = null,
         override val delayMs: Int? = null,
