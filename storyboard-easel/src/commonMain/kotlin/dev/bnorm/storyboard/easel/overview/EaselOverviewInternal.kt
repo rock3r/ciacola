@@ -180,13 +180,14 @@ internal fun filterOverviewSlideColumns(
     return ranked.map { it.column }
 }
 
-/** Where Quick Jump matched a slide outside its number and title, as one line of [text]. */
+/** Where Quick Jump matched a slide outside its number and title: one line of [text], the match at [match]. */
 @Immutable
-data class OverviewMatchSnippet(val text: String, val fromNotes: Boolean)
+data class OverviewMatchSnippet(val text: String, val fromNotes: Boolean, val match: IntRange)
 
 /**
- * The line Quick Jump shows under a result that matched only by its text or notes: the match with
- * about [SNIPPET_CONTEXT] characters either side, cut at word boundaries. Null for a blank query, a
+ * The line Quick Jump shows under a result that matched only by its text or notes: the match near
+ * the start, with about [SNIPPET_LEAD] characters before it and [SNIPPET_TRAIL] after, cut at word
+ * boundaries, so a narrow card still shows the matched text. Null for a blank query, a
  * number or title match (the caption already shows why), or no match.
  */
 internal fun overviewMatchSnippet(
@@ -199,25 +200,28 @@ internal fun overviewMatchSnippet(
     if (parsed.isBlank || parsed.titleTier(column, slideTitle) >= 0) return null
     val text = searchText?.invoke(column.index) ?: return null
     return when (parsed.textTier(text)) {
-        5 -> OverviewMatchSnippet(snippetAround(oneLine(text.body), parsed.normalized), fromNotes = false)
-        6 -> OverviewMatchSnippet(snippetAround(oneLine(text.notes), parsed.normalized), fromNotes = true)
+        5 -> snippetAround(oneLine(text.body), parsed.normalized, fromNotes = false)
+        6 -> snippetAround(oneLine(text.notes), parsed.normalized, fromNotes = true)
         else -> null
     }
 }
 
-private fun snippetAround(line: String, needle: String): String {
+private fun snippetAround(line: String, needle: String, fromNotes: Boolean): OverviewMatchSnippet {
     // Searched on the original line: lowercasing can change its length ("İ" becomes two chars).
     val at = line.indexOf(needle, ignoreCase = true).coerceAtLeast(0)
-    var start = (at - SNIPPET_CONTEXT).coerceAtLeast(0)
-    var end = (at + needle.length + SNIPPET_CONTEXT).coerceAtMost(line.length)
+    var start = (at - SNIPPET_LEAD).coerceAtLeast(0)
+    var end = (at + needle.length + SNIPPET_TRAIL).coerceAtMost(line.length)
     if (start > 0) start = line.indexOf(' ', start).takeIf { it in 0 until at }?.plus(1) ?: start
     if (end < line.length) end = line.lastIndexOf(' ', end).takeIf { it >= at + needle.length } ?: end
     val prefix = if (start > 0) "…" else ""
     val suffix = if (end < line.length) "…" else ""
-    return prefix + line.substring(start, end).trim() + suffix
+    val body = line.substring(start, end).trimEnd()
+    val matchStart = prefix.length + at - start
+    return OverviewMatchSnippet(prefix + body + suffix, fromNotes, matchStart until matchStart + needle.length)
 }
 
-private const val SNIPPET_CONTEXT = 30
+private const val SNIPPET_LEAD = 12
+private const val SNIPPET_TRAIL = 40
 
 // TODO keep assistant up-to-date?
 // TODO disable assistant navigation while in overview?

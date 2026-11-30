@@ -20,7 +20,7 @@ import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
 
-/** The Overview's Quick Jump field as a stock Jewel [SearchTextField]. */
+/** The Overview's Quick Jump field as a stock, decorated Jewel [SearchTextField]. */
 internal val StudioQuickJumpFieldSlot: @Composable (OverviewQuickJumpField) -> Unit = { StudioQuickJumpField(it) }
 
 @Composable
@@ -34,6 +34,8 @@ private fun StudioQuickJumpField(field: OverviewQuickJumpField) {
     SearchTextField(
         state = searchState,
         placeholder = { Text("Slide number, title or text") },
+        // The decorated variant: a border and focus ring like the Overview's own field.
+        undecorated = false,
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(field.focusRequester)

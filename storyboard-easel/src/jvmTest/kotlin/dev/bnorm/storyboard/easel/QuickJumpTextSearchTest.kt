@@ -74,15 +74,15 @@ class QuickJumpTextSearchTest {
     @Test
     fun snippetShowsTheBodyMatchOnOneLine() {
         assertEquals(
-            OverviewMatchSnippet(text = "TAKE ADVANTAGE OF COMPOSE!", fromNotes = false),
+            OverviewMatchSnippet(text = "TAKE ADVANTAGE OF COMPOSE!", fromNotes = false, match = 5..13),
             overviewMatchSnippet(state.columns[23], "advantage", titles, searchText),
         )
     }
 
     @Test
-    fun snippetFromNotesIsTaggedAndTrimmedAroundTheMatch() {
+    fun snippetFromNotesKeepsTheMatchNearTheStart() {
         val snippet = overviewMatchSnippet(state.columns[5], "vanity", titles, searchText)
-        assertEquals(OverviewMatchSnippet(text = "Remember to pause for the vanity metrics before the demo…", fromNotes = true), snippet)
+        assertEquals(OverviewMatchSnippet(text = "…for the vanity metrics before the demo starts", fromNotes = true, match = 9..14), snippet)
     }
 
     @Test
@@ -92,13 +92,16 @@ class QuickJumpTextSearchTest {
             if (idx == 7) OverviewSlideSearchText(body = "İİİİ vanity") else null
         }
         assertEquals(
-            OverviewMatchSnippet(text = "İİİİ vanity", fromNotes = false),
+            OverviewMatchSnippet(text = "İİİİ vanity", fromNotes = false, match = 5..10),
             overviewMatchSnippet(state.columns[7], "vanity", titles, text),
         )
         val long: (Int) -> OverviewSlideSearchText? = { idx ->
             if (idx == 7) OverviewSlideSearchText(body = "İ".repeat(40) + " vanity metrics") else null
         }
-        assertEquals("…vanity metrics", overviewMatchSnippet(state.columns[7], "vanity", titles, long)?.text)
+        assertEquals(
+            OverviewMatchSnippet(text = "…vanity metrics", fromNotes = false, match = 1..6),
+            overviewMatchSnippet(state.columns[7], "vanity", titles, long),
+        )
     }
 
     @Test

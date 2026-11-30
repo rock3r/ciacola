@@ -27,6 +27,9 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.Text
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -184,7 +187,7 @@ internal fun OverviewChromeBar(
                             )
                             matchSnippet(col)?.let { snippet ->
                                 Text(
-                                    text = snippet.label(),
+                                    text = snippet.label(style.accent),
                                     style = style.caption(color = style.mutedOnSurface),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -440,7 +443,7 @@ internal fun BoxScope.OverviewGridView(
                 }
                 matchSnippet(column)?.let { snippet ->
                     Text(
-                        text = snippet.label(),
+                        text = snippet.label(style.accent),
                         style = style.caption(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -469,5 +472,13 @@ internal fun BoxScope.OverviewGridView(
     )
 }
 
-/** The snippet as shown under a Quick Jump result, marked when it comes from the speaker notes. */
-private fun OverviewMatchSnippet.label(): String = if (fromNotes) "Notes: $text" else text
+/**
+ * The snippet as shown under a Quick Jump result, marked when it comes from the speaker notes, with
+ * the matched text in bold [accent].
+ */
+private fun OverviewMatchSnippet.label(accent: Color): AnnotatedString = buildAnnotatedString {
+    if (fromNotes) append("Notes: ")
+    val offset = length
+    append(text)
+    addStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold), offset + match.first, offset + match.last + 1)
+}
