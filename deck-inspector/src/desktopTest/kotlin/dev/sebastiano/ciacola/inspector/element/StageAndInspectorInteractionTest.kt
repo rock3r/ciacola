@@ -12,7 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -94,7 +94,7 @@ class StageAndInspectorInteractionTest {
     }
 
     @Test
-    fun mixedTextSelectionShowsMixedAndDisablesApply() = runComposeUiTest {
+    fun mixedTextSelectionShowsMixedAndIsReadOnly() = runComposeUiTest {
         val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
         val c = DocumentElementInspectorController(store)
         c.selectLocation("s1", 0)
@@ -118,7 +118,12 @@ class StageAndInspectorInteractionTest {
         }
         waitForIdle()
         onNodeWithTag("ciacola-doc-text-mixed", useUnmergedTree = true).assertExists()
-        onNodeWithTag("ciacola-doc-text-apply-button", useUnmergedTree = true).assertIsNotEnabled()
+        // Mixed copy is read-only: typing there would overwrite every selected text.
+        assertEquals(
+            false,
+            onNodeWithTag("ciacola-doc-text-value-input", useUnmergedTree = true).fetchSemanticsNode().config
+                .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.IsEditable),
+        )
     }
 
     @Test

@@ -11,11 +11,21 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,7 +60,9 @@ import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Dropdown
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
@@ -107,29 +119,78 @@ internal fun DocumentTextSection(
 ) {
     val textPayload = node.text ?: return
     val textTargets = targets.filter { it.resolved.text != null }
-    // Multi-selection with differing copy: show a `Mixed` placeholder and disable Apply.
-    val mixedText = isMixedText(textTargets.map { it.resolved.text?.value?.plainText })
+    // Not keyed on the node: a Layers click changes the selection without moving focus out of the field.
+    var isFocused by remember { mutableStateOf(false) }
+    // Multi-selection with differing copy: show a read-only `Mixed` placeholder. A live edit types
+    // into every selected text node, so it never turns its own selection mixed mid-edit.
+    val mixedText = !(isFocused && controller.isLiveTextEditOpen) &&
+        isMixedText(textTargets.map { it.resolved.text?.value?.plainText })
     val currentText = if (mixedText) "" else textPayload.value.plainText
     val textFieldState = rememberTextFieldState(initialText = currentText)
-    var isFocused by remember(node.id) { mutableStateOf(false) }
     val beat = controller.activeBeat
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(controller.store.document)
 
-    LaunchedEffect(node.id, beat, currentText, mixedText) {
-        if (!isFocused && textFieldState.text.toString() != currentText) {
-            textFieldState.setTextAndPlaceCursorAtEnd(currentText)
-        }
+    // Typing edits live: the first change opens one gesture, each later one replaces its text, and
+    // blur or Ctrl/Cmd+Enter commits it while Esc cancels it. The text at focus is what Esc restores.
+    // The controller also commits it when the selection, slide or beat changes, or another gesture
+    // or undo starts, so it always lands on the node it was typed into.
+    var textAtFocus by remember { mutableStateOf<String?>(null) }
+    fun applyLiveEdit() {
+        val original = textAtFocus ?: return
+        val typed = textFieldState.text.toString()
+        if (mixedText || (!controller.isLiveTextEditOpen && typed == original)) return
+        controller.applyWholeTextReplacement(typed, live = true, nodeIds = textTargets.map { it.id })
+    }
+    // The collector outlives recompositions, so it calls the latest closure (current targets).
+    val applyLatestLiveEdit by rememberUpdatedState({ applyLiveEdit() })
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }.collect { applyLatestLiveEdit() }
+    }
+    // The one invariant: unless its own live edit is open, the field mirrors the document, focused
+    // or not (undo, redo, stage edits, reloads, a new selection), and that text is what Esc restores.
+    LaunchedEffect(node.id, beat, currentText, mixedText, controller.isLiveTextEditOpen) {
+        if (controller.isLiveTextEditOpen) return@LaunchedEffect
+        if (textFieldState.text.toString() != currentText) textFieldState.setTextAndPlaceCursorAtEnd(currentText)
+        if (isFocused) textAtFocus = currentText
+    }
+    // A deck that turns read-only cannot take the edit, so drop it rather than leave it pending.
+    val readOnly = controller.store.isReadOnly
+    LaunchedEffect(readOnly) { if (readOnly) controller.cancelLiveTextEdit() }
+    fun commitLiveEdit() {
+        // Catch up on a keystroke the collector has not applied yet, then commit.
+        applyLiveEdit()
+        controller.commitLiveTextEdit()
+        textAtFocus = textFieldState.text.toString()
+    }
+    fun cancelLiveEdit() {
+        val original = textAtFocus ?: return
+        controller.cancelLiveTextEdit()
+        textFieldState.setTextAndPlaceCursorAtEnd(original)
     }
 
     fun modified(field: String) = textTargets.any { t ->
         if (beat > 0) isKeyPatchedAtBeat(t.base, beat, listOf("text", field)) else false
     }
 
-    FlatCollapsibleSection(title = "Text", testTag = "ciacola-doc-inspector-text-section") {
+    FlatCollapsibleSection(
+        title = "Text",
+        testTag = "ciacola-doc-inspector-text-section",
+        headerTrailing = {
+            IconActionButton(
+                key = AllIconsKeys.Actions.Edit,
+                contentDescription = "Edit on stage",
+                onClick = { controller.startInlineTextEdit(node.id) },
+                modifier = Modifier.testTag("ciacola-doc-text-inline-edit-button"),
+                tooltip = { Text("Edit on stage") },
+            )
+        },
+    ) {
+        // Collapsing the section, switching inspector tabs or closing the inspector commits the edit.
+        DisposableEffect(controller) { onDispose { controller.commitLiveTextEdit() } }
         TextArea(
             state = textFieldState,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
-            readOnly = mixedText,
+            readOnly = mixedText || readOnly,
             placeholder = if (mixedText) {
                 { Text("Mixed", style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-text-mixed")) }
             } else {
@@ -142,28 +203,30 @@ internal fun DocumentTextSection(
                     val wasFocused = isFocused
                     isFocused = state.hasFocus
                     controller.textInputHasFocus = state.hasFocus
-                    if (wasFocused && !state.hasFocus && !mixedText) {
-                        val edited = textFieldState.text.toString()
-                        if (edited != currentText) controller.applyWholeTextReplacement(edited)
+                    if (!wasFocused && state.hasFocus) textAtFocus = textFieldState.text.toString()
+                    if (wasFocused && !state.hasFocus) {
+                        commitLiveEdit()
+                        textAtFocus = null
+                    }
+                }
+                .onPreviewKeyEvent { ev ->
+                    when {
+                        // Esc cancels the edit and stays in the field, so the selection is kept.
+                        ev.key == Key.Escape -> {
+                            if (ev.type == KeyEventType.KeyDown) cancelLiveEdit()
+                            true
+                        }
+                        // Ctrl/Cmd+Enter commits; plain Enter still inserts a newline.
+                        (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && (ev.isCtrlPressed || ev.isMetaPressed) -> {
+                            if (ev.type == KeyEventType.KeyDown) commitLiveEdit()
+                            true
+                        }
+                        else -> false
                     }
                 }
                 .trackAuthoringTextInputFocus()
                 .testTag("ciacola-doc-text-value-input"),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton(
-                onClick = {
-                    val edited = textFieldState.text.toString()
-                    if (edited != currentText) controller.applyWholeTextReplacement(edited)
-                },
-                enabled = !mixedText,
-                modifier = Modifier.testTag("ciacola-doc-text-apply-button"),
-            ) { Text("Apply", style = inspectorBodyStyle()) }
-            OutlinedButton(
-                onClick = { controller.startInlineTextEdit(node.id) },
-                modifier = Modifier.testTag("ciacola-doc-text-inline-edit-button"),
-            ) { Text("Edit on stage", style = inspectorBodyStyle()) }
-        }
 
         InspectorLabeledRow("Style") {
             Dropdown(

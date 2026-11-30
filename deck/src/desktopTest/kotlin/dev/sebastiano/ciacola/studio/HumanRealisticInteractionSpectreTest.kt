@@ -421,7 +421,7 @@ class HumanRealisticInteractionSpectreTest {
                     assertTextCopyInvariants("probe-bs-${idx + 1}")
                 }
 
-                // Now type " smooth human test" character-by-character (16 ms apart) and click Apply Text.
+                // Now type " smooth human test" character-by-character (16 ms apart) and commit with Ctrl+Enter.
                 val phrase = " smooth human test"
                 phrase.forEachIndexed { idx, ch ->
                     humanKeyTap(storyIn, keyCodeForLowercaseOrSpace(ch))
@@ -429,8 +429,10 @@ class HumanRealisticInteractionSpectreTest {
                     automator.waitForIdle()
                     assertTextCopyInvariants("phrase-$idx('$ch')")
                 }
-                val applyBtn = automator.waitForNode(tag = "ciacola-doc-text-apply-button", timeout = 5.seconds)
-                humanClick(storyIn, applyBtn.centerOnScreen)
+                storyIn.keyPress(KeyEvent.VK_CONTROL)
+                storyIn.keyPress(KeyEvent.VK_ENTER)
+                storyIn.keyRelease(KeyEvent.VK_ENTER)
+                storyIn.keyRelease(KeyEvent.VK_CONTROL)
                 settle()
 
                 val expectedFullText = baselineProse + phrase
