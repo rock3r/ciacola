@@ -56,13 +56,35 @@ upstream in Jewel. It separates keyboard input into two lanes:
   - **Stop there in Edit mode.** Pressing `Esc` with nothing selected must **not** eject the user into the Overview;
     give Overview its own App Bar `IconActionButton` and dedicated chord (e.g., `Ctrl/Cmd+Shift+O`).
   - **In Present mode:** `Esc` returns to Edit mode (matching its tooltip), not Overview with mode stuck on Present.
-- **Keyboard traversal & accessibility (WCAG 2.2):**
-  - Keep `Tab` / `Shift+Tab` exclusively for focus traversal matching visual layout order; never trap focus inside a
-    toolbar, list, or popup.
-  - Only interactive controls are focusable; every focus stop shows an unclipped `accessibleFocusRing` distinct from
-    selected/active state.
-  - Provide concise, role-free `contentDescription` on icon controls (never duplicate role words or overwrite semantic
-    labels with `"(selected)"` — use compose selection/toggle semantics).
+- **Accessibility & WCAG 2.2 (product usage & custom surfaces):**
+  - **Do not fork stock Jewel components for WCAG contrast.** Stock Jewel controls own their Int UI theme tokens,
+    hover/pressed/disabled states, roles, and focus outlines. WCAG 2.2 applies to how Studio *uses* controls and builds
+    its own custom surfaces — never to wrapping or recoloring Jewel built-ins (such as `DefaultButton`). Prefer stock
+    Jewel components (and Jewel `TextField` with custom decorators over custom `BasicTextField`s) so focus and semantics
+    come natively.
+  - **Keyboard-only operation & focus order:** Every interactive control must be reachable and activatable by keyboard.
+    Keep `Tab` / `Shift+Tab` exclusively for focus traversal matching visual layout order with no focus traps; dialogs
+    and popups must support `Tab` / `Shift+Tab`, `Enter`, and `Esc` (returning focus cleanly on dismiss); lists, trees,
+    tables, and composite controls (segmented controls, origin grid, toolbars) must use a single Tab stop with arrow-key
+    navigation / roving.
+  - **Focus visibility & target sizes:** Only interactive controls are focusable. Leave `>= 2.dp` outer inset around
+    stock Jewel controls (such as `SegmentedControl`) so parent bounds never clip Jewel's native focus halos. Apply
+    `Modifier.accessibleFocusRing` strictly to custom domain canvases/controls that lack a built-in Jewel focus outline,
+    keeping focus visually distinct from active/selected states. Keep custom interactive click targets `>= 24.dp × 24.dp`
+    (WCAG 2.2 Target Size Minimum — no `6.dp` reset dots or `16.px` bare glyphs).
+  - **Accessible names, roles, and states (`contentDescription` & semantics):**
+    - Never pass `contentDescription = ""`. Use `contentDescription = null` only when an icon/image is purely decorative
+      or duplicates adjacent visible text; otherwise pass a concise action/target description reflecting current state
+      (e.g., `"Expand details"` / `"Collapse details"`).
+    - Do not bake role words (`"button"`, `"icon"`) or state text (`"(selected)"`) into labels — rely on Compose roles
+      and selection/toggle/group semantics (`Role.Button`, `Role.RadioButton`, `selectableGroup()`, `stateDescription`).
+    - Pair every icon-only control with **both** a meaningful `contentDescription` (assistive tech) and a Jewel `Tooltip`
+      (sighted hover affordance).
+  - **Color is not the only signal; contrast on app-chosen pairings:** Pair status, selection, and validation colors with
+    an icon, label, border/outline, or shape — never color alone. Verify readable contrast (`>= 4.5:1` for text,
+    `>= 3:1` for graphical indicators/focus outlines) on **app-chosen** color pairings (custom domain canvases, stage
+    authoring overlays over arbitrary slide backgrounds, custom status palettes, and `.deck.json` themes) in both
+    `StageDark` and `KeynoteLight`, and keep UI usable across DPI/font scaling and `reducedMotion`.
 
 ## Responsive App Bar & Chrome
 

@@ -107,10 +107,10 @@
       "files": [],
       "tags": ["component-selection", "jewel", "labels", "validation"],
       "expectations": [
-        "Uses Jewel `SegmentedControl` for the 3-way exclusive quality selector with >= `2.dp` inset so focus halos do not clip, and Jewel `OutlinedSplitButton` (or `DefaultButton` for primary CTA) instead of a custom split button.",
+        "Uses Jewel `SegmentedControl` for the 3-way exclusive quality selector with >= `2.dp` inset so focus halos do not clip, and Jewel `OutlinedSplitButton` (or stock Jewel `DefaultButton` for primary CTA — explicitly avoiding wrapping/forking Jewel controls for WCAG contrast) instead of a custom split button.",
         "Applies IntelliJ label rules: Title Case without `'Now'` for buttons, Sentence case for other controls, visible label (not placeholder-only) for the timeout field, and descriptive `Link` text with a trailing external-link arrow.",
-        "Uses `ToggleableIconActionButton` wrapped in a Jewel `Tooltip` (action name + muted `JewelTheme.globalColors.text.info` shortcut) with `contentDescription`.",
-        "Uses inline validation directly below the timeout field (`Outline.Error` + `JewelTheme.globalColors.text.error` / `InfoText`), not a banner or toast, and attaches `Modifier.trackAuthoringTextInputFocus()`."
+        "Uses `ToggleableIconActionButton` wrapped in a Jewel `Tooltip` (action name + muted `JewelTheme.globalColors.text.info` shortcut) with a concise, role-free non-empty `contentDescription` (never `\"\"`, and `null` only when decorative/duplicate).",
+        "Uses inline validation directly below the timeout field (`Outline.Error` + `JewelTheme.globalColors.text.error` / `InfoText`, not color alone and not a banner/toast), and attaches `Modifier.trackAuthoringTextInputFocus()`."
       ]
     },
     {
