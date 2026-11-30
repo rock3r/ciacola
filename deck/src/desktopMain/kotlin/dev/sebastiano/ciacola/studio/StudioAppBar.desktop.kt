@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
+import org.jetbrains.jewel.ui.component.IconActionButton
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -152,6 +154,8 @@ class StudioAppBarActions(
     val onStartVisualCritique: (() -> Unit)? = null,
     val onCancelVisualCritique: (() -> Unit)? = null,
     val styleGuideActions: StyleGuidePickerActions? = null,
+    /** Opens the Overview grid; `null` hides the App Bar's Overview button. */
+    val onToggleOverview: (() -> Unit)? = null,
 )
 
 /**
@@ -205,6 +209,7 @@ fun formatIssuesBadge(
  * - **Right:** Undo / Redo, save state, Theme (`F7`), Issues badge (`F8`), Timeline (`F5`),
  *   Presenter View (`F2`).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StudioAppBar(
     model: StudioAppBarModel,
@@ -239,6 +244,17 @@ fun StudioAppBar(
             ) {
                 Box(modifier = Modifier.widthIn(max = if (narrow) 180.dp else 240.dp)) {
                     deckSwitcher()
+                }
+                actions.onToggleOverview?.let { onToggleOverview ->
+                    IconActionButton(
+                        key = AllIconsKeys.Graph.Grid,
+                        contentDescription = "Show overview",
+                        onClick = onToggleOverview,
+                        modifier = Modifier.testTag("ciacola-app-bar-overview"),
+                        tooltip = {
+                            ShortcutTooltipContent("Show overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
+                        },
+                    )
                 }
                 if (showBreadcrumb) {
                     Divider(Orientation.Vertical, Modifier.height(16.dp))

@@ -55,6 +55,7 @@ object StudioActions {
     val ReducedMotion: JewelAction = toggle("view.reducedMotion", "Reduced Motion", "View")
     val PauseAmbientLoops: JewelAction = toggle("view.pauseLoops", "Pause Ambient Loops", "View")
     val Fullscreen: JewelAction = toggle("view.fullscreen", "Fullscreen", "View")
+    val Overview: JewelAction = toggle("view.overview", "Overview", "View")
 
     val JumpToSlide: JewelAction = command("navigate.jumpToSlide", "Jump to Slide…", "Navigate")
 
@@ -158,6 +159,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.ReducedMotion),
                 define(StudioActions.PauseAmbientLoops),
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
+                define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
             ) + StudioActions.SwitchToDeck.mapIndexed { index, action ->

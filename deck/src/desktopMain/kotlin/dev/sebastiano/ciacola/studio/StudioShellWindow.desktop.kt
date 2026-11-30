@@ -377,6 +377,7 @@ fun StudioAppBarHost(
             onToggleTheme = { workspace.toggleDesignSystemEditor() },
             onToggleIssues = { workspace.toggleDeckLinter() },
             onToggleTimeline = { workspace.toggleStudioTimeline() },
+            onToggleOverview = workspace::toggleOverview,
             onTogglePresenter = onTogglePresenter,
             onRestoreStageFocus = { workspace.onRestoreStageFocus?.invoke() },
             onToggleInspector = { workspace.toggleInspector() },

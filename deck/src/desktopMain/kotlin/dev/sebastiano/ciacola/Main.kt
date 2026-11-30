@@ -1074,6 +1074,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         windows = decoratedWindows,
                         onCloseRequest = ::requestExitApplication,
                         overviewStoryboard = overviewStoryboard,
+                        overview = studioWorkspace.overview,
                         pdfExportStoryboardProvider = pdfExportStoryboardProvider,
                         videoExportStoryboardProvider = videoExportStoryboardProvider,
                         holdDurationForState = videoHoldDurationForState,

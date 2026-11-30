@@ -43,9 +43,9 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 ## 2. Presenting and Presenter View
 
-Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**).
+Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close.
 
-- **Overview Grid / Quick Jump (`Esc`):** toggles the overview of all non-skipped slides. On larger decks, press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide title or number.
+- **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. Only fullscreen presenting still opens it with `Esc`. On larger decks, press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide title or number.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
   - **`T`**: start or pause the talk timer (`R` resets it)
   - **`⌘-` / `⌘=`** (`Ctrl+-` / `Ctrl+=`): zoom speaker notes text size
@@ -61,6 +61,7 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
 The Studio shell organizes deck editing around three modes in the centered App Bar selector (**`Edit` | `Review` | `Present`**) plus standalone/overlay tools:
 
 ### Direct Stage & Selection Inspector (`Design | Animate`)
+- In `Edit` and `Review`, **`Esc`** cancels a drag or text edit, closes a sheet or popup, then clears the selection, and stops there: it never opens the Overview.
 - In `Edit` mode, **`Space`** on the stage plays or pauses the Timeline instead of advancing the slide (`Show` and `Present` keep `Space` for the next build step).
 - Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves inline edits, `Esc` cancels or pops selection).
 - Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge the selection with the arrow keys while the stage has focus: `Arrow` moves `1` stage unit, `⇧Arrow` or `⌥Arrow` (`Shift`/`Alt`) `10`, and `⌥⇧Arrow` (`Alt+Shift`) `25`. `⌘A` (`Ctrl+A`) selects everything on the slide.
@@ -120,6 +121,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Deck Theme | `F7` | `F7` |
 | View | Issues | `F8` | `F8` |
 | View | Fullscreen | `⌥⌘P` | `Ctrl+Alt+P` |
+| View | Overview | `⇧⌘O` | `Ctrl+Shift+O` |
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘Slash` | `F1` / `Ctrl+Slash` |
@@ -127,7 +129,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Slides | Previous build or slide | `←` / `↑` / `Page Up` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build or slide in Show and Present | `␣` | `Space` |
 | Slides | Next / previous slide while the timeline is open | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
-| Overview | Open or close the overview | `⎋` | `Escape` |
+| Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `↩` | `Enter` |
 | Overview | Quick jump (decks over 12 slides) | `⌘K` | `Ctrl+K` |
@@ -160,6 +162,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Number fields | Step by 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
 | Number fields | Revert and leave the field | `⎋` | `Escape` |
 | Show | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
+| Show | Return to Edit mode from Present | `⎋` | `Escape` |
 | Show | Restart the slide's animated images | `R` | `R` |
 | Show | Pause or resume the slide's animated images | `P` | `P` |
 | Show | Jump to a slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
