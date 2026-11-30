@@ -113,6 +113,8 @@ internal object DeckPlaybackPerformanceCli {
             is DeckSource.File -> (source.assetsDir ?: source.file.toAbsolutePath().normalize().parent)?.toString()
             is DeckSource.Resource -> entry.assetsResourceDir
         }
+        // Probe clips like the renderer does, so single-frame GIF/WebP files count as stills.
+        val playableClip = DocumentDeckPlaybackInsights.playableClipProbe(document.id, assetsRootDir)
         val fontsDir = when (source) {
             is DeckSource.File -> source.file.toAbsolutePath().normalize().parent?.toString()
             is DeckSource.Resource -> decksDir?.toString()
@@ -211,6 +213,7 @@ internal object DeckPlaybackPerformanceCli {
                 session = session,
                 reducedMotion = false,
                 ambientLoopsPaused = false,
+                isPlayableClip = playableClip,
             )
             if (firstHasContinuous) {
                 repeat(CONTINUOUS_LOOP_SAMPLE_FRAMES) {
@@ -264,6 +267,7 @@ internal object DeckPlaybackPerformanceCli {
                     session = session,
                     reducedMotion = false,
                     ambientLoopsPaused = false,
+                    isPlayableClip = playableClip,
                 )
                 if (beatHasContinuous) {
                     repeat(CONTINUOUS_LOOP_SAMPLE_FRAMES) {

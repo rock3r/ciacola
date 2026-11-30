@@ -27,6 +27,13 @@ import org.jetbrains.skia.svg.SVGDOM
 import org.jetbrains.skia.svg.SVGLengthContext
 
 /**
+ * True when [src] in `<deckId>.assets/` is a multi-frame GIF/WebP that the renderer plays as a clip.
+ * Single-frame, missing or unreadable assets are stills. Cached, like the renderer's own probe.
+ */
+fun isPlayableDocumentClip(deckId: String, src: String, assetsRootDir: String?): Boolean =
+    DocumentAssetLoader.probeAnimation(deckId, src, assetsRootDir) != null
+
+/**
  * Loads and caches raster (PNG/JPG/WebP) and vector (`.svg`) image assets for `<deckId>.assets/`
  * from an explicit [assetsRootDir], `-Dciacola.decks.dir`, or JVM classpath resources, plus the
  * decoded frames of animated GIF/WebP assets.

@@ -19,6 +19,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.LocalDeckClock
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
@@ -174,6 +175,7 @@ class StudioPlaybackPerformanceTracker(
         sessionActiveProvider: () -> Boolean,
         isTimelinePlayingProvider: () -> Boolean,
         isWindowMinimizedProvider: () -> Boolean = { false },
+        isPlayableClip: (ImagePayload) -> Boolean = { true },
     ): ContentDecorator = ContentDecorator { content ->
         val clock = LocalDeckClock.current
         val reducedMotion = LocalReducedMotion.current
@@ -198,6 +200,7 @@ class StudioPlaybackPerformanceTracker(
                         slide = slide,
                         beatIndex = loc.beatIndex,
                         specimens = specimens,
+                        isPlayableClip = isPlayableClip,
                     )
                 }
             } == true
@@ -235,6 +238,7 @@ class StudioPlaybackPerformanceTracker(
                         session = session,
                         reducedMotion = reducedMotion,
                         ambientLoopsPaused = ambientLoopsPaused,
+                        isPlayableClip = isPlayableClip,
                     )
                 } else {
                     false
@@ -345,7 +349,9 @@ fun rememberPlaybackDecoratedConfig(
     animaticBox: PlaybackAnimaticBox,
     isWindowMinimizedProvider: () -> Boolean,
 ): DocumentRenderConfig {
-    val decorator = remember(tracker, session, specimens, workspace, timelineController, animaticBox) {
+    val assetsRootDir = baseConfig.assetsRootDir
+    val decorator = remember(tracker, session, specimens, workspace, timelineController, animaticBox, assetsRootDir) {
+        val isPlayableClip = DocumentDeckPlaybackInsights.playableClipProbe(session.document.id, assetsRootDir)
         ContentDecorator { content ->
             val currentAnimatic = animaticBox.animatic
             if (currentAnimatic != null) {
@@ -362,6 +368,7 @@ fun rememberPlaybackDecoratedConfig(
                         timelineController.isPlaying || timelineController.isSweepingTimeline
                     },
                     isWindowMinimizedProvider = isWindowMinimizedProvider,
+                    isPlayableClip = isPlayableClip,
                 ).decorate(content)
             } else {
                 content()

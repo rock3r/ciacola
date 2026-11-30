@@ -2,16 +2,19 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ClipPlayback
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.isPlayableDocumentClip
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -120,7 +123,10 @@ object DocumentDeckPlaybackInsights {
 
     /**
      * Determines whether a resting slide beat has continuous active motion (mounted specimen loops,
-     * live particles simulation, or a playing animated clip) when ambient loops are allowed.
+     * live particles simulation, an emphasis build looping on the beat, or a playing animated clip)
+     * when ambient loops are allowed. [isPlayableClip] decides whether a GIF/WebP really animates;
+     * callers that can read the deck's assets pass [playableClipProbe] so single-frame files count
+     * as stills, as they do in the renderer.
      */
     fun hasContinuousMotionAtBeat(
         slide: SlideSpec,
@@ -129,10 +135,15 @@ object DocumentDeckPlaybackInsights {
         session: RenderSession? = null,
         reducedMotion: Boolean = false,
         ambientLoopsPaused: Boolean = false,
+        isPlayableClip: (ImagePayload) -> Boolean = { it.isAnimatedAsset() },
     ): Boolean {
         if (reducedMotion || ambientLoopsPaused) return false
         var hasLoopingOrLiveNode = false
         visitNodes(slide.nodes, beatIndex) { node, hiddenByAncestor ->
+            // The renderer keeps an emphasis with `repeat: loop` running while its beat is held.
+            if (node.builds.any { it is Build.Emphasis && it.beat == beatIndex && it.repeat == BuildRepeat.Loop }) {
+                hasLoopingOrLiveNode = true
+            }
             when {
                 node.kind == NodeKind.Particles && node.particles != null -> hasLoopingOrLiveNode = true
                 node.kind == NodeKind.Specimen && node.specimen != null -> {
@@ -144,7 +155,8 @@ object DocumentDeckPlaybackInsights {
                         if (anyMounted) hasLoopingOrLiveNode = true
                     }
                 }
-                node.kind == NodeKind.Image && node.image != null && node.image!!.isAnimatedAsset() -> {
+                node.kind == NodeKind.Image && node.image != null && node.image!!.isAnimatedAsset() &&
+                    isPlayableClip(node.image!!) -> {
                     // Mirrors the renderer: a clip before its `enter`, after its `exit`, or inside a
                     // container that is not present is held and does not play.
                     val present = !hiddenByAncestor && JsonMergePatch.isNodePresentAtBeat(node, beatIndex)
@@ -231,7 +243,11 @@ object DocumentDeckPlaybackInsights {
         is Build.Exit -> false
     }
 
-    private fun dev.sebastiano.ciacola.document.ImagePayload.isAnimatedAsset(): Boolean {
+    /** Probes the deck's assets the way the renderer does, so single-frame GIF/WebP files are stills. */
+    fun playableClipProbe(deckId: String, assetsRootDir: String?): (ImagePayload) -> Boolean =
+        { image -> isPlayableDocumentClip(deckId, image.src, assetsRootDir) }
+
+    private fun ImagePayload.isAnimatedAsset(): Boolean {
         val lower = src.lowercase()
         return lower.endsWith(".gif") || lower.endsWith(".webp")
     }
