@@ -121,8 +121,7 @@ class SlideStillCaptureCoordinator(
         )
 
         val critiqueSet = plan.critiqueSlideIds.toHashSet()
-        val stills = targets.values
-            .filter { it.key.slideId in critiqueSet }
+        val all = targets.values
             .mapNotNull { target ->
                 val entry = entries[target.key] ?: return@mapNotNull null
                 if (entry.contentHash != target.contentHash) return@mapNotNull null
@@ -135,9 +134,10 @@ class SlideStillCaptureCoordinator(
             }
         return VisualCaptureResult(
             plan = plan,
-            critiqueStills = stills,
+            critiqueStills = all.filter { it.key.slideId in critiqueSet },
             capturedCount = done,
             reusedCount = plan.reused.size,
+            allStills = all,
         )
     }
 

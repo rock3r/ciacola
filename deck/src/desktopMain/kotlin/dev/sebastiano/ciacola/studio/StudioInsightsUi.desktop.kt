@@ -66,6 +66,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -176,6 +177,10 @@ internal fun HectorAppBarButton(
                     popupExpanded = false
                     if (fromEscape) onRestoreStageFocus()
                 },
+                visualCritiqueState = model.visualCritiqueState,
+                visualCritiqueAvailable = model.visualCritiqueAvailable,
+                onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
+                onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
             )
         }
     }
@@ -188,7 +193,8 @@ internal fun HectorAppBarButton(
  * 3. Quiet inline row (`No model configured` + `Configure…` link) ONLY when `All` + unconfigured,
  *    or a concise plain-English error row when the latest copy check failed
  * 4. Split action button (`Check deck` `▾` → `Check this slide`)
- * 5. Separator + menu rows (`Show in Issues`, `Configure…`)
+ * 5. Separator + menu rows (`Visual critique…` with its progress/cancel line, `Show in Issues`,
+ *    `Configure…`)
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -203,6 +209,10 @@ fun HectorInsightsPopup(
     onShowInIssues: () -> Unit,
     onConfigure: () -> Unit,
     onDismiss: (fromEscape: Boolean) -> Unit,
+    visualCritiqueState: VisualCritiqueRunState = VisualCritiqueRunState.Idle,
+    visualCritiqueAvailable: Boolean = false,
+    onStartVisualCritique: () -> Unit = {},
+    onCancelVisualCritique: () -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     var swallowEscapeKeyUp by remember { mutableStateOf(false) }
@@ -331,6 +341,12 @@ fun HectorInsightsPopup(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                HectorVisualCritiqueSection(
+                    state = visualCritiqueState,
+                    available = visualCritiqueAvailable,
+                    onStart = onStartVisualCritique,
+                    onCancel = onCancelVisualCritique,
+                )
                 HectorPopupActionRow(
                     label = "Show in Issues",
                     testTag = "ciacola-hector-show-issues",
@@ -470,10 +486,11 @@ private fun HectorCheckSplitButton(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HectorPopupActionRow(
+internal fun HectorPopupActionRow(
     label: String,
     testTag: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val globalColors = JewelTheme.globalColors
     val interaction = remember { MutableInteractionSource() }
@@ -481,7 +498,7 @@ private fun HectorPopupActionRow(
     val hovered by interaction.collectIsHoveredAsState()
     val focusRingColor = rememberAccessibleFocusRingColor()
     val shape = RoundedCornerShape(4.dp)
-    val bg = if (hovered) globalColors.borders.normal.copy(alpha = 0.32f) else Color.Transparent
+    val bg = if (hovered && enabled) globalColors.borders.normal.copy(alpha = 0.32f) else Color.Transparent
 
     Box(
         modifier = Modifier
@@ -491,10 +508,11 @@ private fun HectorPopupActionRow(
             .clip(shape)
             .background(bg, shape)
             .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
             )
@@ -505,7 +523,7 @@ private fun HectorPopupActionRow(
         Text(
             text = label,
             style = JewelTheme.typography.regular,
-            color = globalColors.text.normal,
+            color = if (enabled) globalColors.text.normal else globalColors.text.disabled,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

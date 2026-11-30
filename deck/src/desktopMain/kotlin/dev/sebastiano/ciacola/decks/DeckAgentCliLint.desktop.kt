@@ -36,6 +36,7 @@ internal data class LintCliRequest(
     val failOn: LintFailThreshold,
     val insightsLevel: InsightsLevel,
     val playbackCheck: Boolean = false,
+    val visualCritique: Boolean = false,
     val frameBudgetMs: Double = PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
     val playbackFps: Int = 60,
     val playbackSize: IntSize = IntSize(1280, 720),
@@ -214,7 +215,40 @@ internal object DeckAgentCliLint {
             emptyList()
         }
 
-        val allIssues = (report.issues + copyInsights + playbackInsights)
+        val visualInsights: List<DocumentLintIssue> = if (request.visualCritique) {
+            if (request.insightsLevel != InsightsLevel.All) {
+                return emitLintCliError(
+                    request = request,
+                    code = "VISUAL_CRITIQUE_REQUIRES_ALL",
+                    message = "--visual-critique needs --insights=all (a configured SystemOne model).",
+                )
+            }
+            try {
+                runBlocking {
+                    DeckVisualCritiqueCli.critique(
+                        entry = resolved.entry,
+                        source = resolved.source,
+                        decksDir = resolved.decksDir,
+                        document = doc,
+                        themeName = request.theme?.let { themeNames.firstOrNull() },
+                        config = resolveInsightsConfig(),
+                        mechanicalIssues = report.issues + copyInsights,
+                        slideIndices0Based = selectedIndices,
+                        ignoreStore = ignoreStore,
+                    )
+                }
+            } catch (cal: SystemOneCalibrationException) {
+                return emitLintCliError(request, "SYSTEMONE_CALIBRATION_FAILED", cal.message ?: "Visual calibration failed")
+            } catch (err: SystemOneException) {
+                return emitLintCliError(request, "SYSTEMONE_ERROR", err.message ?: "SystemOne evaluation failed")
+            } catch (err: Exception) {
+                return emitLintCliError(request, "VISUAL_CRITIQUE_ERROR", err.message ?: "Visual critique failed")
+            }
+        } else {
+            emptyList()
+        }
+
+        val allIssues = (report.issues + copyInsights + playbackInsights + visualInsights)
             .distinctBy { it.id }
             .sortedWith(
                 compareBy<DocumentLintIssue> { it.severity.ordinal }

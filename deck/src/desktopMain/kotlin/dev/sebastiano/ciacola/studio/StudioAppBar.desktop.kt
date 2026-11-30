@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -112,6 +113,8 @@ data class StudioAppBarModel(
     val insightsSettingsOpen: Boolean = false,
     val isCheckingInsights: Boolean = false,
     val copyInsightsError: String? = null,
+    val visualCritiqueState: VisualCritiqueRunState = VisualCritiqueRunState.Idle,
+    val visualCritiqueAvailable: Boolean = false,
 )
 
 /** Callbacks invoked by the App Bar controls. */
@@ -139,6 +142,8 @@ class StudioAppBarActions(
     val onCheckSlideInsights: (() -> Unit)? = null,
     val onShowInsightsInIssues: (() -> Unit)? = null,
     val onOpenInsightsSettings: (() -> Unit)? = null,
+    val onStartVisualCritique: (() -> Unit)? = null,
+    val onCancelVisualCritique: (() -> Unit)? = null,
 )
 
 /**

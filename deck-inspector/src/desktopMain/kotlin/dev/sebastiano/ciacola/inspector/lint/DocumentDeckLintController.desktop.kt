@@ -383,12 +383,9 @@ class DocumentDeckLintController(
                 }
                 val merged = issues.filterNot { existing ->
                     (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
+                        (existing.isModelInsight() && !isModelInsightStillValid(store.document, existing)) ||
                         (
-                            existing.source == DocumentLintSource.CopyInsight &&
-                                !isCopyInsightStillValid(store.document, existing)
-                            ) ||
-                        (
-                            existing.source != DocumentLintSource.CopyInsight &&
+                            !existing.isModelInsight() &&
                                 existing.source != DocumentLintSource.PlaybackPerformance &&
                                 (
                                     existing.slideIndex == slideIndex ||
@@ -418,7 +415,7 @@ class DocumentDeckLintController(
                         issues.filter { existing ->
                             existing.severity == LintSeverity.Insight &&
                                 (
-                                    (existing.source == DocumentLintSource.CopyInsight && isCopyInsightStillValid(store.document, existing)) ||
+                                    (existing.isModelInsight() && isModelInsightStillValid(store.document, existing)) ||
                                         (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
                                     )
                         },
@@ -507,7 +504,7 @@ class DocumentDeckLintController(
                             issues.filter { existing ->
                                 existing.severity == LintSeverity.Insight &&
                                     (
-                                        (existing.source == DocumentLintSource.CopyInsight && isCopyInsightStillValid(store.document, existing)) ||
+                                        (existing.isModelInsight() && isModelInsightStillValid(store.document, existing)) ||
                                             (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
                                         )
                             },
@@ -594,7 +591,7 @@ class DocumentDeckLintController(
     fun replaceCopyInsights(newCopyInsights: List<DocumentLintIssue>) {
         if (closed || !includeStructuralInsights) return
         val kept = issues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
-        val validIncoming = newCopyInsights.filter { isCopyInsightStillValid(store.document, it) }
+        val validIncoming = newCopyInsights.filter { isModelInsightStillValid(store.document, it) }
         val merged = (kept + validIncoming).distinctBy { it.id }
         issues = merged.sortedWith(
             compareBy<DocumentLintIssue> { it.severity.ordinal }
@@ -629,6 +626,34 @@ class DocumentDeckLintController(
                 .thenBy { it.code }
                 .thenBy { it.id },
         )
+    }
+
+    /**
+     * Replaces existing [DocumentLintSource.VisualInsight] findings on [slideIds] (every slide when
+     * `null`) with [newVisualInsights], dropping incoming findings whose slides changed meanwhile.
+     */
+    fun replaceVisualInsights(newVisualInsights: List<DocumentLintIssue>, slideIds: Set<String>? = null) {
+        if (closed || !includeStructuralInsights) return
+        val kept = issues.filterNot {
+            it.source == DocumentLintSource.VisualInsight && (slideIds == null || it.slideId in slideIds)
+        }
+        val validIncoming = newVisualInsights.filter {
+            it.source == DocumentLintSource.VisualInsight && isModelInsightStillValid(store.document, it)
+        }
+        val unignored = ignoreStore?.filterUnignored(
+            items = validIncoming,
+            ruleOf = { it.code },
+            slideIdOf = { it.slideId },
+            nodeIdOf = { it.nodeId },
+        ) ?: validIncoming
+        issues = (kept + unignored).distinctBy { it.id }
+            .sortedWith(
+                compareBy<DocumentLintIssue> { it.severity.ordinal }
+                    .thenBy { it.slideIndex }
+                    .thenBy { it.beatIndex }
+                    .thenBy { it.code }
+                    .thenBy { it.id },
+            )
     }
 
     /** Drops all [LintSeverity.Insight] entries when Insights are turned Off or cleared. */
@@ -723,12 +748,19 @@ class DocumentDeckLintController(
         closeEngineAfterJobs(engine, cancelledSingleJobs + listOfNotNull(prevFullDeckJob))
     }
 
-    private fun isCopyInsightStillValid(
+    private fun DocumentLintIssue.isModelInsight(): Boolean =
+        source == DocumentLintSource.CopyInsight || source == DocumentLintSource.VisualInsight
+
+    private fun isModelInsightStillValid(
         document: dev.sebastiano.ciacola.document.DeckDocument,
         issue: DocumentLintIssue,
     ): Boolean {
         val expected = issue.evaluatedContentFingerprint ?: return false
-        return copyInsightContentFingerprint(document, issue) == expected
+        val current = when (issue.source) {
+            DocumentLintSource.VisualInsight -> visualInsightContentFingerprint(document, issue, engine.specimens)
+            else -> copyInsightContentFingerprint(document, issue)
+        }
+        return current == expected
     }
 
     private fun closeEngineAfterJobs(

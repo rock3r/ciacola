@@ -42,6 +42,7 @@ enum class DocumentLintSource {
     StructuralInsight,
     CopyInsight,
     PlaybackPerformance,
+    VisualInsight,
 }
 
 @Immutable

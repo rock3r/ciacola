@@ -118,6 +118,7 @@ object DeckAgentCli {
                     failOn = parsed.failOn,
                     insightsLevel = parsed.insightsLevel,
                     playbackCheck = parsed.playbackCheck,
+                    visualCritique = parsed.visualCritique,
                     frameBudgetMs = parsed.frameBudgetMs,
                     playbackFps = parsed.fps ?: 60,
                     playbackSize = parsed.size,
@@ -211,6 +212,7 @@ object DeckAgentCli {
         val failOn: LintFailThreshold,
         val insightsLevel: InsightsLevel,
         val playbackCheck: Boolean = false,
+        val visualCritique: Boolean = false,
         val frameBudgetMs: Double = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
         val beforeText: String? = null,
         val afterText: String? = null,
@@ -248,6 +250,7 @@ object DeckAgentCli {
         var failOn = LintFailThreshold.Error
         var insightsLevel = InsightsLevel.Structure
         var playbackCheck = false
+        var visualCritique = false
         var frameBudgetMs = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS
         var beforeText: String? = null
         var afterText: String? = null
@@ -290,6 +293,7 @@ object DeckAgentCli {
                 }
                 arg == "--lint" -> setMode(CliMode.Lint)
                 arg == "--playback-check" -> playbackCheck = true
+                arg == "--visual-critique" -> visualCritique = true
                 arg.startsWith("--frame-budget-ms=") -> {
                     val v = arg.removePrefix("--frame-budget-ms=").trim().toDoubleOrNull()
                         ?: error("Invalid --frame-budget-ms value: $arg")
@@ -372,6 +376,7 @@ object DeckAgentCli {
             failOn = failOn,
             insightsLevel = insightsLevel,
             playbackCheck = playbackCheck,
+            visualCritique = visualCritique,
             frameBudgetMs = frameBudgetMs,
             beforeText = beforeText,
             afterText = afterText,

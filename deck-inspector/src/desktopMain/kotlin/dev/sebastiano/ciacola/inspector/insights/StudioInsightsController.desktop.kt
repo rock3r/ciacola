@@ -92,6 +92,9 @@ class StudioInsightsController(
         private set
 
     var copyInsightsError: String? by mutableStateOf(null)
+
+    /** Hector's on-demand visual critique for the open deck, paused and resumed with Present mode. */
+    var visualCritique: StudioVisualCritiqueController? by mutableStateOf(null)
         private set
 
     /**
@@ -428,6 +431,7 @@ class StudioInsightsController(
     fun pauseForPresenting() {
         if (closed || isPaused) return
         isPaused = true
+        visualCritique?.pauseForPresenting()
         if (isRunningCopyInsights && pausedCopyScope != null) {
             hasPausedCopyCheck = true
         }
@@ -445,6 +449,7 @@ class StudioInsightsController(
             return
         }
         isPaused = false
+        visualCritique?.resumeAfterPresenting(scope)
         val pending = pausedCopyScope.takeIf { hasPausedCopyCheck }
         pausedCopyScope = null
         hasPausedCopyCheck = false

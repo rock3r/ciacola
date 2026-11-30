@@ -120,6 +120,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
         else -> {
             val isDirectInsight = issue.source == DocumentLintSource.StructuralInsight ||
                 issue.source == DocumentLintSource.CopyInsight ||
+                issue.source == DocumentLintSource.VisualInsight ||
                 issue.source == DocumentLintSource.PlaybackPerformance
             val body = if (isDirectInsight) {
                 issue.detail.trim()

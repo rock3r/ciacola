@@ -108,6 +108,8 @@ data class VisualCaptureResult(
     val critiqueStills: List<CapturedStill>,
     val capturedCount: Int,
     val reusedCount: Int,
+    /** Stills for every requested slide beat and theme, in deck order, whether changed or not. */
+    val allStills: List<CapturedStill> = critiqueStills,
 )
 
 /** Observable progress of a capture run. */

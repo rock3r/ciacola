@@ -3,9 +3,15 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.insights.StudioVisualCritiqueController
+import dev.sebastiano.ciacola.inspector.visual.ComposeSlideStillRendererFactory
+import dev.sebastiano.ciacola.inspector.visual.SlideStillCaptureCoordinator
+import dev.sebastiano.ciacola.inspector.visual.VisualCaptureStore
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import java.nio.file.Path
 
 /**
  * Remembers and closes Studio's [StudioInsightsController] beside [Main.kt] while keeping `Main.kt`
@@ -51,4 +57,39 @@ fun bindLintWindowInsights(
     lintWindow.isCheckingCopyInsightsProvider = { insightsController.isRunningCopyInsights }
     lintWindow.copyInsightsErrorProvider = { insightsController.copyInsightsError }
     lintWindow.onOpenInsightsSettings = { workspace.openInsightsSettings() }
+}
+
+/**
+ * Remembers the open deck's [StudioVisualCritiqueController] and attaches it to [insights] so
+ * Hector can start it and Present mode can pause it. A new deck or asset location gets a new one.
+ */
+@Composable
+fun rememberStudioVisualCritique(
+    insights: StudioInsightsController,
+    specimens: DeckSpecimenRegistry,
+    assetsRootDir: String?,
+    fontsDir: String?,
+    deckId: String,
+    deckFilePath: String?,
+): StudioVisualCritiqueController {
+    val controller = remember(insights, specimens, assetsRootDir, fontsDir, deckId, deckFilePath) {
+        StudioVisualCritiqueController(
+            insights = insights,
+            coordinator = SlideStillCaptureCoordinator(
+                store = VisualCaptureStore(insights.appPaths, deckId),
+                rendererFactory = ComposeSlideStillRendererFactory(specimens, assetsRootDir, fontsDir),
+                specimens = specimens,
+            ),
+            specimens = specimens,
+            deckFileProvider = { deckFilePath?.let { Path.of(it) } },
+        )
+    }
+    insights.visualCritique = controller
+    DisposableEffect(controller) {
+        onDispose {
+            if (insights.visualCritique === controller) insights.visualCritique = null
+            controller.close()
+        }
+    }
+    return controller
 }
