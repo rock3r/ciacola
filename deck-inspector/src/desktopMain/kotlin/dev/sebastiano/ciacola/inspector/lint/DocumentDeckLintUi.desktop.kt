@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.inspector.lint
 
-import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -73,6 +72,7 @@ import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorCaptionStyle
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -887,7 +887,7 @@ private fun LintIssueRow(
         }
     }
 
-    ContextMenuArea(items = contextItems) {
+    CiacolaContextMenuArea(items = contextItems) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
