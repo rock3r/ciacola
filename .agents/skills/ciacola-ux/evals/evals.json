@@ -15,7 +15,7 @@
         "Flags `remember(JewelTheme.name)` (must key on concrete values or `JewelTheme.instanceUuid`) AND flags painting a container background with `JewelTheme.globalColors.borders.normal` (semantic role mismatch).",
         "Flags the hand-rolled `Design | Animate` tab pills (`TabStrip`), the `\"▾ Timing\"` / `\"…\"` hand-rolled header (`GroupHeader` + `AllIconsKeys.General.ChevronDown` + `IconActionButton`), and the `\"Delete Build\"` vocabulary (`Animation` vs `Build Step`).",
         "Flags the `64.dp` numeric `BasicTextField` (clips 5-digit ms, silently clamps instead of `Outline.Error`, missing focus select-all, `Esc` revert, drag-to-scrub, and `Modifier.trackAuthoringTextInputFocus()`).",
-        "Flags the dead-end empty state (needs actionable `CiacolaPrimaryButton(\"Add Animation…\")` + `GroupHeader`) and the exposed raw internal ID row (`RawIdCopyRow`), while acknowledging the custom curve `Canvas` is justified as-is."
+        "Flags the dead-end empty state (needs actionable Jewel `DefaultButton` `\"Add Animation…\"` + `GroupHeader`) and the exposed raw internal ID row (`RawIdCopyRow`), while acknowledging the custom curve `Canvas` is justified as-is."
       ]
     },
     {
@@ -103,11 +103,11 @@
       "id": 6,
       "name": "hector-popup-jewel-controls",
       "prompt": "Design a compact Studio settings popover for Ciacola with: (1) a 3-way exclusive quality selector (Fast / Balanced / Thorough), (2) a primary action button with a dropdown of extra run modes, (3) an icon-only toolbar toggle for auto-check on save, (4) a numeric timeout input in milliseconds with inline validation, and (5) a link to online docs. Specify the exact Jewel / `deck-core` components, label capitalization, focus-ring spacing, and validation treatment.",
-      "expected_output": "Selects Jewel SegmentedControl (with >= 2dp outer inset so focus halos do not clip), OutlinedSplitButton (or CiacolaPrimaryButton for single primary CTA with Title Case and no 'Now'), ToggleableIconActionButton wrapped in a Jewel Tooltip with muted info-text shortcut and contentDescription, shared deck-core Jewel TextField with Modifier.trackAuthoringTextInputFocus() and inline Outline.Error + text.error message directly below the field (not a banner/toast), and Jewel Link with descriptive destination text + external arrow.",
+      "expected_output": "Selects Jewel SegmentedControl (with >= 2dp outer inset so focus halos do not clip), OutlinedSplitButton (or DefaultButton for single primary CTA with Title Case and no 'Now'), ToggleableIconActionButton wrapped in a Jewel Tooltip with muted info-text shortcut and contentDescription, shared deck-core Jewel TextField with Modifier.trackAuthoringTextInputFocus() and inline Outline.Error + text.error message directly below the field (not a banner/toast), and Jewel Link with descriptive destination text + external arrow.",
       "files": [],
       "tags": ["component-selection", "jewel", "labels", "validation"],
       "expectations": [
-        "Uses Jewel `SegmentedControl` for the 3-way exclusive quality selector with >= `2.dp` inset so focus halos do not clip, and Jewel `OutlinedSplitButton` (or `CiacolaPrimaryButton` for primary CTA) instead of a custom split button.",
+        "Uses Jewel `SegmentedControl` for the 3-way exclusive quality selector with >= `2.dp` inset so focus halos do not clip, and Jewel `OutlinedSplitButton` (or `DefaultButton` for primary CTA) instead of a custom split button.",
         "Applies IntelliJ label rules: Title Case without `'Now'` for buttons, Sentence case for other controls, visible label (not placeholder-only) for the timeout field, and descriptive `Link` text with a trailing external-link arrow.",
         "Uses `ToggleableIconActionButton` wrapped in a Jewel `Tooltip` (action name + muted `JewelTheme.globalColors.text.info` shortcut) with `contentDescription`.",
         "Uses inline validation directly below the timeout field (`Outline.Error` + `JewelTheme.globalColors.text.error` / `InfoText`), not a banner or toast, and attaches `Modifier.trackAuthoringTextInputFocus()`."
