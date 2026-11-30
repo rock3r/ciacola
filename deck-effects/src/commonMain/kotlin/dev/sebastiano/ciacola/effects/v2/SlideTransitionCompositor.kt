@@ -73,6 +73,31 @@ sealed interface SlideTransitionV2 {
     }
 
     /**
+     * Card flip: `A` turns away until edge-on, then `B` turns in from the other side; [direction]
+     * is the way the near edge travels (left/right turn about the vertical axis, up/down about the
+     * horizontal one). Neither slide's back is ever drawn.
+     */
+    @Immutable
+    data class Flip(
+        val direction: EffectDirection8 = EffectDirection8.RightToLeft,
+        val curve: CurveV2 = CurveV2.Preset(KeynoteCurves.EASE_IN_OUT),
+    ) : SlideTransitionV2 {
+        override val canonicalName: String = "flip"
+    }
+
+    /**
+     * Cube: `A` and `B` are neighbouring faces of a cube turning in [direction]; both travel like a
+     * push while turning about their shared edge.
+     */
+    @Immutable
+    data class Cube(
+        val direction: EffectDirection8 = EffectDirection8.RightToLeft,
+        val curve: CurveV2 = CurveV2.Preset(KeynoteCurves.EASE_IN_OUT),
+    ) : SlideTransitionV2 {
+        override val canonicalName: String = "cube"
+    }
+
+    /**
      * Zoom: `B` grows from [startScale] at [center] while fading in ([outward] `false`), or `A`
      * shrinks into [center] while fading out over `B` ([outward] `true`).
      */
@@ -440,6 +465,10 @@ fun composeSlideTransition(
 
         is SlideTransitionV2.Scale -> composeScale(transition, p)
 
+        is SlideTransitionV2.Flip -> composeFlip(transition, p, stageSize)
+
+        is SlideTransitionV2.Cube -> composeCube(transition, p, stageSize)
+
         is SlideTransitionV2.FadeThroughColor -> {
             val veilColor = transition.opaqueColor
             val (showA, showB, veilAlpha) = when {
@@ -508,6 +537,125 @@ fun composeSlideTransition(
                 ),
             )
         }
+    }
+}
+
+/**
+ * Camera distance for the 3D slide transitions, in the graphics layer's units (72 px each, as on
+ * Android): 1.5 stage widths away, close enough for visible depth and far enough that the near edge
+ * never reaches the camera.
+ */
+private fun slideCameraDistance(stageSize: Size): Float = 1.5f * maxOf(stageSize.width, stageSize.height) / 72f
+
+private fun composeFlip(transition: SlideTransitionV2.Flip, p: Float, stageSize: Size): SlideTransitionComposition {
+    val e = transition.curve.sample(p).coerceIn(0f, 1f)
+    val signs = transition.direction.axisSigns()
+    val horizontal = signs.x != 0f || signs.y == 0f
+    // Leftward travel turns the right edge towards the viewer: a negative turn about y; upward
+    // travel turns the bottom edge towards the viewer: a positive turn about x.
+    val sign = if (horizontal) (if (signs.x > 0f) 1f else -1f) else (if (signs.y < 0f) 1f else -1f)
+    val angle = 180f * e
+    val camera = slideCameraDistance(stageSize)
+    fun turned(deg: Float) = if (horizontal) LayerState(rotationY = deg, cameraDistance = camera) else LayerState(rotationX = deg, cameraDistance = camera)
+    // Each slide shows only while it faces the viewer: A for the first half, B for the second.
+    val showA = p < 1f && angle < 90f
+    val showB = p > 0f && angle >= 90f
+    return SlideTransitionComposition(
+        canonicalProgress = p,
+        slideA = SlideLayerComposition(SlideSlot.OutgoingA, zIndex = 0f, visible = showA, layer = if (showA) turned(sign * angle) else LayerState.Hidden),
+        slideB = SlideLayerComposition(
+            slot = SlideSlot.IncomingB,
+            zIndex = 1f,
+            visible = showB,
+            layer = when {
+                !showB -> LayerState.Hidden
+                p >= 1f -> LayerState.Identity
+                else -> turned(sign * (angle - 180f))
+            },
+        ),
+    )
+}
+
+private fun composeCube(transition: SlideTransitionV2.Cube, p: Float, stageSize: Size): SlideTransitionComposition {
+    val e = transition.curve.sample(p).coerceIn(0f, 1f)
+    val shift = fullStageShift(transition.direction, stageSize)
+    val signs = transition.direction.axisSigns()
+    val horizontal = signs.x != 0f || signs.y == 0f
+    val camera = slideCameraDistance(stageSize)
+    // Each face pivots about the edge it shares with the other; that edge rides the push.
+    return if (horizontal) {
+        val leftward = signs.x <= 0f
+        val sign = if (leftward) -1f else 1f
+        SlideTransitionComposition(
+            canonicalProgress = p,
+            slideA = SlideLayerComposition(
+                slot = SlideSlot.OutgoingA,
+                zIndex = 0f,
+                visible = p < 1f,
+                layer = if (p >= 1f) {
+                    LayerState.Hidden
+                } else {
+                    LayerState(
+                        translationX = shift.x * e,
+                        rotationY = sign * 90f * e,
+                        transformOrigin = TransformOrigin(if (leftward) 1f else 0f, 0.5f),
+                        cameraDistance = camera,
+                    )
+                },
+            ),
+            slideB = SlideLayerComposition(
+                slot = SlideSlot.IncomingB,
+                zIndex = 1f,
+                visible = p > 0f,
+                layer = when {
+                    p <= 0f -> LayerState.Hidden
+                    p >= 1f -> LayerState.Identity
+                    else -> LayerState(
+                        translationX = -shift.x * (1f - e),
+                        rotationY = -sign * 90f * (1f - e),
+                        transformOrigin = TransformOrigin(if (leftward) 0f else 1f, 0.5f),
+                        cameraDistance = camera,
+                    )
+                },
+            ),
+        )
+    } else {
+        val upward = signs.y < 0f
+        val sign = if (upward) 1f else -1f
+        SlideTransitionComposition(
+            canonicalProgress = p,
+            slideA = SlideLayerComposition(
+                slot = SlideSlot.OutgoingA,
+                zIndex = 0f,
+                visible = p < 1f,
+                layer = if (p >= 1f) {
+                    LayerState.Hidden
+                } else {
+                    LayerState(
+                        translationY = shift.y * e,
+                        rotationX = sign * 90f * e,
+                        // Going up, A leaves by its top, so its bottom is the edge it shares with B.
+                        transformOrigin = TransformOrigin(0.5f, if (upward) 1f else 0f),
+                        cameraDistance = camera,
+                    )
+                },
+            ),
+            slideB = SlideLayerComposition(
+                slot = SlideSlot.IncomingB,
+                zIndex = 1f,
+                visible = p > 0f,
+                layer = when {
+                    p <= 0f -> LayerState.Hidden
+                    p >= 1f -> LayerState.Identity
+                    else -> LayerState(
+                        translationY = -shift.y * (1f - e),
+                        rotationX = -sign * 90f * (1f - e),
+                        transformOrigin = TransformOrigin(0.5f, if (upward) 0f else 1f),
+                        cameraDistance = camera,
+                    )
+                },
+            ),
+        )
     }
 }
 
@@ -607,6 +755,9 @@ fun Modifier.slideLayerTransform(layer: LayerState): Modifier {
         scaleY = layer.scaleY
         transformOrigin = layer.transformOrigin
         rotationZ = layer.rotationZ
+        rotationX = layer.rotationX
+        rotationY = layer.rotationY
+        if (layer.cameraDistance > 0f) cameraDistance = layer.cameraDistance
         compositingStrategy = if (clampedAlpha < 1f || layer.clip != EffectClip.None) {
             CompositingStrategy.Offscreen
         } else {

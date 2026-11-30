@@ -38,6 +38,9 @@ fun Modifier.applyLayerState(state: LayerState): Modifier {
         scaleY = state.scaleY
         transformOrigin = state.transformOrigin
         rotationZ = state.rotationZ
+        rotationX = state.rotationX
+        rotationY = state.rotationY
+        if (state.cameraDistance > 0f) cameraDistance = state.cameraDistance
         renderEffect = skiaRenderEffect
     }
     val transformed = this.graphicsLayer(layerBlock).perspective(state)

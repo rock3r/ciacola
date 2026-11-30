@@ -403,6 +403,14 @@ fun TransitionSpec.toSlideTransitionV2(
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
             count = (count ?: 8).coerceIn(2, 40),
         )
+        TransitionType.Flip -> SlideTransitionV2.Flip(
+            direction = direction?.let { EffectDirection8.parse(it) } ?: EffectDirection8.RightToLeft,
+            curve = effectiveCurve ?: CurveV2.EaseInOut,
+        )
+        TransitionType.Cube -> SlideTransitionV2.Cube(
+            direction = direction?.let { EffectDirection8.parse(it) } ?: EffectDirection8.RightToLeft,
+            curve = effectiveCurve ?: CurveV2.EaseInOut,
+        )
         TransitionType.Scale -> SlideTransitionV2.Scale(
             outward = direction?.trim().equals("out", ignoreCase = true),
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),

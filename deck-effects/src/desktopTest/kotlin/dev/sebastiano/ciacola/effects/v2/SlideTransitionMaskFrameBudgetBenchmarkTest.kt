@@ -27,7 +27,7 @@ import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
 
 /**
- * Frame-time budget for the masked and scaled slide transitions (`split`, shaped `wipe`s, `scale`)
+ * Frame-time budget for the masked and scaled slide transitions (`split`, shaped `wipe`s, `scale`, `flip`, `cube`)
  * at 1920x1080: two full-stage slide layers composed every frame, one clipped or scaled.
  * Runs on the host's GPU backend against the 60 fps budget when a hardware GPU is present, and on
  * the CPU raster backend as a software reference.
@@ -47,6 +47,9 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
             "wipe bars 40" to SlideTransitionV2.Wipe(shape = MaskShape.Bars, count = 40),
             "wipe edge (baseline)" to SlideTransitionV2.Wipe(),
             "scale in" to SlideTransitionV2.Scale(outward = false),
+            "flip" to SlideTransitionV2.Flip(),
+            "cube" to SlideTransitionV2.Cube(),
+            "cube vertical" to SlideTransitionV2.Cube(EffectDirection8.BottomToTop),
             "scale out" to SlideTransitionV2.Scale(outward = true, center = androidx.compose.ui.geometry.Offset(0.3f, 0.6f)),
         )
         val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
