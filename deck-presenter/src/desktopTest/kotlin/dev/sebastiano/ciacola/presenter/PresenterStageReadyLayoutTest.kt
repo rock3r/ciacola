@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.presenter
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PresenterStageReadyLayoutTest {
@@ -66,5 +67,13 @@ class PresenterStageReadyLayoutTest {
         assertEquals("Slide 3", PresenterController.humanizePresenterSlideTitle("", 2))
         assertEquals("Intro", PresenterController.humanizePresenterSlideTitle("Slide 1 · Intro", 0))
         assertEquals("Trippy Kaleidoscope", PresenterController.humanizePresenterSlideTitle("shaders.trippyKaleidoscope", 4))
+    }
+
+    @Test
+    fun stageStatusCollapsesToTheDotBelow720dp() {
+        assertTrue(presenterStageStatusCompact(640.dp))
+        assertTrue(presenterStageStatusCompact(719.dp))
+        assertFalse(presenterStageStatusCompact(720.dp))
+        assertFalse(presenterStageStatusCompact(960.dp))
     }
 }

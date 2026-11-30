@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
@@ -93,6 +94,7 @@ internal fun PresenterTopControlBar(
         // Row 1: Slide & Beat navigation, scene title, stage status, and live stage aids.
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val wideBar = maxWidth >= 960.dp
+            val compactStatus = presenterStageStatusCompact(maxWidth)
             val deckTitleMaxWidth = maxWidth * DECK_TITLE_MAX_WIDTH_FRACTION
             val sceneTitle = controller.currentSlideTitle()
             Row(
@@ -167,8 +169,9 @@ internal fun PresenterTopControlBar(
                         )
                     }
 
-                    StageStatusPill(
+                    StageStatusIndicator(
                         isTransitioning = controller.isTransitioning,
+                        compact = compactStatus,
                         palette = palette,
                     )
 
@@ -363,38 +366,44 @@ internal fun PresenterTopControlBar(
     }
 }
 
+/** Plain dot plus single-line label; below [PresenterStatusCompactBreakpoint] only the dot shows, with the label in a tooltip. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StageStatusPill(
+private fun StageStatusIndicator(
     isTransitioning: Boolean,
+    compact: Boolean,
     palette: PresenterStatusPalette,
 ) {
     val dotColor = if (isTransitioning) palette.transitioning else palette.ready
     val textColor = if (isTransitioning) palette.transitioningInk else palette.readyInk
     val label = if (isTransitioning) "Transitioning" else "Ready"
 
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(dotColor.copy(alpha = 0.14f))
-            .border(1.dp, dotColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-            .semantics(mergeDescendants = true) {}
-            .testTag("ciacola-presenter-stage-status"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
+    val indicator = @Composable {
+        Row(
             modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = label,
-            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.Medium),
-            color = textColor,
-        )
+                .semantics(mergeDescendants = true) { contentDescription = label }
+                .testTag("ciacola-presenter-stage-status"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            if (!compact) {
+                Text(
+                    text = label,
+                    style = JewelTheme.typography.small.copy(fontWeight = FontWeight.Medium),
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
+    if (compact) Tooltip(tooltip = { Text(label) }) { indicator() } else indicator()
 }
 
 @Composable
@@ -432,6 +441,11 @@ private fun PaceStatusPill(
 }
 
 private const val DECK_TITLE_MAX_WIDTH_FRACTION = 0.34f
+
+private val PresenterStatusCompactBreakpoint = 720.dp
+
+/** True when the Presenter bar is too narrow for the status label, so only its dot shows. */
+internal fun presenterStageStatusCompact(barWidth: Dp): Boolean = barWidth < PresenterStatusCompactBreakpoint
 
 /** Small caption label stacked beside a numeric readout (`Clock 14:30`, `Elapsed 12:03`). */
 private fun presenterSecondaryTextColor(isDark: Boolean): Color =
