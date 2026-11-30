@@ -125,8 +125,8 @@ object DocumentDeckPlaybackInsights {
 
     /**
      * Determines whether a resting slide beat has continuous active motion (mounted specimen loops,
-     * live particles simulation, an emphasis build looping on the beat, or a playing animated clip)
-     * when ambient loops are allowed. Nodes are resolved at [beatIndex], so a `change` build that
+     * live particles simulation or an emphasis build looping on the beat, all stopped by
+     * [reducedMotion] and [ambientLoopsPaused], or a playing animated clip, which neither stops). Nodes are resolved at [beatIndex], so a `change` build that
      * swaps an image is judged on what is actually drawn. [isPlayableClip] decides whether a
      * GIF/WebP is animating now; callers that can read the deck's assets and live playheads pass
      * [playableClipProbe] so single-frame files and finished or paused clips count as stills, as
@@ -141,16 +141,20 @@ object DocumentDeckPlaybackInsights {
         ambientLoopsPaused: Boolean = false,
         isPlayableClip: PlayableClipProbe = PlayableClipProbe { _, _, image -> if (image.isAnimatedAsset()) null else false },
     ): Boolean {
-        if (reducedMotion || ambientLoopsPaused) return false
+        // Reduced motion and paused ambient loops stop specimens, particles and held emphasis
+        // loops, but not animated clips, which keep playing in the renderer either way.
+        val ambientMotion = !reducedMotion && !ambientLoopsPaused
         var hasLoopingOrLiveNode = false
         visitNodes(JsonMergePatch.resolveSlideNodesAtBeat(slide, beatIndex), beatIndex) { node, hiddenByAncestor ->
             // The renderer keeps an emphasis with `repeat: loop` running while its beat is held.
-            if (node.builds.any { it is Build.Emphasis && it.beat == beatIndex && it.repeat == BuildRepeat.Loop }) {
+            if (ambientMotion &&
+                node.builds.any { it is Build.Emphasis && it.beat == beatIndex && it.repeat == BuildRepeat.Loop }
+            ) {
                 hasLoopingOrLiveNode = true
             }
             when {
-                node.kind == NodeKind.Particles && node.particles != null -> hasLoopingOrLiveNode = true
-                node.kind == NodeKind.Specimen && node.specimen != null -> {
+                node.kind == NodeKind.Particles && node.particles != null -> if (ambientMotion) hasLoopingOrLiveNode = true
+                node.kind == NodeKind.Specimen && node.specimen != null && ambientMotion -> {
                     val decl = specimens.find(node.specimen!!.ref)
                     if (decl != null && decl.loops.isNotEmpty()) {
                         val anyMounted = session == null || decl.loops.any { loop ->

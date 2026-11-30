@@ -193,13 +193,15 @@ class StudioPlaybackPerformanceTracker(
         // never start the ticker, so idle slides stay at 0 Hz.
         val frameTick = remember { mutableLongStateOf(0L) }
         val restingLoopCandidate = sessionActiveState.value && currentInsightsEnabled &&
-            clock?.isActive != true && !reducedMotion && !ambientLoopsPaused &&
+            clock?.isActive != true &&
             DocumentDeckPlaybackInsights.activeLocationForSegment(clock?.segment, 1f)?.let { loc ->
                 session.document.slides.firstOrNull { it.id == loc.slideId }?.let { slide ->
                     DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
                         slide = slide,
                         beatIndex = loc.beatIndex,
                         specimens = specimens,
+                        reducedMotion = reducedMotion,
+                        ambientLoopsPaused = ambientLoopsPaused,
                         isPlayableClip = isPlayableClip,
                     )
                 }

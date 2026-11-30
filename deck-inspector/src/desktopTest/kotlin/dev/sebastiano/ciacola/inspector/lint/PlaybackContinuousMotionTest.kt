@@ -205,4 +205,22 @@ class PlaybackContinuousMotionTest {
         // Once gone, only the clip is left to blame.
         assertEquals("clip", DocumentDeckPlaybackInsights.attributeHotspotNode(slide, 2, DeckSpecimenRegistry.Empty)?.id)
     }
+
+    @Test
+    fun pausedAmbientMotionStopsLoopsButNotClips() {
+        val particles = SlideSpec(id = "s", beats = beats, nodes = listOf(NodeSpec(id = "sparks", particles = ParticlesPayload())))
+        val clipSlide = SlideSpec(id = "s", beats = beats, nodes = listOf(clip()))
+        for ((reduced, paused) in listOf(true to false, false to true)) {
+            fun motion(slide: SlideSpec) = DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+                slide = slide,
+                beatIndex = 0,
+                specimens = DeckSpecimenRegistry.Empty,
+                reducedMotion = reduced,
+                ambientLoopsPaused = paused,
+            )
+            assertFalse(motion(particles))
+            assertTrue(motion(clipSlide))
+        }
+        assertTrue(motionAt(particles, 0))
+    }
 }
