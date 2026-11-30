@@ -44,6 +44,7 @@ class StyleGuideLibraryTest {
         assertTrue(excerpt.length <= StyleGuideExcerpt.MAX_CHARS)
         assertTrue("Anti-Patterns" in excerpt && "Core Ethos" in excerpt, excerpt)
         assertFalse("Quantitative Benchmarks" in excerpt, "Corpus metrics are not critic rules")
+        assertTrue("bottom-only" in excerpt, "The chrome rule's earned exception travels with it")
     }
 
     @Test
@@ -52,6 +53,7 @@ class StyleGuideLibraryTest {
             # Guide
             ## Corpus
             Ten talks.
+            - *Earned exception:* footers on sponsor slides.
             ```
             ## Never in a fence
             ```
@@ -63,7 +65,8 @@ class StyleGuideLibraryTest {
             Six words.
         """.trimIndent()
         assertEquals(
-            "## What this speaker never does\n- No bullet walls.\n### Earned exceptions\n- Parody slides.",
+            "## What this speaker never does\n- No bullet walls.\n### Earned exceptions\n- Parody slides.\n\n" +
+                "## Earned exceptions elsewhere in the guide\n- *Earned exception:* footers on sponsor slides.",
             StyleGuideExcerpt.forCritic(guide),
         )
         val plain = "# Guide\n\nUse big type.\n\n\n\nOne idea per slide."

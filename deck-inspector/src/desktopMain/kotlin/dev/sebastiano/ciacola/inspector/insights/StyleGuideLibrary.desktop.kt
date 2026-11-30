@@ -47,8 +47,9 @@ data class SpeakerStyleGuide(
 /**
  * Picks the critic-relevant part of a style guide, so the model gets the rules rather than the
  * whole corpus write-up. Sections whose heading names anti-patterns, "never" rules, guardrails,
- * principles, ethos or exceptions are kept, with their subsections. A guide with none of those is
- * sent whole. Either way the result is capped at [MAX_CHARS], cut at a line break.
+ * principles, ethos or exceptions are kept, with their subsections, plus any earned-exception line
+ * found elsewhere so a rule never reaches the critic without its qualification. A guide with none
+ * of those sections is sent whole. Either way the result is capped at [MAX_CHARS], cut at a line break.
  */
 object StyleGuideExcerpt {
     const val MAX_CHARS: Int = 6_000
@@ -56,14 +57,18 @@ object StyleGuideExcerpt {
     private val HEADING = Regex("""^(#{1,6})\s+(.*)$""")
     private val CRITIC_HEADING = Regex("""(?i)anti-?patterns?|\bnever\b|guardrails?|ethos|philosoph|principles?|exceptions?""")
     private val FENCE = Regex("""^\s*(```|~~~)""")
+    private val EXCEPTION_LINE = Regex("""(?i)\bearned exceptions?\b|\bexceptions?\W{0,3}:""")
 
     fun forCritic(markdown: String, maxChars: Int = MAX_CHARS): String {
         val lines = markdown.replace("\r\n", "\n").replace('\r', '\n').lines()
         val headings = ArrayList<Triple<Int, Int, String>>()
+        val fenced = BooleanArray(lines.size)
         var inFence = false
         lines.forEachIndexed { index, line ->
-            if (FENCE.containsMatchIn(line)) inFence = !inFence
-            if (!inFence) {
+            val fenceLine = FENCE.containsMatchIn(line)
+            if (fenceLine) inFence = !inFence
+            fenced[index] = inFence || fenceLine
+            if (!fenced[index]) {
                 HEADING.matchEntire(line.trimEnd())?.let { headings += Triple(index, it.groupValues[1].length, it.groupValues[2]) }
             }
         }
@@ -76,7 +81,11 @@ object StyleGuideExcerpt {
         val body = if (keep.none { it }) {
             lines.joinToString("\n").trim()
         } else {
-            lines.filterIndexed { k, _ -> keep[k] }.joinToString("\n").trim()
+            val exceptions = lines.indices
+                .filter { !keep[it] && !fenced[it] && EXCEPTION_LINE.containsMatchIn(lines[it]) }
+                .map { lines[it].trim() }
+            val kept = lines.filterIndexed { k, _ -> keep[k] }.joinToString("\n").trim()
+            if (exceptions.isEmpty()) kept else kept + "\n\n## Earned exceptions elsewhere in the guide\n" + exceptions.joinToString("\n")
         }
         return cap(body.replace(Regex("""\n{3,}"""), "\n\n"), maxChars)
     }
