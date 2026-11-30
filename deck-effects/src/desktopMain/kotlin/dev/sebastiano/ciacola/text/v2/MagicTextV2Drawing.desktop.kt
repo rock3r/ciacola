@@ -896,8 +896,14 @@ internal object MagicTextV2Drawing {
                     is EffectClip.RestBounds -> Unit
                 }
 
+                val colorMatrix = state.colorMatrix
+                    ?.takeIf { paintOverride == null && state.blurRadiusPx <= 0.05f && state.distortion == null }
                 if (!needsLayer) {
                     if (paintOverride != null) paintOverride(native) else TextPainter.paint(canvas, layout)
+                } else if (colorMatrix != null &&
+                    PieceTint.draw(canvas, layout, verifiedInkBounds, colorMatrix, alpha, reusableLayerPaint.get())
+                ) {
+                    // Drawn from a cached raster with the matrix as a colour filter: no layer per piece.
                 } else {
                     val paint = reusableLayerPaint.get()
                     paint.reset()
