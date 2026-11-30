@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -608,6 +611,6 @@ internal fun DockInMainWindowButton(onDock: () -> Unit) {
         contentDescription = "Dock in Main Window",
         onClick = onDock,
         modifier = Modifier.testTag("ciacola-timeline-dock-in-main-window"),
-        tooltip = { Text("Dock in Main Window (F6)") },
+        tooltip = { ShortcutTooltipContent("Dock in Main Window", StudioKeymap.Default.shortcutText(StudioActions.DetachedTimeline)) },
     )
 }

@@ -63,6 +63,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -270,7 +271,9 @@ fun StudioAppBar(
                     AppBarButton(
                         icon = AllIconsKeys.Actions.Undo,
                         label = null,
-                        tooltip = "Undo (${StudioKeymap.Default.shortcutText(StudioActions.Undo)})",
+                        tooltip = "Undo",
+                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Undo),
+                        disabledReason = undoDisabledReason(model, "undo"),
                         enabled = model.canUndo,
                         testTag = "ciacola-app-bar-undo",
                         onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -279,7 +282,9 @@ fun StudioAppBar(
                     AppBarButton(
                         icon = AllIconsKeys.Actions.Redo,
                         label = null,
-                        tooltip = "Redo (${StudioKeymap.Default.shortcutText(StudioActions.Redo)})",
+                        tooltip = "Redo",
+                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Redo),
+                        disabledReason = undoDisabledReason(model, "redo"),
                         enabled = model.canRedo,
                         testTag = "ciacola-app-bar-redo",
                         onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -289,7 +294,8 @@ fun StudioAppBar(
                     AppBarButton(
                         icon = AllIconsKeys.Actions.Colors,
                         label = if (compact) null else "Theme",
-                        tooltip = "Deck theme (F7)",
+                        tooltip = if (model.themeOpen) "Hide deck theme" else "Show deck theme",
+                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.DeckTheme),
                         toggled = model.themeOpen,
                         showTooltip = !model.themeOpen,
                         testTag = "ciacola-app-bar-theme",
@@ -320,7 +326,8 @@ fun StudioAppBar(
                 AppBarButton(
                     icon = AllIconsKeys.General.Layout,
                     label = if (compact) null else "Timeline",
-                    tooltip = "Timeline (F5)",
+                    tooltip = if (model.timelineOpen) "Hide timeline" else "Show timeline",
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
                     toggled = model.timelineOpen,
                     testTag = "ciacola-app-bar-timeline",
                     onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -329,7 +336,8 @@ fun StudioAppBar(
                 AppBarButton(
                     icon = AllIconsKeys.Actions.Preview,
                     label = if (compact) null else "Presenter",
-                    tooltip = "Presenter View (F2)",
+                    tooltip = if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.PresenterView),
                     toggled = model.presenterOpen,
                     testTag = "ciacola-app-bar-presenter",
                     onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -415,7 +423,7 @@ private fun AppBarOverflowMenuButton(
                     ) { Text("Redo", style = JewelTheme.typography.regular) }
                     selectableItem(
                         selected = model.themeOpen,
-                        keybinding = setOf("F7"),
+                        keybinding = StudioKeymap.Default.shortcutText(StudioActions.DeckTheme)?.let { setOf(it) },
                         onClick = {
                             expanded = false
                             actions.onToggleTheme()
@@ -557,7 +565,7 @@ private fun ModeSegment(
         hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
         else -> Color.Transparent
     }
-    Tooltip(tooltip = { Text(mode.tooltip) }) {
+    ShortcutTooltip(mode.tooltip, StudioKeymap.Default.shortcutText(StudioActions.Modes[mode.ordinal])) {
         Box(
             modifier = Modifier
                 .width(segmentWidth)
@@ -598,6 +606,8 @@ internal fun AppBarButton(
     label: String?,
     tooltip: String,
     testTag: String,
+    shortcut: String? = null,
+    disabledReason: String? = null,
     enabled: Boolean = true,
     toggled: Boolean = false,
     showTooltip: Boolean = true,
@@ -660,8 +670,12 @@ internal fun AppBarButton(
             }
         }
     }
-    Tooltip(tooltip = { Text(tooltip) }, enabled = showTooltip) { content() }
+    ShortcutTooltip(tooltip, shortcut, detail = disabledReason.takeUnless { enabled }, enabled = showTooltip) { content() }
 }
+
+/** Why Undo or Redo ([verb]) is disabled: a read-only deck has no history, otherwise there is nothing to step. */
+private fun undoDisabledReason(model: StudioAppBarModel, verb: String): String =
+    if (model.saveState == StudioSaveState.ReadOnly) "This deck is read-only" else "Nothing to $verb"
 
 @Composable
 private fun AppBarDivider() {
@@ -734,18 +748,22 @@ private fun IssuesBadgeButton(
     val description = if (audited) {
         if (insightCount != null) {
             if (hasCopyError) {
-                "$errorCount errors, $warningCount warnings, $insightCount insights — copy check failed: $copyInsightsError (F8)"
+                "$errorCount errors, $warningCount warnings, $insightCount insights — copy check failed: $copyInsightsError"
             } else {
-                "$errorCount errors, $warningCount warnings, $insightCount insights (F8)"
+                "$errorCount errors, $warningCount warnings, $insightCount insights"
             }
         } else {
-            "$errorCount errors, $warningCount warnings (F8)"
+            "$errorCount errors, $warningCount warnings"
         }
     } else {
-        "Not yet checked — open Issues and click Check deck (F8)"
+        "Not yet checked — open Issues and click Check deck"
     }
     val tooltipText = "Issues: $description"
-    Tooltip(tooltip = { Text(tooltipText) }) {
+    ShortcutTooltip(
+        description = if (toggled) "Hide issues" else "Show issues",
+        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
+        detail = tooltipText,
+    ) {
         Row(
             modifier = Modifier
                 .height(26.dp)

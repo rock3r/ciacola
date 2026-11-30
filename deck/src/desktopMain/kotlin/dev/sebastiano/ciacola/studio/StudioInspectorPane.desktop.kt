@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -208,7 +209,7 @@ private fun RowScope.StudioInspectorTabPill(
                 .fillMaxSize()
                 .testTag("ciacola-studio-tab-${tab.legacyTagSuffix()}"),
         )
-        Tooltip(tooltip = { Text(tab.tooltip) }) {
+        ShortcutTooltip(tab.tooltip, shortcut = null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
