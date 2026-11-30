@@ -160,6 +160,12 @@ fun persistInspectorWidthDp(rootStoryboardDir: Path, widthDp: Float) {
     }
 }
 
+/** Saves [workspace]'s inspector width and collapsed sections to `.storyboard/session.json` as they change. */
+fun bindInspectorLayoutPersistence(workspace: StudioWorkspaceController, rootStoryboardDir: Path) {
+    workspace.onInspectorWidthPersisted = { widthDp -> persistInspectorWidthDp(rootStoryboardDir, widthDp) }
+    bindInspectorSectionPersistence(workspace.inspectorSections, rootStoryboardDir)
+}
+
 /**
  * Restores the collapsed inspector sections saved in `.storyboard/session.json` into [sections], and
  * saves them there whenever a section is collapsed or expanded.
