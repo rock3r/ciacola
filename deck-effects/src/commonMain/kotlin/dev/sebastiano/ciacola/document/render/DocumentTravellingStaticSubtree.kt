@@ -215,7 +215,7 @@ internal fun RenderStaticOverlaySubtree(
             )
         }
         NodeKind.Connector -> DocumentConnectorPayloadView(
-            payload = node.connector!!,
+            payload = ctx.connectorPayload(node.connector!!),
             colorResolver = ctx.colorResolver,
             density = density,
             pathTrim = null,

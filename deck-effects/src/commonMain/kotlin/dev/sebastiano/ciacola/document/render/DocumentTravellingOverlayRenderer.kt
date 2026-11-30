@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.TextPayload
@@ -129,6 +130,8 @@ internal fun DocumentMagicMoveOverlayLayer(
 
     val pairsById = matchedPairs.associateBy { it.nodeId }
     val matchedPairIds = pairsById.keys
+    val toIdByFromId = matchedPairs.associate { it.fromNodeId to it.nodeId }
+    val renamedPairIds = toIdByFromId.filter { (from, to) -> from != to }
 
     fun buildOverlayCtx(
         targetSlide: SlideSpec,
@@ -156,7 +159,7 @@ internal fun DocumentMagicMoveOverlayLayer(
         reducedMotion = reducedMotion,
         stageSize = stageSize,
         isAnimatedMount = true,
-        suppressedNodeIds = matchedPairIds,
+        suppressedNodeIds = if (targetSlide.id == fromSlide.id) toIdByFromId.keys else matchedPairIds,
         movableSpecimenSlotKeys = renderCache.movableSpecimenSlotKeys,
         incomingTransition = incoming,
         resolveNodeAtBeat = { rawNode, beat ->
@@ -166,6 +169,8 @@ internal fun DocumentMagicMoveOverlayLayer(
             renderCache.resolveNodeAfterBuild(targetSlide.id, rawNode, bIdx)
         },
         lookaheadStore = lookaheadStore,
+        // Outgoing connectors find a source node paired under another id by its travelling id.
+        connectorEndpointRemap = if (targetSlide.id == fromSlide.id) renamedPairIds else emptyMap(),
     )
 
     val overlayCtxA = buildOverlayCtx(
@@ -204,6 +209,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                     val exitAlphas = HashMap<String, Float>()
                     val enterAlphas = HashMap<String, Float>()
                     val moveTracksById = HashMap<String, TrackPlan>()
+                    val unmatchedCutInMs = SegmentPlanner.unmatchedCutInMs(plan.tracks, transitionSpec)
                     for (track in plan.tracks) {
                         when (track.kind) {
                             TrackKind.TransitionExit -> {
@@ -253,6 +259,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                             presentFrom = presentFrom,
                             presentTo = presentTo,
                             matchedIds = matchedPairIds,
+                            toIdOfFrom = { toIdByFromId[it] },
                             idOfFrom = { it.second.id },
                             idOfTo = { it.second.id },
                             emitMatched = { (_, toNode) ->
@@ -311,6 +318,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     resolveToNodeAfterBuild = { raw, idx ->
                                         renderCache.resolveNodeAfterBuild(toSlide.id, raw, idx)
                                     },
+                                    unmatchedCutInMs = unmatchedCutInMs,
                                 )
                                 DocumentTravellingOverlayNode(
                                     eval = eval,
@@ -417,14 +425,16 @@ internal inline fun <F, T> interleaveByAnchor(
     emitMatched: (T) -> Unit,
     emitUnmatchedExiting: (F) -> Unit,
     emitUnmatchedEntering: (T) -> Unit,
+    /** Destination id of a matched source id (`match` keys can pair different ids), or `null` when unmatched. */
+    toIdOfFrom: (String) -> String? = { it.takeIf { id -> id in matchedIds } },
 ) {
     val exitsBeforeFirstMatch = ArrayList<F>()
     val exitsAfterAnchor = LinkedHashMap<String, MutableList<F>>()
     var currentAnchorId: String? = null
     for (fromItem in presentFrom) {
-        val id = idOfFrom(fromItem)
-        if (id in matchedIds) {
-            currentAnchorId = id
+        val anchorId = toIdOfFrom(idOfFrom(fromItem))
+        if (anchorId != null) {
+            currentAnchorId = anchorId
         } else if (currentAnchorId == null) {
             exitsBeforeFirstMatch += fromItem
         } else {
@@ -598,7 +608,7 @@ internal fun DocumentTravellingOverlayNode(
         .testTag("doc-overlay-node-${pair.nodeId}")
         .trackLookaheadGeometry(lookaheadStore)
         .graphicsLayer {
-            val fromT = lookaheadStore?.get(fromSlideId, pair.nodeId)?.decomposed ?: pair.fromTransform
+            val fromT = lookaheadStore?.get(fromSlideId, pair.fromNodeId)?.decomposed ?: pair.fromTransform
             val toT = lookaheadStore?.get(toSlideId, pair.nodeId)?.decomposed ?: pair.toTransform
             val t = DecomposedTransform.lerp(fromT, toT, p.toDouble())
             transformOrigin = TransformOrigin(0f, 0f)
@@ -618,7 +628,7 @@ internal fun DocumentTravellingOverlayNode(
             // placements have populated lookaheadStore on the very same frame (zero 1-frame lag).
             val stageW = ctx.stageSize.width.roundToInt().coerceAtLeast(1)
             val stageH = ctx.stageSize.height.roundToInt().coerceAtLeast(1)
-            val fromGeo = lookaheadStore?.get(fromSlideId, pair.nodeId)
+            val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
             val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
             val rawFromW = fromGeo?.widthPx ?: pair.fromNode.frame?.w?.roundToInt()
             val rawFromH = fromGeo?.heightPx ?: pair.fromNode.frame?.h?.roundToInt()
@@ -649,7 +659,7 @@ internal fun DocumentTravellingOverlayNode(
     when (node.kind) {
         NodeKind.Text -> {
             val lazyTextRenderState: () -> DocumentTextRenderState = {
-                val fromGeo = lookaheadStore?.get(fromSlideId, pair.nodeId)
+                val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
                 val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
                 DocumentMotionEvaluator.resolveTravellingTextRenderState(
                     fromNode = pair.fromNode,
@@ -711,7 +721,7 @@ internal fun DocumentTravellingOverlayNode(
                 tint = img.tint?.let { ctx.colorResolver.resolveOrNull(it) },
                 assetsRootDir = ctx.config.assetsRootDir,
                 modifier = overlayTransformMod,
-                playback = overlayImagePlayback(ctx, fromSlideId, pair.nodeId, img),
+                playback = overlayImagePlayback(ctx, fromSlideId, pair.fromNodeId, img),
             )
         }
         NodeKind.Specimen -> {
@@ -789,7 +799,7 @@ internal fun DocumentTravellingOverlayNode(
         }
         NodeKind.Connector -> {
             DocumentConnectorPayloadView(
-                payload = node.connector!!,
+                payload = ctx.connectorPayload(node.connector!!),
                 colorResolver = ctx.colorResolver,
                 density = density,
                 pathTrim = null,

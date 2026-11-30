@@ -503,6 +503,7 @@ object DocumentMotionEvaluator {
         fromSlideLastBeat: Int = 0,
         resolveFromNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
         resolveToNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
+        unmatchedCutInMs: Int? = null,
     ): EvaluatedTravellingNode {
         val moveCurve = moveTrack?.curve ?: transitionSpec.phases?.move?.curve ?: transitionSpec.curve ?: Curve.EaseInOut
         val moveP = moveTrack?.progressAt(clock.t) ?: 0f
@@ -511,8 +512,13 @@ object DocumentMotionEvaluator {
         val baseDelayMs = transitionSpec.delayMs ?: 0
         val defaultCurve = transitionSpec.curve ?: Curve.EaseInOut
 
+        // Without fadeUnmatched, children on one slide only cut like top-level objects: out as the
+        // transition starts, in once every matched object has finished moving (zero-length tracks).
+        val cut = !transitionSpec.fadeUnmatched
         val exitPhase = transitionSpec.phases?.exit
-        val exitAlpha = if (exitPhase != null) {
+        val exitAlpha = if (cut) {
+            1f - CurveEvaluator.evaluateAtMs(Curve.Linear, clock.t - (transitionSpec.delayMs ?: 0), 0).coerceIn(0f, 1f)
+        } else if (exitPhase != null) {
             val start = baseDelayMs + (exitPhase.delayMs ?: 0)
             val dur = exitPhase.durationMs ?: defaultDurMs
             val raw = rawProgress(clock.t, start, dur)
@@ -523,7 +529,10 @@ object DocumentMotionEvaluator {
         }
 
         val enterPhase = transitionSpec.phases?.enter
-        val enterAlpha = if (enterPhase != null) {
+        val enterAlpha = if (cut) {
+            val cutIn = unmatchedCutInMs ?: ((moveTrack?.endMs ?: 0).coerceAtLeast(transitionSpec.delayMs ?: 0))
+            CurveEvaluator.evaluateAtMs(Curve.Linear, clock.t - cutIn, 0).coerceIn(0f, 1f)
+        } else if (enterPhase != null) {
             val start = baseDelayMs + (enterPhase.delayMs ?: 0)
             val dur = enterPhase.durationMs ?: defaultDurMs
             val raw = rawProgress(clock.t, start, dur)

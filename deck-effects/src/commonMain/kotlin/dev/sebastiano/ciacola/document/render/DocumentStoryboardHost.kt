@@ -774,7 +774,7 @@ private fun DocumentSlideSceneBody(
             // SceneA and SceneB keep Lookahead ghosts mounted with zero draw / duplicate hooks.
             slide.nodes.mapTo(HashSet(slide.nodes.size)) { it.id }
         } else {
-            activeCross.matchedPairs.mapTo(HashSet(activeCross.matchedPairs.size)) { it.nodeId }
+            activeCross.matchedPairs.mapTo(HashSet(activeCross.matchedPairs.size)) { if (isOutgoingA) it.fromNodeId else it.nodeId }
         }
 
         val alphas = HashMap<String, Float>()

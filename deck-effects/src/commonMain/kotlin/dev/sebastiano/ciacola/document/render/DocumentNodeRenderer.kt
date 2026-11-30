@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.ClipPlayback
+import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckClock
@@ -115,7 +116,20 @@ internal data class DocumentNodeRenderContext(
     val parentContentCoordsHolder: Array<LayoutCoordinates?>? = null,
     /** Looping emphasis builds still playing while the current beat is held, or `null`. */
     val heldLoop: HeldLoop? = null,
+    /**
+     * Connector endpoint ids to read under another id: on the outgoing side of a Magic Move, a
+     * source node paired under a different id (a `match` key) travels as its destination id.
+     */
+    val connectorEndpointRemap: Map<String, String> = emptyMap(),
 )
+
+/** [payload] with endpoints renamed through [DocumentNodeRenderContext.connectorEndpointRemap]. */
+internal fun DocumentNodeRenderContext.connectorPayload(payload: ConnectorPayload): ConnectorPayload {
+    if (connectorEndpointRemap.isEmpty()) return payload
+    val from = connectorEndpointRemap[payload.from] ?: payload.from
+    val to = connectorEndpointRemap[payload.to] ?: payload.to
+    return if (from == payload.from && to == payload.to) payload else payload.copy(from = from, to = to)
+}
 
 /**
  * Renders the root node list of a slide inside its `1920x1080` fixed stage using exact stack
@@ -609,7 +623,7 @@ internal fun DocumentNodeItem(
             }
             NodeKind.Connector -> {
                 DocumentConnectorPayloadView(
-                    payload = node.connector!!,
+                    payload = ctx.connectorPayload(node.connector!!),
                     colorResolver = ctx.colorResolver,
                     density = density,
                     pathTrim = eval.pathTrim,

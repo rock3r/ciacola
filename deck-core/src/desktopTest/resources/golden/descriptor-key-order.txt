@@ -38,7 +38,7 @@ PhysicsBodySpec: id, shape, at, w, h, radius, points, path, text, by, node, angl
 PhysicsCollisionEvent: collisions, color, colors, thenColor, opacity, fadeMs, impulse, bounceFactor, spin
 PhysicsConstraintSpec: kind, body, to, anchor, toAnchor
 ParticleLook: kind, glyphs, font, path, blend, alignToVelocity, opacity, scale, rotation, color
-NodeSpec: id, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, builds
+NodeSpec: id, match, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, builds
 Timing: delayMs, durationMs, curve
 Phases: exit, move, enter
 Stagger: ms, order, reverse, manual, distribution, curve, totalMs, seed
@@ -52,4 +52,4 @@ Build.Emphasis: beat, id, effect, direction, args, channels, by, stagger, after,
 Build.Change: beat, id, set, path, alignToPath, alignOffset, morph, after, delayMs, durationMs, curve
 Build.Playback: beat, id, action, atMs, rate
 Build.Sim: beat, id, action, target, count, delayMs, value, tweenMs, ease, staggerMs
-TransitionSpec: type, direction, color, center, delayMs, durationMs, curve, phases, stagger, text
+TransitionSpec: type, direction, color, center, delayMs, durationMs, curve, phases, stagger, text, fadeUnmatched
