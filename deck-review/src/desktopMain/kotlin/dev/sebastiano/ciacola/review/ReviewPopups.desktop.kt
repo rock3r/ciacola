@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
@@ -262,6 +263,9 @@ internal fun AnchoredCommentComposerPopup(
                 .testTag("ciacola-review-composer-popup")
                 .onPreviewKeyEvent(::handleComposerKeyEvent),
         ) {
+            // The popup's native window must take the keyboard too, or the focused note field shows a
+            // caret while typing still goes to the Studio window.
+            FocusPopupWindowOnOpen { runCatching { noteFocusRequester.requestFocus() } }
             val globalColors = JewelTheme.globalColors
             val statusPalette = rememberReviewStatusPalette()
 
