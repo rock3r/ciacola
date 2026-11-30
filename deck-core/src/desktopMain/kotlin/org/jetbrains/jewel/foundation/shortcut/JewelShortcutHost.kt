@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.InternalJewelApi
-import org.jetbrains.jewel.foundation.JewelFlags
+// Ciacola vendoring: Jewel 0.42 has no JewelFlags.strictMode; JewelFlags resolves to the vendored stand-in in this package.
 import org.jetbrains.jewel.foundation.util.myLogger
 
 /**
