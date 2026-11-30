@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.decks
 
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -80,10 +82,12 @@ internal object DeckPlaybackPerformanceCli {
         val thresholds = PlaybackFrameBudgetThresholds(targetFrameBudgetMs = frameBudgetMs)
         val sampler = PlaybackFrameBudgetSampler(thresholds)
 
-        var simTimeMillis = 0L
+        // Observable, like the live free-loop clock, so specimens that read it during composition
+        // recompose on every simulated frame instead of rendering cached content.
+        val simTimeMillis = mutableLongStateOf(0L)
         val session = RenderSession.forPresent(
             store = DeckDocumentStore(preparedDoc),
-            freeClockMillis = { simTimeMillis },
+            freeClockMillis = { simTimeMillis.longValue },
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
             loopActivationOriginMillis = { _, _ -> null },
@@ -165,7 +169,8 @@ internal object DeckPlaybackPerformanceCli {
             isSettling: Boolean,
         ) {
             clockNanos += frameDurationNanos
-            simTimeMillis += frameStepMillis
+            simTimeMillis.longValue += frameStepMillis
+            Snapshot.sendApplyNotifications()
             val t0 = System.nanoTime()
             val image = scene.render(clockNanos)
             val renderWorkNanos = (System.nanoTime() - t0).coerceAtLeast(0L)
