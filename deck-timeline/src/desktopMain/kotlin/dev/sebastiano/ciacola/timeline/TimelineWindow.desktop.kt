@@ -77,6 +77,8 @@ class DocumentTimelineWindow(
     var currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
     var suppressShortcutsProvider: () -> Boolean = { false },
     var onReturnFocusToStage: (() -> Unit)? = null,
+    /** Opens the host's Go to Slide command from the playhead readout; `null` leaves the readout inert. */
+    var onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
     var leadingToolbarContent: (@Composable () -> Unit)? = null,
     var extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
@@ -340,6 +342,7 @@ class DocumentTimelineWindow(
                 Box(Modifier.fillMaxWidth().testTag("ciacola-timeline-studio")) {
                     DocumentTimelineCollapsedBar(
                         controller = controller,
+                        onGoToSlide = onGoToSlide,
                         surface = TimelineSurface.Docked,
                         leadingToolbarContent = leadingToolbarContent,
                         headerLeadingContent = dockLeading,
@@ -410,6 +413,7 @@ class DocumentTimelineWindow(
                 } else {
                     DocumentTimelineStudioPanel(
                         controller = controller,
+                        onGoToSlide = onGoToSlide,
                         surface = TimelineSurface.Docked,
                         showInlineInspector = showInlineInspector,
                         leadingToolbarContent = leadingToolbarContent,
@@ -498,6 +502,7 @@ class DocumentTimelineWindow(
                 CiacolaJewelTheme(isDark = isDark) {
                     DocumentTimelineStudioPanel(
                         controller = controller,
+                        onGoToSlide = onGoToSlide,
                         surface = TimelineSurface.Detached,
                         showInlineInspector = hoistedPane == null,
                         leadingToolbarContent = leadingToolbarContent,
@@ -514,6 +519,7 @@ fun rememberDocumentTimelineWindow(
     currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
     suppressShortcutsProvider: () -> Boolean = { false },
     onReturnFocusToStage: (() -> Unit)? = null,
+    onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
     leadingToolbarContent: (@Composable () -> Unit)? = null,
     extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
@@ -533,6 +539,7 @@ fun rememberDocumentTimelineWindow(
         currentPresetProvider = currentPresetProvider,
         suppressShortcutsProvider = suppressShortcutsProvider,
         onReturnFocusToStage = onReturnFocusToStage,
+        onGoToSlide = onGoToSlide,
         trailingPane = trailingPane,
         leadingToolbarContent = leadingToolbarContent,
         extraPreviewKeyHandler = extraPreviewKeyHandler,
@@ -552,6 +559,7 @@ fun rememberDocumentTimelineWindow(
     it.currentPresetProvider = currentPresetProvider
     it.suppressShortcutsProvider = suppressShortcutsProvider
     it.onReturnFocusToStage = onReturnFocusToStage
+    it.onGoToSlide = onGoToSlide
     it.trailingPane = trailingPane
     it.leadingToolbarContent = leadingToolbarContent
     it.extraPreviewKeyHandler = extraPreviewKeyHandler

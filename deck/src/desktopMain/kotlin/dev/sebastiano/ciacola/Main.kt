@@ -851,6 +851,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onReturnFocusToStage = {
             runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
         },
+        onGoToSlide = { presenterWindowHolder?.controller?.openJumpDialog() },
         trailingPane = hoistedTrailingPane,
         // The deck switcher lives in the App Bar now, never in the timeline transport bar.
         leadingToolbarContent = null,
