@@ -348,7 +348,7 @@ object SegmentPlanner {
         val enterBaseDelay = (transition.delayMs ?: 0) + (enterPhaseTiming?.delayMs ?: 0)
         val enterCurve = enterPhaseTiming?.curve ?: defaultCurve
         val enterDur = resolveCurveDurationMs(enterCurve, enterPhaseTiming?.durationMs, defaultDuration)
-        val cutInMs = tracks.filter { it.kind == TrackKind.TransitionMove }.maxOfOrNull { it.endMs } ?: (transition.delayMs ?: 0)
+        val cutInMs = unmatchedCutInMs(tracks, transition)
         for (entry in enterNodes) {
             val id = entry.node.id
             val st = staggerDelayFor(id, enterRanks, stagger)
@@ -384,6 +384,14 @@ object SegmentPlanner {
             segmentMs = tracks.maxOfOrNull { it.endMs } ?: 0,
         )
     }
+
+    /**
+     * When a Magic Move without `fadeUnmatched` brings unmatched objects in: once every matched
+     * object has finished moving (the transition's delay when nothing moves). Children of matched
+     * containers that exist on one slide only cut at the same moments as top-level objects.
+     */
+    fun unmatchedCutInMs(tracks: List<TrackPlan>, transition: TransitionSpec): Int =
+        tracks.filter { it.kind == TrackKind.TransitionMove }.maxOfOrNull { it.endMs } ?: (transition.delayMs ?: 0)
 
     /**
      * Computes the per-slide plan invalidation cache key:

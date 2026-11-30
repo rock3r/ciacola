@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.TextPayload
@@ -205,6 +206,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                     val exitAlphas = HashMap<String, Float>()
                     val enterAlphas = HashMap<String, Float>()
                     val moveTracksById = HashMap<String, TrackPlan>()
+                    val unmatchedCutInMs = SegmentPlanner.unmatchedCutInMs(plan.tracks, transitionSpec)
                     for (track in plan.tracks) {
                         when (track.kind) {
                             TrackKind.TransitionExit -> {
@@ -313,6 +315,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     resolveToNodeAfterBuild = { raw, idx ->
                                         renderCache.resolveNodeAfterBuild(toSlide.id, raw, idx)
                                     },
+                                    unmatchedCutInMs = unmatchedCutInMs,
                                 )
                                 DocumentTravellingOverlayNode(
                                     eval = eval,
