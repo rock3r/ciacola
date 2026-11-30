@@ -181,8 +181,8 @@ object VisualCritiqueBatteryLoader {
             // Validates that brief-based items carry a brief.
             check.stateJson(item.deckBrief)
             when (item.expected) {
-                Verdict.Pass -> passCounts.merge(check.id, 1, Int::plus)
-                Verdict.Fail -> failCounts.merge(check.id, 1, Int::plus)
+                Verdict.Pass -> passCounts[check.id] = (passCounts[check.id] ?: 0) + 1
+                Verdict.Fail -> failCounts[check.id] = (failCounts[check.id] ?: 0) + 1
                 Verdict.Abstain -> Unit
             }
         }

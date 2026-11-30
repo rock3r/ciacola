@@ -70,7 +70,7 @@ object DocumentDeckVisualInsights {
                     VisualCheckInputKind.StillSequence -> {
                         val prev = order.getOrNull(pos - 1)?.value?.id
                         val next = order.getOrNull(pos + 1)?.value?.id
-                        if (prev == null || next == null) null else listOf(prev, slide.id, next).map(stillBySlide::getValue)
+                        if (prev == null || next == null) null else listOf(prev, slide.id, next).map { stillBySlide.getValue(it) }
                     }
                 }
                 if (slideStills != null) {
