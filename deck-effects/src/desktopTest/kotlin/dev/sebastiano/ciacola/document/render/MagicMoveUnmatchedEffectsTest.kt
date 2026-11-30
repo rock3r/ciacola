@@ -79,4 +79,30 @@ class MagicMoveUnmatchedEffectsTest {
         val content = effects(magic.copy(unmatchedExit = "sparkle"), 500f)
         assertTrue(content.exits.isEmpty() && content.enters.isNotEmpty())
     }
+
+    @Test
+    fun `emphasis-only effects keep the fade instead of leaving objects fully visible`() {
+        // jiggle (and every emphasis-only effect) is the identity on enter and exit builds, so
+        // playing it would show incoming objects from the start and keep outgoing ones to the end.
+        val jiggle = magic.copy(unmatchedExit = "jiggle", unmatchedEnter = "pulse")
+        val mid = effects(jiggle, 500f)
+        assertTrue(mid.exits.isEmpty() && mid.enters.isEmpty(), "falls back to the fade: exits=${mid.exits} enters=${mid.enters}")
+        // A supported effect on one side still plays while the other side fades.
+        val mixed = effects(magic.copy(unmatchedEnter = "jiggle"), 500f)
+        assertEquals(setOf("old"), mixed.exits.keys)
+        assertTrue(mixed.enters.isEmpty())
+    }
+
+    @Test
+    fun `the shared rule matches the kinds each layer effect actually supports`() {
+        for ((id, decl) in dev.sebastiano.ciacola.effects.v2.BuildEffects.declarations) {
+            if (decl.tier != dev.sebastiano.ciacola.effects.v2.EffectTier.Layer || id == "keyboard") continue
+            // Renderer-only effects (e.g. the importer's zoomBig) are not authorable; lint calls them unknown.
+            if (dev.sebastiano.ciacola.document.BuildEffectRegistry.Standard.find(id) == null) continue
+            val playsInAndOut = decl.supportedKinds.containsAll(
+                listOf(dev.sebastiano.ciacola.effects.v2.EffectBuildKind.Enter, dev.sebastiano.ciacola.effects.v2.EffectBuildKind.Exit),
+            )
+            assertEquals(playsInAndOut, MagicMoveUnmatchedEffects.isPlayable(id), "$id supports ${decl.supportedKinds}")
+        }
+    }
 }

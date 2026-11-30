@@ -30,4 +30,19 @@ class MagicMoveUnmatchedLintTest {
         assertTrue("TRANSITION_UNMATCHED_EFFECT_IGNORED" in codes(t.copy(fadeUnmatched = false)))
         assertTrue("TRANSITION_UNMATCHED_EFFECT_IGNORED" in codes(t.copy(type = TransitionType.Dissolve)))
     }
+
+    @Test
+    fun `emphasis-only effects cannot carry unmatched objects and say so`() {
+        val t = TransitionSpec(type = TransitionType.MagicMove)
+        val emphasisOnly = listOf("jiggle", "pulse", "spin", "shake", "colorPulse", "wave", "trackingBreathe", "axisWave")
+        for (id in emphasisOnly) {
+            assertTrue(BuildEffectRegistry.Standard.find(id)?.carriesUnmatchedObjects == false, id)
+            for (field in listOf(t.copy(unmatchedExit = id), t.copy(unmatchedEnter = id))) {
+                assertTrue("TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED" in codes(field), "$id: ${codes(field)}")
+            }
+        }
+        for (id in listOf("dissolve", "zoom", "moveIn", "pop", "flip", "drum", "rise")) {
+            assertTrue(BuildEffectRegistry.Standard.find(id)?.carriesUnmatchedObjects == true, id)
+        }
+    }
 }

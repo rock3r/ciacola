@@ -8,7 +8,7 @@ package dev.sebastiano.ciacola.document
  *   `cube` direction other than `left`, `right`, `up` or `down`.
  * - `TRANSITION_UNKNOWN_EFFECT` / `TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED` /
  *   `TRANSITION_UNMATCHED_EFFECT_IGNORED`: Magic Move `unmatchedExit` / `unmatchedEnter` must name a
- *   layer build effect, on a fading `magicMove`.
+ *   layer build effect that plays on enter and exit (not an emphasis-only one), on a fading `magicMove`.
  * - `TRANSITION_SHAPE_IGNORED` / `TRANSITION_COUNT_IGNORED`: `shape` only applies to `wipe`,
  *   `count` only to `bars`; `TRANSITION_COUNT_RANGE`: `count` outside 2..40.
  * - `MATCH_KEY_BLANK`: a `match` key must not be blank.
@@ -108,11 +108,15 @@ internal object TransitionValidation {
                     issues += lintWarning("TRANSITION_UNMATCHED_EFFECT_IGNORED", "$addr/$field", "'$field' is ignored while 'fadeUnmatched' is false (unmatched objects cut).")
                 decl == null ->
                     issues += lintError("TRANSITION_UNKNOWN_EFFECT", "$addr/$field", "Unknown build effect '$effectId'.")
-                decl.tier != EffectTier.Layer || effectId == "keyboard" ->
+                !decl.carriesUnmatchedObjects ->
                     issues += lintWarning(
                         "TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED",
                         "$addr/$field",
-                        "'$effectId' cannot play on a whole unmatched object (only layer effects can); it fades instead.",
+                        if (decl.isEmphasis) {
+                            "'$effectId' is an emphasis effect and cannot carry an unmatched object in or out; it fades instead."
+                        } else {
+                            "'$effectId' cannot play on a whole unmatched object (only layer effects can); it fades instead."
+                        },
                     )
             }
         }

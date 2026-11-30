@@ -2,15 +2,16 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
-import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
 
 /**
@@ -25,9 +26,12 @@ internal class MagicMoveUnmatchedEffects(
     companion object {
         val None: MagicMoveUnmatchedEffects = MagicMoveUnmatchedEffects(emptyMap(), emptyMap())
 
-        /** True when [effectId] can play on a whole unmatched object (a layer effect). */
+        /**
+         * True when [effectId] can carry a whole unmatched object in or out (the rule the lint and
+         * the inspector share); anything else keeps the fade.
+         */
         fun isPlayable(effectId: String?): Boolean =
-            effectId != null && BuildEffects.declarations[effectId]?.tier == EffectTier.Layer && effectId != BuildEffects.KEYBOARD
+            effectId != null && BuildEffectRegistry.Standard.find(effectId)?.carriesUnmatchedObjects == true
 
         fun evaluate(
             transition: TransitionSpec,

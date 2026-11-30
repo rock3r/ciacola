@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -667,9 +668,9 @@ internal fun DocumentTimelineController.updateTransitionWipeShape(
     }
 }
 
-/** Layer build effects an unmatched Magic Move object can leave or arrive with. */
-private val UNMATCHED_EFFECT_IDS: List<String> by lazy {
-    BuildEffectRegistry.Standard.all.filter { it.tier == EffectTier.Layer && it.id != "keyboard" }.map { it.id }.sorted()
+/** Build effects an unmatched Magic Move object can leave or arrive with (no emphasis-only ones). */
+internal val UNMATCHED_EFFECT_IDS: List<String> by lazy {
+    BuildEffectRegistry.Standard.all.filter { it.carriesUnmatchedObjects }.map { it.id }.sorted()
 }
 
 /** Dropdown picking an unmatched object's build effect; `Fade` clears it. */
