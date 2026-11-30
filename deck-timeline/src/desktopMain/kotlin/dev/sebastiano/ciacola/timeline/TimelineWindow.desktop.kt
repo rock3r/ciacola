@@ -221,6 +221,7 @@ class DocumentTimelineWindow(
         val studioFocusState = remember { StudioA11yFocusState() }
         var rootHadFocus by remember { mutableStateOf(false) }
         var rootHasFocus by remember { mutableStateOf(false) }
+        var rootIsFocused by remember { mutableStateOf(false) }
         val hoistedPane = trailingPane
         val topBar = topBarContent
         val overlay = fullWindowOverlayContent
@@ -275,6 +276,7 @@ class DocumentTimelineWindow(
                             .onFocusChanged { state ->
                                 if (state.hasFocus) rootHadFocus = true
                                 rootHasFocus = state.hasFocus
+                                rootIsFocused = state.isFocused
                             }
                             .focusRequester(rootFocusRequester)
                             .focusable()
@@ -282,7 +284,10 @@ class DocumentTimelineWindow(
                                 if (extraPreviewKeyHandler?.invoke(ev, scope) == true) {
                                     true
                                 } else if (authoringActive && !suppressShortcutsProvider()) {
-                                    controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
+                                    // The root itself takes focus (during playback, or after the clicked control
+                                    // goes away): it is the timeline's focus target, so transport keys work here too.
+                                    (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Docked)) ||
+                                        controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
                                 } else {
                                     false
                                 }
@@ -457,6 +462,7 @@ class DocumentTimelineWindow(
         val studioFocusState = remember { StudioA11yFocusState() }
         var rootHadFocus by remember { mutableStateOf(false) }
         var rootHasFocus by remember { mutableStateOf(false) }
+        var rootIsFocused by remember { mutableStateOf(false) }
         val hoistedPane = trailingPane
         LaunchedEffect(Unit) {
             if (!suppressShortcutsProvider()) {
@@ -481,6 +487,7 @@ class DocumentTimelineWindow(
                     .onFocusChanged { state ->
                         if (state.hasFocus) rootHadFocus = true
                         rootHasFocus = state.hasFocus
+                        rootIsFocused = state.isFocused
                     }
                     .focusRequester(rootFocusRequester)
                     .focusable()
@@ -488,7 +495,8 @@ class DocumentTimelineWindow(
                         if (extraPreviewKeyHandler?.invoke(ev, scope) == true) {
                             true
                         } else if (!suppressShortcutsProvider()) {
-                            controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
+                            (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Detached)) ||
+                                controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
                         } else {
                             false
                         }

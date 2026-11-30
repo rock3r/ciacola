@@ -5,6 +5,10 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -661,4 +665,159 @@ class TimelineUiTest {
 
     @Test
     fun ctrlFRefocusesTheInlineTrackFilter() = runComposeUiTest { ctrlFRefocusesAnOpenFilterWithAQuery(1_200.dp) }
+
+    private fun ComposeUiTest.focusPanelAndPress(key: Key) {
+        val panel = onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true)
+        panel.requestFocus()
+        waitForIdle()
+        panel.performKeyInput { pressKey(key) }
+        waitForIdle()
+    }
+
+    @Test
+    fun transportKeysDriveTheDockedTimelineWithFocus() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        setTimelinePanel(controller, 1_200.dp)
+        val total = controller.snapshot.snapshot.totalDurationMs
+
+        focusPanelAndPress(Key.Spacebar)
+        assertTrue(controller.isPlaying, "Space plays")
+        focusPanelAndPress(Key.K)
+        assertFalse(controller.isPlaying, "K pauses")
+
+        focusPanelAndPress(Key.MoveEnd)
+        assertEquals(total, controller.playheadMs, "End goes to the end")
+        focusPanelAndPress(Key.MoveHome)
+        assertEquals(0, controller.playheadMs, "Home goes to the start")
+        focusPanelAndPress(Key.L)
+        val afterNext = controller.playheadMs
+        assertTrue(afterNext > 0, "L steps to the next build step")
+        focusPanelAndPress(Key.J)
+        assertTrue(controller.playheadMs < afterNext, "J steps back")
+
+        val zoom = controller.viewport.dpPerMs
+        focusPanelAndPress(Key.Equals)
+        assertTrue(controller.viewport.dpPerMs > zoom, "= zooms in")
+        val zoomedIn = controller.viewport.dpPerMs
+        focusPanelAndPress(Key.Minus)
+        assertTrue(controller.viewport.dpPerMs < zoomedIn, "- zooms out")
+    }
+
+    @Test
+    fun deleteRemovesTheSelectedAnimationLikeItsContextMenu() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        val ref = controller.selectedTrackRef() as DocumentTimelineTrackRef.SlideBuildTrack
+        val buildsBefore = controller.store.document.slides.first { it.id == ref.slideId }
+            .nodes.first { it.id == ref.nodeId }.builds.size
+        setTimelinePanel(controller, 1_200.dp)
+        focusPanelAndPress(Key.Delete)
+        val buildsAfter = controller.store.document.slides.first { it.id == ref.slideId }
+            .nodes.first { it.id == ref.nodeId }.builds.size
+        assertEquals(buildsBefore - 1, buildsAfter)
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+        assertTrue(controller.store.canUndo, "Delete is one undoable step")
+    }
+
+    @Test
+    fun transportKeysWorkInsideALoopSubComposition() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s002", sceneIndex = 0, beatIndex = 0)
+        val loopId = controller.snapshot.trackRefsByTrackId.keys.first { it.startsWith("doc:loop:") }.removePrefix("doc:loop:")
+        controller.enterLoopSubComp(loopId)
+        setTimelinePanel(controller, 1_200.dp)
+        val period = controller.activeSubCompLoopRef()!!.effectivePeriodMs
+        val playhead = controller.playheadMs
+
+        focusPanelAndPress(Key.MoveEnd)
+        assertEquals(period, controller.subCompositionScrubMillis)
+        focusPanelAndPress(Key.MoveHome)
+        assertEquals(0L, controller.subCompositionScrubMillis)
+        focusPanelAndPress(Key.L)
+        assertEquals(playhead, controller.playheadMs, "Build stepping is for the master timeline only")
+
+        // A playing loop never goes idle, so toggle with the test clock stopped.
+        mainClock.autoAdvance = false
+        val panel = onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true)
+        panel.performKeyInput { pressKey(Key.Spacebar) }
+        assertTrue(controller.isPlaying, "Space plays the loop")
+        panel.performKeyInput { pressKey(Key.K) }
+        assertFalse(controller.isPlaying, "K pauses it")
+        mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun spaceTypedInTheTrackFilterIsTextNotPlayback() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        setTimelinePanel(controller, 1_200.dp)
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        search.performClick()
+        waitForIdle()
+        search.performTextInput("a b")
+        // The Space key-down reaches the timeline's key handlers while the filter is focused.
+        search.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertFalse(controller.isPlaying, "Space in the filter must not toggle playback")
+        assertEquals("a b", controller.trackSearchQuery)
+    }
+
+    @Test
+    fun spaceOnAFocusedTrackRowPlaysInsteadOfReselectingIt() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        val trackId = (controller.selection as DocumentTimelineSelection.Track).trackId
+        setTimelinePanel(controller, 1_200.dp)
+        val row = onNodeWithTag("ciacola-doc-track-row-$trackId", useUnmergedTree = true)
+        row.requestFocus()
+        waitForIdle()
+        runOnIdle { controller.clearSelection() }
+        row.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertTrue(controller.isPlaying, "Space on a focused row plays")
+        assertEquals(DocumentTimelineSelection.None, controller.selection, "Space must not click (select) the row")
+        row.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertFalse(controller.isPlaying)
+    }
+
+    @Test
+    fun aFocusedTimelineRootRunsTransportKeysButNeverDeletes() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val root = FocusRequester()
+        setContent {
+            Box(
+                Modifier.size(400.dp, 200.dp)
+                    .onPreviewKeyEvent { ev -> handleRootTransportKey(controller, ev, false, TimelineSurface.Docked) }
+                    .focusRequester(root)
+                    .focusable()
+                    .testTag("root"),
+            )
+        }
+        runOnIdle { root.requestFocus() }
+        waitForIdle()
+        val node = onNodeWithTag("root")
+        node.performKeyInput { pressKey(Key.MoveEnd) }
+        assertEquals(controller.snapshot.snapshot.totalDurationMs, controller.playheadMs)
+        node.performKeyInput { pressKey(Key.MoveHome) }
+        assertEquals(0, controller.playheadMs)
+        runOnIdle { controller.selectTracksForNode("s001", "s1:prose") }
+        val revision = controller.store.revision
+        node.performKeyInput { pressKey(Key.Backspace) }
+        assertEquals(revision, controller.store.revision, "The root path never deletes")
+        assertFalse(controller.store.canUndo)
+
+        val loopId = controller.snapshot.trackRefsByTrackId.keys.first { it.startsWith("doc:loop:") }.removePrefix("doc:loop:")
+        runOnIdle { controller.enterLoopSubComp(loopId) }
+        node.performKeyInput { pressKey(Key.MoveEnd) }
+        assertEquals(controller.activeSubCompLoopRef()!!.effectivePeriodMs, controller.subCompositionScrubMillis)
+        mainClock.autoAdvance = false
+        node.performKeyInput { pressKey(Key.K) }
+        assertTrue(controller.isPlaying)
+        node.performKeyInput { pressKey(Key.K) }
+        assertFalse(controller.isPlaying)
+        mainClock.autoAdvance = true
+    }
 }

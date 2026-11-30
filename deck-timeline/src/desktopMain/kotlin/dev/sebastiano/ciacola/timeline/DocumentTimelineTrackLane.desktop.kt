@@ -167,6 +167,7 @@ internal fun DocumentTrackRowItem(
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
+            .onPreviewKeyEvent { ev -> handleTrackRowSpace(controller, ev, textInputHasFocus = false) }
             .clickable {
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
                     controller.selectLoop(ref.loopId)

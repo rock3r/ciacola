@@ -662,6 +662,21 @@ class StudioWorkspaceController(
             return true
         }
 
+        // Edit mode: Space on the stage plays or pauses the timeline (while its tracks are open) instead
+        // of advancing the slide. Show and Present keep Space = advance.
+        if (allowStageAuthoringShortcuts &&
+            event.key == Key.Spacebar &&
+            mode == StudioMode.Edit &&
+            !isFullscreenPresenting &&
+            !overviewOpen &&
+            !chromeHasFocus &&
+            isStageFocusedProvider() &&
+            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
+        ) {
+            if (event.type == KeyEventType.KeyDown && isTimelineTracksOpen) timelineController.togglePlayback()
+            return true
+        }
+
         // Mode chords (primary+Shift+E/R/P) work from anywhere in the window, including stage focus.
         val keymapAction = keymap.actionFor(event)
         val modeIndex = StudioActions.Modes.indexOfFirst { it.id == keymapAction }
