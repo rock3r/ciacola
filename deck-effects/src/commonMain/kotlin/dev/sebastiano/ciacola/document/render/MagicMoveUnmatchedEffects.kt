@@ -1,0 +1,70 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.effects.v2.BuildEffects
+import dev.sebastiano.ciacola.effects.v2.EffectArgs
+import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
+import dev.sebastiano.ciacola.effects.v2.EffectTier
+import dev.sebastiano.ciacola.effects.v2.LayerState
+
+/**
+ * Layer states for Magic Move's unmatched objects when the transition names `unmatchedExit` /
+ * `unmatchedEnter` build effects: each object plays the effect on its own exit or enter track, a
+ * pure function of the segment time [tMs]. Empty when the transition fades (or cuts) them.
+ */
+internal class MagicMoveUnmatchedEffects(
+    val exits: Map<String, LayerState>,
+    val enters: Map<String, LayerState>,
+) {
+    companion object {
+        val None: MagicMoveUnmatchedEffects = MagicMoveUnmatchedEffects(emptyMap(), emptyMap())
+
+        /** True when [effectId] can play on a whole unmatched object (a layer effect). */
+        fun isPlayable(effectId: String?): Boolean =
+            effectId != null && BuildEffects.declarations[effectId]?.tier == EffectTier.Layer && effectId != BuildEffects.KEYBOARD
+
+        fun evaluate(
+            transition: TransitionSpec,
+            plan: SegmentPlan,
+            tMs: Float,
+            nodesById: (String) -> NodeSpec?,
+            stageSize: Size,
+            density: Float,
+            reducedMotion: Boolean,
+            colorResolver: DocumentColorResolver,
+        ): MagicMoveUnmatchedEffects {
+            if (reducedMotion || !transition.fadeUnmatched) return None
+            val exitId = transition.unmatchedExit?.takeIf(::isPlayable)
+            val enterId = transition.unmatchedEnter?.takeIf(::isPlayable)
+            if (exitId == null && enterId == null) return None
+            val args = buildEffectArgs(emptyMap(), transition.direction, colorResolver)
+            val exits = HashMap<String, LayerState>()
+            val enters = HashMap<String, LayerState>()
+            for (track in plan.tracks) {
+                val (effectId, kind, out) = when (track.kind) {
+                    TrackKind.TransitionExit -> Triple(exitId, EffectBuildKind.Exit, exits)
+                    TrackKind.TransitionEnter -> Triple(enterId, EffectBuildKind.Enter, enters)
+                    else -> continue
+                }
+                if (effectId == null) continue
+                val frame = nodesById(track.nodeId)?.frame
+                val bounds = Rect(0f, 0f, (frame?.w ?: 0.0).toFloat().coerceAtLeast(1f), (frame?.h ?: 0.0).toFloat().coerceAtLeast(1f))
+                out[track.nodeId] = BuildEffects.evaluateLayer(
+                    effectId = effectId,
+                    kind = kind,
+                    progress = rawProgress(tMs, track.startMs, track.durationMs),
+                    context = EffectEvalContext(nodeBounds = bounds, stageSize = stageSize, density = density),
+                    args = args,
+                    curve = track.curve.toCurveV2(),
+                )
+            }
+            return MagicMoveUnmatchedEffects(exits, enters)
+        }
+    }
+}

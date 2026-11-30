@@ -1,0 +1,82 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.CURRENT_DECK_FORMAT_VERSION
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SegmentPlanner
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Magic Move's unmatched objects playing build effects instead of a fade. */
+class MagicMoveUnmatchedEffectsTest {
+
+    private fun box(id: String, x: Double) =
+        NodeSpec(id = id, frame = FrameSpec(x, 100.0, 200.0, 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+
+    private fun deck(t: TransitionSpec) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "object-mm",
+        slides = listOf(
+            SlideSpec(id = "a", beats = listOf(BeatSpec()), transition = t, nodes = listOf(box("shared", 100.0), box("old", 600.0))),
+            SlideSpec(id = "b", beats = listOf(BeatSpec()), nodes = listOf(box("shared", 900.0), box("new", 1200.0))),
+        ),
+    )
+
+    private val magic = TransitionSpec(type = TransitionType.MagicMove, durationMs = 1000, unmatchedExit = "zoom", unmatchedEnter = "moveIn", direction = "left")
+
+    private fun effects(t: TransitionSpec, tMs: Float, reducedMotion: Boolean = false): MagicMoveUnmatchedEffects {
+        val d = deck(t)
+        val plan = SegmentPlanner.planTransition(d, "a", "b")
+        val nodes = d.slides.flatMap { it.nodes }.associateBy { it.id }
+        return MagicMoveUnmatchedEffects.evaluate(
+            transition = t,
+            plan = plan,
+            tMs = tMs,
+            nodesById = nodes::get,
+            stageSize = Size(1920f, 1080f),
+            density = 1f,
+            reducedMotion = reducedMotion,
+            colorResolver = DocumentColorResolver(themeSpec = null, baseTheme = resolveDeckTheme(d, null)),
+        )
+    }
+
+    @Test
+    fun `unmatched objects play the named exit and enter effects`() {
+        val mid = effects(magic, 500f)
+        val exit = mid.exits.getValue("old")
+        val enter = mid.enters.getValue("new")
+        assertTrue(exit.scaleX != 1f || exit.alpha < 1f, "zoom exit at the midpoint: $exit")
+        assertTrue(enter.translationX != 0f || enter.translationY != 0f, "move-in enter at the midpoint: $enter")
+        assertEquals(setOf("old"), mid.exits.keys)
+        assertEquals(setOf("new"), mid.enters.keys)
+        // The exit has finished and the enter has landed by the end.
+        assertEquals(0f, effects(magic, 1000f).exits.getValue("old").alpha)
+        assertTrue(effects(magic, 1000f).enters.getValue("new").isIdentity)
+    }
+
+    @Test
+    fun `unmatched effects are pure in time`() {
+        val times = listOf(0f, 120f, 333f, 500f, 777f, 1000f)
+        val forward = times.map { effects(magic, it).let { e -> e.exits to e.enters } }
+        val backward = times.reversed().map { effects(magic, it).let { e -> e.exits to e.enters } }.reversed()
+        assertEquals(forward, backward)
+    }
+
+    @Test
+    fun `fading, cutting, reduced motion and unplayable effects fall back to the fade`() {
+        assertTrue(effects(magic.copy(unmatchedExit = null, unmatchedEnter = null), 500f).exits.isEmpty())
+        assertTrue(effects(magic.copy(fadeUnmatched = false), 500f).exits.isEmpty())
+        assertTrue(effects(magic, 500f, reducedMotion = true).enters.isEmpty())
+        val content = effects(magic.copy(unmatchedExit = "sparkle"), 500f)
+        assertTrue(content.exits.isEmpty() && content.enters.isNotEmpty())
+    }
+}

@@ -678,6 +678,41 @@
           "text": { "value": "settled", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
         }
       ]
+    },
+    {
+      "id": "object-a",
+      "title": "Object Magic Move",
+      "transition": { "type": "magicMove", "durationMs": 1200, "unmatchedExit": "zoom", "unmatchedEnter": "moveIn", "direction": "left" },
+      "beats": [{ "notes": "Unmatched objects zoom away and move in while the title travels." }],
+      "nodes": [
+        {
+          "id": "object:title",
+          "frame": { "x": 160, "y": 140, "w": 900, "h": 180 },
+          "text": { "value": "objects", "font": "Inter", "size": 140, "lineHeight": 170, "weight": 700, "align": "left" }
+        },
+        {
+          "id": "object-a:left",
+          "frame": { "x": 160, "y": 600, "w": 700, "h": 120 },
+          "text": { "value": "zooms away", "font": "Inter", "size": 80, "lineHeight": 100, "weight": 600, "align": "left" }
+        }
+      ]
+    },
+    {
+      "id": "object-b",
+      "title": "Object Magic Move, after",
+      "beats": [{ "notes": "The new line moved in from the right." }],
+      "nodes": [
+        {
+          "id": "object:title",
+          "frame": { "x": 1000, "y": 140, "w": 760, "h": 180 },
+          "text": { "value": "objects", "font": "Inter", "size": 140, "lineHeight": 170, "weight": 700, "align": "right" }
+        },
+        {
+          "id": "object-b:right",
+          "frame": { "x": 1000, "y": 600, "w": 760, "h": 120 },
+          "text": { "value": "moves in", "font": "Inter", "size": 80, "lineHeight": 100, "weight": 600, "align": "right" }
+        }
+      ]
     }
   ]
 }
