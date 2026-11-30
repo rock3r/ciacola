@@ -404,7 +404,7 @@ class StudioInsightsController(
             copyInsightsError = null
             lintController.replaceCopyInsights(emptyList())
         }
-        recordTrendWhenSettled(scope, auditJob, copyJob.takeIf { expectsCopy }, expectsCopy)
+        recordTrendWhenSettled(scope, auditJob, copyJob.takeIf { expectsCopy }, expectsCopy, themeNames)
     }
 
     /**
@@ -412,7 +412,13 @@ class StudioInsightsController(
      * cleanly on an unchanged deck, then publishes the delta. Paused, cancelled, failed or
      * superseded runs record nothing, so a partial result never reads as resolved findings.
      */
-    private fun recordTrendWhenSettled(scope: CoroutineScope, auditJob: Job, copy: Job?, expectsCopy: Boolean) {
+    private fun recordTrendWhenSettled(
+        scope: CoroutineScope,
+        auditJob: Job,
+        copy: Job?,
+        expectsCopy: Boolean,
+        themeNames: List<String>,
+    ) {
         val runId = ++trendRunId
         val runLevel = level
         // An `All` snapshot needs its copy check: without a usable model it would read as resolved copy findings.
@@ -430,7 +436,7 @@ class StudioInsightsController(
             if (!clean) return@launch
             val (liveDoc, liveRevision) = controller.store.committedSnapshot()
             if (liveRevision != revision || liveDoc !== doc) return@launch
-            val snapshot = InsightsTrend.snapshot(doc, controller.issues, InsightsTrend.ORIGIN_STUDIO, runLevel, clockMillis())
+            val snapshot = InsightsTrend.snapshot(doc, controller.issues, InsightsTrend.ORIGIN_STUDIO, runLevel, themeNames, clockMillis())
             val delta = withContext(backgroundDispatcher) {
                 runCatching { trendStore.record(snapshot) }
                     .onFailure { evaluator.logger.warn("Insights trend snapshot not saved: ${it.message}") }

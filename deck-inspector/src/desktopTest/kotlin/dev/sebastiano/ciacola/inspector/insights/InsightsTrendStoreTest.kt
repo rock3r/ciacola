@@ -74,6 +74,7 @@ class InsightsTrendStoreTest {
             ),
             origin = InsightsTrend.ORIGIN_STUDIO,
             level = InsightsLevel.Structure,
+            themeNames = listOf("dark"),
             recordedAtMillis = 1_000,
         )
         assertEquals(listOf("x:a", "y:b"), first.findings.map { it.id })
@@ -85,6 +86,7 @@ class InsightsTrendStoreTest {
             issues = listOf(issue("x:a", "a"), issue("z:b", "b", DocumentLintSource.CopyInsight)),
             origin = InsightsTrend.ORIGIN_STUDIO,
             level = InsightsLevel.Structure,
+            themeNames = listOf("dark"),
             recordedAtMillis = 2_000,
         )
         assertNotEquals(first.deckFingerprint, second.deckFingerprint)
@@ -101,31 +103,38 @@ class InsightsTrendStoreTest {
 
     @Test
     fun `store round-trips, compares only like with like and prunes to the retention limit`() = withTempDir { root ->
-        val store = InsightsTrendStore(root, retention = 3)
+        val store = InsightsTrendStore(root, retention = 4)
         val doc = deck(slide("a", "One"))
-        fun snap(at: Long, issues: List<DocumentLintIssue>, origin: String = InsightsTrend.ORIGIN_STUDIO, level: InsightsLevel = InsightsLevel.All) =
-            InsightsTrend.snapshot(doc, issues, origin, level, recordedAtMillis = at)
+        fun snap(
+            at: Long,
+            issues: List<DocumentLintIssue>,
+            origin: String = InsightsTrend.ORIGIN_STUDIO,
+            level: InsightsLevel = InsightsLevel.All,
+            themes: List<String> = listOf("light", "dark"),
+        ) = InsightsTrend.snapshot(doc, issues, origin, level, themes, recordedAtMillis = at)
 
         assertNull(store.record(snap(1, listOf(issue("x:a", "a"), issue("y:a", "a")))), "First snapshot has no delta")
-        // A CLI run and a Structure run never diff against the Studio All history.
+        // CLI, Structure and single-theme runs never diff against the Studio All history for both themes.
         assertNull(store.record(snap(2, emptyList(), origin = InsightsTrend.ORIGIN_CLI)))
         assertNull(store.record(snap(3, emptyList(), level = InsightsLevel.Structure)))
-        val delta = assertNotNull(store.record(snap(4, listOf(issue("x:a", "a")))))
+        assertNull(store.record(snap(4, emptyList(), themes = listOf("dark"))))
+        val delta = assertNotNull(store.record(snap(5, listOf(issue("x:a", "a")), themes = listOf("dark", "light"))))
         assertEquals(1L, delta.previousRecordedAtMillis)
         assertEquals(1, delta.resolvedCount)
         assertEquals(0, delta.newCount)
 
         val kept = store.list(doc.id)
-        assertEquals(listOf(2L, 3L, 4L), kept.map { it.recordedAtMillis }, "Oldest snapshot pruned")
-        assertEquals(snap(4, listOf(issue("x:a", "a"))), kept.last())
+        assertEquals(listOf(2L, 3L, 4L, 5L), kept.map { it.recordedAtMillis }, "Oldest snapshot pruned")
+        assertEquals(snap(5, listOf(issue("x:a", "a"))), kept.last())
+        assertEquals(listOf("dark", "light"), kept.last().themes)
         assertEquals("trend_deck", store.deckDir(doc.id).name, "Deck ID is made file-name safe")
 
         // Unreadable and newer-format files are ignored rather than failing the history.
-        Files.writeString(store.deckDir(doc.id).resolve("0000000000005-studio-all.json"), "{ not json")
+        Files.writeString(store.deckDir(doc.id).resolve("0000000000006-studio-all.json"), "{ not json")
         Files.writeString(
-            store.deckDir(doc.id).resolve("0000000000006-studio-all.json"),
+            store.deckDir(doc.id).resolve("0000000000007-studio-all.json"),
             """{"format": 99, "deckId": "trend/deck"}""",
         )
-        assertEquals(listOf(2L, 3L, 4L), store.list(doc.id).map { it.recordedAtMillis })
+        assertEquals(listOf(2L, 3L, 4L, 5L), store.list(doc.id).map { it.recordedAtMillis })
     }
 }

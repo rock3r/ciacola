@@ -272,7 +272,7 @@ internal object DeckAgentCliLint {
         val trend = if (request.insightsLevel != InsightsLevel.Off && selectedIndices == null) {
             runCatching {
                 InsightsTrendStore(CiacolaAppPaths.current()).record(
-                    InsightsTrend.snapshot(doc, allIssues, InsightsTrend.ORIGIN_CLI, request.insightsLevel),
+                    InsightsTrend.snapshot(doc, allIssues, InsightsTrend.ORIGIN_CLI, request.insightsLevel, themeNames),
                 )
             }.getOrNull()
         } else {

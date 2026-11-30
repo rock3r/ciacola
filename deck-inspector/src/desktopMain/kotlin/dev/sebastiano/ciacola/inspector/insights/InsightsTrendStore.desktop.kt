@@ -40,7 +40,8 @@ data class InsightsTrendFinding(
 /**
  * A compact record of one full-deck check: when it ran, what the deck looked like (per-slide
  * content hashes) and which findings were open. Snapshots only compare with earlier ones of the
- * same [origin] and [level], so a CLI run never diffs against a Studio run.
+ * same [origin], [level] and [themes], so a CLI run never diffs against a Studio run and a
+ * light-theme check never reads as fixing dark-theme findings.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -53,6 +54,8 @@ data class InsightsTrendSnapshot(
     val origin: String,
     /** Insights level the check ran at (`structure` or `all`). */
     val level: String,
+    /** Themes the check audited, sorted. */
+    val themes: List<String> = emptyList(),
     val deckFingerprint: String,
     /** Content hash of every slide, keyed by slide ID, in deck order. */
     val slideHashes: Map<String, String>,
@@ -99,6 +102,7 @@ object InsightsTrend {
         issues: List<DocumentLintIssue>,
         origin: String,
         level: InsightsLevel,
+        themeNames: Collection<String>,
         recordedAtMillis: Long = System.currentTimeMillis(),
     ): InsightsTrendSnapshot {
         val slideHashes = LinkedHashMap<String, String>()
@@ -121,6 +125,7 @@ object InsightsTrend {
             recordedAtMillis = recordedAtMillis,
             origin = origin,
             level = level.name.lowercase(),
+            themes = themeNames.distinct().sorted(),
             deckFingerprint = InsightsHashing.sha256Hex(slideHashes.map { (id, hash) -> "$id=$hash" }).take(24),
             slideHashes = slideHashes,
             findings = findings,
@@ -189,10 +194,11 @@ class InsightsTrendStore(
         }
     }
 
-    /** The newest earlier snapshot with the same origin and level as [snapshot], if any. */
+    /** The newest earlier snapshot with the same origin, level and themes as [snapshot], if any. */
     fun previousComparable(snapshot: InsightsTrendSnapshot): InsightsTrendSnapshot? =
         list(snapshot.deckId).lastOrNull {
-            it.origin == snapshot.origin && it.level == snapshot.level && it.recordedAtMillis <= snapshot.recordedAtMillis
+            it.origin == snapshot.origin && it.level == snapshot.level && it.themes == snapshot.themes &&
+                it.recordedAtMillis <= snapshot.recordedAtMillis
         }
 
     /**
