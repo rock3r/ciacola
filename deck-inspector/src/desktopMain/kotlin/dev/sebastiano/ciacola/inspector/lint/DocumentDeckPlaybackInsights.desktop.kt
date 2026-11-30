@@ -254,14 +254,14 @@ object DocumentDeckPlaybackInsights {
     }
 
     /**
-     * Probes the deck's assets the way the renderer does, so single-frame GIF/WebP files are stills,
-     * and, when [session] is given, its live playheads, so a clip that finished (non-looping),
-     * was paused, or shows its poster no longer counts as motion. A clip whose playhead does not
-     * exist yet is treated as playing.
+     * Probes the deck's assets the way the renderer does, so single-frame or over-budget GIF/WebP
+     * files are stills, and, when [session] is given, its live playheads, so a clip that finished
+     * (non-looping), was paused, or shows its poster no longer counts as motion. A clip whose
+     * playhead does not exist yet is treated as playing.
      */
     fun playableClipProbe(deckId: String, assetsRootDir: String?, session: RenderSession? = null): PlayableClipProbe =
         PlayableClipProbe { slideId, nodeId, image ->
-            isPlayableDocumentClip(deckId, image.src, assetsRootDir) &&
+            isPlayableDocumentClip(deckId, image.src, assetsRootDir, image.maxPixels) &&
                 session?.retainedOrNull<ClipPlayhead>(clipRetainKey(slideId, nodeId, image))?.isIdle != true
         }
 
