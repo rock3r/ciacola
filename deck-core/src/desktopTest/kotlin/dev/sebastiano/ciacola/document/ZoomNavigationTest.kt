@@ -1,0 +1,118 @@
+package dev.sebastiano.ciacola.document
+
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** Zoom nodes, the zoom transition and reprise slides: model, resolution and lint. */
+class ZoomNavigationTest {
+
+    private fun zoomNode(id: String, target: String, x: Double) = NodeSpec(
+        id = id,
+        frame = FrameSpec(x, 300.0, 480.0, 270.0),
+        zoom = ZoomPayload(target = target),
+    )
+
+    private fun hubDeck(returnToHub: Boolean = true, mismatch: Boolean = false) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "zoom-deck",
+        slides = buildList {
+            add(
+                SlideSpec(
+                    id = "hub",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "title",
+                            frame = FrameSpec(100.0, 80.0, 800.0, 120.0),
+                            text = TextPayload(RichTextValue.Plain("Agenda")),
+                            builds = listOf(Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.6) })),
+                        ),
+                        NodeSpec(
+                            id = "later",
+                            frame = FrameSpec(100.0, 900.0, 400.0, 80.0),
+                            text = TextPayload(RichTextValue.Plain("gone")),
+                            builds = listOf(Build.Exit(beat = 1, effect = "dissolve")),
+                        ),
+                        zoomNode("toBasics", "basics", 160.0),
+                        zoomNode("toAdvanced", "advanced", 1000.0),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.Zoom, via = if (mismatch) "toAdvanced" else "toBasics"),
+                ),
+            )
+            add(SlideSpec(id = "basics", transition = if (returnToHub) TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toBasics") else null))
+            if (returnToHub) {
+                add(
+                    SlideSpec(
+                        id = "hub-2",
+                        reprise = "hub",
+                        overrides = mapOf("toBasics" to buildJsonObject { put("opacity", 0.4) }),
+                        transition = TransitionSpec(type = TransitionType.Zoom, via = "toAdvanced"),
+                    ),
+                )
+            }
+            add(SlideSpec(id = "advanced"))
+        },
+    )
+
+    @Test
+    fun `reprises take the hub's settled nodes under their own id`() {
+        val d = hubDeck()
+        val resolved = ZoomNavigation.resolveReprises(d)
+        val reprise = resolved.slides.single { it.id == "hub-2" }
+        assertEquals(listOf("title", "toBasics", "toAdvanced"), reprise.nodes.map { it.id }, "exited nodes stay gone")
+        assertEquals(0.6, reprise.nodes.first { it.id == "title" }.opacity, 1e-9)
+        assertTrue(reprise.nodes.all { it.builds.isEmpty() })
+        assertEquals(0.4, reprise.nodes.first { it.id == "toBasics" }.opacity, 1e-9)
+        assertEquals(1, reprise.beats.size)
+        assertEquals(TransitionType.Zoom, reprise.transition?.type)
+        // Decks without reprises come back as they are, so callers can memoize on identity.
+        val plain = d.copy(slides = d.slides.filter { it.reprise == null })
+        assertSame(plain, ZoomNavigation.resolveReprises(plain))
+    }
+
+    @Test
+    fun `zoom fields round-trip canonically and a linked hub lints clean`() {
+        val d = hubDeck()
+        val printed = CanonicalJson.print(d)
+        assertTrue("\"reprise\": \"hub\"" in printed && "\"zoom\": { \"target\": \"basics\" }" in printed && "\"via\": \"toBasics\"" in printed, printed)
+        assertEquals(printed, CanonicalJson.print(assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed)).document))
+        val issues = DeckDocumentCodec.validate(d).filter { it.code.startsWith("ZOOM_") || it.code.startsWith("REPRISE_") }
+        assertTrue(issues.isEmpty(), "$issues")
+        assertEquals(DeckDocumentCodec.validate(d).map { it.code }.sorted(), IncrementalDeckValidator().validate(d).map { it.code }.sorted())
+    }
+
+    @Test
+    fun `lint catches broken zoom navigation`() {
+        fun codes(d: DeckDocument) = DeckDocumentCodec.validate(d).map { it.code }
+        assertTrue("ZOOM_RETURN_MISSING" in codes(hubDeck(returnToHub = false)))
+        assertTrue("ZOOM_TARGET_MISMATCH" in codes(hubDeck(mismatch = true)))
+        val noVia = hubDeck().let { d -> d.copy(slides = d.slides.map { if (it.id == "hub") it.copy(transition = TransitionSpec(type = TransitionType.Zoom, via = "nope")) else it }) }
+        assertTrue("ZOOM_VIA_UNKNOWN" in codes(noVia))
+        val badTarget = hubDeck().let { d -> d.copy(slides = d.slides.map { if (it.id == "advanced") it.copy(skipped = true) else it }) }
+        assertTrue("ZOOM_TARGET_UNKNOWN" in codes(badTarget))
+        val badReprises = hubDeck().let { d ->
+            d.copy(
+                slides = d.slides + listOf(
+                    SlideSpec(id = "r1", reprise = "missing"),
+                    SlideSpec(id = "r2", reprise = "hub-2"),
+                    SlideSpec(id = "r3", reprise = "hub", nodes = listOf(NodeSpec(id = "x", text = TextPayload(RichTextValue.Plain("x"))))),
+                    SlideSpec(id = "r4", reprise = "hub", overrides = mapOf("ghost" to buildJsonObject { put("opacity", JsonPrimitive(0.5)) })),
+                ),
+            )
+        }
+        val c = codes(badReprises)
+        for (code in listOf("REPRISE_UNKNOWN", "REPRISE_CHAIN", "REPRISE_HAS_NODES", "REPRISE_OVERRIDE_UNKNOWN")) assertTrue(code in c, "$code in $c")
+    }
+
+    @Test
+    fun `zoom out stacks the section above the hub`() {
+        assertEquals(SlideLayerOrder.AOverB, CrossSlideGeometry.transitionLayerOrder(TransitionSpec(type = TransitionType.Zoom, direction = "out")))
+        assertEquals(SlideLayerOrder.BOverA, CrossSlideGeometry.transitionLayerOrder(TransitionSpec(type = TransitionType.Zoom)))
+    }
+}

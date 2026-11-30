@@ -1,0 +1,390 @@
+{
+  "format": 1,
+  "id": "zoom-navigation",
+  "title": "Zoom navigation",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "fonts": [
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-Regular.ttf",
+      "weight": 400
+    },
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-Medium.ttf",
+      "weight": 500
+    },
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-Bold.ttf",
+      "weight": 700
+    }
+  ],
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#6F8BFF",
+        "surface": "#171B24",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "hub",
+      "title": "Agenda",
+      "beats": [
+        {
+          "notes": "The hub: three sections, each a live thumbnail."
+        },
+        {
+          "notes": "The agenda line appears."
+        }
+      ],
+      "transition": {
+        "type": "zoom",
+        "via": "toBasics",
+        "durationMs": 900
+      },
+      "nodes": [
+        {
+          "id": "hub:title",
+          "frame": {
+            "x": 160,
+            "y": 80,
+            "w": 1600,
+            "h": 140
+          },
+          "text": {
+            "value": "Agenda",
+            "font": "Inter",
+            "size": 110,
+            "lineHeight": 132,
+            "weight": 700,
+            "align": "left"
+          }
+        },
+        {
+          "id": "hub:line",
+          "frame": {
+            "x": 160,
+            "y": 860,
+            "w": 1600,
+            "h": 100
+          },
+          "text": {
+            "value": "Basics, advanced, then an appendix",
+            "font": "Inter",
+            "size": 56,
+            "lineHeight": 67,
+            "weight": 500,
+            "align": "center"
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "dissolve"
+            }
+          ]
+        },
+        {
+          "id": "toBasics",
+          "frame": {
+            "x": 160,
+            "y": 380,
+            "w": 480,
+            "h": 270
+          },
+          "zoom": {
+            "target": "basics-1",
+            "border": {
+              "color": "border",
+              "width": 2
+            }
+          }
+        },
+        {
+          "id": "toAdvanced",
+          "frame": {
+            "x": 720,
+            "y": 380,
+            "w": 480,
+            "h": 270
+          },
+          "zoom": {
+            "target": "advanced",
+            "border": {
+              "color": "border",
+              "width": 2
+            }
+          }
+        },
+        {
+          "id": "toAppendix",
+          "frame": {
+            "x": 1280,
+            "y": 380,
+            "w": 480,
+            "h": 270
+          },
+          "zoom": {
+            "target": "appendix",
+            "border": {
+              "color": "border",
+              "width": 2
+            },
+            "beat": "last"
+          }
+        }
+      ]
+    },
+    {
+      "id": "basics-1",
+      "title": "Basics",
+      "background": "#1E3A8A",
+      "beats": [
+        {
+          "notes": "Basics."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "basics-1:title",
+          "frame": {
+            "x": 160,
+            "y": 160,
+            "w": 1600,
+            "h": 160
+          },
+          "text": {
+            "value": "Basics",
+            "font": "Inter",
+            "size": 120,
+            "lineHeight": 144,
+            "weight": 700,
+            "align": "left"
+          }
+        },
+        {
+          "id": "basics-1:body",
+          "frame": {
+            "x": 160,
+            "y": 420,
+            "w": 1600,
+            "h": 300
+          },
+          "text": {
+            "value": "Zooming in flies through the thumbnail.",
+            "font": "Inter",
+            "size": 64,
+            "lineHeight": 76,
+            "weight": 500,
+            "align": "left"
+          }
+        }
+      ]
+    },
+    {
+      "id": "basics-2",
+      "title": "Basics, part two",
+      "background": "#1E3A8A",
+      "beats": [
+        {
+          "notes": "Basics, part two."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "basics-2:title",
+          "frame": {
+            "x": 160,
+            "y": 160,
+            "w": 1600,
+            "h": 160
+          },
+          "text": {
+            "value": "Basics, part two",
+            "font": "Inter",
+            "size": 120,
+            "lineHeight": 144,
+            "weight": 700,
+            "align": "left"
+          }
+        },
+        {
+          "id": "basics-2:body",
+          "frame": {
+            "x": 160,
+            "y": 420,
+            "w": 1600,
+            "h": 300
+          },
+          "text": {
+            "value": "The section's last slide zooms back out.",
+            "font": "Inter",
+            "size": 64,
+            "lineHeight": 76,
+            "weight": 500,
+            "align": "left"
+          }
+        }
+      ],
+      "transition": {
+        "type": "zoom",
+        "direction": "out",
+        "via": "toBasics",
+        "durationMs": 900
+      }
+    },
+    {
+      "id": "hub-2",
+      "title": "Agenda (return)",
+      "reprise": "hub",
+      "overrides": {
+        "toBasics": {
+          "opacity": 0.45
+        }
+      },
+      "beats": [
+        {
+          "notes": "Back on the hub; basics is dimmed as visited."
+        }
+      ],
+      "transition": {
+        "type": "zoom",
+        "via": "toAdvanced",
+        "durationMs": 900
+      }
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced",
+      "background": "#7F1D1D",
+      "beats": [
+        {
+          "notes": "Advanced."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "advanced:title",
+          "frame": {
+            "x": 160,
+            "y": 160,
+            "w": 1600,
+            "h": 160
+          },
+          "text": {
+            "value": "Advanced",
+            "font": "Inter",
+            "size": 120,
+            "lineHeight": 144,
+            "weight": 700,
+            "align": "left"
+          }
+        },
+        {
+          "id": "advanced:body",
+          "frame": {
+            "x": 160,
+            "y": 420,
+            "w": 1600,
+            "h": 300
+          },
+          "text": {
+            "value": "A one-slide section that also returns.",
+            "font": "Inter",
+            "size": 64,
+            "lineHeight": 76,
+            "weight": 500,
+            "align": "left"
+          }
+        }
+      ],
+      "transition": {
+        "type": "zoom",
+        "direction": "out",
+        "via": "toAdvanced",
+        "durationMs": 900
+      }
+    },
+    {
+      "id": "hub-3",
+      "title": "Agenda (second return)",
+      "reprise": "hub",
+      "overrides": {
+        "toBasics": {
+          "opacity": 0.45
+        },
+        "toAdvanced": {
+          "opacity": 0.45
+        }
+      },
+      "beats": [
+        {
+          "notes": "Both visited sections are dimmed."
+        }
+      ],
+      "transition": {
+        "type": "zoom",
+        "via": "toAppendix",
+        "durationMs": 900
+      }
+    },
+    {
+      "id": "appendix",
+      "title": "Appendix",
+      "background": "#14532D",
+      "beats": [
+        {
+          "notes": "Appendix."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "appendix:title",
+          "frame": {
+            "x": 160,
+            "y": 160,
+            "w": 1600,
+            "h": 160
+          },
+          "text": {
+            "value": "Appendix",
+            "font": "Inter",
+            "size": 120,
+            "lineHeight": 144,
+            "weight": 700,
+            "align": "left"
+          }
+        },
+        {
+          "id": "appendix:body",
+          "frame": {
+            "x": 160,
+            "y": 420,
+            "w": 1600,
+            "h": 300
+          },
+          "text": {
+            "value": "No return: the show simply ends here.",
+            "font": "Inter",
+            "size": 64,
+            "lineHeight": 76,
+            "weight": 500,
+            "align": "left"
+          }
+        }
+      ]
+    }
+  ]
+}

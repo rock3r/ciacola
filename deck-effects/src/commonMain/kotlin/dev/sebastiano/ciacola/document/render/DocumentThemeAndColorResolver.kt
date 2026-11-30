@@ -371,6 +371,8 @@ fun Curve.toCurveV2(): CurveV2 = when (this) {
 fun TransitionSpec.toSlideTransitionV2(
     colorResolver: DocumentColorResolver,
     themeMotion: ThemeMotionDefaults? = null,
+    /** For `zoom`: the via node's thumbnail rect on the hub, in stage coordinates; `null` dissolves. */
+    zoomRect: androidx.compose.ui.geometry.Rect? = null,
 ): SlideTransitionV2 {
     val effectiveCurve = (curve ?: themeMotion?.curve)?.toCurveV2()
     return when (type) {
@@ -403,6 +405,15 @@ fun TransitionSpec.toSlideTransitionV2(
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
             count = (count ?: 8).coerceIn(2, 40),
         )
+        TransitionType.Zoom -> if (zoomRect == null) {
+            SlideTransitionV2.Dissolve(curve = effectiveCurve ?: CurveV2.EaseInOut)
+        } else {
+            SlideTransitionV2.Zoom(
+                rect = zoomRect,
+                outward = direction?.trim().equals("out", ignoreCase = true),
+                curve = effectiveCurve ?: CurveV2.EaseInOut,
+            )
+        }
         TransitionType.Flip -> SlideTransitionV2.Flip(
             direction = direction?.let { EffectDirection8.parse(it) } ?: EffectDirection8.RightToLeft,
             curve = effectiveCurve ?: CurveV2.EaseInOut,

@@ -133,6 +133,9 @@ fun DocumentElementInspectorUi(
                         if (resolvedNode.particles != null) {
                             DocumentParticlesSection(controller = controller, node = resolvedNode)
                         }
+                        if (resolvedNode.zoom != null) {
+                            DocumentZoomSection(controller = controller, node = resolvedNode)
+                        }
                         DocumentLayoutSection(controller = controller, targets = targets)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = resolvedNode)
                         if (resolvedNode.text != null) {

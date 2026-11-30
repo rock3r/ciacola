@@ -1,7 +1,9 @@
 # Zoom navigation design note
 
-Status: proposal for [#72](https://github.com/rock3r/ciacola/issues/72), part of the Keynote and
-PowerPoint parity epic [#60](https://github.com/rock3r/ciacola/issues/60).
+Status: option B is implemented for [#72](https://github.com/rock3r/ciacola/issues/72), part of the
+Keynote and PowerPoint parity epic [#60](https://github.com/rock3r/ciacola/issues/60). The schema
+reference is [`DECK-SCHEMA.md`](DECK-SCHEMA.md#zoom-navigation); [As built](#as-built) lists where
+the implementation differs from this proposal.
 
 ## What PowerPoint does
 
@@ -150,3 +152,25 @@ transitions. It does the reverse when the option is turned off.
 4. The zoom transition (in, out and reversed) plus the frame-budget benchmark case.
 5. Studio: the zoom node inspector, transition `via` picker and the "Return to hub" toggle.
 6. A fixture deck: a hub with three sections, one without return.
+
+## As built
+
+- **Overrides** are JSON merge patches keyed by node id (`"overrides": { "toBasics": { "opacity":
+  0.4 } }`), the same shape as a `change` build's `set`. An override for a node the hub doesn't have
+  warns `REPRISE_OVERRIDE_UNKNOWN`.
+- **Reprise nodes** are the hub's nodes as they rest on its last beat, with builds removed, so
+  nodes that exited on the hub stay gone.
+- **`via`** must name a top-level zoom node with an explicit frame, because the transition reads
+  the frame without laying the hub out. A `via` that misses falls back to a dissolve and warns
+  `ZOOM_VIA_UNKNOWN`. `ZOOM_TARGET_MISMATCH` and `ZOOM_RETURN_MISSING` are warnings too: an
+  appendix that never returns is legitimate.
+- **The thumbnail** is the target laid out at stage size and scaled into the frame inside its own
+  graphics layer, so after the first frame it is one cached layer draw. It is not rasterised to an
+  image. The border is square; it doesn't follow a surface corner radius.
+- **The transition** maps the thumbnail rect to the stage. On the way in, the hub scales about the
+  top-left corner so the thumbnail fills the stage, and the incoming slide fills the growing rect
+  while it fades in over the first 40 % of the move. On the way out, the roles swap and the section
+  stacks above the hub. Frame-budget benchmark (four thumbnails, Radeon 780M, OpenGL): zoom in p95
+  0.83 ms and zoom out p95 0.84 ms, against 0.92 ms for the edge wipe.
+- **Not done yet:** the Overview "Return to" badge and the Presenter "Zooms into" / "Returns to"
+  notes header.

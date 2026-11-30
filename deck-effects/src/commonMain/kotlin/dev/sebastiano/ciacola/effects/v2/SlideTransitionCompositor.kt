@@ -73,6 +73,20 @@ sealed interface SlideTransitionV2 {
     }
 
     /**
+     * Zoom navigation: flies from a hub into the thumbnail at [rect] (stage coordinates of the zoom
+     * node's stage-shaped content), growing the next slide out of it; [outward] plays the return,
+     * shrinking the outgoing slide back into the thumbnail on the incoming hub.
+     */
+    @Immutable
+    data class Zoom(
+        val rect: androidx.compose.ui.geometry.Rect,
+        val outward: Boolean = false,
+        val curve: CurveV2 = CurveV2.Preset(KeynoteCurves.EASE_IN_OUT),
+    ) : SlideTransitionV2 {
+        override val canonicalName: String = "zoom"
+    }
+
+    /**
      * Card flip: `A` turns away until edge-on, then `B` turns in from the other side; [direction]
      * is the way the near edge travels (left/right turn about the vertical axis, up/down about the
      * horizontal one). Neither slide's back is ever drawn.
@@ -229,6 +243,7 @@ data class SlideTransitionComposition(
 fun SlideTransitionV2.stacksOutgoingAboveIncoming(): Boolean = when (this) {
     is SlideTransitionV2.Reveal -> true
     is SlideTransitionV2.Scale -> outward
+    is SlideTransitionV2.Zoom -> outward
     is SlideTransitionV2.Iris -> direction == IrisDirection.Out
     else -> false
 }
@@ -467,6 +482,8 @@ fun composeSlideTransition(
 
         is SlideTransitionV2.Flip -> composeFlip(transition, p, stageSize)
 
+        is SlideTransitionV2.Zoom -> composeZoom(transition, p, stageSize)
+
         is SlideTransitionV2.Cube -> composeCube(transition, p, stageSize)
 
         is SlideTransitionV2.FadeThroughColor -> {
@@ -655,6 +672,69 @@ private fun composeCube(transition: SlideTransitionV2.Cube, p: Float, stageSize:
                     )
                 },
             ),
+        )
+    }
+}
+
+private fun composeZoom(transition: SlideTransitionV2.Zoom, p: Float, stageSize: Size): SlideTransitionComposition {
+    val r0 = transition.rect
+    if (r0.width <= 0f || r0.height <= 0f) return composeDissolve(p, transition.curve)
+    val e = transition.curve.sample(p).coerceIn(0f, 1f)
+    val origin = TransformOrigin(0f, 0f)
+    // The thumbnail's rect on screen: thumbnail-sized on the hub, the whole stage on the section.
+    val t = if (transition.outward) 1f - e else e
+    val left = r0.left * (1f - t)
+    val top = r0.top * (1f - t)
+    val width = r0.width + (stageSize.width - r0.width) * t
+    // The hub maps its thumbnail rect onto that rect; the section fills it.
+    val hubScale = width / r0.width
+    val hub = LayerState(
+        scaleX = hubScale,
+        scaleY = hubScale,
+        translationX = left - r0.left * hubScale,
+        translationY = top - r0.top * hubScale,
+        transformOrigin = origin,
+    )
+    val sectionScale = width / stageSize.width
+    // The section fades over the thumbnail early on the way in, late on the way out.
+    val sectionAlpha = (t / 0.4f).coerceIn(0f, 1f)
+    val section = LayerState(
+        alpha = sectionAlpha,
+        scaleX = sectionScale,
+        scaleY = sectionScale,
+        translationX = left,
+        translationY = top,
+        transformOrigin = origin,
+    )
+    return if (!transition.outward) {
+        SlideTransitionComposition(
+            canonicalProgress = p,
+            slideA = SlideLayerComposition(SlideSlot.OutgoingA, zIndex = 0f, visible = p < 1f, layer = if (p < 1f) hub else LayerState.Hidden),
+            slideB = SlideLayerComposition(
+                slot = SlideSlot.IncomingB,
+                zIndex = 1f,
+                visible = p > 0f,
+                layer = when {
+                    p <= 0f -> LayerState.Hidden
+                    p >= 1f -> LayerState.Identity
+                    else -> section
+                },
+            ),
+        )
+    } else {
+        SlideTransitionComposition(
+            canonicalProgress = p,
+            slideA = SlideLayerComposition(
+                slot = SlideSlot.OutgoingA,
+                zIndex = 1f,
+                visible = p < 1f,
+                layer = when {
+                    p <= 0f -> LayerState.Identity
+                    p >= 1f -> LayerState.Hidden
+                    else -> section
+                },
+            ),
+            slideB = SlideLayerComposition(SlideSlot.IncomingB, zIndex = 0f, visible = p > 0f, layer = if (p >= 1f) LayerState.Identity else hub),
         )
     }
 }

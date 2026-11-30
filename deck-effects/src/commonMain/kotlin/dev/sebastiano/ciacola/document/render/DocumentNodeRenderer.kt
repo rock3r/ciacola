@@ -650,6 +650,7 @@ internal fun DocumentNodeItem(
                 ctx = nodeCtx,
                 modifier = nodeModifier,
             )
+            NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = nodeCtx, modifier = nodeModifier)
             null -> Unit
         }
     }

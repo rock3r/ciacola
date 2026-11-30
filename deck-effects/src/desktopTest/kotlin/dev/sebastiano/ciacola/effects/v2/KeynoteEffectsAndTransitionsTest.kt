@@ -639,6 +639,8 @@ class KeynoteEffectsAndTransitionsTest {
             SlideTransitionV2.Scale(outward = true),
             SlideTransitionV2.Flip(EffectDirection8.RightToLeft),
             SlideTransitionV2.Cube(EffectDirection8.RightToLeft),
+            SlideTransitionV2.Zoom(rect = androidx.compose.ui.geometry.Rect(40f, 25f, 120f, 70f)),
+            SlideTransitionV2.Zoom(rect = androidx.compose.ui.geometry.Rect(40f, 25f, 120f, 70f), outward = true),
         )
 
         // Verify sceneZIndex stacking contract for every transition.
@@ -646,7 +648,9 @@ class KeynoteEffectsAndTransitionsTest {
             val zFn = sceneZIndexForTransition(tr, fromSceneIndex = 0, toSceneIndex = 1)
             val zA = zFn(Storyboard.Index(0, 0))
             val zB = zFn(Storyboard.Index(1, 0))
-            if (tr is SlideTransitionV2.Reveal || (tr is SlideTransitionV2.Iris && tr.direction == IrisDirection.Out) || (tr is SlideTransitionV2.Scale && tr.outward)) {
+            if (tr is SlideTransitionV2.Reveal || (tr is SlideTransitionV2.Iris && tr.direction == IrisDirection.Out) ||
+                (tr is SlideTransitionV2.Scale && tr.outward) || (tr is SlideTransitionV2.Zoom && tr.outward)
+            ) {
                 assertTrue(zA > zB, "Expected A above B for $tr (zA=$zA, zB=$zB)")
             } else {
                 assertTrue(zB > zA, "Expected B above A for $tr (zA=$zA, zB=$zB)")
@@ -824,6 +828,12 @@ class KeynoteEffectsAndTransitionsTest {
                         assertPixelClose(mid, w, 80, 50, colorA)
                         assertPixelClose(mid, w, 5, 5, colorB)
                     }
+                }
+                is SlideTransitionV2.Zoom -> {
+                    // Halfway: the section fills the rect halfway between the thumbnail and the stage,
+                    // so its centre shows B (zooming in) or A (zooming out), with the hub around it.
+                    assertPixelClose(mid, w, 80, 48, if (tr.outward) colorA else colorB)
+                    assertPixelClose(mid, w, 157, 97, if (tr.outward) colorB else colorA)
                 }
                 is SlideTransitionV2.Flip -> {
                     // Edge-on at the midpoint: neither face shows, so the centre is neither A nor B.
