@@ -13,6 +13,10 @@ import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import dev.c5inco.charts.compose.ChartFrame
+import dev.c5inco.charts.compose.ChartPiecesFrame
+import dev.c5inco.charts.compose.PieceArrival
+import dev.sebastiano.ciacola.document.ChartDelivery
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.ChartType
@@ -33,7 +37,8 @@ import org.jetbrains.skia.Surface
  * recomposed every frame with the progress the deck clock gives it (as the deck's node renderer
  * does). Runs on the host's GPU backend against the 60 fps budget when a hardware GPU is present, and
  * on the CPU raster backend as a software reference. Compare with the edge wipe baseline in
- * `SlideTransitionMaskFrameBudgetBenchmarkTest`.
+ * `SlideTransitionMaskFrameBudgetBenchmarkTest`. The "by" cases deliver the chart in pieces (#71),
+ * with every piece part-way through its own tween on every frame, the worst case for the renderer.
  */
 class ChartFrameBudgetBenchmarkTest {
 
@@ -53,6 +58,11 @@ class ChartFrameBudgetBenchmarkTest {
             "bar data change" to (data(ChartType.Bar, 12, 0.0) to data(ChartType.Bar, 12, 1.5)),
             "line data change" to (data(ChartType.Line, 60, 0.0) to data(ChartType.Line, 60, 1.5)),
             "pie data change" to (data(ChartType.Pie, 8, 0.0) to data(ChartType.Pie, 8, 1.5)),
+        )
+        val pieceCases = listOf(
+            "by elementInSet" to (data(ChartType.Bar, 12, 0.0) to DeliveryBy.ElementInSet),
+            "by series (line)" to (data(ChartType.Line, 60, 0.0) to DeliveryBy.Series),
+            "by set (pie)" to (data(ChartType.Pie, 8, 0.0) to DeliveryBy.Set),
         )
         val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
         val gpuProbe = probeHardwareGpu(gpuBackend)
@@ -79,13 +89,58 @@ class ChartFrameBudgetBenchmarkTest {
                 )
                 if (t.p95Ms >= budgetMs) failures += "$name ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
             }
+            for ((name, case) in pieceCases) {
+                val (chart, by) = case
+                val t = if (gpu == null) measurePieces(chart, by, null) else gpu.withDirectContext { ctx -> measurePieces(chart, by, ctx) }
+                report.append(
+                    String.format(Locale.US, "  [%-6s] %-16s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
+                )
+                if (t.p95Ms >= budgetMs) failures += "$name ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
+            }
         }
         println(report)
         assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
     }
 
+    private val benchStyle by lazy {
+        deckChartStyle(
+            ink = Color(0xFFF4F1ED),
+            surface = Color(0xFF0B0D12),
+            palette = listOf(Color(0xFFFF6B5E), Color(0xFF6FD6C4), Color(0xFF6BCF9E), Color(0xFFFFC857)),
+            labelSize = 24.0,
+            density = Density(1f),
+        )
+    }
+
+    /** [chart] delivered [by] pieces, every piece part-way in: piece `i` of `n` at a progress that moves each frame. */
+    private fun measurePieces(chart: ChartPayload, by: DeliveryBy, gpuContext: DirectContext?): FrameTimes =
+        measureContent(gpuContext) { frame ->
+            val spec = remember { chart.toChartSpec()!! }
+            val unit = ChartDelivery.effectiveUnit(chart.type, by)
+            val order = remember { listOf(ChartDelivery.AXES) + ChartDelivery.dataPieces(chart, by) }
+            val pieceOf = remember { { node: dev.c5inco.charts.core.Node -> chartPieceOf(node, unit) } }
+            val base = (frame + 1f) / (FRAMES + 1f)
+            ChartPiecesFrame(
+                spec = spec,
+                pieceOf = pieceOf,
+                progressOf = { piece -> ((base + order.indexOf(piece) * 0.37f) % 1f).coerceIn(0.05f, 0.95f) },
+                arrival = PieceArrival.Grow,
+                style = benchStyle,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+    private fun measure(from: ChartPayload?, to: ChartPayload, gpuContext: DirectContext?): FrameTimes =
+        measureContent(gpuContext) { frame ->
+            val toSpec = remember { to.toChartSpec()!! }
+            val fromSpec = remember { from?.toChartSpec() }
+            // Read in composition, as the deck's node renderer reads its clock.
+            val p = (frame + 1f) / (FRAMES + 1f)
+            ChartFrame(spec = toSpec, progress = { p }, from = fromSpec, style = benchStyle, modifier = Modifier.fillMaxSize())
+        }
+
     @OptIn(InternalComposeUiApi::class)
-    private fun measure(from: ChartPayload?, to: ChartPayload, gpuContext: DirectContext?): FrameTimes {
+    private fun measureContent(gpuContext: DirectContext?, content: @androidx.compose.runtime.Composable (frame: Int) -> Unit): FrameTimes {
         val frameIdx = mutableIntStateOf(0)
         val surface = if (gpuContext != null) {
             Surface.makeRenderTarget(gpuContext, false, ImageInfo.makeN32Premul(1920, 1080))
@@ -110,22 +165,7 @@ class ChartFrameBudgetBenchmarkTest {
 
         val durationsNs = LongArray(FRAMES)
         try {
-            scene.setContent {
-                val toSpec = remember { to.toChartSpec()!! }
-                val fromSpec = remember { from?.toChartSpec() }
-                val style = remember {
-                    deckChartStyle(
-                        ink = Color(0xFFF4F1ED),
-                        surface = Color(0xFF0B0D12),
-                        palette = listOf(Color(0xFFFF6B5E), Color(0xFF6FD6C4), Color(0xFF6BCF9E), Color(0xFFFFC857)),
-                        labelSize = 24.0,
-                        density = Density(1f),
-                    )
-                }
-                // Read in composition, as the deck's node renderer reads its clock.
-                val p = (frameIdx.intValue + 1f) / (FRAMES + 1f)
-                ChartFrame(spec = toSpec, progress = { p }, from = fromSpec, style = style, modifier = Modifier.fillMaxSize())
-            }
+            scene.setContent { content(frameIdx.intValue) }
             for (f in 0 until FRAMES) renderFrame(f)
             for (f in 0 until FRAMES) {
                 val t0 = System.nanoTime()

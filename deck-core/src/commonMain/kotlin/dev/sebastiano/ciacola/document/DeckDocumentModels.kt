@@ -604,6 +604,14 @@ enum class DeliveryBy {
     @SerialName("paragraph") Paragraph,
     @SerialName("word") Word,
     @SerialName("character") Character,
+    /** Chart axes, then one piece per series ([ChartDelivery]). */
+    @SerialName("series") Series,
+    /** Chart axes, then one piece per category ("set" in Keynote). */
+    @SerialName("set") Set,
+    /** Chart axes, then each value, series by series. */
+    @SerialName("elementInSeries") ElementInSeries,
+    /** Chart axes, then each value, category by category. */
+    @SerialName("elementInSet") ElementInSet,
 }
 
 @Immutable
@@ -658,6 +666,8 @@ sealed interface Build {
         val channels: Map<String, MotionChannelSpec> = emptyMap(),
         val by: DeliveryBy = DeliveryBy.Whole,
         val stagger: Stagger? = null,
+        /** With a chart unit, each data piece arrives on its own beat from [beat] on ([ChartDelivery]). */
+        val perBeat: Boolean = false,
         override val after: String? = null,
         override val delayMs: Int? = null,
         override val durationMs: Int? = null,

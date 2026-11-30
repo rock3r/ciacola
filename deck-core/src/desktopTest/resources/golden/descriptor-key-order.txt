@@ -49,7 +49,7 @@ SpringParams: damping, stiffness
 MotionChannelSpec: from, to, curve, window, keyframes, wave
 MotionKeyframeSpec: at, value, curve
 MotionWaveSpec: amplitude, offset, shape, cycles, phase, phasePerPiece, phasePerLine, fade, seed
-Build.Enter: beat, id, effect, direction, args, channels, by, stagger, after, delayMs, durationMs, curve
+Build.Enter: beat, id, effect, direction, args, channels, by, stagger, perBeat, after, delayMs, durationMs, curve
 Build.Exit: beat, id, effect, direction, args, channels, by, stagger, after, delayMs, durationMs, curve
 Build.Emphasis: beat, id, effect, direction, args, channels, by, stagger, after, delayMs, durationMs, curve, repeat, autoReverse
 Build.Change: beat, id, set, path, alignToPath, alignOffset, morph, after, delayMs, durationMs, curve
