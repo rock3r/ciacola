@@ -140,8 +140,8 @@ private val WHITESPACE_RUN_REGEX = Regex("\\s+")
 /** Tier 5 for a match in the slide's text, 6 for one only in its notes, -1 otherwise. */
 private fun QuickJumpQuery.textTier(text: OverviewSlideSearchText?): Int = when {
     text == null -> -1
-    oneLine(text.body).lowercase().contains(normalized) -> 5
-    oneLine(text.notes).lowercase().contains(normalized) -> 6
+    oneLine(text.body).contains(normalized, ignoreCase = true) -> 5
+    oneLine(text.notes).contains(normalized, ignoreCase = true) -> 6
     else -> -1
 }
 
@@ -206,7 +206,8 @@ internal fun overviewMatchSnippet(
 }
 
 private fun snippetAround(line: String, needle: String): String {
-    val at = line.lowercase().indexOf(needle).coerceAtLeast(0)
+    // Searched on the original line: lowercasing can change its length ("İ" becomes two chars).
+    val at = line.indexOf(needle, ignoreCase = true).coerceAtLeast(0)
     var start = (at - SNIPPET_CONTEXT).coerceAtLeast(0)
     var end = (at + needle.length + SNIPPET_CONTEXT).coerceAtMost(line.length)
     if (start > 0) start = line.indexOf(' ', start).takeIf { it in 0 until at }?.plus(1) ?: start

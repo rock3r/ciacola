@@ -86,6 +86,22 @@ class QuickJumpTextSearchTest {
     }
 
     @Test
+    fun snippetStaysOnTheMatchWhenLowercasingChangesLength() {
+        // "İ" lowercases to two chars, so an index taken on the lowercased text would land one char late.
+        val text: (Int) -> OverviewSlideSearchText? = { idx ->
+            if (idx == 7) OverviewSlideSearchText(body = "İİİİ vanity") else null
+        }
+        assertEquals(
+            OverviewMatchSnippet(text = "İİİİ vanity", fromNotes = false),
+            overviewMatchSnippet(state.columns[7], "vanity", titles, text),
+        )
+        val long: (Int) -> OverviewSlideSearchText? = { idx ->
+            if (idx == 7) OverviewSlideSearchText(body = "İ".repeat(40) + " vanity metrics") else null
+        }
+        assertEquals("…vanity metrics", overviewMatchSnippet(state.columns[7], "vanity", titles, long)?.text)
+    }
+
+    @Test
     fun noSnippetForTitleOrNumberMatchesOrBlankQueries() {
         assertNull(overviewMatchSnippet(state.columns[2], "vanishing", titles, searchText), "title matches need no snippet")
         assertNull(overviewMatchSnippet(state.columns[23], "24", titles, searchText), "number matches need no snippet")
