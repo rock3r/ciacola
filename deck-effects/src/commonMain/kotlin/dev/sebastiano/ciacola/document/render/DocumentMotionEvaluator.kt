@@ -189,9 +189,9 @@ object DocumentMotionEvaluator {
         val hasActiveExit = activeBuildsWithIndex.any { it.second is Build.Exit }
 
         // Nodes on slide B with a beat-0 `enter` build are pending entrance throughout
-        // both Cross(A, B) AND AtStart(B); they only animate in during Entrance(B).
-        val isPreEntrance = (clock.segment as? DocSegment.AtStart)?.slideId == slide.id ||
-            (clock.segment as? DocSegment.Cross)?.toSlideId == slide.id
+        // both Cross(A, B) AND AtStart(B); they only animate in during Entrance(B). A reprise arrives settled.
+        val isPreEntrance = slide.settledFromBeat == null &&
+            ((clock.segment as? DocSegment.AtStart)?.slideId == slide.id || (clock.segment as? DocSegment.Cross)?.toSlideId == slide.id)
 
         val checkBeatForVisibility = when {
             isPreEntrance -> -1
@@ -1019,7 +1019,9 @@ object DocumentMotionEvaluator {
                     it.buildId == handle.name
             }
 
+            val settled = slide.settledFromBeat
             when {
+                settled != null -> if (targetBeat <= settled) 1f else 0f // A reprise: the hub's last beat, always.
                 planned != null && activeBuildBeat == targetBeat -> planned.progressAt(clock.t)
                 restingBeat != null -> {
                     if (isPreEntrance && targetBeat == 0) 0f
@@ -1049,15 +1051,6 @@ object DocumentMotionEvaluator {
                 ?.let { return it }
         }
         return plan.tracks.firstOrNull { it.nodeId == nodeId && it.kind == kind && it.buildIndex == buildIndex }
-    }
-
-    private fun estimateNodeBounds(node: NodeSpec, stageSize: Size): Rect {
-        val f = node.frame
-        val x = (f?.x ?: 0.0).toFloat()
-        val y = (f?.y ?: 0.0).toFloat()
-        val w = (f?.w ?: stageSize.width.toDouble()).toFloat().coerceAtLeast(1f)
-        val h = (f?.h ?: stageSize.height.toDouble()).toFloat().coerceAtLeast(1f)
-        return Rect(x, y, x + w, y + h)
     }
 
     /** Multiplies/composes two [LayerState]s cleanly (used for parent `by: child` + node build). */

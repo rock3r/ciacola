@@ -158,8 +158,12 @@ transitions. It does the reverse when the option is turned off.
 - **Overrides** are JSON merge patches keyed by node id (`"overrides": { "toBasics": { "opacity":
   0.4 } }`), the same shape as a `change` build's `set`. An override for a node the hub doesn't have
   warns `REPRISE_OVERRIDE_UNKNOWN`.
-- **Reprise nodes** are the hub's nodes as they rest on its last beat, with builds removed, so
-  nodes that exited on the hub stay gone.
+- **Reprises** render exactly like the hub resting on its last beat. Enter, exit, emphasis and
+  change builds are settled into the nodes (so nodes that exited stay gone); beat-dependent state
+  the nodes don't carry themselves (specimen tracks, clip playback and particle simulations) is
+  evaluated as resting on the hub's last beat, through a transient `settledFromBeat` on the
+  resolved slide, and a reprise is never treated as not yet entered, so it arrives settled. A
+  test renders a hub at its last beat and its reprise and compares them pixel for pixel.
 - **`via`** must name a top-level zoom node with an explicit frame, because the transition reads
   the frame without laying the hub out. The flight follows the node as the hub is shown (its last
   beat zooming in, its first zooming out), with its offset and scale applied; a rotated or mirrored

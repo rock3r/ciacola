@@ -166,4 +166,54 @@ class ZoomNavigationTest {
         assertTrue("ZOOM_VIA_HIDDEN" in DeckDocumentCodec.validate(hidden).map { it.code })
         assertTrue("ZOOM_VIA_HIDDEN" !in DeckDocumentCodec.validate(hubDeck()).map { it.code })
     }
+
+    @Test
+    fun `a reprise keeps clip and simulation timelines and records the hub's settled beat`() {
+        val d = hubDeck().let { d ->
+            d.copy(
+                slides = d.slides.map { s ->
+                    if (s.id != "hub") {
+                        s
+                    } else {
+                        s.copy(
+                            nodes = s.nodes + NodeSpec(
+                                id = "fx",
+                                frame = FrameSpec(0.0, 0.0, 100.0, 100.0),
+                                particles = ParticlesPayload(emitters = listOf(ParticleEmitterSpec(id = "e", rate = 10.0))),
+                                builds = listOf(
+                                    Build.Sim(beat = 1, action = SimAction.Stop, target = "e"),
+                                    Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) }),
+                                ),
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+        val reprise = ZoomNavigation.resolveReprises(d).slides.single { it.id == "hub-2" }
+        assertEquals(1, reprise.settledFromBeat)
+        val fx = reprise.nodes.single { it.id == "fx" }
+        assertEquals(listOf(Build.Sim(beat = 1, action = SimAction.Stop, target = "e")), fx.builds, "the timeline build stays on its beat")
+        assertEquals(0.5, fx.opacity, 1e-9)
+        assertEquals(null, ZoomNavigation.resolveReprises(d).slides.single { it.id == "hub" }.settledFromBeat)
+        // Never serialized.
+        assertTrue("settledFromBeat" !in CanonicalJson.print(ZoomNavigation.resolveReprises(d)))
+    }
+
+    @Test
+    fun `zooming out to a via node that enters with a build warns that it dissolves`() {
+        // An ordinary hub (not a reprise) arriving through a zoom out has not run its entrance yet.
+        val d = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "zoom-out-enter",
+            slides = listOf(
+                SlideSpec(id = "basics", transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toBasics")),
+                SlideSpec(
+                    id = "hub",
+                    nodes = listOf(zoomNode("toBasics", "basics", 160.0).copy(builds = listOf(Build.Enter(beat = 0, effect = "dissolve")))),
+                ),
+            ),
+        )
+        assertTrue("ZOOM_VIA_HIDDEN" in DeckDocumentCodec.validate(d).map { it.code })
+    }
 }

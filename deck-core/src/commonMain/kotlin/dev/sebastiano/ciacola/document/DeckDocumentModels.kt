@@ -6,6 +6,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonClassDiscriminator
@@ -142,6 +143,13 @@ data class SlideSpec(
     val reprise: String? = null,
     /** Merge patches applied to the reprised slide's nodes by id, e.g. to mark a visited zoom. */
     val overrides: Map<String, JsonObject> = emptyMap(),
+    /**
+     * Set on a resolved reprise (never serialized): the hub beat whose settled state it shows.
+     * Renderers evaluate beat-dependent state the settled nodes do not carry themselves (specimen
+     * tracks, clip playback, particle simulations) as resting on this beat, and never treat the
+     * slide as not yet entered.
+     */
+    @Transient val settledFromBeat: Int? = null,
 )
 
 @Immutable

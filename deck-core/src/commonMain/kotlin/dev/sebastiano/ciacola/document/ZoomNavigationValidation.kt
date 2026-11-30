@@ -83,11 +83,16 @@ internal object ZoomNavigationValidation {
             // The flight follows the node as the hub is shown (last beat zooming in, first zooming
             // out); a rectangle cannot follow a rotated or mirrored node.
             val shownBeat = if (outward) 0 else hub.beats.lastIndex.coerceAtLeast(0)
-            if (!JsonMergePatch.isNodePresentAtBeat(via, shownBeat)) {
+            // Zooming out, the hub is still arriving: a node with an enter build has not entered yet.
+            if (!JsonMergePatch.isNodePresentAtBeat(via, if (outward) ClipPlayback.BEFORE_FIRST_BEAT else shownBeat)) {
                 issues += lintWarning(
                     "ZOOM_VIA_HIDDEN",
                     "$addr/via",
-                    "'${via.id}' is not on screen when the zoom flies through it (beat $shownBeat of '${hub.id}'); it dissolves instead.",
+                    if (outward) {
+                        "'${via.id}' enters with a build, so it is not on screen yet when the zoom out arrives at '${hub.id}'; it dissolves instead."
+                    } else {
+                        "'${via.id}' is not on screen when the zoom flies through it (beat $shownBeat of '${hub.id}'); it dissolves instead."
+                    },
                 )
             }
             val shown = JsonMergePatch.resolveNodeAtBeat(via, shownBeat)

@@ -1042,6 +1042,8 @@ private val HIDEABLE_CONTAINERS = setOf(NodeKind.Stack, NodeKind.Row, NodeKind.C
 
 private fun clipBeat(ctx: DocumentNodeRenderContext): Int? =
     ClipPlayback.effectiveBeat(ctx.clock, ctx.slide.id, lastBeat = ctx.slide.beats.lastIndex)
+        // A reprise plays its clips as the hub has them at its last beat, already when it arrives.
+        ?.let { ctx.slide.settledFromBeat ?: it }
 
 private fun isNodePresent(ctx: DocumentNodeRenderContext, rawNode: NodeSpec, beat: Int? = clipBeat(ctx)): Boolean =
     beat == null || beat < 0 || JsonMergePatch.isNodePresentAtBeat(rawNode, beat)

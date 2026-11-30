@@ -194,4 +194,21 @@ class ZoomTransitionTest {
         // Zooming back out into the hub, it is still there on the first beat.
         assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zoom.copy(direction = "out"), t, hub, stage))
     }
+
+    @Test
+    fun `zooming out to a hub whose via node enters with a build dissolves`() {
+        val node = dev.sebastiano.ciacola.document.NodeSpec(
+            id = "toT",
+            frame = dev.sebastiano.ciacola.document.FrameSpec(100.0, 100.0, 480.0, 270.0),
+            zoom = dev.sebastiano.ciacola.document.ZoomPayload(target = "t"),
+            builds = listOf(dev.sebastiano.ciacola.document.Build.Enter(beat = 0, effect = "dissolve")),
+        )
+        val hub = dev.sebastiano.ciacola.document.SlideSpec(id = "hub", nodes = listOf(node))
+        val t = dev.sebastiano.ciacola.document.SlideSpec(id = "t")
+        val out = dev.sebastiano.ciacola.document.TransitionSpec(type = dev.sebastiano.ciacola.document.TransitionType.Zoom, direction = "out", via = "toT")
+        // The hub is still arriving, where the node has not entered.
+        assertNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(out, t, hub, stage))
+        // Zooming in from the same hub, it has long entered.
+        assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(out.copy(direction = null), hub, t, stage))
+    }
 }

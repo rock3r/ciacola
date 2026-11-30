@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
+import dev.sebastiano.ciacola.document.ClipPlayback
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -96,8 +97,9 @@ fun zoomTransitionRect(transition: TransitionSpec, from: SlideSpec, to: SlideSpe
     val hub = if (out) to else from
     val node = ZoomNavigation.zoomNode(hub, transition.via) ?: return null
     val beat = if (out) 0 else hub.beats.lastIndex.coerceAtLeast(0)
-    // A thumbnail that is not on screen at that beat has nothing to fly through (lint ZOOM_VIA_HIDDEN).
-    if (!JsonMergePatch.isNodePresentAtBeat(node, beat)) return null
+    // A thumbnail that is not on screen then has nothing to fly through (lint ZOOM_VIA_HIDDEN).
+    // Zooming out, the hub is still arriving, where a node with an enter build has not entered yet.
+    if (!JsonMergePatch.isNodePresentAtBeat(node, if (out) ClipPlayback.BEFORE_FIRST_BEAT else beat)) return null
     return zoomContentRectShown(JsonMergePatch.resolveNodeAtBeat(node, beat), stageSize)
 }
 

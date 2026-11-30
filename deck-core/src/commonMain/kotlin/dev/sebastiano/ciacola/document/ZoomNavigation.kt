@@ -60,6 +60,7 @@ object ZoomNavigation {
             background = slide.background ?: hub.background,
             palette = slide.palette ?: hub.palette,
             beats = listOf(slide.beats.firstOrNull() ?: BeatSpec()),
+            settledFromBeat = last,
         )
     }
 
@@ -68,7 +69,7 @@ object ZoomNavigation {
         val resolved = JsonMergePatch.resolveNodeAtBeat(raw, beat)
         fun kids(list: List<NodeSpec>) = list.mapNotNull { settle(it, beat, overrides) }
         var node = resolved.copy(
-            builds = emptyList(),
+            builds = settledStateBuilds(raw.builds, beat),
             stack = resolved.stack?.let { it.copy(children = kids(raw.stack?.children ?: it.children)) },
             row = resolved.row?.let { it.copy(children = kids(raw.row?.children ?: it.children)) },
             column = resolved.column?.let { it.copy(children = kids(raw.column?.children ?: it.children)) },
@@ -83,6 +84,15 @@ object ZoomNavigation {
         }
         return node
     }
+
+    /**
+     * The builds a reprise keeps, unchanged: clip playback and particle simulation builds up to
+     * [beat]. Their state is a timeline (where a clip has got to, what a simulation has done), so
+     * the renderers replay them as if resting on [beat] of the hub (see [SlideSpec.settledFromBeat])
+     * rather than starting over. Enter, exit, emphasis and change builds are settled into the node.
+     */
+    private fun settledStateBuilds(builds: List<Build>, beat: Int): List<Build> =
+        builds.filter { (it is Build.Playback || it is Build.Sim) && it.beat <= beat }
 
     /**
      * The top-level zoom node [id] on [slide], or `null`. A transition's `via` must be top level: a
