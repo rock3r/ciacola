@@ -66,7 +66,7 @@ fun main(args: Array<String>) {
     JewelFlags.useCustomPopupRenderer = true
     application {
         IntUiTheme(JewelTheme.darkThemeDefinition(), ComponentStyling.default()) {
-            Window(onCloseRequest = ::exitApplication, title = "Jewel Esc repro") {
+            Window(onCloseRequest = ::exitApplication, title = "Jewel Esc repro (Jewel 0.42)") {
                 var aOpen by remember { mutableStateOf(false) }
                 var bOpen by remember { mutableStateOf(false) }
                 val log = remember { mutableStateListOf<String>() }
@@ -80,7 +80,7 @@ fun main(args: Array<String>) {
                 DisposableEffect(Unit) {
                     val listener = AWTEventListener { e ->
                         if (e is AwtKeyEvent && e.id == AwtKeyEvent.KEY_PRESSED && e.keyCode == AwtKeyEvent.VK_ESCAPE) {
-                            val target = SwingUtilities.getWindowAncestor(e.component) ?: e.component as? AwtWindow
+                            val target = e.component as? AwtWindow ?: SwingUtilities.getWindowAncestor(e.component)
                             val where = if (target === window) "main window" else "popup window"
                             note("Esc pressed (received by the $where)")
                         }
@@ -147,7 +147,8 @@ fun main(args: Array<String>) {
                             }
                             note("$name: popup window is ${popup::class.qualifiedName}; sending Esc")
                             val target = popup.mostRecentFocusOwner ?: popup
-                            target.dispatchEvent(
+                            // Posted rather than dispatched directly, so it goes through the focus manager like a real key.
+                            Toolkit.getDefaultToolkit().systemEventQueue.postEvent(
                                 AwtKeyEvent(target, AwtKeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, AwtKeyEvent.VK_ESCAPE, AwtKeyEvent.CHAR_UNDEFINED),
                             )
                             delay(1_000)

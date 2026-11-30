@@ -30,18 +30,25 @@ open. Click outside to close it. Open B, click inside it, press Esc: an `Esc pre
 then `B closed by Esc`. The `Esc pressed` line names the window that had the keyboard; with physical
 key presses this hasn't been checked yet, only with the automatic run below.
 
-Automatic: `./gradlew run --args=--auto` opens each popup, sends a `KEY_PRESSED` `VK_ESCAPE` AWT
-event to the popup's `JDialog` and logs the result, then exits. Output on the Mac:
+Automatic: `./gradlew run --args=--auto` opens each popup, posts a `KEY_PRESSED` `VK_ESCAPE` AWT event
+for the popup's `JDialog` to the system event queue and logs the result, then exits. The focus
+manager hands a posted key event to the focused window, which in this run is the main window, so it
+covers Esc pressed while the main window still has the keyboard and a focusable popup is open. The
+case where the popup's own window has the keyboard needs physical key presses (manual mode). Output
+on the Mac with Jewel 0.42.0-263.7307.200:
 
 ```
 A: popup window is javax.swing.JDialog; sending Esc
-Esc pressed (received by the popup window)
+Esc pressed (received by the main window)
 A: STILL OPEN after Esc
 B: popup window is javax.swing.JDialog; sending Esc
-Esc pressed (received by the popup window)
+Esc pressed (received by the main window)
 B closed by Esc
 B: closed after Esc
 ```
+
+The same Main.kt built against Jewel from intellij-community master `bd751447e9` (2026-11-30) closes
+both: `A closed by Esc`, `B closed by Esc`.
 
 ## Where Esc is swallowed
 
@@ -72,3 +79,25 @@ claimed; KeyUp and other keys reach the content.
 
 The same check also owns events whose window is the popup's *owner* window when the popup is
 focusable, so Esc pressed while the main window still has the keyboard is swallowed there too.
+
+## Running against Jewel master
+
+Jewel's Gradle build in intellij-community no longer has publish tasks, so the master check used a
+composite build. In a sparse clone of intellij-community, check out `platform/jewel`,
+`platform/bazel-runfiles`, `platform/icons-api`, `platform/icons-impl`,
+`platform/platform-resources/src/themes` and
+`platform/build-scripts/bazel/src/main/kotlin/org/jetbrains/jewel`. Then, in a copy of this project:
+
+- add to `settings.gradle.kts`:
+
+  ```kotlin
+  includeBuild("<clone>/platform/jewel") {
+      dependencySubstitution {
+          substitute(module("org.jetbrains.jewel:jewel-int-ui-standalone")).using(project(":int-ui:int-ui-standalone"))
+      }
+  }
+  ```
+
+- in `build.gradle.kts`, use Kotlin `2.3.20`, Compose `1.13.0-beta01` and Jewel version `1.0.0-SNAPSHOT`
+- use Jewel's Gradle version (`9.1.0`, from `platform/jewel/gradle/wrapper`): its build logic uses a
+  Gradle internal that newer Gradle versions removed.
