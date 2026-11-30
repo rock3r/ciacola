@@ -73,6 +73,7 @@ internal fun OverviewChromeBar(
     quickJumpFocusRequester: FocusRequester,
     stripMatches: List<OverviewState.SceneColumn<*>>,
     slideTitle: ((Int) -> String?)?,
+    matchSnippet: (OverviewState.SceneColumn<*>) -> OverviewMatchSnippet?,
     onPickMatch: (OverviewState.SceneColumn<*>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -174,12 +175,23 @@ internal fun OverviewChromeBar(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                             .testTag("easel-overview-quick-jump-result-${col.index}"),
                     ) {
-                        Text(
-                            text = overviewCardCaption(col.index, overviewSlideLabel(col, slideTitle)),
-                            style = style.caption(color = style.onSurface),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column {
+                            Text(
+                                text = overviewCardCaption(col.index, overviewSlideLabel(col, slideTitle)),
+                                style = style.caption(color = style.onSurface),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            matchSnippet(col)?.let { snippet ->
+                                Text(
+                                    text = snippet.label(),
+                                    style = style.caption(color = style.mutedOnSurface),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("easel-overview-quick-jump-snippet-${col.index}"),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -200,39 +212,51 @@ private fun QuickJumpField(
     focusRequester: FocusRequester,
     style: OverviewChromeStyle,
 ) {
+    val customField = LocalOverviewQuickJumpField.current
     Row(
         modifier = Modifier
-            .height(26.dp)
+            .height(if (customField == null) 26.dp else 30.dp)
             .widthIn(min = 240.dp, max = 340.dp)
-            .border(1.dp, style.accent, RoundedCornerShape(6.dp))
-            .background(style.background, RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp),
+            .then(
+                if (customField == null) {
+                    Modifier
+                        .border(1.dp, style.accent, RoundedCornerShape(6.dp))
+                        .background(style.background, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp)
+                } else {
+                    Modifier
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(text = "Slide number or title…", style = style.body(color = style.mutedOnSurface), maxLines = 1)
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = style.body(),
-                cursorBrush = SolidColor(style.accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                            onSubmit()
-                            true
-                        } else {
-                            false
+            if (customField != null) {
+                customField(OverviewQuickJumpField(query, onQueryChange, onSubmit, focusRequester))
+            } else {
+                if (query.isEmpty()) {
+                    Text(text = "Slide number, title or text…", style = style.body(color = style.mutedOnSurface), maxLines = 1)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = style.body(),
+                    cursorBrush = SolidColor(style.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+                                onSubmit()
+                                true
+                            } else {
+                                false
+                            }
                         }
-                    }
-                    .testTag("easel-overview-quick-jump-input"),
-            )
+                        .testTag("easel-overview-quick-jump-input"),
+                )
+            }
         }
         Text(
             text = "$matchCount/$totalSlides",
@@ -291,6 +315,7 @@ internal fun BoxScope.OverviewGridView(
     columns: List<OverviewState.SceneColumn<*>>,
     gridColumnCount: Int,
     slideTitle: ((Int) -> String?)?,
+    matchSnippet: (OverviewState.SceneColumn<*>) -> OverviewMatchSnippet? = { null },
     thumbnailFrameIndex: ((sceneIndex: Int, currentFrameIndex: Int) -> Int)? = null,
     onSelectOrExit: (OverviewState.SceneColumn<*>) -> Unit,
 ) {
@@ -413,6 +438,15 @@ internal fun BoxScope.OverviewGridView(
                         )
                     }
                 }
+                matchSnippet(column)?.let { snippet ->
+                    Text(
+                        text = snippet.label(),
+                        style = style.caption(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp).testTag("easel-overview-grid-snippet-${column.index}"),
+                    )
+                }
                 if (badgeText != null) {
                     Text(
                         text = badgeText,
@@ -434,3 +468,6 @@ internal fun BoxScope.OverviewGridView(
             .padding(top = 12.dp, bottom = 12.dp, end = 6.dp),
     )
 }
+
+/** The snippet as shown under a Quick Jump result, marked when it comes from the speaker notes. */
+private fun OverviewMatchSnippet.label(): String = if (fromNotes) "Notes: $text" else text

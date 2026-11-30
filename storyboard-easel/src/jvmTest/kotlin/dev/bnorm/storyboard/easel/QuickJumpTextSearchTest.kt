@@ -1,0 +1,131 @@
+package dev.bnorm.storyboard.easel
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.overview.EaselOverview
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
+import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
+import dev.bnorm.storyboard.easel.overview.OverviewMatchSnippet
+import dev.bnorm.storyboard.easel.overview.OverviewSlideSearchText
+import dev.bnorm.storyboard.easel.overview.OverviewState
+import dev.bnorm.storyboard.easel.overview.filterOverviewSlideColumns
+import dev.bnorm.storyboard.easel.overview.overviewMatchSnippet
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+@OptIn(ExperimentalTestApi::class)
+class QuickJumpTextSearchTest {
+    private val state = OverviewState.of(
+        Storyboard.build(title = "TextSearch") {
+            repeat(30) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+        },
+    )
+
+    private val titles: (Int) -> String? = { idx ->
+        when (idx) {
+            2 -> "Vanishing points"
+            else -> null
+        }
+    }
+
+    private val searchText: (Int) -> OverviewSlideSearchText? = { idx ->
+        when (idx) {
+            23 -> OverviewSlideSearchText(body = "TAKE ADVANTAGE\nOF COMPOSE!")
+            5 -> OverviewSlideSearchText(body = "Plain body", notes = "Remember to pause for the vanity metrics before the demo starts")
+            9 -> OverviewSlideSearchText(body = "Nothing to see here")
+            else -> null
+        }
+    }
+
+    @Test
+    fun bodyTextMatchesRankAfterTitlesAndBeforeNotes() {
+        val matches = filterOverviewSlideColumns(state.columns, "van", titles, searchText).map { it.index }
+        assertEquals(listOf(2, 23, 5), matches, "title match first, then body text, then notes")
+    }
+
+    @Test
+    fun withoutSearchTextOnlyTitlesAndNumbersMatch() {
+        assertEquals(listOf(2), filterOverviewSlideColumns(state.columns, "van", titles).map { it.index })
+    }
+
+    @Test
+    fun bodyMatchingIgnoresCaseAndLineBreaks() {
+        val matches = filterOverviewSlideColumns(state.columns, "advantage of compose", titles, searchText)
+        assertEquals(listOf(23), matches.map { it.index })
+    }
+
+    @Test
+    fun snippetShowsTheBodyMatchOnOneLine() {
+        assertEquals(
+            OverviewMatchSnippet(text = "TAKE ADVANTAGE OF COMPOSE!", fromNotes = false),
+            overviewMatchSnippet(state.columns[23], "advantage", titles, searchText),
+        )
+    }
+
+    @Test
+    fun snippetFromNotesIsTaggedAndTrimmedAroundTheMatch() {
+        val snippet = overviewMatchSnippet(state.columns[5], "vanity", titles, searchText)
+        assertEquals(OverviewMatchSnippet(text = "Remember to pause for the vanity metrics before the demo…", fromNotes = true), snippet)
+    }
+
+    @Test
+    fun noSnippetForTitleOrNumberMatchesOrBlankQueries() {
+        assertNull(overviewMatchSnippet(state.columns[2], "vanishing", titles, searchText), "title matches need no snippet")
+        assertNull(overviewMatchSnippet(state.columns[23], "24", titles, searchText), "number matches need no snippet")
+        assertNull(overviewMatchSnippet(state.columns[23], "  ", titles, searchText))
+        assertNull(overviewMatchSnippet(state.columns[9], "advantage", titles, searchText), "no match, no snippet")
+    }
+
+    @Test
+    fun quickJumpFindsSlideTextAndShowsWhereItMatched() = runComposeUiTest {
+        val deck = Storyboard.build(title = "TextSearchUi") {
+            repeat(30) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+        }
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            CompositionLocalProvider(LocalOverviewSlideSearchTextProvider provides searchText) {
+                Box(Modifier.size(1_100.dp, 720.dp)) {
+                    EaselOverview(animatic = animatic, visibility = visibility, slideTitle = titles) {
+                        Easel(animatic)
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true).performTextInput("advantage")
+        waitForIdle()
+
+        // Grid: the body-text match shows with its snippet; the count reflects it.
+        onNodeWithTag("easel-overview-quick-jump-count", useUnmergedTree = true).assertTextEquals("1/30")
+        onNodeWithTag("easel-overview-grid-snippet-23", useUnmergedTree = true)
+            .assertTextEquals("TAKE ADVANTAGE OF COMPOSE!")
+
+        // Strip: the result chip carries the same snippet, and notes matches are marked.
+        onNodeWithTag("easel-overview-strip-toggle", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("easel-overview-quick-jump-snippet-23", useUnmergedTree = true)
+            .assertTextEquals("TAKE ADVANTAGE OF COMPOSE!")
+    }
+}
