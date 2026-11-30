@@ -634,7 +634,8 @@ private fun composeCube(transition: SlideTransitionV2.Cube, p: Float, stageSize:
                     LayerState(
                         translationY = shift.y * e,
                         rotationX = sign * 90f * e,
-                        transformOrigin = TransformOrigin(0.5f, if (upward) 0f else 1f),
+                        // Going up, A leaves by its top, so its bottom is the edge it shares with B.
+                        transformOrigin = TransformOrigin(0.5f, if (upward) 1f else 0f),
                         cameraDistance = camera,
                     )
                 },
@@ -649,7 +650,7 @@ private fun composeCube(transition: SlideTransitionV2.Cube, p: Float, stageSize:
                     else -> LayerState(
                         translationY = -shift.y * (1f - e),
                         rotationX = -sign * 90f * (1f - e),
-                        transformOrigin = TransformOrigin(0.5f, if (upward) 1f else 0f),
+                        transformOrigin = TransformOrigin(0.5f, if (upward) 0f else 1f),
                         cameraDistance = camera,
                     )
                 },
