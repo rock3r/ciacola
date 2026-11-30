@@ -47,12 +47,15 @@ internal fun DocumentTimelineRightInspector(
             }
             when {
                 nodeRef != null -> SelectedTrackInspectorSection(controller = controller, ref = nodeRef)
-                controller.highlightedNodeId != null -> Text(
-                    text = "This element has no builds yet. Add a build in the timeline to animate it.",
-                    style = studioLabelStyle(),
-                    color = JewelTheme.globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-animate-node-no-builds"),
-                )
+                controller.highlightedNodeId != null -> {
+                    Text(
+                        text = "This element has no builds yet. Add a build in the timeline to animate it.",
+                        style = studioLabelStyle(),
+                        color = JewelTheme.globalColors.text.normal,
+                        modifier = Modifier.testTag("ciacola-animate-node-no-builds"),
+                    )
+                    BuildClipboardRow(controller)
+                }
                 outgoingTransition != null -> DocumentMotionStaggerInspector(
                     controller = controller,
                     selection = DocumentTimelineSelection.TransitionHeader(
@@ -339,6 +342,10 @@ private fun SelectedTrackInspectorSection(
                 },
             )
         }
+    }
+
+    if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
+        BuildClipboardRow(controller)
     }
 
     TimelineFlatSection(

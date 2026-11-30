@@ -75,6 +75,10 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **`Deck Theme` (`F7`):** opens the right-aligned Theme sheet to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`.
 - **Theme ▸ Motion menu:** choose **`System`**, **`Full Motion`**, **`Reduced Motion`**, or **`Pause Ambient Loops`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`).
 
+### Copying builds between elements
+- **Animation Painter:** in the `Animate` inspector, **`Copy builds`** (`⇧⌘C`) takes the inspected element's enter, exit and emphasis builds, with their effects, args, channels, delivery, stagger, timing and repeats. Select another element and **`Paste builds`** (`⇧⌘V`) to replace its enter, exit and emphasis builds with them, as one undoable step; its `change`, playback and particle builds stay.
+- Pasted builds keep their beats (clamped to the slide's beats) and drop their ids, `after` links and manual stagger offsets. On an element of a different kind, text delivery falls back to the whole element and effects that cannot play there (such as `keyboard` on a shape) are left out; the inspector reports what was skipped. `change` builds are never copied, because they describe the source element's own content.
+
 ### Undo / Redo & Live File Sync
 - **`⌘Z` / `⇧⌘Z`** (`Ctrl+Z` / `Ctrl+Y`): unified undo/redo across stage edits, Timeline changes, and Deck Theme changes (yields automatically while typing in a text input).
 - When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. External format versions or classpath-only resources open read-only.
@@ -114,6 +118,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 | `Arrow` / `Shift+Arrow` | Stage Edit | Nudge selected element (`1 dp` / `10 dp`) |
 | `⌘⌫` | Stage Edit | Delete selected element |
 | `⌘Z` / `⇧⌘Z` | Studio | Unified Undo / Redo (`Ctrl+Z` / `Ctrl+Y` outside macOS) |
+| `⇧⌘C` / `⇧⌘V` | Timeline | Copy the inspected element's builds / paste them onto the inspected element (`Ctrl+Shift+C` / `Ctrl+Shift+V` outside macOS) |
 
 ---
 

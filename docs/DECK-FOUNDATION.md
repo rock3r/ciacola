@@ -113,6 +113,7 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
 | `F7` | Focus `Theme` tab in Studio (or toggle Theme sidecar window) |
 | `F8` | Focus `Lint` tab in Studio (or toggle Deck Linter sidecar window) |
 | `⌘Z` / `⇧⌘Z` | Unified Undo / Redo on `DeckDocumentStore` across Motion, Element, and Theme (yields to focused text inputs) |
+| `⇧⌘C` / `⇧⌘V` | Animation Painter: copy the inspected element's enter/exit/emphasis builds and paste them onto another element (one undoable step) |
 
 ## Rendering, MagicText v2, motion planning, and Studio authoring
 
