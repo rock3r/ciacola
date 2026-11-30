@@ -119,10 +119,16 @@ object DeckAgentCli {
                     insightsLevel = parsed.insightsLevel,
                     playbackCheck = parsed.playbackCheck,
                     visualCritique = parsed.visualCritique,
+                    styleGuide = parsed.styleGuideArg,
                     frameBudgetMs = parsed.frameBudgetMs,
                     playbackFps = parsed.fps ?: 60,
                     playbackSize = parsed.size,
                 ),
+            )
+            CliMode.StyleGuides -> DeckStyleGuidesCli.run(
+                importArg = parsed.styleGuideImportArg,
+                selectArg = parsed.styleGuideSelectArg,
+                jsonOutput = parsed.jsonOutput,
             )
             CliMode.VerifyRewrite -> DeckInsightsCli.runVerifyRewrite(
                 beforeRaw = parsed.beforeText!!,
@@ -179,7 +185,7 @@ object DeckAgentCli {
     private const val MISSING_MODE_MESSAGE =
         "Specify one mode: --lint, --verify-rewrite, --insights-ignore-list, --insights-ignore-add, " +
             "--insights-ignore-restore, --render-slides, --export-video, --review-wait, " +
-            "--review-export or --review-resolve=<commentId>"
+            "--review-export, --review-resolve=<commentId> or --style-guides"
 
     private enum class CliMode {
         Lint,
@@ -192,10 +198,11 @@ object DeckAgentCli {
         ReviewWait,
         ReviewExport,
         ReviewResolve,
+        StyleGuides,
         ;
 
         val requiresDeck: Boolean
-            get() = this != VerifyRewrite
+            get() = this != VerifyRewrite && this != StyleGuides
     }
 
     private data class CliOptions(
@@ -213,6 +220,9 @@ object DeckAgentCli {
         val insightsLevel: InsightsLevel,
         val playbackCheck: Boolean = false,
         val visualCritique: Boolean = false,
+        val styleGuideArg: String? = null,
+        val styleGuideImportArg: String? = null,
+        val styleGuideSelectArg: String? = null,
         val frameBudgetMs: Double = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
         val beforeText: String? = null,
         val afterText: String? = null,
@@ -251,6 +261,9 @@ object DeckAgentCli {
         var insightsLevel = InsightsLevel.Structure
         var playbackCheck = false
         var visualCritique = false
+        var styleGuideArg: String? = null
+        var styleGuideImportArg: String? = null
+        var styleGuideSelectArg: String? = null
         var frameBudgetMs = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS
         var beforeText: String? = null
         var afterText: String? = null
@@ -294,6 +307,13 @@ object DeckAgentCli {
                 arg == "--lint" -> setMode(CliMode.Lint)
                 arg == "--playback-check" -> playbackCheck = true
                 arg == "--visual-critique" -> visualCritique = true
+                arg.startsWith("--style-guide=") ->
+                    styleGuideArg = arg.removePrefix("--style-guide=").trim().takeIf { it.isNotEmpty() }
+                arg == "--style-guides" -> setMode(CliMode.StyleGuides)
+                arg.startsWith("--import=") ->
+                    styleGuideImportArg = arg.removePrefix("--import=").trim().takeIf { it.isNotEmpty() }
+                arg.startsWith("--select=") ->
+                    styleGuideSelectArg = arg.removePrefix("--select=").trim().takeIf { it.isNotEmpty() }
                 arg.startsWith("--frame-budget-ms=") -> {
                     val v = arg.removePrefix("--frame-budget-ms=").trim().toDoubleOrNull()
                         ?: error("Invalid --frame-budget-ms value: $arg")
@@ -352,6 +372,9 @@ object DeckAgentCli {
         if (resolvedMode == CliMode.ReviewResolve && resolveCommentId.isNullOrEmpty()) {
             error("Missing --review-resolve=<commentId> (or -Pciacola.comment=<commentId>)")
         }
+        if ((styleGuideImportArg != null || styleGuideSelectArg != null) && resolvedMode != CliMode.StyleGuides) {
+            error("--import and --select only work with --style-guides")
+        }
         if (resolvedMode == CliMode.VerifyRewrite) {
             if (beforeText == null) error("Missing --before=<text|@file> for --verify-rewrite")
             if (afterText == null) error("Missing --after=<text|@file> for --verify-rewrite")
@@ -377,6 +400,9 @@ object DeckAgentCli {
             insightsLevel = insightsLevel,
             playbackCheck = playbackCheck,
             visualCritique = visualCritique,
+            styleGuideArg = styleGuideArg,
+            styleGuideImportArg = styleGuideImportArg,
+            styleGuideSelectArg = styleGuideSelectArg,
             frameBudgetMs = frameBudgetMs,
             beforeText = beforeText,
             afterText = afterText,

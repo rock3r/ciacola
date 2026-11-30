@@ -101,3 +101,11 @@ instead of repeating numbers across sections, and when writing a file, reply wit
 Verify: no unsupported vague adjectives; no source-tool artifacts, CSS selectors, or raw staging ratios in Invariants or
 Anti-Patterns; honest provisional/unobserved labels; critic guardrails for deliberate quirks; no local paths or internal
 tool/model names.
+
+## Using the Guide in Ciacola
+
+Hector's visual critique checks slides against the speaker's picked guide. Save the guide as Markdown and import it
+with `./gradlew :deck:styleGuides -Pciacola.import=<file.md>` (this also picks it; Studio's Hector **Style guide**
+picker shows it too). The critic only reads sections whose headings name anti-patterns, "never" rules, guardrails,
+principles, ethos or exceptions (up to about 6,000 characters), so keep the Core Ethos and Anti-Patterns headings and
+put the observable pass/fail rules and their earned exceptions there.

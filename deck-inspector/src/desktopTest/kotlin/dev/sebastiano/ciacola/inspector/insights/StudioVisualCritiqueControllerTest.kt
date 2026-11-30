@@ -88,7 +88,11 @@ class StudioVisualCritiqueControllerTest {
             val ids = request.images.orEmpty().map { url ->
                 String(Base64.getDecoder().decode(url.removePrefix("data:image/png;base64,")))
             }
-            val item = battery.items.firstOrNull { it.checkId == checkId && it.slideIds == ids }
+            // Calibration items share stills (style guide items differ only by their speaker notes).
+            val item = battery.items.firstOrNull {
+                it.checkId == checkId && it.slideIds == ids &&
+                    check.stateJson(it.deckBrief, battery.calibrationStyleGuide, it.speakerNotes) == request.state
+            }
             if (item == null) gate.await()
             val hasProblem = item?.expected == Verdict.Fail
             val pTrue = if (hasProblem == check.problemWhenTrue) 0.92 else 0.08

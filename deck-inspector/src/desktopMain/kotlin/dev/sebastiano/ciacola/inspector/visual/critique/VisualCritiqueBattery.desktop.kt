@@ -26,6 +26,7 @@ object VisualCritiqueCheckIds {
     const val BACK_ROW_READABILITY: String = "visual_back_row_readability"
     const val PACING: String = "visual_pacing"
     const val TALK_SPECIFICITY: String = "visual_talk_specificity"
+    const val STYLE_FIT: String = "visual_style_fit"
 }
 
 /** What a visual check looks at. */
@@ -42,6 +43,13 @@ enum class VisualCheckInputKind(val stillCount: Int) {
     /** One slide still plus the deck brief as state. Skipped when the deck has no brief. */
     @SerialName("still_with_brief")
     StillWithBrief(1),
+
+    /**
+     * One slide still plus the speaker's style guide, with the deck brief and the slide's speaker
+     * notes when present, as state. Skipped when no style guide is in use.
+     */
+    @SerialName("still_with_style_guide")
+    StillWithStyleGuide(1),
 }
 
 /** A calibrated yes/no visual question asked over slide stills. */
@@ -67,16 +75,29 @@ data class VisualCheckDefinition(
         falseCriteria = falseCriteria,
     )
 
-    /** The `/v1/systemone` `state` sent alongside the stills. */
-    fun stateJson(deckBrief: String?): JsonElement = when (inputKind) {
-        VisualCheckInputKind.SingleStill -> JsonPrimitive(SINGLE_STILL_STATE)
-        VisualCheckInputKind.StillSequence -> JsonPrimitive(SEQUENCE_STATE)
-        VisualCheckInputKind.StillWithBrief -> {
-            val brief = deckBrief?.trim().orEmpty()
-            require(brief.isNotEmpty()) { "Check '$id' needs a deck brief." }
-            buildJsonObject { put("deck_brief", brief) }
+    /**
+     * The `/v1/systemone` `state` sent alongside the stills. Deck-specific context (the brief and
+     * speaker notes) travels next to the style guide so the question can let it override the guide.
+     */
+    fun stateJson(deckBrief: String?, styleGuide: String? = null, speakerNotes: String? = null): JsonElement =
+        when (inputKind) {
+            VisualCheckInputKind.SingleStill -> JsonPrimitive(SINGLE_STILL_STATE)
+            VisualCheckInputKind.StillSequence -> JsonPrimitive(SEQUENCE_STATE)
+            VisualCheckInputKind.StillWithBrief -> {
+                val brief = deckBrief?.trim().orEmpty()
+                require(brief.isNotEmpty()) { "Check '$id' needs a deck brief." }
+                buildJsonObject { put("deck_brief", brief) }
+            }
+            VisualCheckInputKind.StillWithStyleGuide -> {
+                val guide = styleGuide?.trim().orEmpty()
+                require(guide.isNotEmpty()) { "Check '$id' needs a style guide." }
+                buildJsonObject {
+                    put("style_guide", guide)
+                    deckBrief?.trim()?.takeIf { it.isNotEmpty() }?.let { put("deck_brief", it) }
+                    speakerNotes?.trim()?.takeIf { it.isNotEmpty() }?.let { put("speaker_notes", it) }
+                }
+            }
         }
-    }
 
     companion object {
         const val SINGLE_STILL_STATE: String = "A presentation slide, shown in the image."
@@ -94,6 +115,8 @@ data class VisualCalibrationItem(
     /** Fixture slide IDs whose stills are sent, in order. */
     val slideIds: List<String>,
     val deckBrief: String? = null,
+    /** Speaker notes of the slide, for style guide checks. */
+    val speakerNotes: String? = null,
     val description: String = "",
 )
 
@@ -109,6 +132,11 @@ data class VisualCritiqueBattery(
     val fixtureTheme: String,
     val checks: List<VisualCheckDefinition> = emptyList(),
     val items: List<VisualCalibrationItem> = emptyList(),
+    /**
+     * Small Markdown style guide used by the style guide calibration items, so calibration does not
+     * depend on which guide the speaker picked.
+     */
+    val calibrationStyleGuide: String? = null,
 ) {
     fun checkById(checkId: String): VisualCheckDefinition? = checks.firstOrNull { it.id == checkId }
 
@@ -178,8 +206,8 @@ object VisualCritiqueBatteryLoader {
                 "Visual calibration item '${item.id}' needs ${check.inputKind.stillCount} slide ID(s), " +
                     "found ${item.slideIds.size}."
             }
-            // Validates that brief-based items carry a brief.
-            check.stateJson(item.deckBrief)
+            // Validates that brief-based items carry a brief and style guide items have a guide.
+            check.stateJson(item.deckBrief, battery.calibrationStyleGuide, item.speakerNotes)
             when (item.expected) {
                 Verdict.Pass -> passCounts[check.id] = (passCounts[check.id] ?: 0) + 1
                 Verdict.Fail -> failCounts[check.id] = (failCounts[check.id] ?: 0) + 1
