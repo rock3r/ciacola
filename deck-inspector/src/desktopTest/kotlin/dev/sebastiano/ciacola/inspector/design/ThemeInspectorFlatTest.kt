@@ -3,12 +3,21 @@ package dev.sebastiano.ciacola.inspector.design
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
@@ -16,11 +25,13 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ThemeInspectorFlatTest {
@@ -90,5 +101,144 @@ class ThemeInspectorFlatTest {
         onNodeWithTag("ciacola-doc-theme-preset-stageDark", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-doc-theme-undo", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-theme-colors-section", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun hexFieldCommitsOnEnterNormalisesAndFlagsInvalidInput() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentThemeInspectorController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true)
+
+        // Enter commits, and the stored value is normalised.
+        field.performClick()
+        field.performTextReplacement("00ff88")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+        field.assertTextContains("#00FF88")
+
+        // Invalid input is flagged and never committed; Esc restores the last valid value.
+        field.performTextReplacement("zzz")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertTrue(field.fetchSemanticsNode().config.contains(SemanticsProperties.Error))
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+        field.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        field.assertTextContains("#00FF88")
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+    }
+
+    @Test
+    fun resettingACommittedColourWhileItsFieldIsFocusedSurvivesTheBlur() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentThemeInspectorController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true)
+        fun fieldText() = field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        val defaultText = fieldText()
+        val defaultAccent = store.document.themes.getValue("dark").colors["accent"]
+
+        field.performClick()
+        field.performTextReplacement("00ff88")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+        field.assertIsFocused()
+
+        // The row's modified-dot reset runs while the field keeps focus.
+        runOnIdle { controller.resetThemeColor("accent") }
+        waitForIdle()
+        assertEquals(defaultAccent, store.document.themes.getValue("dark").colors["accent"])
+
+        // Blurring the field afterwards must not write the old override back.
+        onNodeWithTag("ciacola-doc-theme-color-secondary", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(defaultAccent, store.document.themes.getValue("dark").colors["accent"], "The reset must survive the blur")
+        assertEquals(defaultText, fieldText())
+    }
+
+    private fun ComposeUiTest.draftThenSwitchTheme(finish: ComposeUiTest.() -> Unit): DeckDocumentStore {
+        val store = DeckDocumentStore(
+            doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"), "light" to DeckThemeSpec(preset = "keynoteLight"))),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        val controller = DocumentThemeInspectorController(store)
+        runOnIdle { controller.selectTheme("dark") }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement("00ff88")
+        waitForIdle()
+        // Switch theme (as the Theme menu does) while the draft is still in the focused field.
+        runOnIdle { controller.selectTheme("light") }
+        waitForIdle()
+        finish()
+        waitForIdle()
+        return store
+    }
+
+    @Test
+    fun aThemeColourDraftIsNotCommittedIntoANewlySelectedThemeOnEnter() = runComposeUiTest {
+        val store = draftThenSwitchTheme {
+            onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        }
+        assertEquals(null, store.document.themes.getValue("light").colors["accent"], "Draft leaked into the new theme")
+        assertEquals(null, store.document.themes.getValue("dark").colors["accent"], "Draft must be discarded, not committed")
+    }
+
+    @Test
+    fun aThemeColourDraftIsNotCommittedIntoANewlySelectedThemeOnBlur() = runComposeUiTest {
+        val store = draftThenSwitchTheme {
+            onNodeWithTag("ciacola-doc-theme-color-secondary", useUnmergedTree = true).performClick()
+        }
+        assertEquals(null, store.document.themes.getValue("light").colors["accent"], "Draft leaked into the new theme")
+        assertEquals(null, store.document.themes.getValue("dark").colors["accent"], "Draft must be discarded, not committed")
+    }
+
+    @Test
+    fun aPaletteSlotDraftIsNotCommittedIntoANewlySelectedPalette() = runComposeUiTest {
+        val store = DeckDocumentStore(
+            doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))).copy(
+                palettes = mapOf("p1" to SlidePaletteSpec(accent = "#111111"), "p2" to SlidePaletteSpec(accent = "#222222")),
+            ),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        val controller = DocumentThemeInspectorController(store)
+        runOnIdle { controller.selectedPaletteName = "p1" }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Palettes").performClick()
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-palette-accent", useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement("00ff88")
+        waitForIdle()
+        runOnIdle { controller.selectedPaletteName = "p2" }
+        waitForIdle()
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("#222222", store.document.palettes.getValue("p2").accent, "Draft leaked into the new palette")
+        assertEquals("#111111", store.document.palettes.getValue("p1").accent, "Draft must be discarded, not committed")
     }
 }
