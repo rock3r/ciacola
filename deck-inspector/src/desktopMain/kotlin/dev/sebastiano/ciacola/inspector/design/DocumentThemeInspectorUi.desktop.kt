@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -305,17 +305,21 @@ private fun HexField(
     onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
     allowEmpty: Boolean = false,
+    scopeKey: Any? = null,
 ) {
-    val tfState = rememberTextFieldState(initialText = value)
+    // The draft belongs to the theme or palette it was typed for (scopeKey). Switching scope while the
+    // field keeps focus starts a fresh state, so a later Enter or blur can't commit the old draft into
+    // the newly selected scope.
+    val tfState = remember(tag, scopeKey) { TextFieldState(value) }
     val focusManager = LocalFocusManager.current
     val latestValue by rememberUpdatedState(value)
     val latestOnCommit by rememberUpdatedState(onCommit)
-    var invalid by remember(tag) { mutableStateOf(false) }
+    var invalid by remember(tag, scopeKey) { mutableStateOf(false) }
     var focused by remember(tag) { mutableStateOf(false) }
     // The text last synced from or committed to the document. While the field shows exactly that
     // (no uncommitted draft), outside changes such as a reset are mirrored even while focused, so a
     // later blur can never write a stale value back.
-    var syncedText by remember(tag) { mutableStateOf(value) }
+    var syncedText by remember(tag, scopeKey) { mutableStateOf(value) }
     LaunchedEffect(value, focused) {
         val text = tfState.text.toString()
         if (!focused || text == syncedText) {
@@ -584,6 +588,7 @@ private fun ThemeColorsEditorSection(
                 HexField(
                     value = hexText,
                     tag = "ciacola-doc-theme-color-$token",
+                    scopeKey = controller.activeThemeName,
                     onCommit = { candidate -> if (parseHexColorOrNull(candidate) != null) controller.setThemeColor(token, candidate) },
                     modifier = Modifier.width(96.dp),
                 )
@@ -821,6 +826,7 @@ private fun ThemePalettesEditorSection(
                     value = value.orEmpty(),
                     tag = "ciacola-doc-palette-$slotName",
                     allowEmpty = true,
+                    scopeKey = activePaletteName,
                     onCommit = { raw ->
                         val nextVal = raw.ifEmpty { null }
                         controller.updatePalette(activePaletteName) { spec ->
