@@ -21,6 +21,7 @@ import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
@@ -103,6 +104,48 @@ class StudioModeChordTest {
 
         // Presenter readiness labels read their keys from the keymap.
         assertEquals(listOf("Review Inspect (F3)"), runOnIdle { workspace.openAuthoringToolLabels(true) }.takeLast(1))
+    }
+
+    @Test
+    fun aCapturedKeyboardSpecimenReleasesStudioShortcuts() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        val capture = DocumentKeyboardCaptureController()
+        lateinit var workspace: StudioWorkspaceController
+        val stageFocus = FocusRequester()
+        setContent {
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(store = store, specimens = specimens),
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    keyboardController = capture,
+                    keymap = StudioKeymap(isMac = false),
+                )
+            }
+            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+            }
+        }
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        assertEquals(false, workspace.isKeyboardCapturedBySpecimen)
+
+        // While a specimen holds capture, the menu bar drops its accelerators and the window's key
+        // handler yields every key, so a Studio chord does nothing.
+        runOnIdle { capture.enterInteractive("s1", "keys") }
+        assertEquals(true, workspace.isKeyboardCapturedBySpecimen)
+        onNodeWithTag("stage").performKeyInput { chord(Key.CtrlLeft, Key.R) }
+        waitForIdle()
+        assertEquals(StudioMode.Edit, workspace.mode)
+
+        runOnIdle { capture.exitInteractive() }
+        assertEquals(false, workspace.isKeyboardCapturedBySpecimen)
+        onNodeWithTag("stage").performKeyInput { chord(Key.CtrlLeft, Key.R) }
+        waitForIdle()
+        assertEquals(StudioMode.Review, workspace.mode)
     }
 
     @Test

@@ -764,6 +764,10 @@ class StudioWorkspaceController(
             elementController.textInputHasFocus ||
             elementController.inlineEditingNodeId != null
 
+    /** Whether an entered `"interactive": "keyboard"` specimen holds capture (it keeps all keys but Esc). */
+    val isKeyboardCapturedBySpecimen: Boolean
+        get() = keyboardController?.isCaptured == true
+
     private fun handleFunctionKey(key: Key): Boolean {
         val keyboard = StudioCommandGate.Origin.Keyboard
         when (key) {

@@ -36,39 +36,41 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
     }
     Menu("Edit") {
         // A focused text field owns its own undo stack, so document undo/redo steps aside entirely:
-        // no accelerator a native menu bar could consume before the field sees the key.
+        // no accelerator a native menu bar could consume before the field sees the key. A captured
+        // keyboard specimen likewise keeps every key, so the accelerators go away while it holds
+        // capture, but an explicit menu click still undoes the document.
         val textEditing = workspace.isTextEditingActive
+        val withShortcut = !textEditing && !workspace.isKeyboardCapturedBySpecimen
         CommandItem(
             workspace,
             StudioActions.Undo,
             enabled = workspace.store.canUndo && !textEditing,
-            withShortcut = !textEditing,
+            withShortcut = withShortcut,
             onClick = { workspace.undo() },
         )
         CommandItem(
             workspace,
             StudioActions.Redo,
             enabled = workspace.store.canRedo && !textEditing,
-            withShortcut = !textEditing,
+            withShortcut = withShortcut,
             onClick = { workspace.redo() },
         )
     }
     Menu("View") {
-        // Like the window's key handler, View accelerators yield while a text field owns the
-        // keyboard (a native menu bar would otherwise take keys such as F7 before the field).
-        // The items stay clickable.
-        val textEditing = workspace.isTextEditingActive
+        // Like the window's key handler, View accelerators yield while a text field or a captured
+        // keyboard specimen owns the keyboard (a native menu bar would otherwise take keys such as
+        // F7 first). The items stay clickable.
+        val withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
         StudioMode.entries.forEachIndexed { index, mode ->
             val action = StudioActions.Modes[index]
             RadioButtonItem(
                 text = action.title,
                 selected = workspace.mode == mode,
-                shortcut = if (textEditing) null else workspace.keymap.keyShortcut(action),
+                shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
                 onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu) { workspace.switchMode(mode) } },
             )
         }
         Separator()
-        val withShortcut = !textEditing
         ToggleItem(
             workspace,
             StudioActions.Timeline,
