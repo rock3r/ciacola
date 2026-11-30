@@ -541,4 +541,41 @@ class TimelineUiTest {
         assertEquals("", controller.trackSearchQuery)
         assertEquals("", searchText())
     }
+
+    private fun ComposeUiTest.ctrlFFrom(tag: String) {
+        val node = onNodeWithTag(tag, useUnmergedTree = true)
+        node.requestFocus()
+        waitForIdle()
+        node.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.F)
+            keyUp(Key.CtrlLeft)
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.ctrlFRefocusesAnOpenFilterWithAQuery(width: Dp) {
+        val controller = TimelineFixtures.controller()
+        setTimelinePanel(controller, width)
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        ctrlFFrom("ciacola-timeline-play")
+        search.assertIsFocused()
+        search.performTextInput("amb")
+        waitForIdle()
+
+        // Move focus to another timeline control; the filter stays open because it has a query.
+        onNodeWithTag("ciacola-timeline-play", useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        search.assertIsNotFocused()
+
+        ctrlFFrom("ciacola-timeline-play")
+        search.assertIsFocused()
+        assertEquals("amb", controller.trackSearchQuery)
+    }
+
+    @Test
+    fun ctrlFRefocusesTheOpenNarrowTrackFilter() = runComposeUiTest { ctrlFRefocusesAnOpenFilterWithAQuery(640.dp) }
+
+    @Test
+    fun ctrlFRefocusesTheInlineTrackFilter() = runComposeUiTest { ctrlFRefocusesAnOpenFilterWithAQuery(1_200.dp) }
 }

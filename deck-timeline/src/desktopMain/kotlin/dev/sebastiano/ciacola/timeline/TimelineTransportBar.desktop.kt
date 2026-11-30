@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -334,6 +335,7 @@ internal fun DocumentTimelineTransportBar(
                         else -> 112.dp
                     },
                     autoFocus = (!layout.inlineFilterField && searchOpen) || focusPending,
+                    focusRequestKey = focusRequestCount,
                     onFocused = { handledFocusRequest = focusRequestCount },
                     onBlurEmpty = { if (!layout.inlineFilterField) searchOpen = false },
                 )
@@ -401,6 +403,7 @@ private fun TransportSearchField(
     controller: DocumentTimelineController,
     width: Dp,
     autoFocus: Boolean,
+    focusRequestKey: Int,
     onFocused: () -> Unit,
     onBlurEmpty: () -> Unit,
 ) {
@@ -418,7 +421,15 @@ private fun TransportSearchField(
             searchState.textFieldState.setTextAndPlaceCursorAtEnd(controller.trackSearchQuery)
         }
     }
-    LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focusRequester.requestFocus() } }
+    val latestOnFocused by rememberUpdatedState(onFocused)
+    // Keyed by the find-request count too, so every Ctrl/Cmd+F refocuses the field even while it
+    // stays open (non-empty query) and autoFocus never changes.
+    LaunchedEffect(autoFocus, focusRequestKey) {
+        if (!autoFocus) return@LaunchedEffect
+        runCatching { focusRequester.requestFocus() }
+        // Already focused: no focus-gain callback will come, so mark the request handled here.
+        if (hadFocus) latestOnFocused()
+    }
     SearchTextField(
         state = searchState,
         placeholder = {
