@@ -912,6 +912,7 @@ object DeckDocumentCodec {
             }
         }
 
+        DeckValidationHelpers.validatePathAlignment(build, beforeNode.rotation, afterNode.rotation, buildAddr, issues)
         // Validate SVG motion path endpoint against frame delta
         if (build.path != null) {
             val endPoint = parseSvgPathEndpoint(build.path)

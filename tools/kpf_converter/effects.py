@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -368,6 +369,31 @@ class NodeAnimState:
     rotation_deg: float = 0.0
 
 
+# Core Animation keyframe `rotationMode` values that turn a layer to follow its path.
+ALIGN_TO_PATH_ROTATION_MODES = frozenset({"auto", "autoReverse", "kCAAnimationRotateAuto", "kCAAnimationRotateAutoReverse"})
+
+
+def _polyline_turn_deg(path_svg: str) -> float:
+    """Total signed turn (degrees, clockwise positive in y-down stage units) along an `M/L` path."""
+    nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", path_svg)]
+    pts = list(zip(nums[0::2], nums[1::2]))
+    turn = 0.0
+    prev: Optional[float] = None
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        if math.hypot(bx - ax, by - ay) < 1e-9:
+            continue
+        h = math.degrees(math.atan2(by - ay, bx - ax))
+        if prev is not None:
+            d = h - prev
+            while d > 180.0:
+                d -= 360.0
+            while d < -180.0:
+                d += 360.0
+            turn += d
+        prev = h
+    return turn
+
+
 def map_single_effect(
     ef: Dict[str, Any],
     node_kind: str,
@@ -430,8 +456,10 @@ def map_single_effect(
             dx = 0.0
             dy = 0.0
             path_svg: Optional[str] = None
+            align = False
             for a in anims:
                 if a.get("property") == "position":
+                    align = a.get("rotationMode") in ALIGN_TO_PATH_ROTATION_MODES
                     vals = a.get("values") or []
                     if vals and isinstance(vals[0], dict) and isinstance(vals[-1], dict):
                         dx = float(vals[-1].get("pointX", 0.0)) - float(vals[0].get("pointX", 0.0))
@@ -464,6 +492,11 @@ def map_single_effect(
             }
             if path_svg:
                 build["path"] = path_svg
+                if align:
+                    # "Align to path": pivot with the curve and hold the turned pose at the end.
+                    build["alignToPath"] = True
+                    node_state.rotation_deg += _polyline_turn_deg(path_svg)
+                    build["set"]["rotation"] = _clean_num(node_state.rotation_deg, 2)
             if delay_ms > 0:
                 build["delayMs"] = delay_ms
             if dur_ms > 0:

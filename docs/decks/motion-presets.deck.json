@@ -418,6 +418,50 @@
           ]
         }
       ]
+    },
+    {
+      "id": "path",
+      "title": "Align to path",
+      "beats": [
+        { "notes": "Base: a word and an arrow at rest." },
+        { "notes": "The word rides an S-curve, pivoting with it." },
+        { "notes": "The arrow faces along its arc and holds the turned pose." }
+      ],
+      "nodes": [
+        {
+          "id": "path:word",
+          "frame": { "x": 160, "y": 640, "w": 480, "h": 160 },
+          "text": { "value": "follow", "font": "Inter", "size": 120, "lineHeight": 150, "weight": 700, "align": "center" },
+          "builds": [
+            {
+              "kind": "change",
+              "beat": 1,
+              "set": { "frame": { "x": 1280, "y": 240 } },
+              "path": "M 0 0 C 500 0 620 -400 1120 -400",
+              "alignToPath": true,
+              "durationMs": 1600,
+              "curve": "easeInOut"
+            }
+          ]
+        },
+        {
+          "id": "path:arrow",
+          "frame": { "x": 1200, "y": 560, "w": 160, "h": 160 },
+          "text": { "value": "\u2192", "font": "Inter", "size": 120, "lineHeight": 150, "weight": 700, "align": "center" },
+          "builds": [
+            {
+              "kind": "change",
+              "beat": 2,
+              "set": { "frame": { "x": 1600, "y": 860 }, "rotation": 90 },
+              "path": "M 0 0 C 240 0 400 60 400 300",
+              "alignToPath": true,
+              "alignOffset": 0,
+              "durationMs": 1400,
+              "curve": "easeInOut"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

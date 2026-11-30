@@ -81,7 +81,7 @@ TYPED_ORDERS: Dict[str, List[str]] = {
     "Surface": ["fill", "stroke", "cornerRadius", "padding"],
     "Build": [
         "kind", "beat", "id", "effect", "direction", "args", "channels", "by", "stagger",
-        "set", "path", "morph", "after", "delayMs", "durationMs", "curve",
+        "set", "path", "alignToPath", "alignOffset", "morph", "after", "delayMs", "durationMs", "curve",
     ],
 }
 

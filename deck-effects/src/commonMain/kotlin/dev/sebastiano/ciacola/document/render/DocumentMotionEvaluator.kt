@@ -305,7 +305,8 @@ object DocumentMotionEvaluator {
                             specimenParamProgress = easedP
                         }
                         textMorphState = buildChangeTextMorphState(rawNode, currentState.text, targetAfterThis.text, change, track, clock)
-                        currentState = interpolated
+                        val aligned = alignedPathRotation(change, easedP, currentState.rotation, targetAfterThis.rotation, hasMotionPath)
+                        currentState = if (aligned != null) interpolated.copy(rotation = aligned) else interpolated
                         break
                     }
                     resolvedNode = currentState

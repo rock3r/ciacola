@@ -365,6 +365,32 @@ class EffectsAndBuildsTests(unittest.TestCase):
             self.assertEqual(builds[0]["set"], {"frame": {"x": 200, "y": 200}, "rotation": 360})
             self.assertEqual(builds[0]["durationMs"], 900)
 
+    def test_motion_path_with_rotation_mode_aligns_to_path(self) -> None:
+        def move(rotation_mode: str | None) -> Dict[str, Any]:
+            anim: Dict[str, Any] = {
+                "property": "position",
+                # A quarter turn: right, then down.
+                "values": [{"pointX": 100 + 100 * math.sin(a), "pointY": 100 + 100 - 100 * math.cos(a)} for a in [i * math.pi / 2 / 12 for i in range(13)]],
+            }
+            if rotation_mode:
+                anim["rotationMode"] = rotation_mode
+            return {"type": "actionBuild", "name": "apple:action-motion-path", "duration": 1.0, "baseLayer": {"animations": [anim]}}
+
+        st = NodeAnimState(x=100, y=100, w=80, h=40, rotation_deg=10.0)
+        aligned = map_single_effect(move("auto"), "shape", st, beat=1)
+        self.assertTrue(aligned["alignToPath"])
+        self.assertIn("path", aligned)
+        # The turn comes from the simplified polyline the deck plays, so it matches what the renderer and lint compute.
+        from kpf_converter.effects import _polyline_turn_deg
+        self.assertAlmostEqual(aligned["set"]["rotation"], 10.0 + _polyline_turn_deg(aligned["path"]), delta=0.01)
+        self.assertTrue(70.0 < aligned["set"]["rotation"] < 100.5)
+        self.assertAlmostEqual(st.rotation_deg, aligned["set"]["rotation"], delta=0.01)
+
+        plain_state = NodeAnimState(x=100, y=100, w=80, h=40)
+        plain = map_single_effect(move(None), "shape", plain_state, beat=1)
+        self.assertNotIn("alignToPath", plain)
+        self.assertNotIn("rotation", plain["set"])
+
     def test_build_stack_merged_actions_curved_path_and_after_chain(self) -> None:
         # Simulate enter + simultaneous motion+rotation + curved motion + opacity + jiggle + exit + after chain
         node_a: Dict[str, Any] = {
