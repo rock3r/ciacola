@@ -18,24 +18,42 @@ import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 
 /**
- * A chart node part-way through a piece build ([ChartDelivery]): split by [unit], each piece at
- * [progressOf] (0 hidden, 1 in place), arriving as [arrival].
+ * A chart node part-way through one or more piece builds ([ChartDelivery]), arriving as [arrival].
+ * Each part splits the chart in its own unit and gives each of its pieces a progress (0 hidden, 1 in
+ * place); a mark is drawn at the lowest progress any part gives the piece it belongs to, so a partial
+ * delivery `by: series` and an exit `by: set` mask each other mark by mark.
  */
-internal class ChartPieces(val unit: DeliveryBy, val arrival: PieceArrival, private val progress: (String) -> Float) {
-    fun progressOf(piece: String): Float = progress(piece)
+internal class ChartPieces private constructor(val arrival: PieceArrival, private val parts: List<Part>) {
+    private class Part(val unit: DeliveryBy, val progress: (String) -> Float)
 
-    /** These pieces drawn no further in than [other] allows: the lower of the two progresses. */
-    fun within(other: ChartPieces?): ChartPieces =
-        if (other == null) this else ChartPieces(unit, arrival) { minOf(progress(it), other.progressOf(it)) }
+    /** The delivery units of the parts, which decide how marks group ([keyOf]). */
+    val units: List<DeliveryBy> get() = parts.map { it.unit }
+
+    /** A mark's progress: the lowest its parts give it. */
+    fun progressOf(node: Node): Float = parts.minOf { it.progress(chartPieceOf(node, it.unit)) }
+
+    /** The progress of the marks grouped under [key] ([keyOf]). */
+    fun progressOfKey(key: String): Float {
+        val pieces = key.split(KEY_SEPARATOR)
+        return parts.indices.minOf { parts[it].progress(pieces[it]) }
+    }
+
+    /** These pieces drawn no further in than [other] allows, mark by mark. */
+    fun within(other: ChartPieces?): ChartPieces = if (other == null) this else ChartPieces(arrival, parts + other.parts)
 
     companion object {
+        private const val KEY_SEPARATOR = '|'
+
+        /** Groups marks that every part of a [units] mask splits alike, so each group draws at one progress. */
+        fun keyOf(node: Node, units: List<DeliveryBy>): String = units.joinToString(KEY_SEPARATOR.toString()) { chartPieceOf(node, it) }
+
         /**
          * Pieces at the progresses in [map]. A piece the map leaves out is hidden, unless [planned] is
          * given and does not name it: a piece the build never planned (one a later `change` added) is
          * in place.
          */
         fun of(unit: DeliveryBy, arrival: PieceArrival, map: Map<String, Float>, planned: Set<String>? = null) =
-            ChartPieces(unit, arrival) { piece -> map[piece] ?: if (planned != null && piece !in planned) 1f else 0f }
+            ChartPieces(arrival, listOf(Part(unit) { piece -> map[piece] ?: if (planned != null && piece !in planned) 1f else 0f }))
     }
 }
 

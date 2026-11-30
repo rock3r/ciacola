@@ -251,7 +251,7 @@ Common layout/transform properties on `NodeSpec`:
 
 Discriminated by `"kind"`:
 - `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`, or for charts `"series"|"set"|"elementInSeries"|"elementInSet"`, see §5.0), `stagger`, `perBeat` (charts: one piece per beat), `after`, `delayMs`, `durationMs`, `curve`.
-- `"exit"`: hides/exits the node at `beat` (same timing/effect fields as `"enter"`).
+- `"exit"`: hides/exits the node at `beat` (same timing/effect fields as `"enter"`). A node's builds on one beat run in list order, each after the one before it, so an `exit` followed by an `enter` on the same beat hides the node and brings it back (and an `enter` followed by an `exit` leaves it hidden).
 - `"emphasis"`: in-place emphasis at `beat` (e.g. `"jiggle"`), with the same fields as `"enter"` plus:
   - `repeat`: a whole number of iterations (default `1`), or `"loop"` to keep playing while the beat is held. With `by` delivery each piece repeats on its own after its stagger offset, so the track lasts its stagger span plus every iteration. Lint: `BUILD_REPEAT_INVALID` (below 1); any other value fails to load.
   - `autoReverse` (default `false`): each iteration plays forward, then the same pass mirrored back, so an iteration lasts twice `durationMs` and the build ends where it started.

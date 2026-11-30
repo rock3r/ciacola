@@ -47,6 +47,9 @@ internal sealed interface ChartState {
     data class Whole(val moment: ChartMoment, val mask: ChartPieces? = null) : ChartState
 
     data class Piecewise(val chart: ChartPayload, val pieces: ChartPieces) : ChartState
+
+    /** Between an exit that has finished and the next enter: nothing is drawn. */
+    data object Hidden : ChartState
 }
 
 /**
@@ -59,8 +62,11 @@ internal sealed interface ChartState {
  * - a `change` that sets `chart` tweens from the data before it to the data after it;
  * - an `exit` in pieces takes them away; a whole `exit` is the node's own effect over the chart at rest.
  *
+ * Once an exit has finished, the chart stays hidden until a later enter on the beat starts; a change
+ * in between moves the data unseen.
+ *
  * A `perBeat` enter that has not delivered every piece masks the rest, at rest and through later
- * builds; its later beats deliver the chart as it is then, changes included, in the order planned
+ * builds, in its own unit; its later beats deliver the chart as it is then, changes included, in the order planned
  * when it started. Pure function of the clock and the plan, so scrubbing, stepping back and export
  * repeat the same frames.
  */
@@ -88,6 +94,7 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
 
     var before: ChartPayload = chartAt(beat - 1) ?: resolved
     var mask: ChartPieces? = null
+    var hidden = false
     for ((index, build) in rawNode.builds.withIndex()) {
         val kind = when {
             build is Build.Enter -> TrackKind.Enter
@@ -105,6 +112,7 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
             continue
         }
         val pieces = chartPieceBuild(rawNode, index, build, ctx)?.takeIf { track.pieces != null }
+        val started = t > track.startMs
         val done = t >= track.endMs
         when (build) {
             is Build.Enter -> {
@@ -118,22 +126,29 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
                     if (p < 1f) return ChartState.Whole(ChartMoment(null, to, p), mask)
                 }
                 before = to
+                hidden = false
             }
             is Build.Change -> {
                 val after = chartAfter(index) ?: continue
                 val p = progressOf(track)
-                if (p <= 0f) return rest(before, mask)
-                if (p < 1f) return ChartState.Whole(ChartMoment(before, after, p), mask)
+                if (p <= 0f) return if (hidden) ChartState.Hidden else rest(before, mask)
+                if (p < 1f) return if (hidden) ChartState.Hidden else ChartState.Whole(ChartMoment(before, after, p), mask)
                 before = after
             }
             is Build.Exit -> {
-                if (pieces == null || t <= track.startMs) return rest(before, mask)
-                return ChartState.Piecewise(before, pieces.exiting(track, ctx).within(mask))
+                if (hidden) continue
+                if (!started) return rest(before, mask)
+                if (!done) {
+                    return if (pieces == null) rest(before, mask) else ChartState.Piecewise(before, pieces.exiting(track, ctx).within(mask))
+                }
+                // Gone until a later enter brings it back; what it had not delivered starts over then.
+                hidden = true
+                mask = null
             }
             else -> Unit
         }
     }
-    return rest(resolved, mask)
+    return if (hidden) ChartState.Hidden else rest(resolved, mask)
 }
 
 /** The compose-charts spec for this payload, or `null` when there is nothing to plot. */
@@ -185,6 +200,7 @@ internal fun DocumentChartPayloadView(
     val shown = when (state) {
         is ChartState.Whole -> state.moment.to
         is ChartState.Piecewise -> state.chart
+        ChartState.Hidden -> payload
     }
     val to = remember(shown) { shown.toChartSpec() }
     val fromPayload = (state as? ChartState.Whole)?.moment?.from
@@ -200,14 +216,15 @@ internal fun DocumentChartPayloadView(
     val density = LocalDensity.current
     val style = remember(ink, surface, palette, payload.labelSize, density) { deckChartStyle(ink, surface, palette, payload.labelSize ?: 24.0, density) }
     if (to == null) return
+    if (state is ChartState.Hidden) return
     if (state is ChartState.Piecewise) {
         val pieces = state.pieces
-        val unit = pieces.unit
-        val pieceOf = remember(unit) { { node: Node -> chartPieceOf(node, unit) } }
+        val units = pieces.units
+        val pieceOf = remember(units) { { node: Node -> ChartPieces.keyOf(node, units) } }
         ChartPiecesFrame(
             spec = to,
             pieceOf = pieceOf,
-            progressOf = pieces::progressOf,
+            progressOf = pieces::progressOfKey,
             arrival = pieces.arrival,
             style = style,
             modifier = modifier.testTag("doc-chart-${rawNode.id}"),
@@ -217,8 +234,7 @@ internal fun DocumentChartPayloadView(
     val whole = state as ChartState.Whole
     val progress = whole.moment.progress
     val mask = whole.mask
-    val unit = mask?.unit
-    val visible = remember(mask, unit) { mask?.let { m -> { node: Node -> m.progressOf(chartPieceOf(node, unit!!)) > 0f } } }
+    val visible = mask?.let { m -> { node: Node -> m.progressOf(node) > 0f } }
     ChartFrame(
         spec = to,
         progress = { progress },
