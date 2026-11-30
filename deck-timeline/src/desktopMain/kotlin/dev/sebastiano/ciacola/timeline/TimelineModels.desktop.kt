@@ -117,6 +117,86 @@ data class DeckTimelineSnapshot(
     }
 }
 
+/** Where the playhead is, in slides and build steps (0-based indices). */
+sealed interface TimelinePlayheadLocation {
+    /** Resting on [beat] of [beatCount] of [scene]. */
+    data class Hold(val scene: Int, val beat: Int, val beatCount: Int) : TimelinePlayheadLocation
+
+    /** Between build step [beat] and the next one on [scene]. */
+    data class StepChange(val scene: Int, val beat: Int) : TimelinePlayheadLocation
+
+    /** In the transition from the last build step ([fromBeatCount]) of [fromScene] into [toScene]. */
+    data class SlideChange(val fromScene: Int, val fromBeatCount: Int, val toScene: Int) : TimelinePlayheadLocation
+
+    /** In [scene]'s entrance (when playing one slide). */
+    data class Entrance(val scene: Int) : TimelinePlayheadLocation
+
+    /** Inside a loop's own timeline. */
+    data object Loop : TimelinePlayheadLocation
+}
+
+/** The [TimelinePlayheadLocation] of [timeMs], from the playhead's active [StateTimeSpan]. */
+fun timelinePlayheadLocation(
+    snapshot: DeckTimelineSnapshot,
+    timeMs: Int,
+    activeSubLoopId: String?,
+    fallbackIndex: Storyboard.Index,
+    sceneBeatsCountProvider: (sceneIndex: Int) -> Int,
+    playCurrentSlideOnly: Boolean = false,
+): TimelinePlayheadLocation {
+    if (activeSubLoopId != null) return TimelinePlayheadLocation.Loop
+    val spans = snapshot.stateSpans
+    if (spans.isEmpty()) {
+        val beats = sceneBeatsCountProvider(fallbackIndex.sceneIndex).coerceAtLeast(1)
+        return TimelinePlayheadLocation.Hold(fallbackIndex.sceneIndex, fallbackIndex.frameIndex, beats)
+    }
+    val clampedMs = timeMs.coerceAtLeast(0).coerceIn(0, snapshot.totalDurationMs.coerceAtLeast(1))
+    val span = spans.firstOrNull { s ->
+        (s.durationMs > 0 || s == spans.last()) &&
+            (clampedMs < s.startMs + s.durationMs || s == spans.last())
+    } ?: spans.last()
+
+    val beatCount = sceneBeatsCountProvider(span.sceneIndex).coerceAtLeast(1)
+    return when {
+        span.isHold -> TimelinePlayheadLocation.Hold(span.sceneIndex, span.frameIndex, beatCount)
+        span.isBoundary && span.frameIndex < 0 -> {
+            if (playCurrentSlideOnly) {
+                TimelinePlayheadLocation.Entrance(span.sceneIndex)
+            } else {
+                val fromScene = (span.sceneIndex - 1).coerceAtLeast(0)
+                TimelinePlayheadLocation.SlideChange(fromScene, sceneBeatsCountProvider(fromScene).coerceAtLeast(1), span.sceneIndex)
+            }
+        }
+        span.isBoundary || span.frameIndex + 1 >= beatCount -> {
+            val toScene = (span.sceneIndex + 1).coerceAtMost((snapshot.slides.size - 1).coerceAtLeast(span.sceneIndex))
+            if (toScene != span.sceneIndex) {
+                TimelinePlayheadLocation.SlideChange(span.sceneIndex, beatCount, toScene)
+            } else {
+                TimelinePlayheadLocation.Hold(span.sceneIndex, span.frameIndex, beatCount)
+            }
+        }
+        else -> TimelinePlayheadLocation.StepChange(span.sceneIndex, span.frameIndex)
+    }
+}
+
+/** A short label for the toolbar readout: `Slide 3 · 2/4`, `Slide 3 → 4`, `Loop`. */
+fun TimelinePlayheadLocation.readoutLabel(): String = when (this) {
+    is TimelinePlayheadLocation.Hold -> "Slide ${scene + 1} · ${beat + 1}/$beatCount"
+    is TimelinePlayheadLocation.StepChange -> "Slide ${scene + 1} · ${beat + 1} → ${beat + 2}"
+    is TimelinePlayheadLocation.SlideChange -> "Slide ${fromScene + 1} → ${toScene + 1}"
+    is TimelinePlayheadLocation.Entrance -> "Slide ${scene + 1} · entrance"
+    TimelinePlayheadLocation.Loop -> "Loop"
+}
+
+/** The location in words, for the readout's tooltip and accessibility: `Slide 3, Build Step 2 of 4`. */
+fun TimelinePlayheadLocation.description(): String = when (this) {
+    is TimelinePlayheadLocation.Hold -> "Slide ${scene + 1}, Build Step ${beat + 1} of $beatCount"
+    is TimelinePlayheadLocation.StepChange -> "Slide ${scene + 1}, from Build Step ${beat + 1} to ${beat + 2}"
+    is TimelinePlayheadLocation.SlideChange -> "From slide ${fromScene + 1} to slide ${toScene + 1}"
+    is TimelinePlayheadLocation.Entrance -> "Slide ${scene + 1}, entrance"
+    TimelinePlayheadLocation.Loop -> "Inside the loop's timeline"
+}
+
 /**
  * Formats the transport timecode & `S_:B_` location badge from the playhead's active [StateTimeSpan].
  */
@@ -129,44 +209,14 @@ fun formatTimelineLocationBadge(
     playCurrentSlideOnly: Boolean = false,
 ): String {
     val safeMs = timeMs.coerceAtLeast(0)
-    val seconds = safeMs / 1000
-    val millis = safeMs % 1000
-    val formattedTime = String.format(Locale.US, "%02d.%03ds", seconds, millis)
-    if (activeSubLoopId != null) {
-        return "$formattedTime · Loop"
-    }
-    val spans = snapshot.stateSpans
-    if (spans.isEmpty()) {
-        val beats = sceneBeatsCountProvider(fallbackIndex.sceneIndex).coerceAtLeast(1)
-        return "$formattedTime · S${fallbackIndex.sceneIndex + 1}:B${fallbackIndex.frameIndex + 1}/$beats"
-    }
-    val clampedMs = safeMs.coerceIn(0, snapshot.totalDurationMs.coerceAtLeast(1))
-    val span = spans.firstOrNull { s ->
-        (s.durationMs > 0 || s == spans.last()) &&
-            (clampedMs < s.startMs + s.durationMs || s == spans.last())
-    } ?: spans.last()
-
-    val beatCount = sceneBeatsCountProvider(span.sceneIndex).coerceAtLeast(1)
-    val locationPart = when {
-        span.isHold -> "S${span.sceneIndex + 1}:B${span.frameIndex + 1}/$beatCount"
-        span.isBoundary && span.frameIndex < 0 -> {
-            if (playCurrentSlideOnly) {
-                "S${span.sceneIndex + 1} · entrance"
-            } else {
-                val fromScene = (span.sceneIndex - 1).coerceAtLeast(0)
-                val fromBeat = sceneBeatsCountProvider(fromScene).coerceAtLeast(1)
-                "S${fromScene + 1}:B$fromBeat → S${span.sceneIndex + 1}:B1"
-            }
-        }
-        span.isBoundary || span.frameIndex + 1 >= beatCount -> {
-            val toScene = (span.sceneIndex + 1).coerceAtMost((snapshot.slides.size - 1).coerceAtLeast(span.sceneIndex))
-            if (toScene != span.sceneIndex) {
-                "S${span.sceneIndex + 1}:B$beatCount → S${toScene + 1}:B1"
-            } else {
-                "S${span.sceneIndex + 1}:B${span.frameIndex + 1}/$beatCount"
-            }
-        }
-        else -> "S${span.sceneIndex + 1}:B${span.frameIndex + 1} → B${span.frameIndex + 2}"
+    val formattedTime = String.format(Locale.US, "%02d.%03ds", safeMs / 1000, safeMs % 1000)
+    val location = timelinePlayheadLocation(snapshot, timeMs, activeSubLoopId, fallbackIndex, sceneBeatsCountProvider, playCurrentSlideOnly)
+    val locationPart = when (location) {
+        is TimelinePlayheadLocation.Hold -> "S${location.scene + 1}:B${location.beat + 1}/${location.beatCount}"
+        is TimelinePlayheadLocation.StepChange -> "S${location.scene + 1}:B${location.beat + 1} → B${location.beat + 2}"
+        is TimelinePlayheadLocation.SlideChange -> "S${location.fromScene + 1}:B${location.fromBeatCount} → S${location.toScene + 1}:B1"
+        is TimelinePlayheadLocation.Entrance -> "S${location.scene + 1} · entrance"
+        TimelinePlayheadLocation.Loop -> "Loop"
     }
     return "$formattedTime · $locationPart"
 }

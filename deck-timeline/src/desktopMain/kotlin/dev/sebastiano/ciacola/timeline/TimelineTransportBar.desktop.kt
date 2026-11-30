@@ -1,5 +1,18 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -157,6 +170,7 @@ internal fun DocumentTimelineTransportBar(
     isExpanded: Boolean = true,
     onToggleExpanded: (() -> Unit)? = null,
     showInlineUndoRedo: Boolean = false,
+    onGoToSlide: (() -> Unit)? = null,
     filterFocusRequest: TrackFilterFocusRequest? = null,
     trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
@@ -181,6 +195,17 @@ internal fun DocumentTimelineTransportBar(
         playCurrentSlideOnly = controller.playCurrentSlideOnly,
     )
     val location = locationBadge.substringAfter(" · ", locationBadge)
+    val playheadLocation = timelinePlayheadLocation(
+        snapshot = docSnapshot.snapshot,
+        timeMs = nowMs,
+        activeSubLoopId = activeSubLoopId,
+        fallbackIndex = fallbackIndex,
+        sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
+        playCurrentSlideOnly = controller.playCurrentSlideOnly,
+    )
+    // The readout uses the ruler's time format for this timeline (the loop's own, inside a loop).
+    val readoutTotalMs = activeSubLoopRef?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
+    val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
 
     BoxWithConstraints(
         modifier = modifier
@@ -257,25 +282,15 @@ internal fun DocumentTimelineTransportBar(
                 enabled = activeSubLoopId == null,
             ) { controller.stepBeat(+1) }
 
-            Box(
-                modifier = Modifier
-                    .height(STUDIO_CONTROL_HEIGHT)
-                    .border(1.dp, globalColors.borders.normal, STUDIO_CONTROL_SHAPE)
-                    .padding(horizontal = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (effectiveCompactTimecode) {
-                        "${formatTransportTimecode(nowMs).drop(1)} · ${location.substringBefore(" →").substringBefore("/")}"
-                    } else {
-                        "${formatTransportTimecode(nowMs)} · $location"
-                    },
-                    style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
-                    color = globalColors.text.normal,
-                    maxLines = 1,
-                    modifier = Modifier.testTag("ciacola-doc-timeline-playhead-readout"),
-                )
-            }
+            PlayheadReadout(
+                text = if (effectiveCompactTimecode) {
+                    "$readoutTime · ${playheadLocation.readoutLabel().substringBefore(" ·").substringBefore(" →")}"
+                } else {
+                    "$readoutTime · ${playheadLocation.readoutLabel()}"
+                },
+                description = "Playhead · ${playheadLocation.description()}",
+                onGoToSlide = onGoToSlide,
+            )
 
             if (showInlineUndoRedo) {
                 CompactTextButton("Undo", { controller.performUndo() }, "ciacola-doc-timeline-undo", enabled = controller.store.canUndo)
@@ -631,6 +646,55 @@ private fun ZoomSlider(
             }
             .testTag("ciacola-timeline-zoom-slider"),
     )
+}
+
+/**
+ * The playhead readout: plain toolbar text (time and place) with a tooltip saying where the playhead
+ * is in words. With [onGoToSlide] it is also a button that opens Go to Slide.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() -> Unit)?) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val focusRingColor = rememberAccessibleFocusRingColor()
+    val colors = JewelTheme.globalColors
+    Tooltip(
+        tooltip = {
+            Column {
+                Text(description)
+                if (onGoToSlide != null) Text("Click to go to a slide", color = colors.text.info)
+            }
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .height(STUDIO_CONTROL_HEIGHT)
+                .then(
+                    if (onGoToSlide != null) {
+                        Modifier
+                            .background(if (hovered) colors.borders.normal.copy(alpha = 0.3f) else Color.Transparent, STUDIO_CONTROL_SHAPE)
+                            .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onGoToSlide)
+                    } else {
+                        Modifier.hoverable(interaction)
+                    },
+                )
+                .padding(horizontal = 4.dp)
+                .semantics(mergeDescendants = true) { contentDescription = description }
+                .testTag("ciacola-doc-timeline-playhead-readout"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
+                color = colors.text.normal,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 /** Ctrl/Cmd+F (no Alt or Shift) anywhere in the timeline focuses the track filter. */
