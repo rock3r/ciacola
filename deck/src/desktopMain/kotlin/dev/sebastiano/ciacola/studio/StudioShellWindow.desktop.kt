@@ -342,6 +342,9 @@ fun StudioAppBarHost(
         insightsTrendSummary = insights?.takeIf { it.level != InsightsLevel.Off }
             ?.lastTrendDelta
             ?.let(InsightsTrend::summary),
+        styleGuidePicker = insights?.takeIf { it.level == InsightsLevel.All }
+            ?.styleGuides
+            ?.let(StyleGuidePickerModel::from),
     )
     val actions = remember(
         workspace,
@@ -415,6 +418,7 @@ fun StudioAppBarHost(
             onOpenInsightsSettings = { workspace.openInsightsSettings() },
             onStartVisualCritique = { insights?.visualCritique?.start(insightsScope) },
             onCancelVisualCritique = { insights?.visualCritique?.cancel() },
+            styleGuideActions = insights?.let { styleGuidePickerActions(it.styleGuides) },
         )
     }
     StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher)

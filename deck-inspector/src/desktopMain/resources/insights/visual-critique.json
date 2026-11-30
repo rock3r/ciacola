@@ -59,6 +59,17 @@
       "problemWhenTrue": true,
       "message": "This slide could belong to any talk. Tie it to this talk's subject, audience or story.",
       "overlapsLintCodes": []
+    },
+    {
+      "id": "visual_style_fit",
+      "title": "Off your style guide",
+      "inputKind": "still_with_style_guide",
+      "instructions": "The state holds the speaker's personal style guide (style_guide), and may hold the deck brief (deck_brief) and this slide's speaker notes (speaker_notes). Does this slide clearly break one of the rules in the style guide, with nothing in the deck brief or the speaker notes saying that choice is deliberate?",
+      "trueCriteria": "The slide visibly breaks a rule the style guide states, and neither the deck brief nor the speaker notes call that choice deliberate, a joke or a planned exception.",
+      "falseCriteria": "The slide follows the style guide, or it breaks a rule but the deck brief or the speaker notes say the choice is deliberate, a joke or a planned exception. Deck-specific context always overrides the style guide.",
+      "problemWhenTrue": true,
+      "message": "This slide breaks a rule in your style guide. Fix it, or say in the speaker notes why it's deliberate.",
+      "overlapsLintCodes": []
     }
   ],
   "items": [
@@ -368,6 +379,116 @@
         "generic-vision"
       ],
       "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    },
+    {
+      "id": "visual_style_fit--hero-headline",
+      "checkId": "visual_style_fit",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "hero-headline"
+      ]
+    },
+    {
+      "id": "visual_style_fit--big-number",
+      "checkId": "visual_style_fit",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "big-number"
+      ]
+    },
+    {
+      "id": "visual_style_fit--title-bullets",
+      "checkId": "visual_style_fit",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "title-bullets"
+      ],
+      "description": "A title with three short lines is within the guide's four-line limit."
+    },
+    {
+      "id": "visual_style_fit--headline-sub",
+      "checkId": "visual_style_fit",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "headline-sub"
+      ]
+    },
+    {
+      "id": "visual_style_fit--flat-list--notes",
+      "checkId": "visual_style_fit",
+      "expected": "pass",
+      "category": "override",
+      "slideIds": [
+        "flat-list"
+      ],
+      "speakerNotes": "Deliberate: this overlong list parodies a bloated roadmap slide. The audience is meant to laugh at it, so keep it as it is.",
+      "description": "Breaks the line limit, but the notes call it a deliberate parody."
+    },
+    {
+      "id": "visual_style_fit--accent-card--notes",
+      "checkId": "visual_style_fit",
+      "expected": "pass",
+      "category": "override",
+      "slideIds": [
+        "accent-card"
+      ],
+      "speakerNotes": "Deliberate exception: the single 'Ship it' card is the talk's recurring closing gag, so the card stays.",
+      "description": "Text in a card, but the notes call it a planned exception."
+    },
+    {
+      "id": "visual_style_fit--flat-list",
+      "checkId": "visual_style_fit",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "flat-list"
+      ],
+      "description": "Seven lines: over the guide's four-line limit."
+    },
+    {
+      "id": "visual_style_fit--tiny-paragraph",
+      "checkId": "visual_style_fit",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "tiny-paragraph"
+      ],
+      "description": "A wrapped paragraph."
+    },
+    {
+      "id": "visual_style_fit--competing-blocks",
+      "checkId": "visual_style_fit",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "competing-blocks"
+      ],
+      "description": "Words inside tinted cards."
+    },
+    {
+      "id": "visual_style_fit--grid-clutter",
+      "checkId": "visual_style_fit",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "grid-clutter"
+      ],
+      "description": "Nine lines of text."
+    },
+    {
+      "id": "visual_style_fit--accent-card",
+      "checkId": "visual_style_fit",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "accent-card"
+      ],
+      "description": "Text inside a tinted card, with no notes explaining it."
     }
-  ]
+  ],
+  "calibrationStyleGuide": "# Calibration speaker style guide\n\n## Anti-patterns (what this speaker never does)\n\n1. Never more than four lines of text on a slide. A title with up to three short lines under it is fine.\n2. Never a paragraph: no sentence that wraps across several lines.\n3. Never text inside a box, card or tinted shape. Words sit directly on the plain background.\n\n## Earned exceptions\n\n- A choice the deck brief or the speaker notes call deliberate is fine."
 }

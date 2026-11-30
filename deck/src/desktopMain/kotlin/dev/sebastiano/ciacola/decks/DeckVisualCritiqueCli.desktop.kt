@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.insights.SpeakerStyleGuide
 import dev.sebastiano.ciacola.inspector.insights.SystemOneCalibrationException
 import dev.sebastiano.ciacola.inspector.lint.DeckBriefResolver
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
@@ -22,7 +23,8 @@ import java.nio.file.Path
 /**
  * Headless `--visual-critique` for `:deck:lintDeck`: renders the deck's stills in one theme, gates
  * the configured model on the visual calibration battery, and returns deduplicated
- * `VisualInsight` findings, exactly like Hector's **Visual critique…**.
+ * `VisualInsight` findings (including fit with [styleGuide]), exactly like Hector's
+ * **Visual critique…**.
  */
 internal object DeckVisualCritiqueCli {
 
@@ -50,6 +52,7 @@ internal object DeckVisualCritiqueCli {
         mechanicalIssues: List<DocumentLintIssue>,
         slideIndices0Based: List<Int>?,
         ignoreStore: InsightsIgnoreStore?,
+        styleGuide: SpeakerStyleGuide? = null,
         appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
     ): List<DocumentLintIssue> {
         val theme = themeName ?: DocumentThemeResolver.resolveActiveThemeName(document)
@@ -96,6 +99,7 @@ internal object DeckVisualCritiqueCli {
                     evaluator = evaluator,
                     specimens = entry.specimens,
                     deckBrief = DeckBriefResolver.resolve(deckFile, document.id),
+                    styleGuide = styleGuide?.criticExcerpt,
                     mechanicalIssues = mechanicalIssues,
                     targetSlideIds = targets,
                     ignoreStore = ignoreStore,

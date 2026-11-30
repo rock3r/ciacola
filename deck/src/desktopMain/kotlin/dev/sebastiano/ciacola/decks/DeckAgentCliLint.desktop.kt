@@ -12,6 +12,8 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrendStore
+import dev.sebastiano.ciacola.inspector.insights.SpeakerStyleGuide
+import dev.sebastiano.ciacola.inspector.insights.StyleGuideException
 import dev.sebastiano.ciacola.inspector.insights.SystemOneCalibrationException
 import dev.sebastiano.ciacola.inspector.insights.SystemOneException
 import dev.sebastiano.ciacola.inspector.insights.resolveInsightsConfig
@@ -39,6 +41,8 @@ internal data class LintCliRequest(
     val insightsLevel: InsightsLevel,
     val playbackCheck: Boolean = false,
     val visualCritique: Boolean = false,
+    /** `--style-guide` value (library ID or Markdown path); `null` uses the picked guide. */
+    val styleGuide: String? = null,
     val frameBudgetMs: Double = PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
     val playbackFps: Int = 60,
     val playbackSize: IntSize = IntSize(1280, 720),
@@ -217,6 +221,7 @@ internal object DeckAgentCliLint {
             emptyList()
         }
 
+        var styleGuide: SpeakerStyleGuide? = null
         val visualInsights: List<DocumentLintIssue> = if (request.visualCritique) {
             if (request.insightsLevel != InsightsLevel.All) {
                 return emitLintCliError(
@@ -224,6 +229,12 @@ internal object DeckAgentCliLint {
                     code = "VISUAL_CRITIQUE_REQUIRES_ALL",
                     message = "--visual-critique needs --insights=all (a configured SystemOne model).",
                 )
+            }
+            styleGuide = try {
+                val library = DeckStyleGuidesCli.libraryFactory()
+                request.styleGuide?.let(library::resolve) ?: library.selected()
+            } catch (err: StyleGuideException) {
+                return emitLintCliError(request, "STYLE_GUIDE_ERROR", err.message ?: "Style guide error")
             }
             try {
                 runBlocking {
@@ -236,6 +247,7 @@ internal object DeckAgentCliLint {
                         config = resolveInsightsConfig(),
                         mechanicalIssues = report.issues + copyInsights,
                         slideIndices0Based = selectedIndices,
+                        styleGuide = styleGuide,
                         ignoreStore = ignoreStore,
                     )
                 }
@@ -315,6 +327,7 @@ internal object DeckAgentCliLint {
                     )
                 },
                 trend = trend,
+                styleGuide = styleGuide?.id,
             )
             println(DeckAgentCli.prettyJson.encodeToString(jsonReport))
         } else {
@@ -331,6 +344,7 @@ internal object DeckAgentCliLint {
             trend?.let {
                 println("Trend: ${InsightsTrend.summary(it)} (${it.changedSlideCount} slide(s) changed)")
             }
+            styleGuide?.let { println("Style guide: ${it.name} (${it.id})") }
             for (issue in allIssues) {
                 val sev = when (issue.severity) {
                     LintSeverity.Error -> "ERROR"

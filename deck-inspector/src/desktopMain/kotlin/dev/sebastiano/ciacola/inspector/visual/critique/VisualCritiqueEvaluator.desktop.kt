@@ -33,6 +33,17 @@ fun interface VisualFixtureStillSource {
     suspend fun stills(battery: VisualCritiqueBattery, fixtureDeckJson: String): Map<String, ByteArray>
 }
 
+/**
+ * Text context a visual check may read besides its stills: the deck brief, the critic excerpt of
+ * the speaker's style guide, and the slide's speaker notes. Each check only uses what its
+ * [VisualCheckInputKind] asks for.
+ */
+data class VisualCritiqueContext(
+    val deckBrief: String? = null,
+    val styleGuide: String? = null,
+    val speakerNotes: String? = null,
+)
+
 /** One still sent to a visual check: its content hash (for caching) and a lazy PNG reader. */
 class VisualStillInput(
     val contentHash: String,
@@ -119,7 +130,12 @@ class VisualCritiqueEvaluator(
             val images = item.slideIds.map { id ->
                 pngs[id] ?: throw SystemOneConfigurationException("Fixture slide '$id' did not render.")
             }
-            val averaged = ask(normalized, check, images, item.deckBrief, samples = 1)
+            val context = VisualCritiqueContext(
+                deckBrief = item.deckBrief,
+                styleGuide = battery.calibrationStyleGuide,
+                speakerNotes = item.speakerNotes,
+            )
+            val averaged = ask(normalized, check, images, context, samples = 1)
             reportedModels.addAll(averaged.reportedModels)
             val classified = VerdictClassifier.classify(
                 rawTrueProbability = averaged.probability,
@@ -153,14 +169,15 @@ class VisualCritiqueEvaluator(
     }
 
     /**
-     * Returns the calibrated verdict of [checkId] over [stills] (and [deckBrief] for brief checks),
-     * from the disk cache when the same stills were already judged by the same model and battery.
+     * Returns the calibrated verdict of [checkId] over [stills] (plus the deck brief, style guide
+     * and speaker notes in [context] for the checks that read them), from the disk cache when the
+     * same inputs were already judged by the same model and battery.
      */
     suspend fun verdict(
         config: InsightsConfig,
         checkId: String,
         stills: List<VisualStillInput>,
-        deckBrief: String? = null,
+        context: VisualCritiqueContext = VisualCritiqueContext(),
         slideId: String? = null,
     ): CalibratedVerdict {
         currentCoroutineContext().ensureActive()
@@ -180,7 +197,7 @@ class VisualCritiqueEvaluator(
         }
         val calHash = calibration.calibrationHash
         val modelKey = normalized.effectiveModelCacheKey()
-        val contentHash = contentHashFor(check, stills, deckBrief)
+        val contentHash = contentHashFor(check, stills, context)
         val cacheKey = VerdictCacheKey(contentHash, check.id, modelKey, calHash)
         verdictCache.get(cacheKey)
             ?.takeIf { it.sampleProbabilities.size == normalized.samples }
@@ -190,7 +207,7 @@ class VisualCritiqueEvaluator(
                 return result
             }
 
-        val averaged = ask(normalized, check, stills.map { it.readPng() }, deckBrief, normalized.samples)
+        val averaged = ask(normalized, check, stills.map { it.readPng() }, context, normalized.samples)
         val classified = VerdictClassifier.classify(
             rawTrueProbability = averaged.probability,
             problemWhenTrue = check.problemWhenTrue,
@@ -230,12 +247,12 @@ class VisualCritiqueEvaluator(
         config: InsightsConfig,
         check: VisualCheckDefinition,
         pngs: List<ByteArray>,
-        deckBrief: String?,
+        context: VisualCritiqueContext,
         samples: Int,
     ): AveragedAnswer.Noul {
         val request = SystemOneRequest(
             model = config.resolvedRequestModel(),
-            state = check.stateJson(deckBrief),
+            state = check.stateJson(context.deckBrief, context.styleGuide, context.speakerNotes),
             questions = mapOf(check.id to check.toSystemOneQuestion()),
             images = pngs.map(::pngDataUrl),
         )
@@ -250,11 +267,19 @@ class VisualCritiqueEvaluator(
         fun contentHashFor(
             check: VisualCheckDefinition,
             stills: List<VisualStillInput>,
-            deckBrief: String?,
+            context: VisualCritiqueContext,
         ): String = InsightsHashing.sha256Hex(
             listOf("visual", check.id, check.inputKind.name) +
                 stills.map { it.contentHash } +
-                (if (check.inputKind == VisualCheckInputKind.StillWithBrief) deckBrief?.trim().orEmpty() else ""),
+                when (check.inputKind) {
+                    VisualCheckInputKind.StillWithBrief -> listOf(context.deckBrief?.trim().orEmpty())
+                    VisualCheckInputKind.StillWithStyleGuide -> listOf(
+                        context.styleGuide?.trim().orEmpty(),
+                        "brief=" + context.deckBrief?.trim().orEmpty(),
+                        "notes=" + context.speakerNotes?.trim().orEmpty(),
+                    )
+                    VisualCheckInputKind.SingleStill, VisualCheckInputKind.StillSequence -> listOf("")
+                },
         )
     }
 }

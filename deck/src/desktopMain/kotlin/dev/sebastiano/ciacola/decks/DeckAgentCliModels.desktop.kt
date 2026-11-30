@@ -156,6 +156,8 @@ internal data class LintCliJsonReport(
     val issues: List<LintCliJsonIssue>,
     /** Change since the previous comparable full-deck CLI check with Insights on, when there is one. */
     val trend: InsightsTrendDelta? = null,
+    /** ID of the style guide `--visual-critique` checked slides against, when it ran. */
+    val styleGuide: String? = null,
 )
 
 @Serializable
@@ -190,7 +192,7 @@ internal fun printAgentCliUsage() {
         Usage: DeckAgentCli <--lint | --verify-rewrite | --insights-ignore-list |
                              --insights-ignore-add | --insights-ignore-restore |
                              --render-slides | --export-video | --review-wait |
-                             --review-export | --review-resolve=<id>> [options]
+                             --review-export | --review-resolve=<id> | --style-guides> [options]
 
         Options:
           --deck=<id|path>       Deck ID (e.g. foundation) or path to a .deck.json file
@@ -202,7 +204,7 @@ internal fun printAgentCliUsage() {
           --size=<WxH>           Pixel resolution (default: 1280x720)
           --theme=<name>         Theme override (e.g. dark or light)
           --json                 Machine-readable JSON report (--lint, --verify-rewrite,
-                                 --insights-ignore-*, --review-export)
+                                 --insights-ignore-*, --review-export, --style-guides)
           --fail-on=<error|warning|insight>
                                  Exit non-zero threshold for --lint (default: error)
           --insights=<off|structure|all>
@@ -211,8 +213,15 @@ internal fun printAgentCliUsage() {
           --playback-check       Enable headless mechanical-playback frame-budget check during --lint
           --frame-budget-ms=<ms> Per-frame budget threshold in ms for --playback-check (default: 16.67)
           --visual-critique      With --insights=all, also critique rendered slide stills (focal point,
-                                 hierarchy, back-row readability, pacing, talk specificity). Uses the
-                                 optional <deckId>.brief.md next to the deck as the deck brief.
+                                 hierarchy, back-row readability, pacing, talk specificity, fit with
+                                 the speaker's style guide). Uses the optional <deckId>.brief.md next
+                                 to the deck as the deck brief; the brief and speaker notes override
+                                 the style guide.
+          --style-guide=<id|file.md>
+                                 Style guide for --visual-critique (default: the one picked in Studio
+                                 or with --style-guides --select, else the bundled 'seb' preset)
+          --import=<file.md>     With --style-guides: import a Markdown style guide and pick it
+          --select=<id>          With --style-guides: pick the style guide the critique uses
           --before=<text|@file>  Original copy text or @path for --verify-rewrite
           --after=<text|@file>   Rewritten copy text or @path for --verify-rewrite
           --rule=<RULE_ID>       Insight rule ID for --insights-ignore-add / --insights-ignore-restore

@@ -99,6 +99,9 @@ class StudioInsightsController(
     /** Hector's on-demand visual critique for the open deck, paused and resumed with Present mode. */
     var visualCritique: StudioVisualCritiqueController? by mutableStateOf(null)
 
+    /** The speaker's style guides for the visual critique, shared by every deck. */
+    val styleGuides: StudioStyleGuides by lazy { StudioStyleGuides(StyleGuideLibrary(appPaths)) }
+
     /**
      * `true` when the latest copy-insights check attempt in `All` mode stopped with an error and
      * no newer copy check has succeeded or cleared the error.

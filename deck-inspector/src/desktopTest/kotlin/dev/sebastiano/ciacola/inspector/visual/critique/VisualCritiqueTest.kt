@@ -83,7 +83,11 @@ class VisualCritiqueTest {
             val ids = request.images.orEmpty().map { url ->
                 String(Base64.getDecoder().decode(url.removePrefix("data:image/png;base64,")))
             }
-            val item = battery.items.firstOrNull { it.checkId == checkId && it.slideIds == ids }
+            // Calibration items share stills (style guide items differ only by their speaker notes).
+            val item = battery.items.firstOrNull {
+                it.checkId == checkId && it.slideIds == ids &&
+                    check.stateJson(it.deckBrief, battery.calibrationStyleGuide, it.speakerNotes) == request.state
+            }
             val hasProblem = if (item != null) {
                 (item.expected == Verdict.Fail) != invertCalibration
             } else {
@@ -163,7 +167,7 @@ class VisualCritiqueTest {
 
     @Test
     fun `bundled battery is valid and its fixture deck renders every referenced slide`() {
-        assertEquals(5, battery.checks.size)
+        assertEquals(6, battery.checks.size)
         val fixture = VisualCritiqueBatteryLoader.loadFixtureDeckJson(battery)
         val decoded = DeckDocumentCodec.decode(fixture)
         assertTrue(decoded is DeckDecodeResult.Success, "fixture deck must decode: $decoded")
@@ -190,6 +194,9 @@ class VisualCritiqueTest {
             VisualCritiqueBatteryLoader.validate(
                 battery.copy(items = battery.items.filterNot { it.checkId == VisualCritiqueCheckIds.FOCAL_POINT && it.expected == Verdict.Fail }),
             )
+        }
+        assertFailsWith<IllegalArgumentException>("Style guide items need the calibration guide") {
+            VisualCritiqueBatteryLoader.validate(battery.copy(calibrationStyleGuide = null))
         }
     }
 
@@ -232,14 +239,14 @@ class VisualCritiqueTest {
             eval.calibrate(config)
             var reads = 0
             val input = VisualStillInput("hash-a") { reads++; "deck:a".toByteArray() }
-            val first = eval.verdict(config, VisualCritiqueCheckIds.TALK_SPECIFICITY, listOf(input), deckBrief = "Brief one")
+            val first = eval.verdict(config, VisualCritiqueCheckIds.TALK_SPECIFICITY, listOf(input), VisualCritiqueContext(deckBrief = "Brief one"))
             assertEquals(Verdict.Fail, first.verdict)
             val asked = client.requests.size
-            val second = eval.verdict(config, VisualCritiqueCheckIds.TALK_SPECIFICITY, listOf(input), deckBrief = "Brief one")
+            val second = eval.verdict(config, VisualCritiqueCheckIds.TALK_SPECIFICITY, listOf(input), VisualCritiqueContext(deckBrief = "Brief one"))
             assertTrue(second.fromCache)
             assertEquals(asked, client.requests.size)
             assertEquals(1, reads)
-            eval.verdict(config, VisualCritiqueCheckIds.TALK_SPECIFICITY, listOf(input), deckBrief = "Brief two")
+            eval.verdict(config, VisualCritiqueCheckIds.TALK_SPECIFICITY, listOf(input), VisualCritiqueContext(deckBrief = "Brief two"))
             assertEquals(asked + 1, client.requests.size)
         }
     }
@@ -337,6 +344,74 @@ class VisualCritiqueTest {
         assertNotEquals(visualInsightContentFingerprint(doc, pacing, reg), visualInsightContentFingerprint(edited, pacing, reg))
         assertNull(visualInsightContentFingerprint(doc.copy(slides = doc.slides.take(3)), pacing, reg))
         assertNotNull(visualInsightContentFingerprint(doc.copy(slides = doc.slides.take(3)), focal, reg))
+    }
+
+    @Test
+    fun `style guide check reads the guide, brief and notes, and only runs with a guide`() = withTempDir { root ->
+        runBlocking {
+            val notes = "Deliberate: the parody list is the joke."
+            val doc = deck("a", "b").let { d ->
+                d.copy(
+                    slides = d.slides.map {
+                        if (it.id == "b") it.copy(beats = listOf(BeatSpec(notes = notes), BeatSpec(notes = "  "))) else it
+                    },
+                )
+            }
+            val theme = DocumentThemeResolver.resolveActiveThemeName(doc)
+            val client = FakeVisualClient(deckProblems = setOf(VisualCritiqueCheckIds.STYLE_FIT to "a"))
+            val eval = evaluator(root, client)
+            eval.calibrate(config)
+            val calibrationStyle = client.requests.filter { it.questions.keys.single() == VisualCritiqueCheckIds.STYLE_FIT }
+            assertEquals(battery.items.count { it.checkId == VisualCritiqueCheckIds.STYLE_FIT }, calibrationStyle.size)
+            assertTrue(calibrationStyle.all { "Calibration speaker style guide" in it.state.toString() })
+            val asked = client.requests.size
+
+            val withoutGuide = DocumentDeckVisualInsights.evaluate(
+                document = doc,
+                themeName = theme,
+                stills = stillsFor(root, doc, theme),
+                config = config,
+                evaluator = eval,
+                specimens = DeckSpecimenRegistry.Empty,
+            )
+            assertTrue(withoutGuide.none { it.code == VisualCritiqueCheckIds.STYLE_FIT })
+            assertTrue(client.requests.drop(asked).none { it.questions.keys.single() == VisualCritiqueCheckIds.STYLE_FIT })
+            assertEquals(
+                DocumentDeckVisualInsights.plannedQuestionCount(eval, 2, hasBrief = false) + 2,
+                DocumentDeckVisualInsights.plannedQuestionCount(eval, 2, hasBrief = false, hasStyleGuide = true),
+            )
+
+            val before = client.requests.size
+            val findings = DocumentDeckVisualInsights.evaluate(
+                document = doc,
+                themeName = theme,
+                stills = stillsFor(root, doc, theme),
+                config = config,
+                evaluator = eval,
+                specimens = DeckSpecimenRegistry.Empty,
+                deckBrief = "A talk about Compose",
+                styleGuide = "## Anti-patterns\n- Never use bullet lists.",
+            )
+            assertEquals(listOf("a"), findings.filter { it.code == VisualCritiqueCheckIds.STYLE_FIT }.map { it.slideId })
+            val styleRequests = client.requests.drop(before).filter { it.questions.keys.single() == VisualCritiqueCheckIds.STYLE_FIT }
+            assertEquals(2, styleRequests.size)
+            val stateB = styleRequests.map { it.state.toString() }.single { "Deliberate" in it }
+            assertTrue("Never use bullet lists" in stateB && "A talk about Compose" in stateB, stateB)
+            assertEquals(notes, DocumentDeckVisualInsights.slideNotes(doc.slides[1]))
+            assertNull(DocumentDeckVisualInsights.slideNotes(doc.slides[0]))
+
+            // Verdicts are cached per guide: another guide asks again, the same one does not.
+            val input = VisualStillInput("hash-a") { "deck:a".toByteArray() }
+            val guideOne = VisualCritiqueContext(styleGuide = "Guide one")
+            eval.verdict(config, VisualCritiqueCheckIds.STYLE_FIT, listOf(input), guideOne)
+            val afterFirst = client.requests.size
+            assertTrue(eval.verdict(config, VisualCritiqueCheckIds.STYLE_FIT, listOf(input), guideOne).fromCache)
+            eval.verdict(config, VisualCritiqueCheckIds.STYLE_FIT, listOf(input), VisualCritiqueContext(styleGuide = "Guide two"))
+            assertEquals(afterFirst + 1, client.requests.size)
+            assertFailsWith<IllegalArgumentException> {
+                eval.verdict(config, VisualCritiqueCheckIds.STYLE_FIT, listOf(input), VisualCritiqueContext())
+            }
+        }
     }
 
     @Test

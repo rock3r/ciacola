@@ -3,11 +3,13 @@ package dev.sebastiano.ciacola.inspector.lint
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SegmentPlanner
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.visual.CapturedStill
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCheckInputKind
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueCheckIds
+import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueContext
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueEvaluator
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualStillInput
 import java.nio.file.Files
@@ -18,8 +20,8 @@ import kotlinx.coroutines.ensureActive
 /**
  * Visual critique over rendered slide stills, producing [DocumentLintSource.VisualInsight] findings.
  *
- * The critique is unanchored: the model only ever sees stills (and the deck brief), never the
- * mechanical findings. Synthesis happens afterwards, dropping a visual finding when a Tier 1/2
+ * The critique is unanchored: the model only ever sees stills (with the deck brief, the speaker's
+ * style guide and the slide's speaker notes where a check reads them), never the mechanical findings. Synthesis happens afterwards, dropping a visual finding when a Tier 1/2
  * issue listed in its check's `overlapsLintCodes` was already reported on the same slide.
  */
 object DocumentDeckVisualInsights {
@@ -29,8 +31,27 @@ object DocumentDeckVisualInsights {
         evaluator: VisualCritiqueEvaluator,
         targetSlideCount: Int,
         hasBrief: Boolean,
-    ): Int = evaluator.battery.checks.count { hasBrief || it.inputKind != VisualCheckInputKind.StillWithBrief } *
-        targetSlideCount
+        hasStyleGuide: Boolean = false,
+    ): Int = evaluator.battery.checks.count { runs(it.inputKind, hasBrief, hasStyleGuide) } * targetSlideCount
+
+    /** Brief checks need a deck brief and style guide checks need a style guide; the rest always run. */
+    private fun runs(kind: VisualCheckInputKind, hasBrief: Boolean, hasStyleGuide: Boolean): Boolean = when (kind) {
+        VisualCheckInputKind.StillWithBrief -> hasBrief
+        VisualCheckInputKind.StillWithStyleGuide -> hasStyleGuide
+        VisualCheckInputKind.SingleStill, VisualCheckInputKind.StillSequence -> true
+    }
+
+    /** Longest speaker notes sent with one slide; longer notes are cut at a line break. */
+    const val MAX_NOTES_CHARS: Int = 2_000
+
+    /** Every beat's speaker notes for [slide], in beat order, capped at [MAX_NOTES_CHARS]. */
+    fun slideNotes(slide: SlideSpec): String? {
+        val text = slide.beats.mapNotNull { it.notes?.trim()?.takeIf(String::isNotEmpty) }.joinToString("\n")
+        if (text.isEmpty()) return null
+        if (text.length <= MAX_NOTES_CHARS) return text
+        val cut = text.lastIndexOf('\n', MAX_NOTES_CHARS).takeIf { it > MAX_NOTES_CHARS / 2 } ?: MAX_NOTES_CHARS
+        return text.substring(0, cut).trim()
+    }
 
     suspend fun evaluate(
         document: DeckDocument,
@@ -40,6 +61,8 @@ object DocumentDeckVisualInsights {
         evaluator: VisualCritiqueEvaluator,
         specimens: DeckSpecimenRegistry,
         deckBrief: String? = null,
+        /** Critic excerpt of the speaker's style guide; `null` skips the style guide check. */
+        styleGuide: String? = null,
         mechanicalIssues: List<DocumentLintIssue> = emptyList(),
         targetSlideIds: Set<String>? = null,
         ignoreStore: InsightsIgnoreStore? = null,
@@ -47,6 +70,7 @@ object DocumentDeckVisualInsights {
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): List<DocumentLintIssue> {
         val brief = deckBrief?.trim()?.takeIf { it.isNotEmpty() }
+        val guide = styleGuide?.trim()?.takeIf { it.isNotEmpty() }
         // One still per slide: the final (fully built) beat in [themeName].
         val stillBySlide = stills
             .filter { it.key.themeName == themeName }
@@ -54,7 +78,7 @@ object DocumentDeckVisualInsights {
             .mapValues { (_, list) -> list.maxBy { it.key.beatIndex } }
         val order = document.slides.withIndex().filter { !it.value.skipped && it.value.id in stillBySlide }
         val targets = order.filter { targetSlideIds == null || it.value.id in targetSlideIds }
-        val checks = evaluator.battery.checks.filter { brief != null || it.inputKind != VisualCheckInputKind.StillWithBrief }
+        val checks = evaluator.battery.checks.filter { runs(it.inputKind, brief != null, guide != null) }
         val total = checks.size * targets.size
         var done = 0
         onProgress(0, total)
@@ -66,7 +90,10 @@ object DocumentDeckVisualInsights {
             for (check in checks) {
                 currentCoroutineContext().ensureActive()
                 val slideStills = when (check.inputKind) {
-                    VisualCheckInputKind.SingleStill, VisualCheckInputKind.StillWithBrief ->
+                    VisualCheckInputKind.SingleStill,
+                    VisualCheckInputKind.StillWithBrief,
+                    VisualCheckInputKind.StillWithStyleGuide,
+                    ->
                         listOf(stillBySlide.getValue(slide.id))
                     VisualCheckInputKind.StillSequence -> {
                         val prev = order.getOrNull(pos - 1)?.value?.id
@@ -79,7 +106,11 @@ object DocumentDeckVisualInsights {
                         config = config,
                         checkId = check.id,
                         stills = slideStills.map { it.toInput() },
-                        deckBrief = brief,
+                        context = VisualCritiqueContext(
+                            deckBrief = brief,
+                            styleGuide = guide,
+                            speakerNotes = if (check.inputKind == VisualCheckInputKind.StillWithStyleGuide) slideNotes(slide) else null,
+                        ),
                         slideId = slide.id,
                     )
                     if (verdict.isVisibleToUser) {

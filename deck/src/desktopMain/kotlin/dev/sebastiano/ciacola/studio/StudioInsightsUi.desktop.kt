@@ -182,6 +182,18 @@ internal fun HectorAppBarButton(
                 onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
                 onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
                 trendSummary = model.insightsTrendSummary,
+                styleGuidePicker = model.styleGuidePicker,
+                styleGuideActions = actions.styleGuideActions?.let { picker ->
+                    StyleGuidePickerActions(
+                        onSelect = picker.onSelect,
+                        onImport = {
+                            popupExpanded = false
+                            picker.onImport()
+                        },
+                        onCreate = picker.onCreate,
+                        onShown = picker.onShown,
+                    )
+                },
             )
         }
     }
@@ -194,8 +206,8 @@ internal fun HectorAppBarButton(
  * 3. Quiet inline row (`No model configured` + `Configure…` link) ONLY when `All` + unconfigured,
  *    or a concise plain-English error row when the latest copy check failed
  * 4. Split action button (`Check deck` `▾` → `Check this slide`)
- * 5. Separator + menu rows (`Visual critique…` with its progress/cancel line, `Show in Issues`,
- *    `Configure…`)
+ * 5. Separator, then at `All` the style guide picker the visual critique checks against
+ * 6. Menu rows (`Visual critique…` with its progress/cancel line, `Show in Issues`, `Configure…`)
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -215,6 +227,8 @@ fun HectorInsightsPopup(
     onStartVisualCritique: () -> Unit = {},
     onCancelVisualCritique: () -> Unit = {},
     trendSummary: String? = null,
+    styleGuidePicker: StyleGuidePickerModel? = null,
+    styleGuideActions: StyleGuidePickerActions? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     var swallowEscapeKeyUp by remember { mutableStateOf(false) }
@@ -355,6 +369,10 @@ fun HectorInsightsPopup(
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp),
             )
+
+            if (level == InsightsLevel.All && styleGuidePicker != null && styleGuideActions != null) {
+                HectorStyleGuidePicker(model = styleGuidePicker, actions = styleGuideActions)
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 HectorVisualCritiqueSection(

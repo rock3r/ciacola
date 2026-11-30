@@ -81,7 +81,11 @@ class DeckVisualCritiqueCliTest {
             val ids = request.images.orEmpty().map {
                 String(Base64.getDecoder().decode(it.removePrefix("data:image/png;base64,")))
             }
-            val item = battery.items.firstOrNull { it.checkId == checkId && it.slideIds == ids }
+            // Calibration items share stills (style guide items differ only by their speaker notes).
+            val item = battery.items.firstOrNull {
+                it.checkId == checkId && it.slideIds == ids &&
+                    check.stateJson(it.deckBrief, battery.calibrationStyleGuide, it.speakerNotes) == request.state
+            }
             val problem = if (item != null) {
                 item.expected == Verdict.Fail
             } else {
@@ -153,7 +157,11 @@ class DeckVisualCritiqueCliTest {
             DeckVisualCritiqueCli.evaluatorFactory = { p ->
                 VisualCritiqueEvaluator(
                     client = ScriptedVisualClient(
-                        setOf(VisualCritiqueCheckIds.FOCAL_POINT to "s2", VisualCritiqueCheckIds.TALK_SPECIFICITY to "s3"),
+                        setOf(
+                            VisualCritiqueCheckIds.FOCAL_POINT to "s2",
+                            VisualCritiqueCheckIds.TALK_SPECIFICITY to "s3",
+                            VisualCritiqueCheckIds.STYLE_FIT to "s1",
+                        ),
                     ),
                     fixtureStills = VisualFixtureStillSource { b, _ -> b.referencedSlideIds.associateWith { it.toByteArray() } },
                     verdictCache = InsightsVerdictCache(p),
@@ -177,13 +185,70 @@ class DeckVisualCritiqueCliTest {
                 .map { it["slideId"]!!.jsonPrimitive.content to it["code"]!!.jsonPrimitive.content }
                 .toSet()
             assertEquals(
-                setOf("s2" to VisualCritiqueCheckIds.FOCAL_POINT, "s3" to VisualCritiqueCheckIds.TALK_SPECIFICITY),
+                setOf(
+                    "s2" to VisualCritiqueCheckIds.FOCAL_POINT,
+                    "s3" to VisualCritiqueCheckIds.TALK_SPECIFICITY,
+                    "s1" to VisualCritiqueCheckIds.STYLE_FIT,
+                ),
                 visual,
                 out,
             )
+            assertEquals("seb", Json.parseToJsonElement(out).jsonObject["styleGuide"]!!.jsonPrimitive.content, "Default guide")
+
+            val guide = tmp.resolve("my-style.md")
+            Files.writeString(guide, "# My style\n\n## Anti-patterns\n- Never end on a thank-you slide.\n")
+            val (guideExit, guideOut) = captureStdout {
+                DeckAgentCli.runCli(arrayOf("--lint", "--deck=$deckFile", "--insights=all", "--visual-critique", "--style-guide=$guide"))
+            }
+            assertEquals(0, guideExit, guideOut)
+            assertTrue("Style guide: My style (" in guideOut, guideOut)
+
+            val (missingExit, missingOut) = captureStdout {
+                DeckAgentCli.runCli(
+                    arrayOf("--lint", "--deck=$deckFile", "--insights=all", "--visual-critique", "--style-guide=nope", "--json"),
+                )
+            }
+            assertNotEquals(0, missingExit)
+            assertTrue("STYLE_GUIDE_ERROR" in missingOut, missingOut)
         } finally {
             DeckInsightsCli.evaluatorFactory = prevCopyFactory
             DeckVisualCritiqueCli.resetForTests()
+            if (prevHome == null) System.clearProperty(CiacolaAppPaths.HOME_DIR_PROPERTY) else System.setProperty(CiacolaAppPaths.HOME_DIR_PROPERTY, prevHome)
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `style guides lists, imports and selects the guide the critique uses`() {
+        val tmp = Files.createTempDirectory("ciacola-cli-style-")
+        val prevHome = System.getProperty(CiacolaAppPaths.HOME_DIR_PROPERTY)
+        try {
+            System.setProperty(CiacolaAppPaths.HOME_DIR_PROPERTY, tmp.resolve("home").toString())
+            val (listExit, listOut) = captureStdout { DeckAgentCli.runCli(arrayOf("--style-guides", "--json")) }
+            assertEquals(0, listExit, listOut)
+            val listed = Json.parseToJsonElement(listOut).jsonObject
+            assertEquals("seb", listed["selected"]!!.jsonPrimitive.content)
+            assertEquals(listOf("seb"), listed["guides"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content })
+
+            val guide = tmp.resolve("Conference Talks.md")
+            Files.writeString(guide, "# Conference talks style\n")
+            val (importExit, importOut) = captureStdout { DeckAgentCli.runCli(arrayOf("--style-guides", "--import=$guide")) }
+            assertEquals(0, importExit, importOut)
+            assertTrue("Imported 'Conference talks style' as conference-talks" in importOut, importOut)
+            assertTrue("* conference-talks" in importOut, importOut)
+
+            val (selectExit, selectOut) = captureStdout {
+                DeckAgentCli.runCli(arrayOf("--style-guides", "--select=seb", "--json"))
+            }
+            assertEquals(0, selectExit, selectOut)
+            assertEquals("seb", Json.parseToJsonElement(selectOut).jsonObject["selected"]!!.jsonPrimitive.content)
+
+            val (badExit, badOut) = captureStdout { DeckAgentCli.runCli(arrayOf("--style-guides", "--select=nope", "--json")) }
+            assertNotEquals(0, badExit)
+            assertEquals(false, Json.parseToJsonElement(badOut).jsonObject["ok"]!!.jsonPrimitive.content.toBoolean())
+            assertNotEquals(0, DeckAgentCli.runCli(arrayOf("--lint", "--deck=x", "--select=seb")), "--select needs --style-guides")
+        } finally {
+            DeckStyleGuidesCli.resetForTests()
             if (prevHome == null) System.clearProperty(CiacolaAppPaths.HOME_DIR_PROPERTY) else System.setProperty(CiacolaAppPaths.HOME_DIR_PROPERTY, prevHome)
             tmp.deleteRecursively()
         }

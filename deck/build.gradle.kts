@@ -176,6 +176,9 @@ val requestedJsonProp = ciacolaArgProp("ciacola.json")
 val requestedInsightsProp = ciacolaArgProp("ciacola.insights")
 val requestedPlaybackCheckProp = ciacolaArgProp("ciacola.playbackCheck")
 val requestedVisualCritiqueProp = ciacolaArgProp("ciacola.visualCritique")
+val requestedStyleGuideProp = ciacolaArgProp("ciacola.styleGuide")
+val requestedImportProp = ciacolaArgProp("ciacola.import")
+val requestedSelectProp = ciacolaArgProp("ciacola.select")
 val requestedFrameBudgetMsProp = ciacolaArgProp("ciacola.frameBudgetMs")
 val requestedBeforeProp = ciacolaArgProp("ciacola.before")
 val requestedAfterProp = ciacolaArgProp("ciacola.after")
@@ -191,7 +194,7 @@ tasks.register<JavaExec>("lintDeck") {
         "Lints a .deck.json deck using DocumentDeckLintEngine " +
             "(use -Pciacola.deck=<id|path> [-Pciacola.insights=off|structure|all] " +
             "[-Pciacola.playbackCheck=true] [-Pciacola.frameBudgetMs=<ms>] " +
-            "[-Pciacola.visualCritique=true])."
+            "[-Pciacola.visualCritique=true] [-Pciacola.styleGuide=<id|file.md>])."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -210,9 +213,29 @@ tasks.register<JavaExec>("lintDeck") {
     if (requestedVisualCritiqueProp.orNull.equals("true", ignoreCase = true)) {
         args("--visual-critique")
     }
+    requestedStyleGuideProp.orNull?.let { args("--style-guide=$it") }
     requestedFrameBudgetMsProp.orNull?.let { args("--frame-budget-ms=$it") }
     requestedFpsProp.orNull?.let { args("--fps=$it") }
     requestedSizeProp.orNull?.let { args("--size=$it") }
+    if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
+        args("--json")
+    }
+}
+
+tasks.register<JavaExec>("styleGuides") {
+    description =
+        "Lists the speaker style guides the visual critique can check against, imports a Markdown guide " +
+            "(-Pciacola.import=<file.md>, which also picks it) or picks one (-Pciacola.select=<id>)."
+    group = "verification"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--style-guides")
+    requestedImportProp.orNull?.let { args("--import=$it") }
+    requestedSelectProp.orNull?.let { args("--select=$it") }
     if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {
         args("--json")
     }

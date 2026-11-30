@@ -117,6 +117,8 @@ data class StudioAppBarModel(
     val visualCritiqueAvailable: Boolean = false,
     /** Quiet "since last check" trend line for the Insights popup, or `null` when there is none. */
     val insightsTrendSummary: String? = null,
+    /** Style guide picker for the visual critique, shown at `All`; `null` hides it. */
+    val styleGuidePicker: StyleGuidePickerModel? = null,
 )
 
 /** Callbacks invoked by the App Bar controls. */
@@ -146,6 +148,7 @@ class StudioAppBarActions(
     val onOpenInsightsSettings: (() -> Unit)? = null,
     val onStartVisualCritique: (() -> Unit)? = null,
     val onCancelVisualCritique: (() -> Unit)? = null,
+    val styleGuideActions: StyleGuidePickerActions? = null,
 )
 
 /**

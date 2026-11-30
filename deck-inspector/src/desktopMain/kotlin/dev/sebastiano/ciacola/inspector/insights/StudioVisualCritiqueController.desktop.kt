@@ -49,7 +49,8 @@ sealed interface VisualCritiqueRunState {
 /**
  * Runs Hector's on-demand **Visual critique…**: captures the deck's slide stills in the active
  * theme, gates the configured model on the visual calibration battery, critiques the stills
- * unanchored, then publishes [DocumentLintSource.VisualInsight] findings deduplicated against the
+ * unanchored (against the speaker's picked style guide too, with the deck brief and speaker notes
+ * overriding it), then publishes [DocumentLintSource.VisualInsight] findings deduplicated against the
  * Tier 1/2 issues already shown in Issues.
  *
  * Stills and verdicts are cached, so a rerun only renders and asks about slides that changed.
@@ -109,6 +110,7 @@ class StudioVisualCritiqueController(
         val mechanical = lintController.issues.filter { it.source != DocumentLintSource.VisualInsight }
         val ignoreStore = lintController.ignoreStore
         val deckFile = deckFileProvider()
+        val styleGuide = insights.styleGuides.selected
         state = VisualCritiqueRunState.Capturing(0, 0)
 
         fun update(next: VisualCritiqueRunState) {
@@ -138,6 +140,7 @@ class StudioVisualCritiqueController(
                         evaluator = evaluator,
                         specimens = specimens,
                         deckBrief = brief,
+                        styleGuide = styleGuide?.criticExcerpt,
                         mechanicalIssues = mechanical,
                         ignoreStore = ignoreStore,
                         assetFingerprints = { _, index -> capture.assetFingerprints[index].orEmpty() },
