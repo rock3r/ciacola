@@ -789,6 +789,12 @@ enum class TransitionType {
 
     /** Zoom: the incoming slide grows from (`in`) or the outgoing one shrinks into (`out`) `center`. */
     @SerialName("scale") Scale,
+
+    /** The slide turns over like a card in `direction`, its back never showing. */
+    @SerialName("flip") Flip,
+
+    /** Both slides turn as faces of a cube rotating in `direction`. */
+    @SerialName("cube") Cube,
 }
 
 /** Mask shape of a `wipe` transition. */

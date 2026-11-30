@@ -170,6 +170,8 @@ fun DocumentMotionStaggerInspector(
                 TransitionType.Slide,
                 TransitionType.Reveal,
                 TransitionType.Wipe,
+                TransitionType.Flip,
+                TransitionType.Cube,
                 -> listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
                 TransitionType.Iris, TransitionType.Scale -> listOf("in" to "In", "out" to "Out")
                 TransitionType.Split -> SPLIT_DIRECTION_OPTIONS
@@ -567,6 +569,8 @@ internal fun resolveTransitionDirection(type: TransitionType, rawDirection: Stri
         TransitionType.Slide,
         TransitionType.Reveal,
         TransitionType.Wipe,
+        TransitionType.Flip,
+        TransitionType.Cube,
         -> when (normalized) {
             "lefttoright", "right", "fromleft", "starttoend", "11" -> "right" to "Right"
             "righttoleft", "left", "fromright", "endtostart", "12" -> "left" to "Left"

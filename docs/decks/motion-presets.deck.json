@@ -623,6 +623,61 @@
           "text": { "value": "landed", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
         }
       ]
+    },
+    {
+      "id": "turn-1",
+      "title": "Flip",
+      "background": "#1E3A8A",
+      "transition": { "type": "flip", "direction": "left", "durationMs": 1000 },
+      "beats": [{ "notes": "Leaves by the next 3D transition." }],
+      "nodes": [
+        {
+          "id": "turn-1:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "flip", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "turn-2",
+      "title": "Cube",
+      "background": "#7F1D1D",
+      "transition": { "type": "cube", "direction": "left", "durationMs": 1000 },
+      "beats": [{ "notes": "Leaves by the next 3D transition." }],
+      "nodes": [
+        {
+          "id": "turn-2:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "cube", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "turn-3",
+      "title": "Cube up",
+      "background": "#14532D",
+      "transition": { "type": "cube", "direction": "up", "durationMs": 1000 },
+      "beats": [{ "notes": "Leaves by the next 3D transition." }],
+      "nodes": [
+        {
+          "id": "turn-3:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "cube up", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "turn-4",
+      "title": "Settled",
+      "background": "#111827",
+      "beats": [{ "notes": "Leaves by the next 3D transition." }],
+      "nodes": [
+        {
+          "id": "turn-4:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "settled", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
     }
   ]
 }

@@ -266,6 +266,15 @@ data class LayerState(
     val perspective: Perspective3D? = null,
     /** Flowing ripple displacing the layer's pixels, or `null` for none. */
     val distortion: LiquidDistortion? = null,
+    /**
+     * Flat-layer 3D turn in degrees around the x and y axes through [transformOrigin], drawn with
+     * the platform camera [cameraDistance] away, in graphics layer units of 72 px (`0` keeps the
+     * default). Used by slide layers
+     * (`flip`, `cube`) and whole-node layers; text pieces use [perspective] instead.
+     */
+    val rotationX: Float = 0f,
+    val rotationY: Float = 0f,
+    val cameraDistance: Float = 0f,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -280,7 +289,9 @@ data class LayerState(
             axisOffsets.isEmpty() &&
             scramble == null &&
             perspective == null &&
-            distortion == null
+            distortion == null &&
+            rotationX == 0f &&
+            rotationY == 0f
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -298,7 +309,10 @@ data class LayerState(
             axisOffsets == other.axisOffsets &&
             scramble == other.scramble &&
             perspective == other.perspective &&
-            distortion == other.distortion
+            distortion == other.distortion &&
+            rotationX == other.rotationX &&
+            rotationY == other.rotationY &&
+            cameraDistance == other.cameraDistance
     }
 
     override fun hashCode(): Int {
@@ -316,6 +330,9 @@ data class LayerState(
         result = 31 * result + (scramble?.hashCode() ?: 0)
         result = 31 * result + (perspective?.hashCode() ?: 0)
         result = 31 * result + (distortion?.hashCode() ?: 0)
+        result = 31 * result + rotationX.hashCode()
+        result = 31 * result + rotationY.hashCode()
+        result = 31 * result + cameraDistance.hashCode()
         return result
     }
 

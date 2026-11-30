@@ -327,9 +327,11 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 
 ### `TransitionSpec` (`slide.transition`)
 
-- `type`: `"none"`, `"dissolve"` (default), `"magicMove"`, `"push"`, `"slide"`, `"reveal"`, `"wipe"`, `"iris"`, `"fadeThroughColor"`, `"split"`, `"scale"`
+- `type`: `"none"`, `"dissolve"` (default), `"magicMove"`, `"push"`, `"slide"`, `"reveal"`, `"wipe"`, `"iris"`, `"fadeThroughColor"`, `"split"`, `"scale"`, `"flip"`, `"cube"`
   - `slide` is PowerPoint's Cover and Keynote's Move In (the incoming slide moves over the outgoing one); `reveal` is PowerPoint's Uncover (the outgoing slide moves off, uncovering the incoming one).
   - `scale` (zoom, like PowerPoint's Zoom transition): `direction` `"in"` (default) grows the incoming slide from small at `center` (default the middle) while it fades in over the outgoing one; `"out"` shrinks the outgoing slide into `center` while it fades out over the incoming one. Pairs well with `magicMove` for diagram zoom-ins (lint `TRANSITION_UNKNOWN_DIRECTION`).
+  - `flip`: the outgoing slide turns over like a card until edge-on, then the incoming one turns in from the other side; `direction` `"left"` (default), `"right"`, `"up"` or `"down"` is the way the near edge travels. Neither slide's back is ever drawn.
+  - `cube`: the two slides are neighbouring faces of a cube turning in `direction` (`"left"` default, `"right"`, `"up"`, `"down"`): both travel like a `push` while pivoting about their shared edge. Lint `TRANSITION_UNKNOWN_DIRECTION` for other `flip` / `cube` directions.
   - `split`: the incoming slide opens from a centre seam or closes in to it. `direction` `"verticalOut"` (default; a vertical seam opening left and right), `"verticalIn"`, `"horizontalOut"` or `"horizontalIn"`, like PowerPoint's Split options (lint `TRANSITION_UNKNOWN_DIRECTION`).
 - `direction`: `"left"`, `"right"`, `"up"`, `"down"`, etc. (for directional transitions)
 - `shape` (`wipe` only): `"edge"` (default, a straight edge moving in `direction`), `"circle"`, `"diamond"` or `"plus"` (growing from `center`, default the middle), or `"bars"` (blinds: `count` bars, default 8, 2..40, each revealed from its leading edge; `left`/`right` sweep vertical bars, `up`/`down` horizontal ones). Lint `TRANSITION_SHAPE_IGNORED`, `TRANSITION_COUNT_IGNORED`, `TRANSITION_COUNT_RANGE`.

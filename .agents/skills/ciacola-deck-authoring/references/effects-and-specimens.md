@@ -24,7 +24,7 @@
 
 ## Cross-Slide Magic Move Tips
 
-- Slide transitions beyond `dissolve`: `push`, `slide` (cover), `reveal` (uncover), `split` (`direction` `verticalOut`|`verticalIn`|`horizontalOut`|`horizontalIn`), `scale` (zoom; `direction` `in`|`out`, optional `center`), `iris`, `fadeThroughColor`, `magicMove`, and `wipe` with an optional `"shape"`: `circle`, `diamond`, `plus` (from `center`) or `bars` (blinds, `"count"`).
+- Slide transitions beyond `dissolve`: `push`, `slide` (cover), `reveal` (uncover), `split` (`direction` `verticalOut`|`verticalIn`|`horizontalOut`|`horizontalIn`), `scale` (zoom; `direction` `in`|`out`, optional `center`), `flip` and `cube` (3D; `direction` `left`|`right`|`up`|`down`), `iris`, `fadeThroughColor`, `magicMove`, and `wipe` with an optional `"shape"`: `circle`, `diamond`, `plus` (from `center`) or `bars` (blinds, `"count"`).
 - Keep matching `node.id` values across consecutive slides (`s01` -> `s02`) when `s01.transition.type == "magicMove"`.
 - For smooth cross-slide text morphs on a shared text node ID, attach `"morph": { "by": "word" }` on `text` or `transition.text["<nodeId>"]`.
 

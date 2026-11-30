@@ -637,6 +637,8 @@ class KeynoteEffectsAndTransitionsTest {
             SlideTransitionV2.Wipe(EffectDirection8.LeftToRight, shape = MaskShape.Bars, count = 4),
             SlideTransitionV2.Scale(outward = false),
             SlideTransitionV2.Scale(outward = true),
+            SlideTransitionV2.Flip(EffectDirection8.RightToLeft),
+            SlideTransitionV2.Cube(EffectDirection8.RightToLeft),
         )
 
         // Verify sceneZIndex stacking contract for every transition.
@@ -822,6 +824,16 @@ class KeynoteEffectsAndTransitionsTest {
                         assertPixelClose(mid, w, 80, 50, colorA)
                         assertPixelClose(mid, w, 5, 5, colorB)
                     }
+                }
+                is SlideTransitionV2.Flip -> {
+                    // Edge-on at the midpoint: neither face shows, so the centre is neither A nor B.
+                    val (r, _, b) = pixelRgb(mid, w, 80, 5)
+                    assertTrue(r < 120 && b < 120, "Flip p=0.5 is edge-on (r=$r, b=$b)")
+                }
+                is SlideTransitionV2.Cube -> {
+                    // Halfway round: A's face turns away on the left, B's face turns in on the right.
+                    assertPixelClose(mid, w, 30, 50, colorA, tol = 40)
+                    assertPixelClose(mid, w, 130, 50, colorB, tol = 40)
                 }
                 is SlideTransitionV2.Scale -> {
                     if (!tr.outward) {

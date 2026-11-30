@@ -39,6 +39,8 @@ class TransitionOptionsTest {
         assertTrue(codes(TransitionSpec(type = TransitionType.Split, direction = "verticalIn")).none { it.startsWith("TRANSITION_") })
         assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Split, direction = "left")))
         assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Scale, direction = "left")))
+        assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Flip, direction = "upLeft")))
+        assertTrue(codes(TransitionSpec(type = TransitionType.Cube, direction = "down")).none { it.startsWith("TRANSITION_") })
         assertTrue(codes(TransitionSpec(type = TransitionType.Scale, direction = "out", center = Vec2(0.3, 0.3))).none { it.startsWith("TRANSITION_") })
         val scale = TransitionSpec(type = TransitionType.Scale, direction = "out")
         assertEquals(SlideLayerOrder.AOverB, CrossSlideGeometry.transitionLayerOrder(scale))

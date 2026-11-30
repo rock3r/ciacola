@@ -4,7 +4,8 @@ package dev.sebastiano.ciacola.document
  * Lint for slide transition options and Magic Move `match` pairing keys:
  *
  * - `TRANSITION_UNKNOWN_DIRECTION`: a `split` direction other than `verticalOut`, `verticalIn`,
- *   `horizontalOut` or `horizontalIn`, or a `scale` direction other than `in` or `out`.
+ *   `horizontalOut` or `horizontalIn`, a `scale` direction other than `in` or `out`, or a `flip` /
+ *   `cube` direction other than `left`, `right`, `up` or `down`.
  * - `TRANSITION_SHAPE_IGNORED` / `TRANSITION_COUNT_IGNORED`: `shape` only applies to `wipe`,
  *   `count` only to `bars`; `TRANSITION_COUNT_RANGE`: `count` outside 2..40.
  * - `MATCH_KEY_BLANK`: a `match` key must not be blank.
@@ -82,6 +83,13 @@ internal object TransitionValidation {
                 "TRANSITION_UNKNOWN_DIRECTION",
                 "$addr/direction",
                 "Scale direction '${t.direction}' is not 'in' or 'out'; it plays 'in'.",
+            )
+        }
+        if ((t.type == TransitionType.Flip || t.type == TransitionType.Cube) && t.direction != null && t.direction !in setOf("left", "right", "up", "down")) {
+            issues += lintWarning(
+                "TRANSITION_UNKNOWN_DIRECTION",
+                "$addr/direction",
+                "${t.type.name} turns 'left', 'right', 'up' or 'down' (got '${t.direction}').",
             )
         }
         if (t.shape != null && t.type != TransitionType.Wipe) {
