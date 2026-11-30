@@ -61,12 +61,17 @@ class InsightsTrendStoreTest {
     }
 
     @Test
-    fun `snapshots hash slides, skip visual findings and diff resolved and new findings`() {
+    fun `snapshots hash slides, skip optional-run findings and diff resolved and new findings`() {
         val before = deck(slide("a", "One"), slide("b", "Two"))
         val after = deck(slide("a", "One"), slide("b", "Two, edited"))
         val first = InsightsTrend.snapshot(
             document = before,
-            issues = listOf(issue("x:a", "a"), issue("y:b", "b"), issue("v:a", "a", DocumentLintSource.VisualInsight)),
+            issues = listOf(
+                issue("x:a", "a"),
+                issue("y:b", "b"),
+                issue("v:a", "a", DocumentLintSource.VisualInsight),
+                issue("p:b", "b", DocumentLintSource.PlaybackPerformance),
+            ),
             origin = InsightsTrend.ORIGIN_STUDIO,
             level = InsightsLevel.Structure,
             recordedAtMillis = 1_000,

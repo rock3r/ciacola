@@ -82,14 +82,17 @@ object InsightsTrend {
 
     private val slideJson = Json { encodeDefaults = true }
 
+    /** Finding sources produced by opt-in runs, never part of a snapshot. */
+    private val OPTIONAL_RUN_SOURCES = setOf(DocumentLintSource.VisualInsight, DocumentLintSource.PlaybackPerformance)
+
     /** Content hash of one slide's full spec. */
     fun slideHash(slide: SlideSpec): String =
         InsightsHashing.sha256Hex(listOf(slideJson.encodeToString(SlideSpec.serializer(), slide))).take(24)
 
     /**
-     * Builds a snapshot of [issues] for [document]. Visual critique findings are left out: they come
-     * from a separate, optional run, so including them would show them as resolved whenever a
-     * later check skipped it.
+     * Builds a snapshot of [issues] for [document]. Visual critique and playback performance findings
+     * are left out: they come from separate, optional runs, so including them would show them as
+     * resolved whenever a later check skipped that run.
      */
     fun snapshot(
         document: DeckDocument,
@@ -101,7 +104,7 @@ object InsightsTrend {
         val slideHashes = LinkedHashMap<String, String>()
         for (slide in document.slides) slideHashes[slide.id] = slideHash(slide)
         val findings = issues
-            .filter { it.source != DocumentLintSource.VisualInsight }
+            .filter { it.source !in OPTIONAL_RUN_SOURCES }
             .distinctBy { it.id }
             .sortedBy { it.id }
             .map {

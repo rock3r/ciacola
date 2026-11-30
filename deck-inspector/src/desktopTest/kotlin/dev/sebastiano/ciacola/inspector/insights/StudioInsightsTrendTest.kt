@@ -92,6 +92,13 @@ class StudioInsightsTrendTest {
                 assertEquals(1, delta.changedSlideCount)
                 assertEquals("1 resolved since last check", InsightsTrend.summary(delta))
 
+                // At All without a usable model the copy check cannot run, so nothing is recorded.
+                controller.selectLevel(InsightsLevel.All)
+                now = 3_000L
+                controller.checkDeck(this)
+                delay(500)
+                assertEquals(2, history.list(store.document.id).size)
+
                 controller.close()
                 lint.close()
             }

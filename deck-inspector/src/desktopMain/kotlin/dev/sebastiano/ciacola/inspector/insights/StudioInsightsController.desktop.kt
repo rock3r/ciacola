@@ -414,8 +414,9 @@ class StudioInsightsController(
      */
     private fun recordTrendWhenSettled(scope: CoroutineScope, auditJob: Job, copy: Job?, expectsCopy: Boolean) {
         val runId = ++trendRunId
-        if (expectsCopy && copy == null) return
         val runLevel = level
+        // An `All` snapshot needs its copy check: without a usable model it would read as resolved copy findings.
+        if (runLevel == InsightsLevel.All && (!expectsCopy || copy == null)) return
         val controller = lintController
         val (doc, revision) = controller.store.committedSnapshot()
         scope.launch {
