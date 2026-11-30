@@ -64,6 +64,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,6 +148,22 @@ fun DocumentTimelineStudioPanel(
     val filteredTracks = remember(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery) {
         filterTracksForScope(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery)
     }
+    // The slide each row is listed under in the `All` scope (shared loops under their first slide).
+    val groupScenes = remember(docSnapshot, filteredTracks) {
+        filteredTracks.map { timelineRowGroupScene(it, docSnapshot.trackRefsByTrackId[it.trackId]) }
+    }
+    // In the `All` scope, the active slide's first row, or (when it lists none) the row the
+    // "No tracks on this slide" note sits above: the first of a later slide, else the end.
+    val activeGroupRow = groupScenes.indexOfFirst { it == activeSceneIndex }
+    // Whether the slide has rows of its own at all, before the search filter: when it does, the
+    // filter hid them, and the note says so instead of claiming the slide is empty.
+    val activeHasOwnRows = remember(docSnapshot, activeSceneIndex) {
+        docSnapshot.snapshot.tracks.any { timelineRowGroupScene(it, docSnapshot.trackRefsByTrackId[it.trackId]) == activeSceneIndex }
+    }
+    val noTracksMessage = if (activeHasOwnRows) "No matching tracks on this slide" else timelineNoTracksMessage(docSnapshot, activeSceneIndex)
+    val clearSearch: (() -> Unit)? = if (activeHasOwnRows) ({ controller.trackSearchQuery = "" }) else null
+    val noTracksBeforeRow = if (activeGroupRow >= 0 || filteredTracks.isEmpty()) -1 else
+        groupScenes.indexOfFirst { it != null && it > activeSceneIndex }.let { if (it < 0) filteredTracks.size else it }
 
     // Stage <-> Timeline viewport <-> track list sync when the slide or scope changes.
     var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Triple<Int, TimelineTrackFilterMode, Boolean>?>(null) }
@@ -174,7 +191,7 @@ fun DocumentTimelineStudioPanel(
             }
             TimelineTrackFilterMode.AllSlides -> {
                 if (!skipAutoFrameFromScrub) {
-                    val firstRowIdx = filteredTracks.indexOfFirst { it.sceneIndex == activeSceneIndex }
+                    val firstRowIdx = if (activeGroupRow >= 0) activeGroupRow else noTracksBeforeRow
                     if (firstRowIdx >= 0) listState.scrollToItem(firstRowIdx)
                     controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
                 }
@@ -520,10 +537,12 @@ fun DocumentTimelineStudioPanel(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // `All` scope: a labelled slide group header opens each slide's tracks
                                 // (inside the row's item so list indices still match `filteredTracks`).
-                                val groupScene = row.sceneIndex
-                                if (controller.trackFilterMode == TimelineTrackFilterMode.AllSlides && groupScene != null &&
-                                    (idx == 0 || filteredTracks[idx - 1].sceneIndex != groupScene)
-                                ) {
+                                val groupScene = groupScenes.getOrNull(idx)
+                                val allScope = controller.trackFilterMode == TimelineTrackFilterMode.AllSlides
+                                if (allScope && idx == noTracksBeforeRow) {
+                                    TimelineNoTracksGroup(currentDoc, activeSceneIndex, noTracksMessage, clearSearch)
+                                }
+                                if (allScope && groupScene != null && (idx == 0 || groupScenes[idx - 1] != groupScene)) {
                                     TimelineSlideGroupHeader(
                                         label = timelineSlideGroupLabel(
                                             currentDoc.slides.filterNot { it.skipped }.getOrNull(groupScene),
@@ -550,6 +569,12 @@ fun DocumentTimelineStudioPanel(
                                         onActiveDragCursorChange = { activeDragCursor = it },
                                     )
                                 }
+                            }
+                        }
+                        // The active slide lists no rows and no later slide does either: say so at the end.
+                        if (controller.trackFilterMode == TimelineTrackFilterMode.AllSlides && noTracksBeforeRow == filteredTracks.size) {
+                            item(key = "no-tracks") {
+                                TimelineNoTracksGroup(currentDoc, activeSceneIndex, noTracksMessage, clearSearch)
                             }
                         }
                     }
@@ -701,6 +726,29 @@ private fun TimelineSlideGroupHeader(label: String, sceneIndex: Int) {
                 .background(colors.borders.normal.copy(alpha = 0.12f))
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         )
+    }
+}
+
+/**
+ * The active slide's group in the `All` scope when it lists no rows: its header and [message], and
+ * a way to clear the search when [onClearSearch] is given (the search is what hides its rows).
+ */
+@Composable
+private fun TimelineNoTracksGroup(document: DeckDocument, sceneIndex: Int, message: String, onClearSearch: (() -> Unit)?) {
+    TimelineSlideGroupHeader(
+        label = timelineSlideGroupLabel(document.slides.filterNot { it.skipped }.getOrNull(sceneIndex), sceneIndex),
+        sceneIndex = sceneIndex,
+    )
+    Text(
+        text = message,
+        style = studioCaptionStyle(),
+        color = JewelTheme.globalColors.text.info,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).testTag("ciacola-doc-timeline-no-tracks-$sceneIndex"),
+    )
+    if (onClearSearch != null) {
+        Box(Modifier.padding(start = 8.dp, bottom = 6.dp)) {
+            CompactTextButton("Clear search", onClearSearch, "ciacola-doc-timeline-no-tracks-clear-search")
+        }
     }
 }
 

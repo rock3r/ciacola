@@ -128,6 +128,26 @@ internal fun filterTracksForScope(
     return scoped.filter { row -> row.label.lowercase().contains(q) || row.trackId.lowercase().contains(q) }
 }
 
+/**
+ * The slide a row is listed under in the `All` scope: its own scene, or for a shared loop row (which
+ * belongs to every slide it plays on, so its own scene is `null`) the first of those slides.
+ */
+internal fun timelineRowGroupScene(row: TimelineTrackRow, ref: DocumentTimelineTrackRef?): Int? =
+    row.sceneIndex ?: (ref as? DocumentTimelineTrackRef.LoopTrackBar)?.sceneIndices?.minOrNull() ?: row.blocks.firstOrNull()?.sceneIndex
+
+/**
+ * What the `All` scope says for [sceneIndex] when it lists no rows of its own: "No tracks on this
+ * slide", naming any shared loop that plays there but is listed under an earlier slide.
+ */
+internal fun timelineNoTracksMessage(docSnapshot: DocumentTimelineSnapshot, sceneIndex: Int): String {
+    val elsewhere = docSnapshot.trackRefsByTrackId.values
+        .filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>()
+        .filter { sceneIndex in it.sceneIndices && it.sceneIndices.min() != sceneIndex }
+        .sortedBy { it.sceneIndices.min() }
+        .joinToString("; ") { "${it.label} is listed under Slide ${it.sceneIndices.min() + 1}" }
+    return if (elsewhere.isEmpty()) "No tracks on this slide" else "No tracks on this slide · $elsewhere"
+}
+
 private fun trackBelongsToScene(ref: DocumentTimelineTrackRef?, sceneIndex: Int): Boolean = when (ref) {
     is DocumentTimelineTrackRef.LoopTrackBar -> sceneIndex in ref.sceneIndices
     is DocumentTimelineTrackRef.SlideBuildTrack -> ref.sceneIndex == sceneIndex
