@@ -49,7 +49,8 @@ internal object DeckChartValidation {
 
     fun validatePerBeat(node: NodeSpec, build: Build.Enter, lastBeat: Int, effects: BuildEffectRegistry, address: String, issues: MutableList<DocumentIssue>) {
         if (!build.perBeat) return
-        val resolved = JsonMergePatch.resolveNodeAtBeat(node, build.beat)
+        // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
+        val resolved = runCatching { JsonMergePatch.resolveNodeAtBeat(node, build.beat) }.getOrNull() ?: return
         val chart = resolved.chart
         if (chart == null || !ChartDelivery.isChartUnit(build.by) || !PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) {
             issues += warning(
@@ -90,7 +91,7 @@ internal object DeckChartValidation {
                     "Series '${s.name}' has ${s.values.size} values for ${chart.categories.size} categories; missing values leave gaps and extra ones are ignored.",
                 )
             }
-            if (s.values.any { !it.isFinite() }) {
+            if (s.values.any { it.isInfinite() }) {
                 issues += warning("CHART_VALUE_NOT_FINITE", "$address/series[$i]", "Series '${s.name}' has a value too large to plot; it is drawn as a gap.")
             }
             if (pie && s.values.any { it < 0.0 }) {

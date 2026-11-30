@@ -95,4 +95,39 @@ class ChartDeliveryTest {
         )
         assertTrue("BUILD_BY_UNSUPPORTED" in codes(text))
     }
+
+    @Test
+    fun `a malformed chart patch before a perBeat build is a load error`() {
+        val text = """
+            {
+              "format": 1, "id": "bad", "title": "Bad",
+              "slides": [{
+                "id": "s", "beats": [{}, {}, {}, {}],
+                "nodes": [{
+                  "id": "c", "frame": { "x": 0, "y": 0, "w": 400, "h": 300 },
+                  "chart": { "categories": ["A"], "series": [{ "name": "x", "values": [1] }, { "name": "y", "values": [2] }] },
+                  "builds": [
+                    { "kind": "change", "beat": 1, "set": { "chart": { "type": "invalid" } } },
+                    { "kind": "enter", "beat": 2, "effect": "dissolve", "by": "series", "perBeat": true }
+                  ]
+                }]
+              }]
+            }
+        """.trimIndent()
+        val decoded = DeckDocumentCodec.decode(text)
+        val issues = (decoded as? DeckDecodeResult.Failure)?.errors.orEmpty()
+        assertTrue(issues.any { it.code == "SET_INVALID_PATCH" }, "$decoded")
+        // The same deck held in memory (as while it is edited) validates without throwing.
+        val badChange = Build.Change(
+            beat = 1,
+            set = kotlinx.serialization.json.buildJsonObject {
+                put("chart", kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("invalid")) })
+            },
+        )
+        val chart = ChartPayload(categories = listOf("A"), series = listOf(ChartSeries("x", listOf(1.0)), ChartSeries("y", listOf(2.0))))
+        val doc = deck(chart, Build.Enter(beat = 2, effect = "dissolve", by = DeliveryBy.Series, perBeat = true), beats = 4).let { d ->
+            d.copy(slides = d.slides.map { slide -> slide.copy(nodes = slide.nodes.map { it.copy(builds = listOf(badChange) + it.builds) }) })
+        }
+        assertTrue(DeckDocumentCodec.validate(doc).any { it.code == "SET_INVALID_PATCH" })
+    }
 }

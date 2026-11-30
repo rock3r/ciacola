@@ -66,7 +66,7 @@ internal fun chartPieces(rawNode: NodeSpec, ctx: DocumentNodeRenderContext): Cha
         }
         if (!ChartDelivery.isChartUnit(by)) continue
         val isExit = build is Build.Exit
-        val node = ctx.resolveNodeAtBeat(rawNode, if (isExit && build.beat > 0) build.beat - 1 else build.beat)
+        val node = runCatching { ctx.resolveNodeAtBeat(rawNode, if (isExit && build.beat > 0) build.beat - 1 else build.beat) }.getOrNull() ?: continue
         val chart = node.chart ?: continue
         if (!PieceDelivery.deliversPieces(BuildEffectRegistry.Standard.find(effect), by, node)) continue
         val kind = if (isExit) TrackKind.Exit else TrackKind.Enter

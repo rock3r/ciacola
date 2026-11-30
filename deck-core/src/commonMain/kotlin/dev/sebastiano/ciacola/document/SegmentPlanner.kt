@@ -443,7 +443,8 @@ object SegmentPlanner {
      */
     private fun perBeatStep(node: NodeSpec, build: Build, beat: Int, lastBeat: Int, effects: BuildEffectRegistry): IntRange? {
         if (build !is Build.Enter || !build.perBeat || !ChartDelivery.isChartUnit(build.by) || beat < build.beat) return null
-        val resolved = JsonMergePatch.resolveNodeAtBeat(node, build.beat)
+        // A chart patch that does not decode (a load error) leaves the build on its own beat.
+        val resolved = runCatching { JsonMergePatch.resolveNodeAtBeat(node, build.beat) }.getOrNull() ?: return null
         val chart = resolved.chart ?: return null
         if (!PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) return null
         val count = ChartDelivery.dataPieces(chart, build.by).size
@@ -677,7 +678,7 @@ object SegmentPlanner {
         }
         val dur = if (isZeroAppear) 0 else REDUCED_MOTION_FADE_DURATION_MS
         // A `perBeat` chart build fades this beat's pieces in together, so the chart never fades whole.
-        val chart = JsonMergePatch.resolveNodeAtBeat(node, build.beat).chart
+        val chart = runCatching { JsonMergePatch.resolveNodeAtBeat(node, build.beat).chart }.getOrNull()
         val stepPieces = if (task.step != null && build is Build.Enter && chart != null) {
             buildChartPieceSchedule(chart, build.by, build.stagger, dur, Curve.EaseInOut, task.phase, isExit = false, step = task.step)
                 .let { schedule -> PieceSchedule(schedule.slots.map { it.copy(startMs = 0) }) }
