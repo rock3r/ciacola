@@ -46,6 +46,12 @@ val LocalOverviewThumbnailFrameProvider = compositionLocalOf<((sceneIndex: Int, 
 class OverviewVisibility(initiallyVisible: Boolean = false) {
     var isVisible: Boolean by mutableStateOf(initiallyVisible)
 
+    /**
+     * Decides what an Esc that nothing else handled does while the overview is closed: return `true`
+     * to consume it and keep the overview closed. When `null` (the default), that Esc opens the overview.
+     */
+    var onUnhandledEscape: (() -> Boolean)? = null
+
     fun toggle() {
         isVisible = !isVisible
     }
@@ -102,6 +108,7 @@ fun EaselOverview(
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
         if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
+            if (visibility.onUnhandledEscape?.invoke() == true) return true
             overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.currentIndex))
             overviewVisible = true
             return true

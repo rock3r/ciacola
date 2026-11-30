@@ -16,6 +16,7 @@ import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.EaselOverlayScope
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
+import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
 import dev.bnorm.storyboard.plus
 import java.awt.Dimension
@@ -62,6 +63,8 @@ fun ApplicationScope.DesktopEasel(
     /** Application menus placed ahead of the Easel menu (e.g. File, Edit, View). */
     leadingMenus: @Composable MenuBarScope.() -> Unit = {},
     fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
+    /** Hoisted overview visibility, so an app can open the overview itself or redefine what Esc does. */
+    overview: OverviewVisibility? = null,
     windowHost: @Composable (
         onCloseRequest: () -> Unit,
         state: WindowState,
@@ -110,7 +113,7 @@ fun ApplicationScope.DesktopEasel(
 
     val storyWindowState = rememberWindowState(fileName = "Story", defaultSize = DefaultStoryWindowSize)
     var storyWindow by remember { mutableStateOf<ComposeWindow?>(null) }
-    val overviewVisibility = rememberOverviewVisibility()
+    val overviewVisibility = overview ?: rememberOverviewVisibility()
 
     @Composable
     fun FrameWindowScope.Toolbar() {

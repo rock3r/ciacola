@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.studio
 
+import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -167,8 +168,14 @@ class StudioWorkspaceController(
     /** Explicit user override for showing/hiding the right inspector (`null` = auto at `< 900dp`). */
     var inspectorCollapsedOverride: Boolean? by mutableStateOf(null)
 
-    /** `true` while the Esc Overview grid is open (hides the App Bar and all Studio chrome). */
+    /** `true` while the Overview grid is open (hides the App Bar and all Studio chrome). */
     var overviewOpen: Boolean by mutableStateOf(false)
+
+    /**
+     * The Story window's Overview: opened by the App Bar button, View ▸ Overview and `⇧⌘O`. An Esc
+     * nothing else handled goes to [handleUnhandledEscape] instead of opening it.
+     */
+    val overview: OverviewVisibility = OverviewVisibility().also { it.onUnhandledEscape = ::handleUnhandledEscape }
 
     /** `true` while focus sits on Studio chrome (App Bar, Theme sheet, Issues dock) outside the timeline. */
     var chromeHasFocus: Boolean by mutableStateOf(false)
@@ -646,6 +653,9 @@ class StudioWorkspaceController(
             elementController.swallowNextEnterKeyUp = false
             return true
         }
+        // The open Overview owns Esc (it closes the grid), ahead of hidden stage selections, sheets and gestures.
+        if (event.key == Key.Escape && (overview.isVisible || overviewOpen)) return false
+
         if (isTextEditingActive) return false
 
         // An entered "interactive": "keyboard" specimen keeps every key except Esc.
@@ -696,6 +706,10 @@ class StudioWorkspaceController(
             runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
                 switchMode(StudioMode.entries[modeIndex])
             }
+            return true
+        }
+        if (keymapAction == StudioActions.Overview.id) {
+            runCommand(StudioActions.Overview, StudioCommandGate.Origin.Keyboard, ::toggleOverview)
             return true
         }
         if (keymapAction == StudioActions.KeyboardShortcuts.id) {
@@ -792,6 +806,22 @@ class StudioWorkspaceController(
         }
 
         return false
+    }
+
+    /** Opens or closes the Overview grid. */
+    fun toggleOverview() {
+        overview.toggle()
+    }
+
+    /**
+     * The end of the Esc chain, for an Esc no drag, edit, sheet, popup, curtain or selection took:
+     * in-window Present returns to Edit, Edit and Review stop here, and only fullscreen presenting
+     * still opens the Overview. Returns whether the Esc was consumed.
+     */
+    internal fun handleUnhandledEscape(): Boolean {
+        if (isFullscreenPresenting) return false
+        if (mode == StudioMode.Present) switchMode(StudioMode.Edit)
+        return true
     }
 
     /**

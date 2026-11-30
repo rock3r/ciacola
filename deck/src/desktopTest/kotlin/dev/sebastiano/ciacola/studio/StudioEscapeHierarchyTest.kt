@@ -1,0 +1,202 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.Text
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.overview.EaselOverview
+import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Esc ends at deselect in Edit, returns Present to Edit, and the Overview has its own button and chord (#161). */
+@OptIn(ExperimentalTestApi::class)
+class StudioEscapeHierarchyTest {
+    private val deck = Storyboard.build(title = "Esc") {
+        scene(frames = listOf("a", "b")) { Text("Scene 0") }
+        scene(frames = listOf("c")) { Text("Scene 1") }
+    }
+
+    /** The Story window's key chain: Studio's preview handler around the Easel overview and a focusable stage. */
+    private fun ComposeUiTest.showStudio(): StudioWorkspaceController {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        lateinit var workspace: StudioWorkspaceController
+        val stageFocus = FocusRequester()
+        setContent {
+            val timelineController = remember { DocumentTimelineController(store = store, specimens = specimens) }
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = timelineController,
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    keymap = StudioKeymap(isMac = false),
+                )
+            }
+            // Docked authoring makes Studio "open", so stage selection (and Esc-to-deselect) applies.
+            workspace.timelineWindow = rememberDocumentTimelineWindow(controller = timelineController, initialDocked = true)
+            val animatic = rememberAnimatic(storyboard = { deck })
+            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+                EaselOverview(animatic, visibility = workspace.overview) {
+                    Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage")) { Easel(animatic) }
+                }
+            }
+        }
+        runOnIdle {
+            workspace.isStageFocusedProvider = { true }
+            stageFocus.requestFocus()
+        }
+        waitForIdle()
+        return workspace
+    }
+
+    private fun ComposeUiTest.overviewShown() = onAllNodesWithText("Scene 1").fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeUiTest.press(key: Key) {
+        onRoot().performKeyInput { pressKey(key) }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+    }
+
+    @Test
+    fun `in Edit, Esc stops at deselect and never opens the overview`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle { workspace.elementController.selectNode("s1:eyebrow") }
+        waitForIdle()
+        assertEquals(setOf("s1:eyebrow"), workspace.elementController.selectedNodeIds.toSet())
+
+        press(Key.Escape)
+        assertTrue(workspace.elementController.selectedNodeIds.isEmpty(), "the first Esc clears the selection")
+        assertEquals(false, workspace.overview.isVisible)
+
+        repeat(2) { press(Key.Escape) }
+        assertEquals(false, workspace.overview.isVisible, "further Esc presses stop at deselect")
+        assertEquals(false, overviewShown())
+        assertEquals(StudioMode.Edit, workspace.mode)
+
+        runOnIdle { workspace.switchMode(StudioMode.Review) }
+        press(Key.Escape)
+        assertEquals(false, workspace.overview.isVisible, "Review stops there too")
+    }
+
+    @Test
+    fun `the overview opens with its chord and closes with Esc`() = runComposeUiTest {
+        val workspace = showStudio()
+        onRoot().performKeyInput { withKeysDown(listOf(Key.CtrlLeft, Key.ShiftLeft)) { pressKey(Key.O) } }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(true, workspace.overview.isVisible)
+        assertTrue(overviewShown())
+
+        press(Key.Escape)
+        assertEquals(false, workspace.overview.isVisible, "Esc closes the overview")
+        assertEquals(StudioMode.Edit, workspace.mode)
+    }
+
+    @Test
+    fun `with a selection, one Esc closes the overview before anything else`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle { workspace.elementController.selectNode("s1:eyebrow") }
+        waitForIdle()
+        onRoot().performKeyInput { withKeysDown(listOf(Key.CtrlLeft, Key.ShiftLeft)) { pressKey(Key.O) } }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(true, workspace.overview.isVisible)
+
+        press(Key.Escape)
+        assertEquals(false, workspace.overview.isVisible, "the first Esc closes the overview")
+        assertEquals(setOf("s1:eyebrow"), workspace.elementController.selectedNodeIds.toSet(), "the hidden selection survives")
+    }
+
+    @Test
+    fun `in Present, Esc returns to Edit, and only fullscreen presenting opens the overview`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle { workspace.switchMode(StudioMode.Present) }
+        press(Key.Escape)
+        assertEquals(StudioMode.Edit, workspace.mode, "Esc returns to Edit as the Present tooltip says")
+        assertEquals(false, workspace.overview.isVisible)
+
+        runOnIdle {
+            workspace.switchMode(StudioMode.Present)
+            workspace.syncFullscreenPresenting(true)
+        }
+        press(Key.Escape)
+        assertEquals(true, workspace.overview.isVisible, "fullscreen presenting keeps Esc for the overview")
+        assertEquals(StudioMode.Present, workspace.mode)
+    }
+
+    @Test
+    fun `the App Bar overview button opens the overview and names its chord`() = runComposeUiTest {
+        var opened = 0
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_200.dp, 60.dp)) {
+                    StudioAppBar(
+                        model = StudioAppBarModel(
+                            breadcrumb = "Slide 1 of 5",
+                            mode = StudioMode.Edit,
+                            canUndo = false,
+                            canRedo = false,
+                            saveState = StudioSaveState.Saved,
+                            themeOpen = false,
+                            issuesOpen = false,
+                            timelineOpen = false,
+                            presenterOpen = false,
+                            errorCount = 0,
+                            warningCount = 0,
+                        ),
+                        actions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {}, onToggleOverview = { opened++ }),
+                        deckSwitcher = { Text("Deck") },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        val button = onNodeWithTag("ciacola-app-bar-overview")
+        assertEquals("Show overview", button.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
+        button.performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(2_000)
+        waitForIdle()
+        val shortcut = onNodeWithTag("ciacola-tooltip-shortcut", useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString { it.text }
+        assertEquals(StudioKeymap.Default.shortcutText(dev.sebastiano.ciacola.ui.shortcut.StudioActions.Overview), shortcut)
+        button.performClick()
+        waitForIdle()
+        assertEquals(1, opened)
+    }
+}
