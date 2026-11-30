@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
@@ -103,6 +106,102 @@ class InspectorLiveTextEditTest {
         assertFalse(store.hasOpenTransaction, "blur commits")
         assertEquals("Hello stage world!", store.textOf("a"))
         assertEquals("a", c.inlineEditingNodeId)
+    }
+}
+
+/** A live text edit is committed against its own node whenever something else takes over mid-edit. */
+@OptIn(ExperimentalTestApi::class)
+class InspectorLiveTextEditHandoverTest {
+
+    private val field = "ciacola-doc-text-value-input"
+
+    private fun DeckDocumentStore.textOf(id: String) =
+        document.slides.first().nodes.first { it.id == id }.text?.value?.plainText
+
+    private fun ComposeUiTest.typeIntoA(show: () -> Boolean = { true }): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 1_400.dp)) {
+                    if (show()) DocumentElementInspectorUi(controller = c, onCopyText = { true })
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag(field, useUnmergedTree = true).requestFocus()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput(" XY")
+        waitForIdle()
+        assertTrue(store.hasOpenTransaction, "typing opens the live edit")
+        return store to c
+    }
+
+    private fun assertEditsStillWork(store: DeckDocumentStore) {
+        assertTrue(store.edit("Later edit") { it.copy(title = "Renamed") }, "a later store edit is not locked out")
+    }
+
+    @Test
+    fun `a Layers selection change mid-edit commits the edit to the original node`() = runComposeUiTest {
+        val (store, c) = typeIntoA()
+        // Layers selects by calling selectNode, without moving focus out of the Text area.
+        runOnIdle { c.selectNode("b") }
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction)
+        assertEquals("Hello stage world XY", store.textOf("a"))
+        assertEditsStillWork(store)
+    }
+
+    @Test
+    fun `a slide or beat change mid-edit commits the edit`() = runComposeUiTest {
+        val (store, c) = typeIntoA()
+        runOnIdle { c.selectLocation("s1", 1) }
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction)
+        assertEquals("Hello stage world XY", store.textOf("a"))
+        assertEditsStillWork(store)
+    }
+
+    @Test
+    fun `closing the inspector mid-edit commits the edit`() = runComposeUiTest {
+        var shown by mutableStateOf(true)
+        val (store, _) = typeIntoA { shown }
+        shown = false
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction)
+        assertEquals("Hello stage world XY", store.textOf("a"))
+        assertEditsStillWork(store)
+    }
+
+    @Test
+    fun `a stage drag mid-edit commits the text edit as its own undo step first`() = runComposeUiTest {
+        val (store, c) = typeIntoA()
+        runOnIdle {
+            assertTrue(c.beginGesture("Move element"))
+            c.applyMutation("Move element", useActiveGesture = true) { it.copy(title = "Dragged") }
+            c.commitGesture()
+        }
+        assertFalse(store.hasOpenTransaction)
+        assertEquals("Hello stage world XY", store.textOf("a"), "the drag gesture did not swallow or drop the text edit")
+        runOnIdle { store.undo() }
+        assertEquals("Hello stage world XY", store.textOf("a"), "undoing the drag leaves the text edit, its own step")
+        runOnIdle { store.undo() }
+        assertEquals("Hello stage world", store.textOf("a"))
+        assertEditsStillWork(store)
+    }
+
+    @Test
+    fun `undo mid-edit commits then undoes the edit, so redo brings it back`() = runComposeUiTest {
+        val (store, c) = typeIntoA()
+        runOnIdle { c.performUndo() }
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction)
+        assertEquals("Hello stage world", store.textOf("a"))
+        onNodeWithTag(field, useUnmergedTree = true).assertTextEquals("Hello stage world")
+        runOnIdle { c.performRedo() }
+        waitForIdle()
+        assertEquals("Hello stage world XY", store.textOf("a"))
     }
 }
 

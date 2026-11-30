@@ -11,10 +11,12 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.Key
@@ -132,28 +134,35 @@ internal fun DocumentTextSection(
     }
     // Typing edits live: the first change opens one gesture, each later one replaces its text, and
     // blur or Ctrl/Cmd+Enter commits it while Esc cancels it. The text at focus is what Esc restores.
+    // The controller also commits it when the selection, slide or beat changes, or another gesture
+    // or undo starts, so it always lands on the node it was typed into.
     var textAtFocus by remember(node.id) { mutableStateOf<String?>(null) }
-    var liveEditOpen by remember(node.id) { mutableStateOf(false) }
     fun applyLiveEdit() {
         val original = textAtFocus ?: return
         val typed = textFieldState.text.toString()
-        if (mixedText || (!liveEditOpen && typed == original)) return
-        liveEditOpen = controller.applyWholeTextReplacement(typed, live = true)
+        if (mixedText || (!controller.isLiveTextEditOpen && typed == original)) return
+        controller.applyWholeTextReplacement(typed, nodeId = node.id, live = true)
     }
     LaunchedEffect(node.id, mixedText) {
         snapshotFlow { textFieldState.text.toString() }.collect { applyLiveEdit() }
     }
+    // Once the edit closes (here or by the controller), restart from the document's text, which an
+    // undo may have changed under the focused field.
+    val latestText by rememberUpdatedState(currentText)
+    LaunchedEffect(node.id, controller.isLiveTextEditOpen) {
+        if (controller.isLiveTextEditOpen || textAtFocus == null) return@LaunchedEffect
+        textAtFocus = latestText
+        if (textFieldState.text.toString() != latestText) textFieldState.setTextAndPlaceCursorAtEnd(latestText)
+    }
     fun commitLiveEdit() {
         // Catch up on a keystroke the collector has not applied yet, then commit.
         applyLiveEdit()
-        if (liveEditOpen) controller.commitGesture()
-        liveEditOpen = false
+        controller.commitLiveTextEdit()
         textAtFocus = textFieldState.text.toString()
     }
     fun cancelLiveEdit() {
         val original = textAtFocus ?: return
-        if (liveEditOpen) controller.cancelGesture()
-        liveEditOpen = false
+        controller.cancelLiveTextEdit()
         textFieldState.setTextAndPlaceCursorAtEnd(original)
     }
 
@@ -174,6 +183,8 @@ internal fun DocumentTextSection(
             )
         },
     ) {
+        // Collapsing the section, switching inspector tabs or closing the inspector commits the edit.
+        DisposableEffect(controller) { onDispose { controller.commitLiveTextEdit() } }
         TextArea(
             state = textFieldState,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),

@@ -593,8 +593,12 @@ class StudioWorkspaceController(
         return cancelled
     }
 
-    /** Unified undo on [DeckDocumentStore]. Mid-gesture undo cancels the active gesture first. */
+    /**
+     * Unified undo on [DeckDocumentStore]. Mid-gesture undo cancels the active gesture first, except
+     * a live inspector text edit, which is committed so this undoes it as one step (and redo restores it).
+     */
     fun undo(): Boolean {
+        elementController.commitLiveTextEdit()
         if (cancelAnyActiveGesture()) {
             showShortcutToast("Canceled gesture")
             return true
@@ -608,6 +612,7 @@ class StudioWorkspaceController(
 
     /** Unified redo on [DeckDocumentStore]. */
     fun redo(): Boolean {
+        elementController.commitLiveTextEdit()
         if (!store.canRedo) return false
         store.redo()
         timelineController.refreshSnapshot()

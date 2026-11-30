@@ -137,8 +137,9 @@ class DocumentElementInspectorController(
 
     private var activeTx: EditTransaction? = null
     private var gestureStartDocument: DeckDocument? = null
-    /** Remap notices of a live text edit in the active gesture, published when it commits. */
-    private var pendingLiveTextNotices: List<ManualDelayRemapNotice> = emptyList()
+    /** Remap notices of the open live text edit (published on commit), or `null` when none is open. */
+    private var liveTextEdit: List<ManualDelayRemapNotice>? by mutableStateOf(null)
+    val isLiveTextEditOpen: Boolean get() = liveTextEdit != null
 
     val hasActiveTransaction: Boolean
         get() = activeTx?.isActive == true || store.hasOpenTransaction
@@ -177,6 +178,7 @@ class DocumentElementInspectorController(
     }
 
     fun selectLocation(slideId: String, beat: Int) {
+        if (activeSlideId != slideId || activeBeat != beat) commitLiveTextEdit()
         if (activeSlideId != slideId) {
             cancelInlineTextEdit()
             cancelStageDragPreview()
@@ -241,6 +243,7 @@ class DocumentElementInspectorController(
     private fun updateSelection(ids: Set<String>, primary: String?) {
         val normalized = LinkedHashSet(ids)
         val nextPrimary = primary?.takeIf { it in normalized } ?: normalized.lastOrNull()
+        if (normalized != selectedNodeIds) commitLiveTextEdit() // A live text edit stays on its own node.
         val changed = nextPrimary != primarySelectionId
         selectedNodeIds = normalized
         primarySelectionId = nextPrimary
@@ -254,7 +257,9 @@ class DocumentElementInspectorController(
     // ── Explicit Gesture Transactions ────────────────────────────────────────────────────────────
 
     fun beginGesture(label: String): Boolean {
-        if (activeTx?.isActive == true) return true
+        // Another gesture (a drag, a scrub) first commits a live text edit as its own step.
+        if (activeTx?.isActive == true && liveTextEdit == null) return true
+        commitLiveTextEdit()
         onBeforeBeginGesture?.invoke()
         val startDoc = store.document
         val tx = store.begin(label) ?: return false
@@ -268,9 +273,13 @@ class DocumentElementInspectorController(
         activeTx = null
         gestureStartDocument = null
         tx.commit()
-        if (pendingLiveTextNotices.isNotEmpty()) remapNotices = remapNotices + pendingLiveTextNotices
-        pendingLiveTextNotices = emptyList()
+        liveTextEdit?.let { if (it.isNotEmpty()) remapNotices = remapNotices + it }
+        liveTextEdit = null
     }
+
+    fun commitLiveTextEdit() = if (liveTextEdit != null) commitGesture() else Unit
+
+    fun cancelLiveTextEdit(): Boolean = liveTextEdit != null && cancelGesture()
 
     fun cancelGesture(): Boolean {
         resizePreviewNodeId = null
@@ -279,7 +288,7 @@ class DocumentElementInspectorController(
         resizeParentOrigin = Offset.Zero
         resizeIsFlowChild = false
         gestureStartDocument = null
-        pendingLiveTextNotices = emptyList()
+        liveTextEdit = null
         val tx = activeTx
         if (tx != null && tx.isActive) {
             activeTx = null
@@ -293,24 +302,19 @@ class DocumentElementInspectorController(
         return false
     }
 
+    /** Undo commits a live text edit first, so it is undone as one step and can be redone. */
     fun performUndo() {
-        val external = onUndoRequest
-        if (external != null) {
-            external()
-        } else {
-            cancelGesture()
-            store.undo()
-        }
+        commitLiveTextEdit()
+        onUndoRequest?.let { return it() }
+        cancelGesture()
+        store.undo()
     }
 
     fun performRedo() {
-        val external = onRedoRequest
-        if (external != null) {
-            external()
-        } else {
-            cancelGesture()
-            store.redo()
-        }
+        commitLiveTextEdit()
+        onRedoRequest?.let { return it() }
+        cancelGesture()
+        store.redo()
     }
 
     internal fun applyMutation(
@@ -640,10 +644,7 @@ class DocumentElementInspectorController(
             DeckStructureEdits.applyTextRangeEdit(doc, slideId, id, beat, edit)
         }
 
-    /**
-     * Runs provenance-safe text edits in ONE `store.edit`, collecting manual-delay remap notices. A [live] edit
-     * joins the active gesture, recomputed from its start document so the typing commits as one step.
-     */
+    /** Runs text edits in ONE `store.edit` (a [live] one in the open gesture, from its start document). */
     private fun applyTextEdits(
         nodeId: String?,
         targetSlideId: String? = null,
@@ -685,7 +686,7 @@ class DocumentElementInspectorController(
                 updated
             }
         }
-        if (ok && live) pendingLiveTextNotices = capturedNotices
+        if (ok && live) liveTextEdit = capturedNotices
         else if (ok && capturedNotices.isNotEmpty()) remapNotices = remapNotices + capturedNotices
         return ok
     }
