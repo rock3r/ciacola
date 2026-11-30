@@ -61,17 +61,19 @@ object DocumentDeckPlaybackInsights {
 
             val approxFps = report.effectiveFps.roundToInt().coerceIn(1, 120)
             val targetMsText = String.format(Locale.US, "%.1f", thresholds.targetFrameBudgetMs)
+            // A custom CLI budget (e.g. 33.3 ms for software rendering) is a different fps target.
+            val targetFps = (1_000.0 / thresholds.targetFrameBudgetMs).roundToInt().coerceAtLeast(1)
             val p95Text = String.format(Locale.US, "%.1f", report.p95FrameMs)
             val maxText = String.format(Locale.US, "%.1f", report.maxFrameMs)
             val reasonSentence = when (report.reason) {
                 PlaybackDropReason.SustainedSlowCadence ->
-                    "Playback dropped to ~${approxFps} fps on beat ${beatIdx + 1} (p95 ${p95Text} ms vs ${targetMsText} ms 60 fps budget across ${report.sampleCount} frames)."
+                    "Playback dropped to ~${approxFps} fps on beat ${beatIdx + 1} (p95 ${p95Text} ms vs ${targetMsText} ms ${targetFps} fps budget across ${report.sampleCount} frames)."
                 PlaybackDropReason.ConsecutiveSlowFrames ->
-                    "Playback dropped below 60 fps on beat ${beatIdx + 1} (~${approxFps} fps, ${report.maxConsecutiveSlowFrames} consecutive slow frames, p95 ${p95Text} ms)."
+                    "Playback dropped below ${targetFps} fps on beat ${beatIdx + 1} (~${approxFps} fps, ${report.maxConsecutiveSlowFrames} consecutive slow frames, p95 ${p95Text} ms)."
                 PlaybackDropReason.ConfirmedMultiFrameStall ->
                     "Playback stalled on beat ${beatIdx + 1} (peak ${maxText} ms, p95 ${p95Text} ms vs ${targetMsText} ms budget)."
             }
-            val title = "Dropped below 60 fps (~${approxFps} fps)"
+            val title = "Dropped below ${targetFps} fps (~${approxFps} fps)"
             val detail = if (nodeId != null) {
                 "$reasonSentence Heavy active element '$nodeId'."
             } else {
