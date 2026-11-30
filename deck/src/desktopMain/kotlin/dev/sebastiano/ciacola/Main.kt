@@ -394,6 +394,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         it.onInspectorWidthPersisted = { widthDp ->
             persistInspectorWidthDp(rootStoryboardDir, widthDp)
         }
+        dev.sebastiano.ciacola.studio.bindInspectorSectionPersistence(it.inspectorSections, rootStoryboardDir)
         workspaceHolder = it
     }
     val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)
