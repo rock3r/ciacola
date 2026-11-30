@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,23 +11,27 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LocalDeckClock
 import dev.sebastiano.ciacola.document.LocalRenderSession
-import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -34,12 +39,22 @@ import dev.sebastiano.ciacola.document.ZoomBackground
 import dev.sebastiano.ciacola.document.ZoomBeat
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.ZoomPayload
+import dev.sebastiano.ciacola.effects.LocalGlassLoupeGeometryObserver
+import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
+import dev.sebastiano.ciacola.effects.LocalLoupeGeometryObserver
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.LocalShaderUniformObserver
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
+import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
+import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
+import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
+import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
+import dev.sebastiano.ciacola.theme.LocalSlidePalette
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -117,7 +132,10 @@ fun zoomContentRectShown(node: NodeSpec, stageSize: Size): Rect? {
  * to itself: connectors bind through a thumbnail-local anchor registry (so neither the hub's nor the
  * thumbnail's connectors reach across), and it renders in a still session of its own, so it takes
  * no live specimen slot, steps no live simulation, registers no loops and samples no live clock.
- * It registers no inspection or review targets. A zoom node inside a thumbnail draws only its frame.
+ * It is inert: pointer input stops at a blocker over it (the zoom node itself still gets it), focus
+ * never enters it, and it has no keyboard controller, node-click callbacks, clip scrubbing or edit
+ * affordances. It registers no inspection or review targets and sees none of the hub's stage,
+ * transition or Studio state. A zoom node inside a thumbnail draws only its frame.
  */
 @Composable
 internal fun DocumentZoomPayloadView(
@@ -147,6 +165,18 @@ internal fun DocumentZoomPayloadView(
     val palette = remember(target.palette, doc.palettes, resolver) { resolveSlidePalette(target, doc, resolver) }
     val solidBg = remember(target.background, resolver) { resolveEffectiveSolidBackground(target, resolver) }
     val anchors = remember(target.id) { StageAnchorRegistry() }
+    val stageRoot = remember(target.id) { StageRootCoordinatesHolder() }
+    // Nothing inside a thumbnail is interactive: no keyboard capture, node clicks, clip scrubbing
+    // or edit affordances.
+    val stillConfig = remember(ctx.config) {
+        ctx.config.copy(
+            keyboardController = null,
+            onNodeClick = null,
+            onNodeDoubleClick = null,
+            clipScrubbing = false,
+            isEditMode = false,
+        )
+    }
     // A still session of its own: specimens sample the canonical still frame and register no loops,
     // particles keep their own canonical simulation, clips stay on their poster frame.
     val stillSession = remember(doc) { RenderSession.forStill(documentSnapshot = doc) }
@@ -156,6 +186,7 @@ internal fun DocumentZoomPayloadView(
         beatIndex = beat,
         clock = stillClock,
         session = stillSession,
+        config = stillConfig,
         segmentPlan = SegmentPlan.Empty,
         heldLoop = null,
         frameTransition = null,
@@ -193,13 +224,38 @@ internal fun DocumentZoomPayloadView(
                 LocalMovableSpecimenSlotPool provides null,
                 LocalRenderSession provides stillSession,
                 LocalDeckClock provides stillClock,
+                LocalDocumentRenderConfig provides stillConfig,
+                LocalDocumentKeyboardController provides null,
+                // The target's own slide context, and none of the hub's stage, transition or Studio
+                // state: drag previews, parent ids, observers and loupe registries stay with the hub.
+                LocalSlidePalette provides palette,
+                LocalEffectiveBackgroundColor provides (solidBg ?: Color.Unspecified),
+                LocalStageRootCoordinates provides stageRoot,
+                LocalStageDragPreview provides null,
+                LocalStageParentElementId provides null,
+                LocalStoryboardTransition provides null,
+                LocalActiveCrossSlideContext provides null,
+                LocalCrossSlideLookaheadGeometryStore provides null,
+                LocalWarpChildConstraintsObserver provides null,
+                LocalShaderUniformObserver provides null,
+                LocalLoupeGeometryObserver provides null,
+                LocalGlassLoupeGeometryObserver provides null,
+                LocalLoupeBitmapRegistry provides null,
                 LocalReviewStageBridge provides null,
                 LocalWarpSegmentObserver provides null,
                 LocalWarpTimingObserver provides null,
             ) {
                 // Drawn as a normal subtree (a ghost subtree draws nothing); its semantics are cleared
                 // so the thumbnail's nodes never shadow the target slide's own test tags.
-                Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clearAndSetSemantics {}
+                        .onPlaced { stageRoot.coordinates = it }
+                        // Keyboard traversal never enters the thumbnail.
+                        .focusProperties { onEnter = { cancelFocusChange() } }
+                        .focusGroup(),
+                ) {
                     if (payload.background == ZoomBackground.Target) {
                         DocumentFillBackgroundBox(
                             fill = target.background,
@@ -211,6 +267,10 @@ internal fun DocumentZoomPayloadView(
                         )
                     }
                     DocumentSlideRootNodes(nodes = target.nodes, ctx = targetCtx, modifier = Modifier.fillMaxSize())
+                    // A blocker on top takes every pointer hit, so nothing inside the thumbnail sees
+                    // presses, clicks or hover. It consumes nothing, so the zoom node itself (and the
+                    // hub around it) still receives them like any other node.
+                    Box(Modifier.matchParentSize().testTag("doc-zoom-input-blocker").pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
                 }
             }
         },

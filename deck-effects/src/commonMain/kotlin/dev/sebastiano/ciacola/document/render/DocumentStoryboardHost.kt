@@ -102,7 +102,7 @@ internal data class ActiveCrossSlideContext(
     val reducedMotion: Boolean,
 )
 
-private val LocalActiveCrossSlideContext =
+internal val LocalActiveCrossSlideContext =
     androidx.compose.runtime.compositionLocalOf<ActiveCrossSlideContext?> { null }
 
 /**
