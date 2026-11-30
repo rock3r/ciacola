@@ -25,7 +25,10 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** In the All scope, shared loop rows sit under their own slide, and a slide without rows says so (#187). */
@@ -100,6 +103,20 @@ class TimelineLoopRowGroupingTest {
     fun `an empty slide says it has no tracks`() = runComposeUiTest {
         showAll(scene = 4)
         onNodeWithText("No tracks on this slide", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a search that hides the active slide's rows says so and offers to clear it`() = runComposeUiTest {
+        val controller = showAll(scene = 1)
+        // "Wave" matches only slide 3's loop; slide 2 has rows of its own that the search hides.
+        controller.trackSearchQuery = "Wave"
+        waitForIdle()
+        onNodeWithText("No matching tracks on this slide", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, onAllNodesWithText("No tracks on this slide", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        onNodeWithTag("ciacola-doc-timeline-no-tracks-clear-search", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("", controller.trackSearchQuery)
+        onNodeWithText("Build 1 · Body of t2", substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** Saves light and dark shots of the All-scope list on slides 3 and 4 when `CIACOLA_SHOTS_DIR` is set. */
