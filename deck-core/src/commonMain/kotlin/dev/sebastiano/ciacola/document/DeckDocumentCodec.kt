@@ -692,7 +692,7 @@ object DeckDocumentCodec {
                     }
                     validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
-                    DeckChartValidation.validatePerBeat(node, build, slide.beats.lastIndex, effects, buildAddr, issues)
+                    DeckChartValidation.validatePerBeat(node, buildIdx, build, slide.beats.lastIndex, effects, buildAddr, issues)
                 }
                 is Build.Exit -> {
                     validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)

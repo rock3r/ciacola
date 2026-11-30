@@ -77,7 +77,11 @@ Neither source describes reversing the order within a chart build, so `reverse` 
 
 Builds on one beat run in order, whole or in pieces: an `enter`, a `change` that sets `chart` and an
 `exit` on the same beat each play when the one before them ends, and the chart always shows the first
-one still in progress. With reduced motion a build fades the whole chart, and a `perBeat` build fades each beat's pieces in
+one still in progress. A build's pieces are those of the chart when it starts, after every change
+before it: an `exit` after a `change` that added a series takes that series away too. A `perBeat`
+enter keeps the order it planned on its first beat, delivers the chart as it is on each later beat
+(changes between its beats included), and keeps what it has not delivered yet hidden, even while a
+later change animates the rest; a series a change adds meanwhile is shown with the change. With reduced motion a build fades the whole chart, and a `perBeat` build fades each beat's pieces in
 together. Everything is a function of the deck clock and the build's plan, as for text and child delivery:
 scrubbing, stepping back, stills and export repeat the same frames.
 

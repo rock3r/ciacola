@@ -18,6 +18,14 @@ object ChartDelivery {
     fun isChartUnit(by: DeliveryBy): Boolean = by in UNITS
 
     /**
+     * [node] as it stands when its enter or exit build at [buildIndex] starts: every change before it
+     * applied, including earlier changes on the same beat. Enter and exit builds patch nothing, so
+     * this is also the node after them. `null` when a patch does not decode (a load error).
+     */
+    fun nodeAtBuild(node: NodeSpec, buildIndex: Int): NodeSpec? =
+        runCatching { JsonMergePatch.resolveNodeAfterBuild(node, buildIndex) }.getOrNull()
+
+    /**
      * The unit [by] delivers on a [type] chart: a line or area draws each series as one shape, so it
      * splits by series only; a pie has one series and a wedge per category, so it splits by category,
      * and `series` keeps the pie whole ([DeliveryBy.Whole]).

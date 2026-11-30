@@ -18,11 +18,25 @@ import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 
 /**
- * A chart node part-way through a piece build ([ChartDelivery]): each piece's progress (0 hidden,
- * 1 in place; a piece the map leaves out is hidden), split by [unit], arriving as [arrival].
+ * A chart node part-way through a piece build ([ChartDelivery]): split by [unit], each piece at
+ * [progressOf] (0 hidden, 1 in place), arriving as [arrival].
  */
-internal data class ChartPieces(val unit: DeliveryBy, val progress: Map<String, Float>, val arrival: PieceArrival) {
-    fun progressOf(piece: String): Float = progress[piece] ?: 0f
+internal class ChartPieces(val unit: DeliveryBy, val arrival: PieceArrival, private val progress: (String) -> Float) {
+    fun progressOf(piece: String): Float = progress(piece)
+
+    /** These pieces drawn no further in than [other] allows: the lower of the two progresses. */
+    fun within(other: ChartPieces?): ChartPieces =
+        if (other == null) this else ChartPieces(unit, arrival) { minOf(progress(it), other.progressOf(it)) }
+
+    companion object {
+        /**
+         * Pieces at the progresses in [map]. A piece the map leaves out is hidden, unless [planned] is
+         * given and does not name it: a piece the build never planned (one a later `change` added) is
+         * in place.
+         */
+        fun of(unit: DeliveryBy, arrival: PieceArrival, map: Map<String, Float>, planned: Set<String>? = null) =
+            ChartPieces(unit, arrival) { piece -> map[piece] ?: if (planned != null && piece !in planned) 1f else 0f }
+    }
 }
 
 /** The piece [node] belongs to when the chart is split by [unit]: the axes, a series, a category or a value. */
@@ -57,6 +71,8 @@ internal class ChartPieceBuild(
     private fun delivered(beat: Int, lastBeat: Int): Int =
         if (beat >= lastBeat) data.size else (beat - buildBeat + 1).coerceIn(0, data.size)
 
+    private val planned: Set<String> = data.toSet() + ChartDelivery.AXES
+
     /** Pieces while [track] plays on [beat]: its slots, and for `perBeat` every piece of an earlier beat in place. */
     fun entering(track: TrackPlan, beat: Int, ctx: DocumentNodeRenderContext): ChartPieces {
         val progress = HashMap<String, Float>()
@@ -65,12 +81,12 @@ internal class ChartPieceBuild(
             for (i in 0 until (beat - buildBeat).coerceAtMost(data.size)) progress[data[i]] = 1f
         }
         progress += track.pieceProgress(ctx)
-        return ChartPieces(unit, progress, arrival)
+        return ChartPieces.of(unit, arrival, progress, planned)
     }
 
     /** Pieces as [track] takes them away. */
     fun exiting(track: TrackPlan, ctx: DocumentNodeRenderContext): ChartPieces =
-        ChartPieces(unit, track.pieceProgress(ctx).mapValues { 1f - it.value }, arrival)
+        ChartPieces.of(unit, arrival, track.pieceProgress(ctx).mapValues { 1f - it.value })
 
     /** For a `perBeat` build that has not delivered every piece by [beat], the pieces at rest there. */
     fun partial(beat: Int, lastBeat: Int): ChartPieces? {
@@ -80,7 +96,7 @@ internal class ChartPieceBuild(
         val progress = HashMap<String, Float>()
         progress[ChartDelivery.AXES] = 1f
         for (i in 0 until count) progress[data[i]] = 1f
-        return ChartPieces(unit, progress, arrival)
+        return ChartPieces.of(unit, arrival, progress, planned)
     }
 }
 
@@ -92,9 +108,9 @@ internal fun chartPieceBuild(rawNode: NodeSpec, index: Int, build: Build, ctx: D
         else -> return null
     }
     if (!ChartDelivery.isChartUnit(by)) return null
-    val atBeat = if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat
-    // A patch that does not decode is a load error; the build then plays on the whole chart.
-    val node = runCatching { ctx.resolveNodeAtBeat(rawNode, atBeat) }.getOrNull() ?: return null
+    // The chart when the build starts, after every change before it (as the planner resolves it); a
+    // patch that does not decode is a load error, and the build then plays on the whole chart.
+    val node = runCatching { ctx.resolveNodeAfterBuild(rawNode, index) }.getOrNull() ?: return null
     val chart = node.chart ?: return null
     if (!PieceDelivery.deliversPieces(BuildEffectRegistry.Standard.find(effect), by, node)) return null
     val arrival = when {

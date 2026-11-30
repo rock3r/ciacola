@@ -130,4 +130,56 @@ class ChartDeliveryTest {
         }
         assertTrue(DeckDocumentCodec.validate(doc).any { it.code == "SET_INVALID_PATCH" })
     }
+
+    /** A change on beat 1 that sets the chart's series to [series] (name to values). */
+    private fun setSeries(vararg series: Pair<String, List<Double>>, type: String? = null) = Build.Change(
+        beat = 1,
+        set = kotlinx.serialization.json.buildJsonObject {
+            put(
+                "chart",
+                kotlinx.serialization.json.buildJsonObject {
+                    type?.let { put("type", kotlinx.serialization.json.JsonPrimitive(it)) }
+                    put(
+                        "series",
+                        kotlinx.serialization.json.buildJsonArray {
+                            for ((name, values) in series) {
+                                add(
+                                    kotlinx.serialization.json.buildJsonObject {
+                                        put("name", kotlinx.serialization.json.JsonPrimitive(name))
+                                        put("values", kotlinx.serialization.json.buildJsonArray { values.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                                    },
+                                )
+                            }
+                        },
+                    )
+                },
+            )
+        },
+    )
+
+    private fun deck(chart: ChartPayload, builds: List<Build>, beats: Int = 2) = deck(chart, builds.first(), beats).let { d ->
+        d.copy(slides = d.slides.map { slide -> slide.copy(nodes = slide.nodes.map { it.copy(builds = builds) }) })
+    }
+
+    private fun slotsOf(d: DeckDocument, buildIndex: Int, beat: Int = 1) =
+        SegmentPlanner.planSegment(d, "s", beat).tracks.single { it.nodeId == "c" && it.buildIndex == buildIndex }.pieces?.slots?.map { it.address }
+
+    @Test
+    fun `pieces are those of the chart when the build starts`() {
+        // Charts that went through JSON hold finite values only.
+        val finite = bars.copy(series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)), ChartSeries("y", listOf(4.0, 5.0, 6.0))))
+        val three = arrayOf("x" to listOf(1.0, 2.0, 3.0), "y" to listOf(1.0, 2.0, 3.0), "z" to listOf(1.0, 2.0, 3.0))
+        val exit = Build.Exit(beat = 1, effect = "dissolve", by = DeliveryBy.Series)
+        // A change before an exit on the same beat adds a series: the exit takes it away too.
+        assertEquals(listOf("s2", "s1", "s0", "axes"), slotsOf(deck(finite, listOf(setSeries(*three), exit)), 1))
+        // ...or removes one: the exit only has the series left.
+        assertEquals(listOf("s0", "axes"), slotsOf(deck(finite, listOf(setSeries(three[0]), exit)), 1))
+        // A change after an enter on the same beat is not part of the enter.
+        val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Series)
+        assertEquals(listOf("axes", "s0", "s1"), slotsOf(deck(finite, listOf(enter, setSeries(*three))), 0))
+        // A change that makes the chart a line before the build coarsens the unit it asks for.
+        val coarsened = deck(finite, listOf(setSeries(*three, type = "line"), Build.Enter(beat = 2, effect = "dissolve", by = DeliveryBy.ElementInSet)), beats = 3)
+        assertTrue("CHART_BY_COARSENED" in codes(coarsened), "${codes(coarsened)}")
+        assertEquals(listOf("axes", "s0", "s1", "s2"), slotsOf(coarsened, 1, beat = 2))
+    }
 }

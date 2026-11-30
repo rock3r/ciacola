@@ -36,21 +36,32 @@ internal object DeckChartValidation {
                 is Build.Exit -> build.by
                 else -> continue
             }
-            val unit = ChartDelivery.effectiveUnit(chart.type, by)
-            if (ChartDelivery.isChartUnit(by) && unit != by && unit != DeliveryBy.Whole) {
+            if (!ChartDelivery.isChartUnit(by)) continue
+            // The chart type when the build starts, after any change before it.
+            val type = ChartDelivery.nodeAtBuild(node, index)?.chart?.type ?: continue
+            val unit = ChartDelivery.effectiveUnit(type, by)
+            if (unit != by && unit != DeliveryBy.Whole) {
                 issues += warning(
                     "CHART_BY_COARSENED",
                     "$address/builds[$index]/by",
-                    "A ${chart.type.name.lowercase()} chart cannot deliver '${by.wire()}'; it delivers by '${unit.wire()}'.",
+                    "A ${type.name.lowercase()} chart cannot deliver '${by.wire()}'; it delivers by '${unit.wire()}'.",
                 )
             }
         }
     }
 
-    fun validatePerBeat(node: NodeSpec, build: Build.Enter, lastBeat: Int, effects: BuildEffectRegistry, address: String, issues: MutableList<DocumentIssue>) {
+    fun validatePerBeat(
+        node: NodeSpec,
+        buildIndex: Int,
+        build: Build.Enter,
+        lastBeat: Int,
+        effects: BuildEffectRegistry,
+        address: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
         if (!build.perBeat) return
         // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
-        val resolved = runCatching { JsonMergePatch.resolveNodeAtBeat(node, build.beat) }.getOrNull() ?: return
+        val resolved = ChartDelivery.nodeAtBuild(node, buildIndex) ?: return
         val chart = resolved.chart
         if (chart == null || !ChartDelivery.isChartUnit(build.by) || !PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) {
             issues += warning(
