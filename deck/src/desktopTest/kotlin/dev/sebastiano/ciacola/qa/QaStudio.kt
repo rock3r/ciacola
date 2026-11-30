@@ -35,11 +35,6 @@ import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
-import dev.bnorm.storyboard.easel.overview.LocalOverviewQuickJumpField
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.plus
@@ -105,7 +100,6 @@ import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
-import dev.sebastiano.ciacola.studio.StudioQuickJumpFieldSlot
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
@@ -1576,11 +1570,7 @@ fun launchStudio(
                                 CompositionLocalProvider(
                                     LocalOverviewOpen provides overviewVisibility.isVisible,
                                     LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),
-                                    LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot,
-                                    LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
-                                    LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
-                                    LocalOverviewSlideSearchTextProvider provides overviewProviders.searchTextProvider,
-                                    LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
+                                    *overviewProviders.localValues(),
                                 ) {
                                     Box(Modifier.fillMaxSize()) {
                                         fullDecorator.decorate {

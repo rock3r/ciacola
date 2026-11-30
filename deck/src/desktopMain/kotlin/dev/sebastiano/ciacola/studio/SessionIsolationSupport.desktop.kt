@@ -1,5 +1,11 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.runtime.ProvidedValue
+import dev.bnorm.storyboard.easel.overview.LocalOverviewQuickJumpField
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.overview.OverviewSlideSearchText
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -99,7 +105,16 @@ internal class OverviewSlideProviders(
     val badgeProvider: (Int) -> String? = { null },
     /** Slide text and speaker notes for Quick Jump. */
     val searchTextProvider: (Int) -> OverviewSlideSearchText? = { null },
-)
+) {
+    /** Every Overview composition local the Studio provides, Jewel Quick Jump field included. */
+    fun localValues(): Array<ProvidedValue<*>> = arrayOf(
+        LocalOverviewSlideTitleProvider provides titleProvider,
+        LocalOverviewSlideBadgeProvider provides badgeProvider,
+        LocalOverviewSlideSearchTextProvider provides searchTextProvider,
+        LocalOverviewThumbnailFrameProvider provides thumbnailFrameProvider,
+        LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot,
+    )
+}
 
 @Composable
 internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, allSlides: List<SlideSpec> = nonSkippedSlides): OverviewSlideProviders {

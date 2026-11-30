@@ -25,11 +25,6 @@ import dev.bnorm.storyboard.easel.DesktopEasel
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
-import dev.bnorm.storyboard.easel.overview.LocalOverviewQuickJumpField
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -61,7 +56,6 @@ import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioMenus
 import dev.sebastiano.ciacola.studio.StudioMenuActions
 import dev.sebastiano.ciacola.studio.StudioMode
-import dev.sebastiano.ciacola.studio.StudioQuickJumpFieldSlot
 import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
@@ -398,11 +392,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         LocalStageDragPreview provides stageDragPreview,
         LocalStageInspectionRegistry provides stageInspectionRegistry,
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,
-        LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
-        LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
-        LocalOverviewSlideSearchTextProvider provides overviewProviders.searchTextProvider,
-        LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
-        LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot,
+        *overviewProviders.localValues(),
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {
             CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
