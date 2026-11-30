@@ -337,6 +337,15 @@ data class BuildEffectDeclaration(
 )
 
 /**
+ * True when this effect can carry a whole Magic Move unmatched object in or out
+ * (`unmatchedExit` / `unmatchedEnter`): a layer effect that plays on enter and exit builds.
+ * Emphasis-only effects (`jiggle`, `pulse`, ...) leave an object as it is on those builds, and
+ * `keyboard` needs text, so both keep the fade.
+ */
+val BuildEffectDeclaration.carriesUnmatchedObjects: Boolean
+    get() = tier == EffectTier.Layer && !isEmphasis && id != "keyboard"
+
+/**
  * Registry of build and emphasis effect metadata declarations.
  */
 class BuildEffectRegistry(

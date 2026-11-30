@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
+import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionComposition
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.theme.DeckTheme
@@ -224,6 +225,22 @@ internal fun DocumentMagicMoveOverlayLayer(
                             else -> Unit
                         }
                     }
+                    val unmatchedEffects = remember(transitionSpec, plan, boundClock.t, reducedMotion) {
+                        MagicMoveUnmatchedEffects.evaluate(
+                            transition = transitionSpec,
+                            plan = plan,
+                            tMs = boundClock.t,
+                            nodesById = { id -> fromSlide.nodes.firstOrNull { it.id == id } ?: toSlide.nodes.firstOrNull { it.id == id } },
+                            stageSize = stageSize,
+                            density = 1f,
+                            reducedMotion = reducedMotion,
+                            colorResolver = colorResolverB,
+                            measuredSizeOf = { id, exiting ->
+                                lookaheadStore?.get(if (exiting) fromSlide.id else toSlide.id, id)
+                                    ?.let { Size(it.widthPx.toFloat(), it.heightPx.toFloat()) }
+                            },
+                        )
+                    }
                     val defaultExitAlpha = 1f - (composition.magicMove?.overlayProgress ?: boundClock.progress())
                     val defaultEnterAlpha = composition.magicMove?.overlayProgress ?: boundClock.progress()
 
@@ -330,12 +347,17 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 )
                             }
                             is RootOverlayEntry.Exiting -> key("overlay-exit:${entry.node.id}") {
-                                val exitAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f)
+                                val exitLayer = unmatchedEffects.exits[entry.node.id]
+                                // A named exit effect carries its own visibility; the fade steps aside.
+                                val exitAlpha = if (exitLayer != null) exitLayer.alpha else (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f)
                                 val hooksOwned = if (entry.node.id in skeleton.collidingUnmatchedIds) {
-                                    val enterAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f)
-                                    val exitEff = exitAlpha * entry.node.opacity.toFloat()
-                                    val enterEff = enterAlpha * (skeleton.enteringBaseOpacityById[entry.node.id] ?: 1f)
-                                    exitEff > enterEff
+                                    unmatchedEffects.collidingHookOwners(
+                                        id = entry.node.id,
+                                        exitFadeAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f),
+                                        enterFadeAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f),
+                                        exitOpacity = entry.node.opacity.toFloat(),
+                                        enterOpacity = skeleton.enteringBaseOpacityById[entry.node.id] ?: 1f,
+                                    ).first
                                 } else {
                                     true
                                 }
@@ -350,15 +372,20 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     toSlideTransition = toSlideTransition,
                                     ctx = overlayCtxA,
                                     hooksEnabled = hooksOwned,
+                                    effectLayer = exitLayer?.copy(alpha = 1f),
                                 )
                             }
                             is RootOverlayEntry.Entering -> key("overlay-enter:${entry.node.id}") {
-                                val enterAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f)
+                                val enterLayer = unmatchedEffects.enters[entry.node.id]
+                                val enterAlpha = if (enterLayer != null) enterLayer.alpha else (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f)
                                 val hooksOwned = if (entry.node.id in skeleton.collidingUnmatchedIds) {
-                                    val exitAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f)
-                                    val enterEff = enterAlpha * entry.node.opacity.toFloat()
-                                    val exitEff = exitAlpha * (skeleton.exitingBaseOpacityById[entry.node.id] ?: 1f)
-                                    enterEff >= exitEff
+                                    unmatchedEffects.collidingHookOwners(
+                                        id = entry.node.id,
+                                        exitFadeAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f),
+                                        enterFadeAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f),
+                                        exitOpacity = skeleton.exitingBaseOpacityById[entry.node.id] ?: 1f,
+                                        enterOpacity = entry.node.opacity.toFloat(),
+                                    ).second
                                 } else {
                                     true
                                 }
@@ -373,6 +400,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     toSlideTransition = toSlideTransition,
                                     ctx = overlayCtxB,
                                     hooksEnabled = hooksOwned,
+                                    effectLayer = enterLayer?.copy(alpha = 1f),
                                 )
                             }
                         }
@@ -487,6 +515,8 @@ internal fun DocumentStaticRootOverlayNode(
     ctx: DocumentNodeRenderContext,
     hooksEnabled: Boolean = true,
     rawNode: NodeSpec = node,
+    /** Build effect layer for an unmatched object (Magic Move `unmatchedExit` / `unmatchedEnter`); alpha comes from [trackAlpha]. */
+    effectLayer: LayerState? = null,
 ) {
     val lookaheadStore = ctx.lookaheadStore
     val slotPool = LocalMovableSpecimenSlotPool.current
@@ -530,6 +560,7 @@ internal fun DocumentStaticRootOverlayNode(
             scaleY = t.scaleY.toFloat()
             alpha = effectiveAlpha
         }
+        .then(if (effectLayer != null && !effectLayer.isIdentity) Modifier.applyDocumentLayerState(effectLayer) else Modifier)
         .then(stageHooksMod)
         .approachSlideConstraints(
             store = lookaheadStore,

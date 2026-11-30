@@ -17,7 +17,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.EffectTier
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlotPhase
@@ -25,6 +27,7 @@ import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -299,9 +302,17 @@ fun DocumentMotionStaggerInspector(
                             textStyle = studioLabelStyle(),
                             modifier = Modifier.testTag("ciacola-transition-fade-unmatched"),
                         )
+                        if (transition.fadeUnmatched) {
+                            UnmatchedEffectRow("Exit with", transition.unmatchedExit, "ciacola-transition-unmatched-exit", focusRingColor) { id ->
+                                controller.updateTransitionUnmatchedEffects(selection.fromSlideId, exit = id, enter = transition.unmatchedEnter)
+                            }
+                            UnmatchedEffectRow("Enter with", transition.unmatchedEnter, "ciacola-transition-unmatched-enter", focusRingColor) { id ->
+                                controller.updateTransitionUnmatchedEffects(selection.fromSlideId, exit = transition.unmatchedExit, enter = id)
+                            }
+                        }
                         Text(
                             text = if (transition.fadeUnmatched) {
-                                "Objects without a partner fade out and in while the matched ones travel."
+                                "Objects without a partner fade (or play the chosen effects) while the matched ones travel."
                             } else {
                                 "Objects without a partner disappear as the move starts and appear once it ends."
                             },
@@ -656,3 +667,39 @@ internal fun DocumentTimelineController.updateTransitionWipeShape(
         )
     }
 }
+
+/** Build effects an unmatched Magic Move object can leave or arrive with (no emphasis-only ones). */
+internal val UNMATCHED_EFFECT_IDS: List<String> by lazy {
+    BuildEffectRegistry.Standard.all.filter { it.carriesUnmatchedObjects }.map { it.id }.sorted()
+}
+
+/** Dropdown picking an unmatched object's build effect; `Fade` clears it. */
+@Composable
+private fun UnmatchedEffectRow(label: String, current: String?, tag: String, focusRingColor: Color, onPick: (String?) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+        Dropdown(
+            modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag(tag),
+            menuContent = {
+                selectableItem(selected = current == null, onClick = { onPick(null) }) { Text("Fade", style = studioLabelStyle()) }
+                for (id in UNMATCHED_EFFECT_IDS) {
+                    selectableItem(selected = current == id, onClick = { onPick(id) }) {
+                        Text(TimelineDisplayNames.humanizeId(id), style = studioLabelStyle())
+                    }
+                }
+            },
+        ) { Text(current?.let(TimelineDisplayNames::humanizeId) ?: "Fade", style = studioLabelStyle()) }
+    }
+}
+
+/** Magic Move unmatched object effects (`null` fades). */
+internal fun DocumentTimelineController.updateTransitionUnmatchedEffects(fromSlideId: String, exit: String?, enter: String?): Boolean =
+    applyDocumentMutation("Change unmatched object effects", useActiveGesture = false) { doc ->
+        DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+            tr.copy(unmatchedExit = exit, unmatchedEnter = enter)
+        }
+    }

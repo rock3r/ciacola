@@ -6,6 +6,9 @@ package dev.sebastiano.ciacola.document
  * - `TRANSITION_UNKNOWN_DIRECTION`: a `split` direction other than `verticalOut`, `verticalIn`,
  *   `horizontalOut` or `horizontalIn`, a `scale` direction other than `in` or `out`, or a `flip` /
  *   `cube` direction other than `left`, `right`, `up` or `down`.
+ * - `TRANSITION_UNKNOWN_EFFECT` / `TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED` /
+ *   `TRANSITION_UNMATCHED_EFFECT_IGNORED`: Magic Move `unmatchedExit` / `unmatchedEnter` must name a
+ *   layer build effect that plays on enter and exit (not an emphasis-only one), on a fading `magicMove`.
  * - `TRANSITION_SHAPE_IGNORED` / `TRANSITION_COUNT_IGNORED`: `shape` only applies to `wipe`,
  *   `count` only to `bars`; `TRANSITION_COUNT_RANGE`: `count` outside 2..40.
  * - `MATCH_KEY_BLANK`: a `match` key must not be blank.
@@ -94,6 +97,28 @@ internal object TransitionValidation {
         }
         if (t.shape != null && t.type != TransitionType.Wipe) {
             issues += lintWarning("TRANSITION_SHAPE_IGNORED", "$addr/shape", "'shape' only applies to a 'wipe' transition.")
+        }
+        for ((field, effectId) in listOf("unmatchedExit" to t.unmatchedExit, "unmatchedEnter" to t.unmatchedEnter)) {
+            if (effectId == null) continue
+            val decl = BuildEffectRegistry.Standard.find(effectId)
+            when {
+                t.type != TransitionType.MagicMove ->
+                    issues += lintWarning("TRANSITION_UNMATCHED_EFFECT_IGNORED", "$addr/$field", "'$field' only applies to a 'magicMove' transition.")
+                !t.fadeUnmatched ->
+                    issues += lintWarning("TRANSITION_UNMATCHED_EFFECT_IGNORED", "$addr/$field", "'$field' is ignored while 'fadeUnmatched' is false (unmatched objects cut).")
+                decl == null ->
+                    issues += lintError("TRANSITION_UNKNOWN_EFFECT", "$addr/$field", "Unknown build effect '$effectId'.")
+                !decl.carriesUnmatchedObjects ->
+                    issues += lintWarning(
+                        "TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED",
+                        "$addr/$field",
+                        if (decl.isEmphasis) {
+                            "'$effectId' is an emphasis effect and cannot carry an unmatched object in or out; it fades instead."
+                        } else {
+                            "'$effectId' cannot play on a whole unmatched object (only layer effects can); it fades instead."
+                        },
+                    )
+            }
         }
         val count = t.count ?: return
         if (t.type != TransitionType.Wipe || t.shape != WipeShape.Bars) {

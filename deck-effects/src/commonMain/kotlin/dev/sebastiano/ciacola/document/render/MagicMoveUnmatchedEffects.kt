@@ -1,0 +1,101 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
+import dev.sebastiano.ciacola.effects.v2.BuildEffects
+import dev.sebastiano.ciacola.effects.v2.EffectArgs
+import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
+import dev.sebastiano.ciacola.effects.v2.LayerState
+
+/**
+ * Layer states for Magic Move's unmatched objects when the transition names `unmatchedExit` /
+ * `unmatchedEnter` build effects: each object plays the effect on its own exit or enter track, a
+ * pure function of the segment time [tMs]. Empty when the transition fades (or cuts) them.
+ */
+internal class MagicMoveUnmatchedEffects(
+    val exits: Map<String, LayerState>,
+    val enters: Map<String, LayerState>,
+) {
+    companion object {
+        val None: MagicMoveUnmatchedEffects = MagicMoveUnmatchedEffects(emptyMap(), emptyMap())
+
+        /**
+         * True when [effectId] can carry a whole unmatched object in or out (the rule the lint and
+         * the inspector share); anything else keeps the fade.
+         */
+        fun isPlayable(effectId: String?): Boolean =
+            effectId != null && BuildEffectRegistry.Standard.find(effectId)?.carriesUnmatchedObjects == true
+
+        fun evaluate(
+            transition: TransitionSpec,
+            plan: SegmentPlan,
+            tMs: Float,
+            nodesById: (String) -> NodeSpec?,
+            stageSize: Size,
+            density: Float,
+            reducedMotion: Boolean,
+            colorResolver: DocumentColorResolver,
+            measuredSizeOf: (nodeId: String, exiting: Boolean) -> Size? = { _, _ -> null },
+        ): MagicMoveUnmatchedEffects {
+            if (reducedMotion || !transition.fadeUnmatched) return None
+            val exitId = transition.unmatchedExit?.takeIf(::isPlayable)
+            val enterId = transition.unmatchedEnter?.takeIf(::isPlayable)
+            if (exitId == null && enterId == null) return None
+            val args = buildEffectArgs(emptyMap(), transition.direction, colorResolver)
+            val exits = HashMap<String, LayerState>()
+            val enters = HashMap<String, LayerState>()
+            for (track in plan.tracks) {
+                val (effectId, kind, out) = when (track.kind) {
+                    TrackKind.TransitionExit -> Triple(exitId, EffectBuildKind.Exit, exits)
+                    TrackKind.TransitionEnter -> Triple(enterId, EffectBuildKind.Enter, enters)
+                    else -> continue
+                }
+                if (effectId == null) continue
+                // Size-dependent effects (the 3D ones keep their camera clear of the layer) need the
+                // object's real size: as measured on its slide, else its frame, else the stage for an
+                // auto-sized dimension (the same conservative fallback as a node build's bounds).
+                val size = measuredSizeOf(track.nodeId, kind == EffectBuildKind.Exit)
+                    ?.takeIf { it.width >= 1f && it.height >= 1f }
+                    ?: nodesById(track.nodeId)?.frame.let { frame ->
+                        Size((frame?.w ?: stageSize.width.toDouble()).toFloat(), (frame?.h ?: stageSize.height.toDouble()).toFloat())
+                    }
+                val bounds = Rect(0f, 0f, size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                out[track.nodeId] = BuildEffects.evaluateLayer(
+                    effectId = effectId,
+                    kind = kind,
+                    progress = rawProgress(tMs, track.startMs, track.durationMs),
+                    context = EffectEvalContext(nodeBounds = bounds, stageSize = stageSize, density = density),
+                    args = args,
+                    curve = track.curve.toCurveV2(),
+                )
+            }
+            return MagicMoveUnmatchedEffects(exits, enters)
+        }
+    }
+}
+
+/**
+ * Who owns the stage hooks (connector anchor, Studio inspection) of an id that an exiting and an
+ * entering unmatched root both use: `(exiting owns, entering owns)`, exactly one of them true.
+ * Both sides' visibility is resolved the same way, from the named effect when there is one and
+ * from the fade otherwise, and the more visible side wins (the entering one on a tie).
+ */
+internal fun MagicMoveUnmatchedEffects.collidingHookOwners(
+    id: String,
+    exitFadeAlpha: Float,
+    enterFadeAlpha: Float,
+    exitOpacity: Float,
+    enterOpacity: Float,
+): Pair<Boolean, Boolean> {
+    val exit = (exits[id]?.alpha ?: exitFadeAlpha).coerceIn(0f, 1f) * exitOpacity
+    val enter = (enters[id]?.alpha ?: enterFadeAlpha).coerceIn(0f, 1f) * enterOpacity
+    val exitingOwns = exit > enter
+    return exitingOwns to !exitingOwns
+}

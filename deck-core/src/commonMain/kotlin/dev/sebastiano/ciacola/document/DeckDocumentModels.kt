@@ -826,6 +826,12 @@ data class TransitionSpec(
     val shape: WipeShape? = null,
     /** Number of `bars` in a `wipe` (default 8). */
     val count: Int? = null,
+    /**
+     * Magic Move: build effects that unmatched objects leave and arrive with instead of a fade
+     * (Keynote's object transitions), timed by the exit and enter phases; `direction` steers them.
+     */
+    val unmatchedExit: String? = null,
+    val unmatchedEnter: String? = null,
 )
 
 // ── Custom Serializers ───────────────────────────────────────────────────────────────────────────
