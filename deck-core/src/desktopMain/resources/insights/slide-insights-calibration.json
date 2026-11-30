@@ -6,8 +6,6 @@
       "title": "Chatbot or corporate filler",
       "inputKind": "slide_text",
       "instructions": "Does this presentation slide text contain AI chatbot conversational preamble/outro or hollow corporate buzzword filler rather than direct stage copy?",
-      "trueCriteria": "Contains assistant chatter ('Certainly!', 'Here are 5 takeaways', 'Let's dive in') or padded corporate buzzwords ('synergizing cross-functional paradigms to unlock transformative value').",
-      "falseCriteria": "Direct, concrete stage copy, short 3-5 word headlines, intentional talk titles, or crisp technical bullet points with zero assistant chatter or buzzword padding.",
       "problemWhenTrue": true,
       "message": "Slide copy reads like chatbot or corporate filler; tighten it to direct stage points."
     },
@@ -26,8 +24,6 @@
       "title": "Dense prose wall on stage",
       "inputKind": "slide_text",
       "instructions": "Is this presentation slide text written as dense multi-sentence documentation prose meant for reading silently rather than scannable stage projection?",
-      "trueCriteria": "Multi-sentence explanatory paragraph or pasted manual text with long clauses that forces the audience to read instead of listen.",
-      "falseCriteria": "Short 3-5 word stage headlines, intentional talk titles, or brief scannable lines meant to anchor a spoken slide.",
       "problemWhenTrue": true,
       "message": "This text reads like documentation prose; condense it for the stage and move details to speaker notes."
     },
@@ -46,8 +42,6 @@
       "title": "Rewrite preserves technical meaning",
       "inputKind": "rewrite_pair",
       "instructions": "Given original and rewrite text in JSON, does the rewrite preserve every concrete technical claim, threshold, version, constraint, and caveat from the original?",
-      "trueCriteria": "All concrete numbers, platform constraints, API guarantees, and caveats from the original remain intact and accurate in the rewrite.",
-      "falseCriteria": "The rewrite softens, omits, contradicts, or generalizes away a concrete technical requirement, number, platform detail, or caveat.",
       "problemWhenTrue": false,
       "message": "The rewrite dropped or altered concrete technical claims or caveats from the original copy."
     }

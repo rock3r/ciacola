@@ -47,8 +47,11 @@ object SlideCalibrationBatteryLoader {
             require(check.id.isNotBlank()) { "Calibration check ID must be non-blank." }
             require(check.id !in checksById) { "Duplicate check ID '${check.id}' in calibration battery." }
             require(check.instructions.isNotBlank()) { "Check '${check.id}' requires non-blank instructions." }
-            require(check.trueCriteria.isNotBlank() && check.falseCriteria.isNotBlank()) {
-                "Check '${check.id}' requires non-blank true/false criteria."
+            require((check.trueCriteria == null) == (check.falseCriteria == null)) {
+                "Check '${check.id}' must declare both true/false criteria or neither."
+            }
+            require(check.trueCriteria?.isBlank() != true && check.falseCriteria?.isBlank() != true) {
+                "Check '${check.id}' criteria must be non-blank when present."
             }
             checksById[check.id] = check
         }

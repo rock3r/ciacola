@@ -109,6 +109,9 @@ data class SlideInsightsInput(
 
 /**
  * Declarative definition of a slide-calibrated SystemOne check.
+ *
+ * [trueCriteria] and [falseCriteria] are optional and must be set together. When omitted, the
+ * question is sent as plain `instructions`, which measured as better calibrated for some checks.
  */
 @Immutable
 @Serializable
@@ -117,8 +120,8 @@ data class SlideCheckDefinition(
     val title: String,
     val inputKind: SlideCheckInputKind,
     val instructions: String,
-    val trueCriteria: String,
-    val falseCriteria: String,
+    val trueCriteria: String? = null,
+    val falseCriteria: String? = null,
     val problemWhenTrue: Boolean = true,
     val message: String,
 ) {
