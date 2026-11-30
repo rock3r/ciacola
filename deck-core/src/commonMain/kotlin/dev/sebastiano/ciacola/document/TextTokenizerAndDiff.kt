@@ -77,7 +77,7 @@ object TextTokenizer {
         DeliveryBy.Paragraph -> tokenize(text, MorphBy.Line)
         DeliveryBy.Word -> tokenize(text, MorphBy.Word)
         DeliveryBy.Character -> tokenize(text, MorphBy.Character)
-        DeliveryBy.Whole, DeliveryBy.Child -> emptyList()
+        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> emptyList()
     }
 
     fun tokenizeWords(text: String): List<TextToken> = tokenize(text, MorphBy.Word)

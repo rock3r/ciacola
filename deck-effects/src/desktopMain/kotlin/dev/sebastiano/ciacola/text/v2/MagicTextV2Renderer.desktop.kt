@@ -962,5 +962,5 @@ private fun DeliveryBy.toPartitionGranularity(): PartitionGranularity = when (th
     DeliveryBy.Character -> PartitionGranularity.Character
     DeliveryBy.Word -> PartitionGranularity.Word
     DeliveryBy.Paragraph -> PartitionGranularity.Line
-    DeliveryBy.Whole, DeliveryBy.Child -> PartitionGranularity.Paragraph
+    else -> PartitionGranularity.Paragraph
 }

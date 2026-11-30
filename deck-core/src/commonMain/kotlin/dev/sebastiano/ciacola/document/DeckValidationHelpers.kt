@@ -876,8 +876,15 @@ internal object DeckValidationHelpers {
     }
 
     /** Warns when `by` asks for pieces the effect or node cannot deliver, naming the fallback. */
-    fun validateDelivery(effect: BuildEffectDeclaration?, by: DeliveryBy, node: NodeSpec, address: String, issues: MutableList<DocumentIssue>) {
-        val reason = PieceDelivery.unsupportedReason(effect, by, node) ?: return
+    fun validateDelivery(
+        effect: BuildEffectDeclaration?,
+        by: DeliveryBy,
+        node: NodeSpec,
+        address: String,
+        issues: MutableList<DocumentIssue>,
+        isEmphasis: Boolean = false,
+    ) {
+        val reason = PieceDelivery.unsupportedReason(effect, by, node, isEmphasis) ?: return
         issues += lintWarning("BUILD_BY_UNSUPPORTED", "$address/by", "$reason; it plays on the whole node.")
     }
 

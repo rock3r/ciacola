@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import dev.c5inco.charts.compose.AxisStyle
 import dev.c5inco.charts.compose.ChartFrame
+import dev.c5inco.charts.compose.ChartPiecesFrame
 import dev.c5inco.charts.compose.ChartStyle
 import dev.c5inco.charts.compose.clean
 import dev.c5inco.charts.core.AreaMark
@@ -20,6 +21,7 @@ import dev.c5inco.charts.core.CartesianChart
 import dev.c5inco.charts.core.CategoryAxis
 import dev.c5inco.charts.core.ChartSpec
 import dev.c5inco.charts.core.LineMark
+import dev.c5inco.charts.core.Node
 import dev.c5inco.charts.core.PieChart
 import dev.c5inco.charts.core.Series
 import dev.c5inco.charts.core.Slice
@@ -139,6 +141,20 @@ internal fun DocumentChartPayloadView(
     val density = LocalDensity.current
     val style = remember(ink, surface, palette, payload.labelSize, density) { deckChartStyle(ink, surface, palette, payload.labelSize ?: 24.0, density) }
     if (to == null) return
+    val pieces = chartPieces(rawNode, ctx)
+    if (pieces != null) {
+        val unit = pieces.unit
+        val pieceOf = remember(unit) { { node: Node -> chartPieceOf(node, unit) } }
+        ChartPiecesFrame(
+            spec = to,
+            pieceOf = pieceOf,
+            progressOf = pieces::progressOf,
+            arrival = pieces.arrival,
+            style = style,
+            modifier = modifier.testTag("doc-chart-${rawNode.id}"),
+        )
+        return
+    }
     val progress = moment.progress
     ChartFrame(spec = to, progress = { progress }, from = from, style = style, modifier = modifier.testTag("doc-chart-${rawNode.id}"))
 }

@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
@@ -901,6 +902,9 @@ object DocumentMotionEvaluator {
             )
             return
         }
+
+        // Chart pieces (`by: series` and the other chart units) are drawn by the chart itself.
+        if (resolvedNode.chart != null && ChartDelivery.isChartUnit(by) && track.pieces != null) return
 
         // Container child-by-child staggered delivery (`by: child`)
         if (by == DeliveryBy.Child && rawNode.children.isNotEmpty() && track.pieces != null) {

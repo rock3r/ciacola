@@ -209,6 +209,96 @@
           }
         }
       ]
+    },
+    {
+      "id": "delivery",
+      "title": "One series per beat",
+      "beats": [
+        {},
+        {
+          "notes": "The axes and the first year."
+        },
+        {
+          "notes": "The second year."
+        },
+        {
+          "notes": "The third year."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "title3",
+          "frame": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "text": {
+            "value": "One series per beat",
+            "style": "title",
+            "size": 72,
+            "color": "foreground"
+          }
+        },
+        {
+          "id": "years",
+          "frame": {
+            "x": 120,
+            "y": 240,
+            "w": 1680,
+            "h": 740
+          },
+          "chart": {
+            "type": "bar",
+            "categories": [
+              "Q1",
+              "Q2",
+              "Q3",
+              "Q4"
+            ],
+            "series": [
+              {
+                "name": "2024",
+                "values": [
+                  9,
+                  13,
+                  12,
+                  17
+                ]
+              },
+              {
+                "name": "2025",
+                "values": [
+                  12,
+                  18,
+                  15,
+                  22
+                ]
+              },
+              {
+                "name": "2026",
+                "values": [
+                  14,
+                  21,
+                  19,
+                  27
+                ]
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "rise",
+              "by": "series",
+              "perBeat": true,
+              "durationMs": 800
+            }
+          ]
+        }
+      ]
     }
   ]
 }

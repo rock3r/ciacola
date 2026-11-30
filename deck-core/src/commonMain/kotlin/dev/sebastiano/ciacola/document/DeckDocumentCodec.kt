@@ -692,13 +692,14 @@ object DeckDocumentCodec {
                     }
                     validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
+                    DeckChartValidation.validatePerBeat(node, build, slide.beats.lastIndex, effects, buildAddr, issues)
                 }
                 is Build.Exit -> {
                     validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
                 }
                 is Build.Emphasis -> {
-                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
+                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues, isEmphasis = true)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
                     DeckValidationHelpers.validateBuildRepeat(node, buildIdx, build, buildAddr, issues)
                 }
@@ -762,12 +763,13 @@ object DeckDocumentCodec {
         buildAddr: String,
         effects: BuildEffectRegistry,
         issues: MutableList<DocumentIssue>,
+        isEmphasis: Boolean = false,
     ) {
         val isTextDelivery = by == DeliveryBy.Paragraph || by == DeliveryBy.Word || by == DeliveryBy.Character
         val decl = effects.find(effectId)
         // `keyboard` spaces its keystrokes itself, so `reverse` without `ms` still flips its order.
-        DeckValidationHelpers.validateStagger(stagger, buildAddr, isTextDelivery, issues, hasOwnSpread = decl?.pieceStartMs != null)
-        DeckValidationHelpers.validateDelivery(decl, by, node, buildAddr, issues)
+        DeckValidationHelpers.validateStagger(stagger, buildAddr, isTextDelivery, issues, hasOwnSpread = decl?.pieceStartMs != null || ChartDelivery.isChartUnit(by))
+        DeckValidationHelpers.validateDelivery(decl, by, node, buildAddr, issues, isEmphasis)
         if (decl == null) {
             issues += lintError("UNKNOWN_EFFECT", buildAddr, "Unknown build effect '$effectId'.")
             return
