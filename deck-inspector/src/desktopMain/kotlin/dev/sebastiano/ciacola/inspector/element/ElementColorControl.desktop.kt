@@ -359,7 +359,7 @@ internal fun colorPopoverOffset(anchor: IntRect, windowSize: IntSize, contentSiz
     return IntOffset(x, y)
 }
 
-private class ColorPopoverPositionProvider(private val gapPx: Int, private val marginPx: Int) : PopupPositionProvider {
+internal class ColorPopoverPositionProvider(private val gapPx: Int, private val marginPx: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
