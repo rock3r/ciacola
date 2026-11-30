@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TrackPlan
 
 /**
  * What a chart node shows at the current clock: [to], on its way from [from] at [progress]. A null
@@ -38,48 +39,87 @@ import dev.sebastiano.ciacola.document.TrackKind
  */
 internal data class ChartMoment(val from: ChartPayload?, val to: ChartPayload, val progress: Float)
 
+/** What a chart node draws now: the whole chart at a [ChartMoment], or [chart] in [pieces]. */
+internal sealed interface ChartState {
+    data class Whole(val moment: ChartMoment) : ChartState
+
+    data class Piecewise(val chart: ChartPayload, val pieces: ChartPieces) : ChartState
+}
+
 /**
- * The chart moment for [rawNode] (resolved now as [resolved]) on the deck timeline: an `enter` build
- * running on this beat grows the chart in with its own progress, and a `change` build that sets
- * `chart` tweens from the chart before it to the chart after it. Otherwise the chart rests. Pure
- * function of the clock, so scrubbing and export repeat the same frames.
+ * What [rawNode] (resolved now as [resolved]) draws on the deck timeline. A node's builds on one
+ * beat run in order (the planner starts each after the node's previous one), so the chart shows the
+ * first build still in progress, every earlier one complete, whether it plays on the whole chart or
+ * in pieces:
+ *
+ * - an `enter` grows the chart in (whole), or delivers its pieces;
+ * - a `change` that sets `chart` tweens from the data before it to the data after it;
+ * - an `exit` in pieces takes them away; a whole `exit` is the node's own effect over the chart at rest.
+ *
+ * At rest, a `perBeat` enter shows the pieces it has delivered so far. Pure function of the clock and
+ * the plan, so scrubbing, stepping back and export repeat the same frames.
  */
-internal fun chartMoment(rawNode: NodeSpec, resolved: ChartPayload, ctx: DocumentNodeRenderContext): ChartMoment {
+internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: DocumentNodeRenderContext): ChartState {
     val segment = ctx.clock.segment
+    val lastBeat = ctx.slide.beats.lastIndex
+    fun rest(chart: ChartPayload) = ChartState.Whole(ChartMoment(null, chart, 1f))
     val beat = when {
         segment is DocSegment.Beat && segment.slideId == ctx.slide.id -> segment.fromBeat + 1
         segment is DocSegment.Entrance && segment.slideId == ctx.slide.id -> 0
-        else -> return ChartMoment(null, resolved, 1f)
+        else -> {
+            for ((index, build) in rawNode.builds.withIndex()) {
+                if (build !is Build.Enter || !build.perBeat) continue
+                val partial = chartPieceBuild(rawNode, index, build, ctx)?.partial(ctx.beatIndex, lastBeat) ?: continue
+                return ChartState.Piecewise(resolved, partial)
+            }
+            return rest(resolved)
+        }
     }
-    fun track(kind: TrackKind, index: Int) = ctx.segmentPlan.tracks.firstOrNull { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index }
-    fun progressOf(kind: TrackKind, index: Int): Float? =
-        track(kind, index)?.let { if (ctx.reducedMotion) 1f else it.progressAt(ctx.clock.t).coerceIn(0f, 1f) }
+    val t = ctx.clock.t
     // A patch that does not decode is a load error; the chart then keeps its data.
     fun chartAt(beat: Int) = runCatching { ctx.resolveNodeAtBeat(rawNode, beat).chart }.getOrNull()
     fun chartAfter(index: Int) = runCatching { ctx.resolveNodeAfterBuild(rawNode, index).chart }.getOrNull()
+    fun progressOf(track: TrackPlan) = if (ctx.reducedMotion) 1f else track.progressAt(t).coerceIn(0f, 1f)
 
-    // Builds on one beat run in order (the planner starts each after the node's previous one), so the
-    // chart is at the first one still in progress, with every earlier one complete.
     var before: ChartPayload = chartAt(beat - 1) ?: resolved
     for ((index, build) in rawNode.builds.withIndex()) {
-        if (build.beat != beat) continue
-        when {
-            build is Build.Enter -> {
-                val p = progressOf(TrackKind.Enter, index) ?: continue
+        val kind = when {
+            build is Build.Enter -> TrackKind.Enter
+            build is Build.Exit -> TrackKind.Exit
+            build is Build.Change && build.set.containsKey("chart") -> TrackKind.Change
+            else -> continue
+        }
+        // Only builds playing in this segment have a track (a `perBeat` enter has one on each of its beats).
+        val track = ctx.segmentPlan.tracks.firstOrNull { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index } ?: continue
+        val pieces = chartPieceBuild(rawNode, index, build, ctx)?.takeIf { track.pieces != null }
+        val done = t >= track.endMs
+        when (build) {
+            is Build.Enter -> {
                 val to = chartAfter(index) ?: before
-                if (p < 1f) return ChartMoment(null, to, p)
+                if (pieces != null) {
+                    if (!done) return ChartState.Piecewise(to, pieces.entering(track, beat, ctx))
+                    pieces.partial(beat, lastBeat)?.let { return ChartState.Piecewise(to, it) }
+                } else {
+                    val p = progressOf(track)
+                    if (p < 1f) return ChartState.Whole(ChartMoment(null, to, p))
+                }
                 before = to
             }
-            build is Build.Change && build.set.containsKey("chart") -> {
+            is Build.Change -> {
                 val after = chartAfter(index) ?: continue
-                val p = progressOf(TrackKind.Change, index) ?: continue
-                if (p <= 0f) return ChartMoment(null, before, 1f)
-                if (p < 1f) return ChartMoment(before, after, p)
+                val p = progressOf(track)
+                if (p <= 0f) return rest(before)
+                if (p < 1f) return ChartState.Whole(ChartMoment(before, after, p))
                 before = after
             }
+            is Build.Exit -> {
+                if (pieces == null || t <= track.startMs) return rest(before)
+                return ChartState.Piecewise(before, pieces.exiting(track, ctx))
+            }
+            else -> Unit
         }
     }
-    return ChartMoment(null, resolved, 1f)
+    return rest(resolved)
 }
 
 /** The compose-charts spec for this payload, or `null` when there is nothing to plot. */
@@ -127,9 +167,14 @@ internal fun DocumentChartPayloadView(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
 ) {
-    val moment = chartMoment(rawNode, payload, ctx)
-    val to = remember(moment.to) { moment.to.toChartSpec() }
-    val from = remember(moment.from) { moment.from?.toChartSpec() }
+    val state = chartState(rawNode, payload, ctx)
+    val shown = when (state) {
+        is ChartState.Whole -> state.moment.to
+        is ChartState.Piecewise -> state.chart
+    }
+    val to = remember(shown) { shown.toChartSpec() }
+    val fromPayload = (state as? ChartState.Whole)?.moment?.from
+    val from = remember(fromPayload) { fromPayload?.toChartSpec() }
     val colors = ctx.theme.colors
     val ink = colors.foreground
     val surface = ctx.effectiveSolidBg ?: colors.background
@@ -141,8 +186,8 @@ internal fun DocumentChartPayloadView(
     val density = LocalDensity.current
     val style = remember(ink, surface, palette, payload.labelSize, density) { deckChartStyle(ink, surface, palette, payload.labelSize ?: 24.0, density) }
     if (to == null) return
-    val pieces = chartPieces(rawNode, ctx)
-    if (pieces != null) {
+    if (state is ChartState.Piecewise) {
+        val pieces = state.pieces
         val unit = pieces.unit
         val pieceOf = remember(unit) { { node: Node -> chartPieceOf(node, unit) } }
         ChartPiecesFrame(
@@ -155,6 +200,6 @@ internal fun DocumentChartPayloadView(
         )
         return
     }
-    val progress = moment.progress
+    val progress = (state as ChartState.Whole).moment.progress
     ChartFrame(spec = to, progress = { progress }, from = from, style = style, modifier = modifier.testTag("doc-chart-${rawNode.id}"))
 }

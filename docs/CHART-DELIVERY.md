@@ -75,7 +75,9 @@ Neither source describes reversing the order within a chart build, so `reverse` 
   `series`. A pie has one series and one wedge per category: `set` and both element units deliver a
   wedge at a time (Keynote's "one wedge at a time"), and `series` falls back to `whole`.
 
-With reduced motion a build fades the whole chart, and a `perBeat` build fades each beat's pieces in
+Builds on one beat run in order, whole or in pieces: an `enter`, a `change` that sets `chart` and an
+`exit` on the same beat each play when the one before them ends, and the chart always shows the first
+one still in progress. With reduced motion a build fades the whole chart, and a `perBeat` build fades each beat's pieces in
 together. Everything is a function of the deck clock and the build's plan, as for text and child delivery:
 scrubbing, stepping back, stills and export repeat the same frames.
 
