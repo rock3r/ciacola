@@ -92,10 +92,10 @@ class StudioInsightsController(
         private set
 
     var copyInsightsError: String? by mutableStateOf(null)
+        private set
 
     /** Hector's on-demand visual critique for the open deck, paused and resumed with Present mode. */
     var visualCritique: StudioVisualCritiqueController? by mutableStateOf(null)
-        private set
 
     /**
      * `true` when the latest copy-insights check attempt in `All` mode stopped with an error and
