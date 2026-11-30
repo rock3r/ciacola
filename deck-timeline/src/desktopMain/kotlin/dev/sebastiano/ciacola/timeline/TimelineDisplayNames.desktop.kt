@@ -278,16 +278,19 @@ fun formatTimelineReadoutTime(ms: Int, totalMs: Int): String =
  * Single ruler formatter shared by the master timeline and the loop sub-composition. Pass the
  * ruler's largest visible tick as [maxVisibleMs] so every label on it uses the same unit
  * ([timelineRulerUnitFor]); seconds drop `.0` when every tick is on a whole second (`10s`), and
- * `m:ss` gains a decimal when ticks are sub-second (`1:00.5`). Formats through [formatTimelineTime].
+ * sub-second ticks show as many decimals as the step needs (`1:00.5`, `0:00.05`, `2.05s`), so
+ * neighbouring ticks never share a label. Formats through [formatTimelineTime].
  */
 fun formatTimelineRulerLabel(ms: Int, stepMs: Int, maxVisibleMs: Int = ms): String {
     val safe = ms.coerceAtLeast(0)
     val wholeSecondSteps = stepMs >= 1_000 && stepMs % 1_000 == 0
     val unit = timelineRulerUnitFor(stepMs, maxVisibleMs.coerceAtLeast(safe))
+    // As many digits as the step needs, so neighbouring ticks never share a label (`0:00.05` at 50 ms).
     val digits = when {
         unit == TimelineRulerUnit.Millis || wholeSecondSteps -> 0
-        unit == TimelineRulerUnit.Seconds && stepMs < 100 -> 2
-        else -> 1
+        stepMs % 100 == 0 -> 1
+        stepMs % 10 == 0 -> 2
+        else -> 3
     }
     return formatTimelineTime(safe, unit, digits)
 }

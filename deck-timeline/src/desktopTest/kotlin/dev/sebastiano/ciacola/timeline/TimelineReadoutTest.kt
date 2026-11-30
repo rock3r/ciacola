@@ -41,6 +41,25 @@ class TimelineReadoutTest {
     }
 
     @Test
+    fun `zoomed-in ruler ticks on a long deck keep distinct labels`() {
+        assertEquals(listOf("0:00.00", "0:00.05", "0:00.10", "0:00.15"), listOf(0, 50, 100, 150).map { formatTimelineRulerLabel(it, 50, maxVisibleMs = 90_000) })
+        assertEquals("0:00.5", formatTimelineRulerLabel(500, 500, maxVisibleMs = 90_000))
+    }
+
+    @Test
+    fun `adjacent ruler ticks never share a label at any zoom`() {
+        val collisions = mutableListOf<String>()
+        for (total in listOf(1_500, 14_000, 59_000, 60_000, 90_000, 900_000)) {
+            for (step in MASTER_RULER_TICK_STEPS_MS) {
+                val ticks = (0..60).map { it * step }.filter { it <= total }
+                val labels = ticks.map { formatTimelineRulerLabel(it, step, maxVisibleMs = total) }
+                labels.zipWithNext().forEachIndexed { i, (a, b) -> if (a == b) collisions += "total $total, step $step: ${ticks[i]} and ${ticks[i + 1]} both '$a'" }
+            }
+        }
+        assertTrue(collisions.isEmpty(), collisions.take(10).joinToString("\n"))
+    }
+
+    @Test
     fun `locations read in words`() {
         assertEquals("Slide 125, Build Step 1 of 1", TimelinePlayheadLocation.Hold(124, 0, 1).description())
         assertEquals("Slide 3 · 2/4", TimelinePlayheadLocation.Hold(2, 1, 4).readoutLabel())
