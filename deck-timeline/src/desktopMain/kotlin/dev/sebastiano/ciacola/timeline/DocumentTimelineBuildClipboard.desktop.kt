@@ -39,7 +39,8 @@ data class BuildPasteResult(val pasted: Int, val skipped: List<String>)
  * Pasted builds lose their `id` and `after` (they named the source's builds), keep their beat
  * (clamped to the target slide's beats), drop manual stagger offsets (they named the source's
  * pieces), fall back to `by: whole` when the target cannot split into that unit, and are left out
- * when their effect does not support the target's kind (for example `keyboard` on a shape).
+ * when their effect does not support the target's kind (for example `keyboard` on a shape) or when
+ * an exit or emphasis would land on the first beat, which only plays enters (a single-beat slide).
  */
 internal object DocumentTimelineBuildClipboard {
 
@@ -72,6 +73,17 @@ internal object DocumentTimelineBuildClipboard {
             val kind = target.kind
             if (decl != null && kind != null && kind !in decl.supportedNodeKinds) {
                 skipped += "'$effectId' does not play on ${kind.name.lowercase()} nodes"
+                return@mapNotNull null
+            }
+            // The first beat only plays enters (the slide's entrance): an exit or emphasis there would
+            // sit in the deck without ever playing, and an exit would still hide the node.
+            if (build !is Build.Enter && build.beat.coerceIn(0, lastBeat) == 0) {
+                val what = if (build is Build.Exit) "exit" else "emphasis"
+                skipped += if (build.beat > 0) {
+                    "'$effectId' $what needs a beat after the first, which the target slide does not have"
+                } else {
+                    "'$effectId' $what on the first beat never plays"
+                }
                 return@mapNotNull null
             }
             adapt(build, target, decl, lastBeat)
