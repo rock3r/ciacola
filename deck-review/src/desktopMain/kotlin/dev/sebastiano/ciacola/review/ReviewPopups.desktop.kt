@@ -260,8 +260,11 @@ internal fun AnchoredCommentComposerPopup(
                         popupSizePx = Size(sz.width.toFloat(), sz.height.toFloat())
                     }
                 }
-                .testTag("ciacola-review-composer-popup")
-                .onPreviewKeyEvent(::handleComposerKeyEvent),
+                .testTag("ciacola-review-composer-popup"),
+            // Through the popup, not a modifier on its content: once the popup's native window has the
+            // keyboard, Jewel hands each key to these callbacks and then swallows Esc before the
+            // content sees it.
+            onPreviewKeyEvent = ::handleComposerKeyEvent,
         ) {
             // The popup's native window must take the keyboard too, or the focused note field shows a
             // caret while typing still goes to the Studio window.
