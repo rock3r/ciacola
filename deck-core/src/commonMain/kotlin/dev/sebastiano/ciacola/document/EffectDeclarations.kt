@@ -321,6 +321,7 @@ data class BuildEffectDeclaration(
     val id: String,
     val tier: EffectTier,
     val supportedNodeKinds: Set<NodeKind> = NodeKind.entries.toSet(),
+    /** Draws each text piece (`paragraph`/`word`/`character`); see [PieceDelivery] for the full rule. */
     val supportsPieceDelivery: Boolean = false,
     val supportedDirections: Set<String> = emptySet(),
     val args: List<ParamSpec<*>> = emptyList(),
@@ -423,12 +424,14 @@ class BuildEffectRegistry(
                 BuildEffectDeclaration(
                     id = "wipe",
                     tier = EffectTier.Layer,
+                    supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_8WAY,
                     defaultDurationMs = 600,
                 ),
                 BuildEffectDeclaration(
                     id = "iris",
                     tier = EffectTier.Layer,
+                    supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_IRIS,
                     args = listOf(
                         ParamSpec.FloatParam("centerX", defaultValue = 0.5f, range = 0f..1f),
@@ -456,6 +459,7 @@ class BuildEffectRegistry(
                 BuildEffectDeclaration(
                     id = "blur",
                     tier = EffectTier.Layer,
+                    supportsPieceDelivery = true,
                     args = listOf(
                         ParamSpec.FloatParam("radius", defaultValue = 24f, range = 0f..200f),
                     ),
@@ -464,6 +468,7 @@ class BuildEffectRegistry(
                 BuildEffectDeclaration(
                     id = "fromDarkness",
                     tier = EffectTier.Layer,
+                    supportsPieceDelivery = true,
                     defaultDurationMs = 700,
                 ),
                 BuildEffectDeclaration(

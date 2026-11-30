@@ -480,7 +480,8 @@ object SegmentPlanner {
                 val repeat = (build as? Build.Emphasis)?.let { BuildRepeatTiming.trackRepeat(it.repeat, it.autoReverse, durationMs) }
                 val spanMs = durationMs * (repeat?.passes ?: 1)
 
-                if (by == DeliveryBy.Whole) {
+                // A unit the effect or node cannot split plays on the whole node (lint: BUILD_BY_UNSUPPORTED).
+                if (!PieceDelivery.deliversPieces(effectDecl, by, node)) {
                     TrackPlan(
                         nodeId = node.id,
                         buildId = build.id,
@@ -502,6 +503,8 @@ object SegmentPlanner {
                     )
                     val schedule = buildDeliveryPieceSchedule(
                         node = resolvedNode,
+                        rawNode = node,
+                        beat = build.beat,
                         by = by,
                         stagger = stagger,
                         durationMs = spanMs,
@@ -515,9 +518,10 @@ object SegmentPlanner {
                         nodeId = node.id,
                         buildId = build.id,
                         startMs = startMs,
-                        endMs = startMs + schedule.spanMs,
+                        // Empty text has no pieces: it keeps the build's whole-node timing.
+                        endMs = startMs + if (schedule.slots.isEmpty()) spanMs else schedule.spanMs,
                         curve = curve,
-                        pieces = schedule,
+                        pieces = schedule.takeIf { it.slots.isNotEmpty() },
                         kind = kind,
                         buildIndex = task.buildIndex,
                         useEffectDefaultCurve = useEffectDefaultCurve,
@@ -654,6 +658,8 @@ object SegmentPlanner {
 
     private fun buildDeliveryPieceSchedule(
         node: NodeSpec,
+        rawNode: NodeSpec,
+        beat: Int,
         by: DeliveryBy,
         stagger: Stagger?,
         durationMs: Int,
@@ -685,8 +691,19 @@ object SegmentPlanner {
         val orderedIndices = if (reverse) (count - 1 downTo 0).toList() else (0 until count).toList()
 
         // Compute rank per item (for TopToBottom inside text, items on the same logical line share a rank).
+        // Children rank by their stage geometry for the geometric orders; reverse flips the ranks
+        // before the stagger distribution applies.
         val rankByOrigIndex = IntArray(count)
-        if (stagger?.order == StaggerOrder.TopToBottom && by != DeliveryBy.Child) {
+        if (by == DeliveryBy.Child && stagger != null && stagger.order != StaggerOrder.Document) {
+            val keys = rawNode.children.mapIndexed { idx, child ->
+                val entry = SegmentStaggerOrdering.FlatNodeEntry(child, listOf(rawNode), listOf(0, idx), idx)
+                child.id to SegmentStaggerOrdering.computeDocumentSortKey(entry, beat)
+            }
+            val ranks = SegmentStaggerOrdering.computeGeometryRanks(keys, stagger.copy(reverse = reverse))
+            for (i in items.indices) {
+                rankByOrigIndex[i] = ranks[items[i].first] ?: i
+            }
+        } else if (stagger?.order == StaggerOrder.TopToBottom && by != DeliveryBy.Child) {
             val distinctLines = items.map { it.second }.distinct().let { if (reverse) it.reversed() else it }
             val lineRank = distinctLines.withIndex().associate { (r, line) -> line to r }
             for (i in items.indices) {

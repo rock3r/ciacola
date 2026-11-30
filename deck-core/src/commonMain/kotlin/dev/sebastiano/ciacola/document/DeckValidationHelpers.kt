@@ -645,8 +645,16 @@ internal object DeckValidationHelpers {
         address: String,
         isTextContext: Boolean,
         issues: MutableList<DocumentIssue>,
+        hasOwnSpread: Boolean = false,
     ) {
         if (stagger == null) return
+        if (stagger.reverse && stagger.ms == 0 && (stagger.totalMs ?: 0) == 0 && !hasOwnSpread) {
+            issues += lintWarning(
+                "STAGGER_REVERSE_NO_SPREAD",
+                "$address/reverse",
+                "'reverse' has nothing to reverse: every piece starts together without 'ms' or 'totalMs'.",
+            )
+        }
         if (stagger.ms < 0) {
             issues += loadError("NEGATIVE_STAGGER_MS", address, "stagger.ms must be >= 0, got ${stagger.ms}.")
         }
@@ -839,6 +847,12 @@ internal object DeckValidationHelpers {
                 )
             }
         }
+    }
+
+    /** Warns when `by` asks for pieces the effect or node cannot deliver, naming the fallback. */
+    fun validateDelivery(effect: BuildEffectDeclaration?, by: DeliveryBy, node: NodeSpec, address: String, issues: MutableList<DocumentIssue>) {
+        val reason = PieceDelivery.unsupportedReason(effect, by, node) ?: return
+        issues += lintWarning("BUILD_BY_UNSUPPORTED", "$address/by", "$reason; it plays on the whole node.")
     }
 
     /**
