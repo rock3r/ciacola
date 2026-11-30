@@ -105,6 +105,19 @@ class SystemOneModelsAndVerdictTest {
         )
         assertEquals("clef-flash", cf.resolvedRequestModel())
 
+        // An unset Cloudflare model falls back to clef-omni in both the URL path and the selector.
+        val cfDefault = InsightsConfig(
+            provider = InsightsProviderKind.CloudflareWorkersAi,
+            endpoint = "https://api.cloudflare.com/client/v4/accounts/abc/ai/run",
+            model = "",
+        )
+        assertEquals(
+            "https://api.cloudflare.com/client/v4/accounts/abc/ai/run/@cf/cloudflare/clef-omni",
+            cfDefault.resolvedEndpointUrl(),
+        )
+        assertEquals("clef-omni", cfDefault.resolvedRequestModel())
+        assertEquals("@cf/cloudflare/clef-omni", InsightsProviderKind.CloudflareWorkersAi.defaultModel)
+
         val encodedCustom = InsightsConfig(
             provider = InsightsProviderKind.Custom,
             endpoint = "https://example.org/v1/my%20path/systemone?tenant=team%20one",
