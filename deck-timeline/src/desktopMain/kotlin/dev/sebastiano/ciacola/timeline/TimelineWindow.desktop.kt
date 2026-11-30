@@ -56,8 +56,10 @@ import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** Inset around the docked stage preview in Edit mode. */
 internal val EDIT_STAGE_INSET = 8.dp
@@ -77,6 +79,8 @@ class DocumentTimelineWindow(
     var currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
     var suppressShortcutsProvider: () -> Boolean = { false },
     var onReturnFocusToStage: (() -> Unit)? = null,
+    /** Opens the host's Go to Slide command from the playhead readout; `null` leaves the readout inert. */
+    var onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
     var leadingToolbarContent: (@Composable () -> Unit)? = null,
     var extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
@@ -147,6 +151,24 @@ class DocumentTimelineWindow(
 
     fun toggleTimelineExpanded() {
         timelineExpanded = !timelineExpanded
+    }
+
+    /** Docks the timeline back in the main window, expanded, and closes the detached window. */
+    fun dockInMainWindow() {
+        detachedWindowVisible = false
+        dockedInStoryWindow = true
+        timelineExpanded = true
+    }
+
+    /**
+     * The host's dock command (Studio also brings the Timeline tab forward); `null` docks with
+     * [dockInMainWindow] alone. `F6`, the menu and the detached window's Dock button all use it.
+     */
+    var onDockInMainWindow: (() -> Unit)? = null
+
+    /** Docks the timeline back in the main window through the host's command when there is one. */
+    fun requestDockInMainWindow() {
+        onDockInMainWindow?.invoke() ?: dockInMainWindow()
     }
 
     private fun updateSplitFraction(value: Float) {
@@ -345,6 +367,7 @@ class DocumentTimelineWindow(
                 Box(Modifier.fillMaxWidth().testTag("ciacola-timeline-studio")) {
                     DocumentTimelineCollapsedBar(
                         controller = controller,
+                        onGoToSlide = onGoToSlide,
                         surface = TimelineSurface.Docked,
                         leadingToolbarContent = leadingToolbarContent,
                         headerLeadingContent = dockLeading,
@@ -415,6 +438,7 @@ class DocumentTimelineWindow(
                 } else {
                     DocumentTimelineStudioPanel(
                         controller = controller,
+                        onGoToSlide = onGoToSlide,
                         surface = TimelineSurface.Docked,
                         showInlineInspector = showInlineInspector,
                         leadingToolbarContent = leadingToolbarContent,
@@ -442,8 +466,12 @@ class DocumentTimelineWindow(
             text = "Show Detached Timeline Window (F6)",
             checked = visible,
         ) {
-            if (it) dockedInStoryWindow = false
-            visible = it
+            if (it) {
+                dockedInStoryWindow = false
+                visible = true
+            } else {
+                requestDockInMainWindow()
+            }
         }
         val extraMenu = extraMenuContent
         if (extraMenu != null) {
@@ -506,9 +534,11 @@ class DocumentTimelineWindow(
                 CiacolaJewelTheme(isDark = isDark) {
                     DocumentTimelineStudioPanel(
                         controller = controller,
+                        onGoToSlide = onGoToSlide,
                         surface = TimelineSurface.Detached,
                         showInlineInspector = hoistedPane == null,
                         leadingToolbarContent = leadingToolbarContent,
+                        trailingToolbarContent = { DockInMainWindowButton(::requestDockInMainWindow) },
                     )
                 }
             }
@@ -522,6 +552,7 @@ fun rememberDocumentTimelineWindow(
     currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
     suppressShortcutsProvider: () -> Boolean = { false },
     onReturnFocusToStage: (() -> Unit)? = null,
+    onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
     leadingToolbarContent: (@Composable () -> Unit)? = null,
     extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
@@ -541,6 +572,7 @@ fun rememberDocumentTimelineWindow(
         currentPresetProvider = currentPresetProvider,
         suppressShortcutsProvider = suppressShortcutsProvider,
         onReturnFocusToStage = onReturnFocusToStage,
+        onGoToSlide = onGoToSlide,
         trailingPane = trailingPane,
         leadingToolbarContent = leadingToolbarContent,
         extraPreviewKeyHandler = extraPreviewKeyHandler,
@@ -560,8 +592,22 @@ fun rememberDocumentTimelineWindow(
     it.currentPresetProvider = currentPresetProvider
     it.suppressShortcutsProvider = suppressShortcutsProvider
     it.onReturnFocusToStage = onReturnFocusToStage
+    it.onGoToSlide = onGoToSlide
     it.trailingPane = trailingPane
     it.leadingToolbarContent = leadingToolbarContent
     it.extraPreviewKeyHandler = extraPreviewKeyHandler
     it.extraMenuContent = extraMenuContent
+}
+
+/** The detached timeline's way back: docks it in the main window, like `F6` and the menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun DockInMainWindowButton(onDock: () -> Unit) {
+    IconActionButton(
+        key = AllIconsKeys.Actions.MoveToBottomLeft,
+        contentDescription = "Dock in Main Window",
+        onClick = onDock,
+        modifier = Modifier.testTag("ciacola-timeline-dock-in-main-window"),
+        tooltip = { Text("Dock in Main Window (F6)") },
+    )
 }

@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionType
 import java.util.Locale
+import kotlin.math.pow
 
 /**
  * Plain, author-facing display names for timeline slides, beats, nodes, tracks and curves.
@@ -241,31 +242,55 @@ fun timelineRulerUnitFor(stepMs: Int, maxVisibleMs: Int): TimelineRulerUnit {
 }
 
 /**
+ * The one time format of the timeline, shared by the ruler and the playhead readout so they always
+ * agree: [ms] in [unit] (`950ms`, `2.95s`, `7:10.650`) with [fractionDigits] digits after the
+ * second. Seconds round to the digits shown; `m:ss` truncates, so a readout never shows the next
+ * second early.
+ */
+fun formatTimelineTime(ms: Int, unit: TimelineRulerUnit, fractionDigits: Int): String {
+    val safe = ms.coerceAtLeast(0)
+    return when (unit) {
+        TimelineRulerUnit.Millis -> "${safe}ms"
+        TimelineRulerUnit.Seconds ->
+            if (fractionDigits <= 0) "${safe / 1_000}s" else String.format(Locale.US, "%.${fractionDigits}fs", safe / 1_000.0)
+        TimelineRulerUnit.MinSec -> {
+            val totalSec = safe / 1_000
+            val clock = String.format(Locale.US, "%d:%02d", totalSec / 60, totalSec % 60)
+            if (fractionDigits <= 0) {
+                clock
+            } else {
+                val digits = fractionDigits.coerceAtMost(3)
+                val fraction = (safe % 1_000) / 10.0.pow(3 - digits).toInt()
+                "$clock.${fraction.toString().padStart(digits, '0')}"
+            }
+        }
+    }
+}
+
+/** The unit the playhead readout of a timeline [totalMs] long uses: the ruler's unit for the whole timeline. */
+fun timelineReadoutUnit(totalMs: Int): TimelineRulerUnit = timelineRulerUnitFor(stepMs = 1, maxVisibleMs = totalMs)
+
+/** The playhead readout's time: [ms] to the millisecond in [timelineReadoutUnit] (`2.950s`, `7:10.650`). */
+fun formatTimelineReadoutTime(ms: Int, totalMs: Int): String =
+    formatTimelineTime(ms, timelineReadoutUnit(totalMs), fractionDigits = 3)
+
+/**
  * Single ruler formatter shared by the master timeline and the loop sub-composition. Pass the
  * ruler's largest visible tick as [maxVisibleMs] so every label on it uses the same unit
  * ([timelineRulerUnitFor]); seconds drop `.0` when every tick is on a whole second (`10s`), and
- * `m:ss` gains a decimal when ticks are sub-second (`1:00.5`).
+ * sub-second ticks show as many decimals as the step needs (`1:00.5`, `0:00.05`, `2.05s`), so
+ * neighbouring ticks never share a label. Formats through [formatTimelineTime].
  */
 fun formatTimelineRulerLabel(ms: Int, stepMs: Int, maxVisibleMs: Int = ms): String {
     val safe = ms.coerceAtLeast(0)
     val wholeSecondSteps = stepMs >= 1_000 && stepMs % 1_000 == 0
-    return when (timelineRulerUnitFor(stepMs, maxVisibleMs.coerceAtLeast(safe))) {
-        TimelineRulerUnit.Millis -> "${safe}ms"
-        TimelineRulerUnit.Seconds -> when {
-            wholeSecondSteps -> "${safe / 1_000}s"
-            stepMs < 100 -> String.format(Locale.US, "%.2fs", safe / 1_000.0)
-            else -> String.format(Locale.US, "%.1fs", safe / 1_000.0)
-        }
-        TimelineRulerUnit.MinSec -> {
-            val totalSec = safe / 1_000
-            val mins = totalSec / 60
-            val secs = totalSec % 60
-            if (wholeSecondSteps) {
-                String.format(Locale.US, "%d:%02d", mins, secs)
-            } else {
-                val tenths = (safe % 1_000) / 100
-                String.format(Locale.US, "%d:%02d.%d", mins, secs, tenths)
-            }
-        }
+    val unit = timelineRulerUnitFor(stepMs, maxVisibleMs.coerceAtLeast(safe))
+    // As many digits as the step needs, so neighbouring ticks never share a label (`0:00.05` at 50 ms).
+    val digits = when {
+        unit == TimelineRulerUnit.Millis || wholeSecondSteps -> 0
+        stepMs % 100 == 0 -> 1
+        stepMs % 10 == 0 -> 2
+        else -> 3
     }
+    return formatTimelineTime(safe, unit, digits)
 }

@@ -99,6 +99,10 @@ fun DocumentTimelineStudioPanel(
     leadingToolbarContent: (@Composable () -> Unit)? = null,
     headerLeadingContent: (@Composable () -> Unit)? = null,
     onToggleExpanded: (() -> Unit)? = null,
+    /** Opens Go to Slide when the playhead readout is clicked; `null` leaves the readout inert. */
+    onGoToSlide: (() -> Unit)? = null,
+    /** Controls at the end of the toolbar (the detached window's Dock button). */
+    trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
     // Observe store revision & document mutations so Timeline recomposes incrementally.
     val revision = controller.store.revision
@@ -252,6 +256,8 @@ fun DocumentTimelineStudioPanel(
             headerLeadingContent = headerLeadingContent,
             isExpanded = true,
             onToggleExpanded = onToggleExpanded,
+            onGoToSlide = onGoToSlide,
+            trailingToolbarContent = trailingToolbarContent,
             filterFocusRequest = filterFocusRequest,
         )
 
@@ -455,7 +461,7 @@ fun DocumentTimelineStudioPanel(
                                 val tx = controller.viewport.xForTime(t.toFloat(), surface)
                                 if (tx in -2f..(size.width + 2f)) {
                                     drawLine(borderCol, Offset(tx, size.height * 0.58f), Offset(tx, size.height), strokeWidth = 1f)
-                                    val measured = textCache.measure(textMeasurer, formatTimelineRulerLabel(t, stepMs, maxVisibleMs = visEndMs), tickStyle, this.density)
+                                    val measured = textCache.measure(textMeasurer, formatTimelineRulerLabel(t, stepMs, maxVisibleMs = maxMs), tickStyle, this.density)
                                     val labelX = tx + 3f
                                     if (labelX >= lastLabelRight + 6f && labelX + measured.size.width <= size.width) {
                                         drawText(measured, topLeft = Offset(labelX, 2f))
@@ -573,6 +579,7 @@ fun DocumentTimelineCollapsedBar(
     leadingToolbarContent: (@Composable () -> Unit)? = null,
     headerLeadingContent: (@Composable () -> Unit)? = null,
     onToggleExpanded: (() -> Unit)? = null,
+    onGoToSlide: (() -> Unit)? = null,
 ) {
     val revision = controller.store.revision
     val currentDoc = controller.store.document
@@ -627,6 +634,7 @@ fun DocumentTimelineCollapsedBar(
             headerLeadingContent = headerLeadingContent,
             isExpanded = false,
             onToggleExpanded = onToggleExpanded,
+            onGoToSlide = onGoToSlide,
         )
         TimelineHeaderBand(
             controller = controller,

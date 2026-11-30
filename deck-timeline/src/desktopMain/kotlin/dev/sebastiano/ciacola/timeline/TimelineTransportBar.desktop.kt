@@ -1,5 +1,18 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +76,7 @@ import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Slider
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
@@ -157,7 +171,9 @@ internal fun DocumentTimelineTransportBar(
     isExpanded: Boolean = true,
     onToggleExpanded: (() -> Unit)? = null,
     showInlineUndoRedo: Boolean = false,
+    onGoToSlide: (() -> Unit)? = null,
     filterFocusRequest: TrackFilterFocusRequest? = null,
+    trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     val activeSubLoopId = controller.activeSubCompLoopId
@@ -180,6 +196,17 @@ internal fun DocumentTimelineTransportBar(
         playCurrentSlideOnly = controller.playCurrentSlideOnly,
     )
     val location = locationBadge.substringAfter(" · ", locationBadge)
+    val playheadLocation = timelinePlayheadLocation(
+        snapshot = docSnapshot.snapshot,
+        timeMs = nowMs,
+        activeSubLoopId = activeSubLoopId,
+        fallbackIndex = fallbackIndex,
+        sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
+        playCurrentSlideOnly = controller.playCurrentSlideOnly,
+    )
+    // The readout uses the ruler's time format for this timeline (the loop's own, inside a loop).
+    val readoutTotalMs = activeSubLoopRef?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
+    val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
 
     BoxWithConstraints(
         modifier = modifier
@@ -235,46 +262,47 @@ internal fun DocumentTimelineTransportBar(
                 leadingToolbarContent()
                 Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
             }
-            DocumentTransportIconButton(
-                icon = AllIconsKeys.General.ChevronLeft,
-                contentDescription = "Previous beat",
-                tooltip = "Previous beat",
-                testTag = "ciacola-timeline-prev-beat",
-                enabled = activeSubLoopId == null,
-            ) { controller.stepBeat(-1) }
+            // Inside a loop the way back leads; Prev/Next step build steps, which a loop does not have.
+            if (activeSubLoopId != null) {
+                IconActionButton(
+                    key = AllIconsKeys.Actions.Back,
+                    contentDescription = "Back to Slide Timeline",
+                    onClick = { controller.exitLoopSubComp() },
+                    modifier = Modifier.testTag("ciacola-timeline-exit-subcomp"),
+                    tooltip = { Text("Back to Slide Timeline (Esc)") },
+                )
+            } else {
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.General.ChevronLeft,
+                    contentDescription = "Previous beat",
+                    tooltip = "Previous beat",
+                    testTag = "ciacola-timeline-prev-beat",
+                ) { controller.stepBeat(-1) }
+            }
             DocumentTransportIconButton(
                 icon = if (controller.isPlaying) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
                 contentDescription = if (controller.isPlaying) "Pause" else "Play",
                 tooltip = if (controller.isPlaying) "Pause" else "Play",
                 testTag = "ciacola-timeline-play",
             ) { controller.togglePlayback() }
-            DocumentTransportIconButton(
-                icon = AllIconsKeys.General.ChevronRight,
-                contentDescription = "Next beat",
-                tooltip = "Next beat",
-                testTag = "ciacola-timeline-next-beat",
-                enabled = activeSubLoopId == null,
-            ) { controller.stepBeat(+1) }
-
-            Box(
-                modifier = Modifier
-                    .height(STUDIO_CONTROL_HEIGHT)
-                    .border(1.dp, globalColors.borders.normal, STUDIO_CONTROL_SHAPE)
-                    .padding(horizontal = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (effectiveCompactTimecode) {
-                        "${formatTransportTimecode(nowMs).drop(1)} · ${location.substringBefore(" →").substringBefore("/")}"
-                    } else {
-                        "${formatTransportTimecode(nowMs)} · $location"
-                    },
-                    style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
-                    color = globalColors.text.normal,
-                    maxLines = 1,
-                    modifier = Modifier.testTag("ciacola-doc-timeline-playhead-readout"),
-                )
+            if (activeSubLoopId == null) {
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.General.ChevronRight,
+                    contentDescription = "Next beat",
+                    tooltip = "Next beat",
+                    testTag = "ciacola-timeline-next-beat",
+                ) { controller.stepBeat(+1) }
             }
+
+            PlayheadReadout(
+                text = if (effectiveCompactTimecode) {
+                    "$readoutTime · ${playheadLocation.readoutLabel().substringBefore(" ·").substringBefore(" →")}"
+                } else {
+                    "$readoutTime · ${playheadLocation.readoutLabel()}"
+                },
+                description = "Playhead · ${playheadLocation.description()}",
+                onGoToSlide = onGoToSlide,
+            )
 
             if (showInlineUndoRedo) {
                 CompactTextButton("Undo", { controller.performUndo() }, "ciacola-doc-timeline-undo", enabled = controller.store.canUndo)
@@ -282,16 +310,12 @@ internal fun DocumentTimelineTransportBar(
             }
 
             if (activeSubLoopId != null) {
-                CompactTextButton("← Master", { controller.exitLoopSubComp() }, "ciacola-timeline-exit-subcomp")
-                val loopLabel = buildString {
-                    append("Loop · ${activeSubLoopRef?.label ?: activeSubLoopId}")
-                    if (activeSubLoopRef != null) {
-                        if (activeSubLoopRef.effectivePauseMs > 0L) {
-                            append(" (${activeSubLoopRef.effectivePauseMs}ms pause)")
-                        }
-                        append(" · ${formatLoopRepeatLabel(activeSubLoopRef.effectiveIterations)}")
-                    }
-                }
+                // Where the loop sits; its timing is stated once, beside the loop's row.
+                val loopLabel = loopSubCompBreadcrumb(
+                    sceneIndices = activeSubLoopRef?.sceneIndices.orEmpty(),
+                    presentedScene = controller.currentPresentedSceneIndex,
+                    label = activeSubLoopRef?.label ?: activeSubLoopId,
+                )
                 Text(
                     text = loopLabel,
                     style = studioLabelStyle().copy(fontWeight = FontWeight.SemiBold),
@@ -300,6 +324,7 @@ internal fun DocumentTimelineTransportBar(
                     modifier = Modifier.weight(1f).testTag("ciacola-timeline-subcomp-title"),
                 )
                 ExpandToggle(isExpanded, onToggleExpanded)
+                trailingToolbarContent?.invoke()
                 return@Row
             }
 
@@ -382,6 +407,7 @@ internal fun DocumentTimelineTransportBar(
                 playbackTogglesInMenu = !showPlaybackTogglesInline,
             )
             ExpandToggle(isExpanded, onToggleExpanded)
+            trailingToolbarContent?.invoke()
         }
     }
 }
@@ -630,10 +656,66 @@ private fun ZoomSlider(
     )
 }
 
+/**
+ * The playhead readout: plain toolbar text (time and place) with a tooltip saying where the playhead
+ * is in words. With [onGoToSlide] it is also a button that opens Go to Slide.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() -> Unit)?) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val focusRingColor = rememberAccessibleFocusRingColor()
+    val colors = JewelTheme.globalColors
+    Tooltip(
+        tooltip = {
+            Column {
+                Text(description)
+                if (onGoToSlide != null) Text("Click to go to a slide", color = colors.text.info)
+            }
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .height(STUDIO_CONTROL_HEIGHT)
+                .then(
+                    if (onGoToSlide != null) {
+                        Modifier
+                            .background(if (hovered) colors.borders.normal.copy(alpha = 0.3f) else Color.Transparent, STUDIO_CONTROL_SHAPE)
+                            .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onGoToSlide)
+                    } else {
+                        Modifier.hoverable(interaction)
+                    },
+                )
+                .padding(horizontal = 4.dp)
+                .semantics(mergeDescendants = true) { contentDescription = description }
+                .testTag("ciacola-doc-timeline-playhead-readout"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
+                color = colors.text.normal,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 /** Ctrl/Cmd+F (no Alt or Shift) anywhere in the timeline focuses the track filter. */
 internal fun requestTrackFilterFocusOnFind(event: KeyEvent, request: TrackFilterFocusRequest): Boolean {
     if (event.key != Key.F || event.isAltPressed || event.isShiftPressed) return false
     if (!event.isCtrlPressed && !event.isMetaPressed) return false
     if (event.type == KeyEventType.KeyDown) request.request()
     return true
+}
+
+/** The loop sub-comp's breadcrumb: `Slide 3 › Ambient Vertex Mesh loop`, on the slide the loop was opened from. */
+internal fun loopSubCompBreadcrumb(sceneIndices: Collection<Int>, presentedScene: Int, label: String): String {
+    val scene = presentedScene.takeIf { it in sceneIndices } ?: sceneIndices.minOrNull()
+    val name = if (label.trimEnd().endsWith("loop", ignoreCase = true)) label else "$label loop"
+    return if (scene == null) name else "Slide ${scene + 1} › $name"
 }

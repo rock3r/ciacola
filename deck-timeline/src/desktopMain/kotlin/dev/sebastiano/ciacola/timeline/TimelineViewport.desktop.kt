@@ -365,7 +365,7 @@ class StagePreviewViewportState {
     }
 }
 
-private val MASTER_RULER_TICK_STEPS_MS = intArrayOf(
+internal val MASTER_RULER_TICK_STEPS_MS = intArrayOf(
     50,
     100,
     250,
