@@ -283,7 +283,7 @@ class VisualCritiqueTest {
             )
             val codes = findings.map { it.slideId to it.code }.toSet()
             assertEquals(
-                setOf(VisualCritiqueCheckIds.FOCAL_POINT to "a", VisualCritiqueCheckIds.PACING to "b"),
+                setOf("a" to VisualCritiqueCheckIds.FOCAL_POINT, "b" to VisualCritiqueCheckIds.PACING),
                 codes,
                 "hierarchy on b overlaps WEAK_TYPOGRAPHIC_HIERARCHY; pacing on a has no previous slide; " +
                     "specificity is skipped without a brief",
@@ -310,26 +310,29 @@ class VisualCritiqueTest {
 
     @Test
     fun `fingerprints follow the slide and its neighbours for pacing`() {
-        val doc = deck("a", "b", "c")
+        // A slide's render key already covers its adjacent beats, so edit a slide two steps away:
+        // only the pacing check, which also looks at that neighbour, must notice.
+        val doc = deck("a", "b", "c", "d", "e")
         val theme = DocumentThemeResolver.resolveActiveThemeName(doc)
         fun issue(code: String) = DocumentLintIssue(
             id = "v",
             code = code,
             severity = LintSeverity.Insight,
             source = DocumentLintSource.VisualInsight,
-            slideIndex = 1,
-            slideId = "b",
+            slideIndex = 2,
+            slideId = "c",
             themeName = theme,
             title = "",
             detail = "",
         )
         val focal = issue(VisualCritiqueCheckIds.FOCAL_POINT)
         val pacing = issue(VisualCritiqueCheckIds.PACING)
-        val editedNeighbour = doc.copy(slides = doc.slides.mapIndexed { i, s -> if (i == 2) slide("c", "Changed") else s })
+        val edited = doc.copy(slides = doc.slides.map { if (it.id == "e") slide("e", "Changed") else it })
         val reg = DeckSpecimenRegistry.Empty
-        assertEquals(visualInsightContentFingerprint(doc, focal, reg), visualInsightContentFingerprint(editedNeighbour, focal, reg))
-        assertNotEquals(visualInsightContentFingerprint(doc, pacing, reg), visualInsightContentFingerprint(editedNeighbour, pacing, reg))
-        assertNull(visualInsightContentFingerprint(doc.copy(slides = doc.slides.take(2)), pacing, reg))
+        assertEquals(visualInsightContentFingerprint(doc, focal, reg), visualInsightContentFingerprint(edited, focal, reg))
+        assertNotEquals(visualInsightContentFingerprint(doc, pacing, reg), visualInsightContentFingerprint(edited, pacing, reg))
+        assertNull(visualInsightContentFingerprint(doc.copy(slides = doc.slides.take(3)), pacing, reg))
+        assertNotNull(visualInsightContentFingerprint(doc.copy(slides = doc.slides.take(3)), focal, reg))
     }
 
     @Test
