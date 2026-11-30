@@ -30,9 +30,14 @@ timeline, app bar, popups, and keyboard flows.
    `SelectableIconActionButton`, `ToggleableIconActionButton`, `Tooltip`, `Divider`, and `AllIconsKeys` / `IconKey`
    instead of hand-rolling pills, `"..."` text buttons, chevrons, dropdowns, custom `BasicTextField`s (use Jewel
    `TextField` with custom decorators), or Material widgets. Avoid web-style rounded pills altogether (use plain icon +
-   text, or Jewel badge components sparingly when strictly warranted). Do **not** wrap, fork, or recolor stock Jewel
-   controls just to override their contrast ratios — WCAG applies to how the app uses controls (labels, semantics,
-   focus traversal, and custom domain canvases/overlays), not to overriding Jewel's built-in component themes.
+   text, or Jewel badge components sparingly when strictly warranted).
+   - **WCAG 2.2 scope — app usage, never forking core Jewel controls:** Follow WCAG 2.2 and IntelliJ Platform
+     accessibility expectations across keyboard-only operation, predictable focus order without traps, accessible names /
+     roles / states (`contentDescription = null` for decorative or duplicate icons, never `""`), color-never-alone,
+     `>= 24.dp` targets on custom clickables, and contrast (`>= 4.5:1` text / `>= 3:1` graphical) on **app-chosen**
+     color pairings (custom canvases, stage overlays, deck themes). Do **not** wrap, fork, or recolor stock Jewel
+     controls (such as `DefaultButton`) to override their contrast ratios — WCAG applies to how the app uses controls,
+     not to overriding Jewel's built-in component themes.
    - **Never use stock `ContextMenuArea` in Studio.** Stock `ContextMenuArea` opens on secondary-button *press*, which
      causes native `JDialog` popups to dismiss on the *release* of the same right-click. Always use
      `CiacolaContextMenuArea`.
