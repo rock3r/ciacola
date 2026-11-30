@@ -273,14 +273,14 @@ internal fun DocumentLoopSubCompTimelineView(
     val rowHeight = 44.dp
     val rowPx = with(density) { rowHeight.toPx() }
     val verticalScroll = rememberScrollState()
-    val repeatLabel = formatLoopRepeatLabel(iterations)
+    // The loop's timing, stated once: beside its row. The header, ribbon and bar only name the parts.
     val cycleDetail = buildString {
         if (pauseMs > 0L) {
             append("${activeMs}ms active · ${pauseMs}ms pause")
         } else {
             append("${periodMs}ms cycle")
         }
-        append(" · $repeatLabel")
+        append(" · ${loopRepeatCaption(iterations)}")
     }
 
     Row(modifier = modifier.fillMaxSize().testTag("ciacola-loop-subcomp-view")) {
@@ -299,14 +299,8 @@ internal fun DocumentLoopSubCompTimelineView(
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val loopMeta = buildString {
-                    append("LOOP (${periodMs}ms")
-                    if (pauseMs > 0L) append(" · ${pauseMs}ms pause")
-                    append(" · $repeatLabel")
-                    append(')')
-                }
                 Text(
-                    text = loopMeta,
+                    text = "LOOP",
                     style = JewelTheme.typography.small.copy(fontWeight = FontWeight.Bold),
                     color = globalColors.text.normal,
                     maxLines = 1,
@@ -425,7 +419,7 @@ internal fun DocumentLoopSubCompTimelineView(
                             val barInk = barLabelInkForFill(compositeColorOver(teal.copy(alpha = 0.48f), colors.bg))
                             val barText = textCache.measure(
                                 textMeasurer = textMeasurer,
-                                text = "0% → 100% · ${activeMs}ms",
+                                text = "0% → 100%",
                                 style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = barInk),
                                 density = this.density,
                                 maxWidthPx = (activeW - 14f).toInt().coerceAtLeast(12),
@@ -467,7 +461,7 @@ internal fun DocumentLoopSubCompTimelineView(
                             if (pauseW >= 56f) {
                                 val holdText = textCache.measure(
                                     textMeasurer = textMeasurer,
-                                    text = "Hold · ${pauseMs}ms",
+                                    text = "Hold",
                                     style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary),
                                     density = this.density,
                                     maxWidthPx = (pauseW - 12f).toInt().coerceAtLeast(12),
@@ -497,11 +491,7 @@ internal fun DocumentLoopSubCompTimelineView(
                     size = Size(activeW, ribbonPx - 4f),
                     cornerRadius = CornerRadius(4f, 4f),
                 )
-                val cycleSummary = if (pauseMs > 0L) {
-                    "⟳ ${ref.label} (${activeMs}ms active · $repeatLabel)"
-                } else {
-                    "⟳ ${ref.label} (${periodMs}ms cycle · $repeatLabel)"
-                }
+                val cycleSummary = "Active"
                 val headerLabel = textCache.measure(
                     textMeasurer = textMeasurer,
                     text = cycleSummary,
@@ -523,7 +513,7 @@ internal fun DocumentLoopSubCompTimelineView(
                     if (pauseW >= 46f) {
                         val pauseLabel = textCache.measure(
                             textMeasurer = textMeasurer,
-                            text = "Pause ${pauseMs}ms",
+                            text = "Pause",
                             style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary),
                             density = this.density,
                             maxWidthPx = (pauseW - 10f).toInt().coerceAtLeast(12),

@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -93,11 +94,13 @@ import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.GroupHeader
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
@@ -167,13 +170,17 @@ internal fun DocumentTrackRowItem(
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
-            .clickable {
+            .then(
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
-                    controller.selectLoop(ref.loopId)
+                    // A loop row selects on click and opens its own timeline on double-click.
+                    Modifier.combinedClickable(
+                        onClick = { controller.selectLoop(ref.loopId) },
+                        onDoubleClick = { controller.enterLoopSubComp(ref.loopId) },
+                    )
                 } else {
-                    controller.selectTrack(row.trackId, row.blocks.firstOrNull()?.id)
-                }
-            }
+                    Modifier.clickable { controller.selectTrack(row.trackId, row.blocks.firstOrNull()?.id) }
+                },
+            )
             .testTag("ciacola-doc-track-row-${row.trackId}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -238,17 +245,13 @@ internal fun DocumentTrackRowItem(
                 }
             }
             if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
-                Tooltip(tooltip = { Text("Open the loop timeline") }) {
-                    Box(
-                        modifier = Modifier
-                            .border(1.dp, globalColors.borders.focused, RoundedCornerShape(4.dp))
-                            .clickable { controller.enterLoopSubComp(ref.loopId) }
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                            .testTag("ciacola-timeline-open-loop-${ref.loopId}"),
-                    ) {
-                        Text("Loop ▸", style = studioCaptionStyle(), color = globalColors.text.normal)
-                    }
-                }
+                IconActionButton(
+                    key = AllIconsKeys.Actions.Forward,
+                    contentDescription = "Open loop timeline",
+                    onClick = { controller.enterLoopSubComp(ref.loopId) },
+                    modifier = Modifier.testTag("ciacola-timeline-open-loop-${ref.loopId}"),
+                    tooltip = { Text("Open loop timeline (or double-click the loop)") },
+                )
             }
         }
 

@@ -63,6 +63,7 @@ import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Slider
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
@@ -235,26 +236,37 @@ internal fun DocumentTimelineTransportBar(
                 leadingToolbarContent()
                 Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
             }
-            DocumentTransportIconButton(
-                icon = AllIconsKeys.General.ChevronLeft,
-                contentDescription = "Previous beat",
-                tooltip = "Previous beat",
-                testTag = "ciacola-timeline-prev-beat",
-                enabled = activeSubLoopId == null,
-            ) { controller.stepBeat(-1) }
+            // Inside a loop the way back leads; Prev/Next step build steps, which a loop does not have.
+            if (activeSubLoopId != null) {
+                IconActionButton(
+                    key = AllIconsKeys.Actions.Back,
+                    contentDescription = "Back to Slide Timeline",
+                    onClick = { controller.exitLoopSubComp() },
+                    modifier = Modifier.testTag("ciacola-timeline-exit-subcomp"),
+                    tooltip = { Text("Back to Slide Timeline (Esc)") },
+                )
+            } else {
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.General.ChevronLeft,
+                    contentDescription = "Previous beat",
+                    tooltip = "Previous beat",
+                    testTag = "ciacola-timeline-prev-beat",
+                ) { controller.stepBeat(-1) }
+            }
             DocumentTransportIconButton(
                 icon = if (controller.isPlaying) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
                 contentDescription = if (controller.isPlaying) "Pause" else "Play",
                 tooltip = if (controller.isPlaying) "Pause" else "Play",
                 testTag = "ciacola-timeline-play",
             ) { controller.togglePlayback() }
-            DocumentTransportIconButton(
-                icon = AllIconsKeys.General.ChevronRight,
-                contentDescription = "Next beat",
-                tooltip = "Next beat",
-                testTag = "ciacola-timeline-next-beat",
-                enabled = activeSubLoopId == null,
-            ) { controller.stepBeat(+1) }
+            if (activeSubLoopId == null) {
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.General.ChevronRight,
+                    contentDescription = "Next beat",
+                    tooltip = "Next beat",
+                    testTag = "ciacola-timeline-next-beat",
+                ) { controller.stepBeat(+1) }
+            }
 
             Box(
                 modifier = Modifier
@@ -282,16 +294,12 @@ internal fun DocumentTimelineTransportBar(
             }
 
             if (activeSubLoopId != null) {
-                CompactTextButton("← Master", { controller.exitLoopSubComp() }, "ciacola-timeline-exit-subcomp")
-                val loopLabel = buildString {
-                    append("Loop · ${activeSubLoopRef?.label ?: activeSubLoopId}")
-                    if (activeSubLoopRef != null) {
-                        if (activeSubLoopRef.effectivePauseMs > 0L) {
-                            append(" (${activeSubLoopRef.effectivePauseMs}ms pause)")
-                        }
-                        append(" · ${formatLoopRepeatLabel(activeSubLoopRef.effectiveIterations)}")
-                    }
-                }
+                // Where the loop sits; its timing is stated once, beside the loop's row.
+                val loopLabel = loopSubCompBreadcrumb(
+                    sceneIndices = activeSubLoopRef?.sceneIndices.orEmpty(),
+                    presentedScene = controller.currentPresentedSceneIndex,
+                    label = activeSubLoopRef?.label ?: activeSubLoopId,
+                )
                 Text(
                     text = loopLabel,
                     style = studioLabelStyle().copy(fontWeight = FontWeight.SemiBold),
@@ -636,4 +644,11 @@ internal fun requestTrackFilterFocusOnFind(event: KeyEvent, request: TrackFilter
     if (!event.isCtrlPressed && !event.isMetaPressed) return false
     if (event.type == KeyEventType.KeyDown) request.request()
     return true
+}
+
+/** The loop sub-comp's breadcrumb: `Slide 3 › Ambient Vertex Mesh loop`, on the slide the loop was opened from. */
+internal fun loopSubCompBreadcrumb(sceneIndices: Collection<Int>, presentedScene: Int, label: String): String {
+    val scene = presentedScene.takeIf { it in sceneIndices } ?: sceneIndices.minOrNull()
+    val name = if (label.trimEnd().endsWith("loop", ignoreCase = true)) label else "$label loop"
+    return if (scene == null) name else "Slide ${scene + 1} › $name"
 }

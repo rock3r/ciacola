@@ -788,7 +788,7 @@ class TimelineUxPolishTest {
         // Honest track row + "Once" repeat labeling + non-blank cycle canvas render cleanly.
         onNodeWithTag("ciacola-subcomp-track-label", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithText("⟳ Ambient Glow", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithText("2400ms active · 600ms pause · Once", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("2400ms active · 600ms pause · Plays once", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-subcomp-canvas", useUnmergedTree = true).assertIsDisplayed()
         val canvasPixels = onNodeWithTag("ciacola-subcomp-canvas", useUnmergedTree = true).captureToImage().toPixelMap()
         val distinctColors = HashSet<Int>()
