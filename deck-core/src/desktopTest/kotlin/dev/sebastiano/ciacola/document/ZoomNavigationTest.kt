@@ -138,4 +138,32 @@ class ZoomNavigationTest {
         assertTrue("ZOOM_VIA_ROTATED" in DeckDocumentCodec.validate(d).map { it.code })
         assertTrue("ZOOM_VIA_ROTATED" !in DeckDocumentCodec.validate(hubDeck()).map { it.code })
     }
+
+    @Test
+    fun `only top-level zoom nodes can be flown through`() {
+        val nested = NodeSpec(id = "inner", frame = FrameSpec(0.0, 0.0, 480.0, 270.0), zoom = ZoomPayload(target = "basics"))
+        val slide = SlideSpec(
+            id = "hub",
+            nodes = listOf(NodeSpec(id = "group", frame = FrameSpec(0.0, 0.0, 600.0, 400.0), stack = ContainerPayload(children = listOf(nested)))),
+            transition = TransitionSpec(type = TransitionType.Zoom, via = "inner"),
+        )
+        assertEquals(null, ZoomNavigation.zoomNode(slide, "inner"))
+        // The Presenter line then names the next slide rather than the nested node's target.
+        val next = SlideSpec(id = "advanced", title = "Advanced")
+        assertEquals("Zooms into Advanced", ZoomNavigation.departureLine(slide, next, mapOf("hub" to slide, "advanced" to next)))
+        assertEquals("toBasics", ZoomNavigation.zoomNode(hubDeck().slides.first(), "toBasics")?.id)
+    }
+
+    @Test
+    fun `an empty or hidden via node warns that the zoom dissolves`() {
+        fun withToBasics(change: (NodeSpec) -> NodeSpec) = hubDeck().let { d ->
+            d.copy(slides = d.slides.map { s -> if (s.id == "hub") s.copy(nodes = s.nodes.map { if (it.id == "toBasics") change(it) else it }) else s })
+        }
+        val empty = withToBasics { it.copy(frame = FrameSpec(160.0, 300.0, 0.0, 270.0)) }
+        assertTrue("ZOOM_VIA_UNKNOWN" in DeckDocumentCodec.validate(empty).map { it.code })
+        // Gone by the hub's last beat, where the zoom flies through it.
+        val hidden = withToBasics { it.copy(builds = listOf(Build.Exit(beat = 1, effect = "dissolve"))) }
+        assertTrue("ZOOM_VIA_HIDDEN" in DeckDocumentCodec.validate(hidden).map { it.code })
+        assertTrue("ZOOM_VIA_HIDDEN" !in DeckDocumentCodec.validate(hubDeck()).map { it.code })
+    }
 }

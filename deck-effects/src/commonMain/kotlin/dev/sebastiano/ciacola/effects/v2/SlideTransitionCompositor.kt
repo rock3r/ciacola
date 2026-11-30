@@ -685,23 +685,26 @@ private fun composeZoom(transition: SlideTransitionV2.Zoom, p: Float, stageSize:
     val t = if (transition.outward) 1f - e else e
     val left = r0.left * (1f - t)
     val top = r0.top * (1f - t)
+    // Each axis on its own: a thumbnail stretched by an unequal scale shows the section stretched
+    // the same way, so the flight starts on it exactly and ends on the stage.
     val width = r0.width + (stageSize.width - r0.width) * t
+    val height = r0.height + (stageSize.height - r0.height) * t
     // The hub maps its thumbnail rect onto that rect; the section fills it.
-    val hubScale = width / r0.width
+    val hubScaleX = width / r0.width
+    val hubScaleY = height / r0.height
     val hub = LayerState(
-        scaleX = hubScale,
-        scaleY = hubScale,
-        translationX = left - r0.left * hubScale,
-        translationY = top - r0.top * hubScale,
+        scaleX = hubScaleX,
+        scaleY = hubScaleY,
+        translationX = left - r0.left * hubScaleX,
+        translationY = top - r0.top * hubScaleY,
         transformOrigin = origin,
     )
-    val sectionScale = width / stageSize.width
     // The section fades over the thumbnail early on the way in, late on the way out.
     val sectionAlpha = (t / 0.4f).coerceIn(0f, 1f)
     val section = LayerState(
         alpha = sectionAlpha,
-        scaleX = sectionScale,
-        scaleY = sectionScale,
+        scaleX = width / stageSize.width,
+        scaleY = height / stageSize.height,
         translationX = left,
         translationY = top,
         transformOrigin = origin,

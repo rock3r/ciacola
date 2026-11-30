@@ -84,18 +84,13 @@ object ZoomNavigation {
         return node
     }
 
-    /** The zoom node [id] on [slide] (at any depth), or `null`. */
-    fun zoomNode(slide: SlideSpec, id: String?): NodeSpec? {
-        if (id == null) return null
-        fun find(nodes: List<NodeSpec>): NodeSpec? {
-            for (n in nodes) {
-                if (n.id == id && n.zoom != null) return n
-                find(n.children)?.let { return it }
-            }
-            return null
-        }
-        return find(slide.nodes)
-    }
+    /**
+     * The top-level zoom node [id] on [slide], or `null`. A transition's `via` must be top level: a
+     * nested node's frame is relative to its parent, so the zoom cannot fly through it (lint
+     * ZOOM_VIA_UNKNOWN; the transition dissolves).
+     */
+    fun zoomNode(slide: SlideSpec, id: String?): NodeSpec? =
+        id?.let { slide.nodes.firstOrNull { n -> n.id == it && n.zoom != null } }
 
     private fun titleOf(slide: SlideSpec?, fallbackId: String): String =
         slide?.title?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackId

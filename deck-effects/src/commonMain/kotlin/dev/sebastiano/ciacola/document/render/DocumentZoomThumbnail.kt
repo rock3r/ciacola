@@ -81,6 +81,8 @@ fun zoomTransitionRect(transition: TransitionSpec, from: SlideSpec, to: SlideSpe
     val hub = if (out) to else from
     val node = ZoomNavigation.zoomNode(hub, transition.via) ?: return null
     val beat = if (out) 0 else hub.beats.lastIndex.coerceAtLeast(0)
+    // A thumbnail that is not on screen at that beat has nothing to fly through (lint ZOOM_VIA_HIDDEN).
+    if (!JsonMergePatch.isNodePresentAtBeat(node, beat)) return null
     return zoomContentRectShown(JsonMergePatch.resolveNodeAtBeat(node, beat), stageSize)
 }
 

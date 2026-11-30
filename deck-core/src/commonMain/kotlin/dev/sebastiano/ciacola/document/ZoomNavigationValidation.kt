@@ -71,18 +71,26 @@ internal object ZoomNavigationValidation {
             val next = playing.getOrNull(i + 1)
             val hub = if (outward) next else slide
             val via = hub?.nodes?.firstOrNull { it.id == t.via && it.zoom != null }
-            val framed = via?.frame?.let { f -> f.x != null && f.y != null && f.w != null && f.h != null } == true
+            val framed = via?.frame?.let { f -> f.x != null && f.y != null && (f.w ?: 0.0) > 0.0 && (f.h ?: 0.0) > 0.0 } == true
             if (via == null || !framed) {
                 issues += lintWarning(
                     "ZOOM_VIA_UNKNOWN",
                     "$addr/via",
-                    "'via' must name a top-level zoom node with an explicit frame on ${if (outward) "the next slide" else "this slide"}; it dissolves instead.",
+                    "'via' must name a top-level zoom node with an explicit, non-empty frame on ${if (outward) "the next slide" else "this slide"}; it dissolves instead.",
                 )
                 continue
             }
             // The flight follows the node as the hub is shown (last beat zooming in, first zooming
             // out); a rectangle cannot follow a rotated or mirrored node.
-            val shown = JsonMergePatch.resolveNodeAtBeat(via, if (outward) 0 else hub.beats.lastIndex.coerceAtLeast(0))
+            val shownBeat = if (outward) 0 else hub.beats.lastIndex.coerceAtLeast(0)
+            if (!JsonMergePatch.isNodePresentAtBeat(via, shownBeat)) {
+                issues += lintWarning(
+                    "ZOOM_VIA_HIDDEN",
+                    "$addr/via",
+                    "'${via.id}' is not on screen when the zoom flies through it (beat $shownBeat of '${hub.id}'); it dissolves instead.",
+                )
+            }
+            val shown = JsonMergePatch.resolveNodeAtBeat(via, shownBeat)
             if (shown.rotation % 360.0 != 0.0 || (shown.scale?.scaleX ?: 1.0) <= 0.0 || (shown.scale?.scaleY ?: 1.0) <= 0.0) {
                 issues += lintWarning(
                     "ZOOM_VIA_ROTATED",

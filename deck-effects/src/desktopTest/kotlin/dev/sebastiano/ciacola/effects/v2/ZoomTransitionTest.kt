@@ -132,4 +132,66 @@ class ZoomTransitionTest {
         assertNull(dev.sebastiano.ciacola.document.render.zoomContentRectShown(node(rotation = 15.0), stage))
         assertNull(dev.sebastiano.ciacola.document.render.zoomContentRectShown(node(scale = -1.0), stage))
     }
+
+    @Test
+    fun `a non-uniformly stretched thumbnail keeps the section on it through the flight`() {
+        // 480 x 270 scaled X 2, Y 1: the thumbnail shows the section stretched to 960 x 270.
+        val wide = Rect(160f, 300f, 160f + 960f, 300f + 270f)
+        val t = SlideTransitionV2.Zoom(rect = wide, curve = linear)
+        for (p in listOf(0.001f, 0.25f, 0.5f, 0.75f)) {
+            val c = composeSlideTransition(t, p, stage)
+            val hubTopLeft = map(c.slideA.layer, wide.left, wide.top)
+            val hubBottomRight = map(c.slideA.layer, wide.right, wide.bottom)
+            // The section covers exactly the rect the hub's thumbnail occupies, on both axes.
+            assertEquals(hubTopLeft.first, map(c.slideB.layer, 0f, 0f).first, 0.01f, "left at $p")
+            assertEquals(hubTopLeft.second, map(c.slideB.layer, 0f, 0f).second, 0.01f, "top at $p")
+            assertEquals(hubBottomRight.first, map(c.slideB.layer, stage.width, stage.height).first, 0.01f, "right at $p")
+            assertEquals(hubBottomRight.second, map(c.slideB.layer, stage.width, stage.height).second, 0.01f, "bottom at $p")
+        }
+        // At the start the section sits on the stretched thumbnail itself.
+        val start = composeSlideTransition(t, 0.001f, stage).slideB.layer
+        assertEquals(270f, stage.height * start.scaleY, 1f)
+        assertEquals(960f, stage.width * start.scaleX, 2f)
+    }
+
+    @Test
+    fun `a nested via node gives no flight rect`() {
+        val inner = dev.sebastiano.ciacola.document.NodeSpec(
+            id = "toT",
+            frame = dev.sebastiano.ciacola.document.FrameSpec(10.0, 10.0, 480.0, 270.0),
+            zoom = dev.sebastiano.ciacola.document.ZoomPayload(target = "t"),
+        )
+        val hub = dev.sebastiano.ciacola.document.SlideSpec(
+            id = "hub",
+            nodes = listOf(
+                dev.sebastiano.ciacola.document.NodeSpec(
+                    id = "group",
+                    frame = dev.sebastiano.ciacola.document.FrameSpec(800.0, 400.0, 600.0, 400.0),
+                    stack = dev.sebastiano.ciacola.document.ContainerPayload(children = listOf(inner)),
+                ),
+            ),
+        )
+        val zoom = dev.sebastiano.ciacola.document.TransitionSpec(type = dev.sebastiano.ciacola.document.TransitionType.Zoom, via = "toT")
+        assertNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zoom, hub, dev.sebastiano.ciacola.document.SlideSpec(id = "t"), stage))
+    }
+
+    @Test
+    fun `a via node that has exited by the shown beat gives no flight rect`() {
+        val node = dev.sebastiano.ciacola.document.NodeSpec(
+            id = "toT",
+            frame = dev.sebastiano.ciacola.document.FrameSpec(100.0, 100.0, 480.0, 270.0),
+            zoom = dev.sebastiano.ciacola.document.ZoomPayload(target = "t"),
+            builds = listOf(dev.sebastiano.ciacola.document.Build.Exit(beat = 1, effect = "dissolve")),
+        )
+        val hub = dev.sebastiano.ciacola.document.SlideSpec(
+            id = "hub",
+            beats = listOf(dev.sebastiano.ciacola.document.BeatSpec(), dev.sebastiano.ciacola.document.BeatSpec()),
+            nodes = listOf(node),
+        )
+        val zoom = dev.sebastiano.ciacola.document.TransitionSpec(type = dev.sebastiano.ciacola.document.TransitionType.Zoom, via = "toT")
+        val t = dev.sebastiano.ciacola.document.SlideSpec(id = "t")
+        assertNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zoom, hub, t, stage), "gone at the hub's last beat")
+        // Zooming back out into the hub, it is still there on the first beat.
+        assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zoom.copy(direction = "out"), t, hub, stage))
+    }
 }

@@ -163,7 +163,8 @@ transitions. It does the reverse when the option is turned off.
 - **`via`** must name a top-level zoom node with an explicit frame, because the transition reads
   the frame without laying the hub out. The flight follows the node as the hub is shown (its last
   beat zooming in, its first zooming out), with its offset and scale applied; a rotated or mirrored
-  node can't be followed by a rectangle, so that zoom dissolves (`ZOOM_VIA_ROTATED`). A `via` that misses falls back to a dissolve and warns
+  node can't be followed by a rectangle, so that zoom dissolves (`ZOOM_VIA_ROTATED`), as does one that
+  isn't on screen at that beat (`ZOOM_VIA_HIDDEN`). Unequal X/Y scales are followed axis by axis. A `via` that misses falls back to a dissolve and warns
   `ZOOM_VIA_UNKNOWN`. `ZOOM_TARGET_MISMATCH` and `ZOOM_RETURN_MISSING` are warnings too: an
   appendix that never returns is legitimate.
 - **The thumbnail** is the target laid out at stage size and scaled into the frame inside its own
