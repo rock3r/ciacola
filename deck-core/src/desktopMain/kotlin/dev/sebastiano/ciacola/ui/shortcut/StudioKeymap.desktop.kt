@@ -164,6 +164,17 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
     }
 }
 
+/**
+ * Display text for a shortcut that is not a keymap action (local field, popup and pane keys),
+ * using the primary modifier those handlers accept on this OS: `⌘` on macOS, `Ctrl` elsewhere.
+ * Rendered the way [JewelKeyStroke.displayText] renders keymap bindings (`⇧⌘Z` / `Ctrl+Shift+Z`).
+ */
+fun primaryShortcutText(key: Key, shift: Boolean = false, alt: Boolean = false): String =
+    JewelKeyStroke(key = key, ctrl = !hostOs.isMacOS, meta = hostOs.isMacOS, shift = shift, alt = alt).displayText()
+
+/** Display text for an unmodified (or Shift-only) key, in host OS conventions (`↩` / `Enter`). */
+fun plainShortcutText(key: Key, shift: Boolean = false): String = JewelKeyStroke(key = key, shift = shift).displayText()
+
 /** Converts a keymap stroke to a Compose menu accelerator. */
 fun JewelKeyStroke.toKeyShortcut(): KeyShortcut =
     KeyShortcut(key = key, ctrl = ctrl, meta = meta, alt = alt, shift = shift)

@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import kotlinx.coroutines.CoroutineScope
@@ -87,7 +88,10 @@ enum class StudioInspectorTab(
  */
 enum class StudioMode(val label: String, val tooltip: String) {
     Edit(label = "Edit", tooltip = "Edit slides with the timeline and inspector"),
-    Review(label = "Review", tooltip = "Click the stage or press C / ⌘M to leave review comments"),
+    Review(
+        label = "Review",
+        tooltip = "Click the stage or press C / ${primaryShortcutText(Key.M)} to leave review comments",
+    ),
     Present(label = "Present", tooltip = "Clean show mode for live presenting (Esc returns to Edit)"),
 }
 
@@ -583,7 +587,7 @@ class StudioWorkspaceController(
         if (!store.canUndo) return false
         store.undo()
         timelineController.refreshSnapshot()
-        showShortcutToast("⌘Z Undo")
+        showShortcutToast("${keymap.shortcutText(StudioActions.Undo)} Undo")
         return true
     }
 
@@ -592,7 +596,7 @@ class StudioWorkspaceController(
         if (!store.canRedo) return false
         store.redo()
         timelineController.refreshSnapshot()
-        showShortcutToast("⇧⌘Z Redo")
+        showShortcutToast("${keymap.shortcutText(StudioActions.Redo)} Redo")
         return true
     }
 

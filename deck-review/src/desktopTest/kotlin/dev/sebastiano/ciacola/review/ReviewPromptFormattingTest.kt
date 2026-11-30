@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.review
 
+import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,9 +11,18 @@ class ReviewPromptFormattingTest {
 
     @Test
     fun commentHintMatchesTheModifierFreeReviewMode() {
-        assertEquals("Click any element or press C / ⌘M to comment.", reviewCommentHint(reviewModeActive = true))
+        val commentKey = primaryShortcutText(Key.M)
+        assertEquals(
+            "Click any element or press C / $commentKey to comment.",
+            reviewCommentHint(reviewModeActive = true),
+        )
         val outside = reviewCommentHint(reviewModeActive = false)
-        assertFalse(outside.contains("Ctrl"), "No legacy modifier instructions: $outside")
+        // The only modifier hint is the host OS's own comment shortcut (⌘M on macOS, Ctrl+M elsewhere).
+        val withoutCommentKey = outside.replace(commentKey, "")
+        assertFalse(
+            withoutCommentKey.contains("Ctrl") || withoutCommentKey.contains("⌘"),
+            "No legacy modifier instructions: $outside",
+        )
         assertFalse(outside.contains("Story window"), "No legacy window names: $outside")
     }
 }

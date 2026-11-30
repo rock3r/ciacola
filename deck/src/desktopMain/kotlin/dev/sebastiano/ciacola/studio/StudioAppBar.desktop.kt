@@ -63,6 +63,8 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -268,7 +270,7 @@ fun StudioAppBar(
                     AppBarButton(
                         icon = AllIconsKeys.Actions.Undo,
                         label = null,
-                        tooltip = "Undo (⌘Z)",
+                        tooltip = "Undo (${StudioKeymap.Default.shortcutText(StudioActions.Undo)})",
                         enabled = model.canUndo,
                         testTag = "ciacola-app-bar-undo",
                         onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -277,7 +279,7 @@ fun StudioAppBar(
                     AppBarButton(
                         icon = AllIconsKeys.Actions.Redo,
                         label = null,
-                        tooltip = "Redo (⇧⌘Z)",
+                        tooltip = "Redo (${StudioKeymap.Default.shortcutText(StudioActions.Redo)})",
                         enabled = model.canRedo,
                         testTag = "ciacola-app-bar-redo",
                         onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -396,7 +398,7 @@ private fun AppBarOverflowMenuButton(
                     selectableItem(
                         selected = false,
                         enabled = model.canUndo,
-                        keybinding = setOf("⌘", "Z"),
+                        keybinding = StudioKeymap.Default.shortcutText(StudioActions.Undo)?.let { setOf(it) },
                         onClick = {
                             expanded = false
                             actions.onUndo()
@@ -405,7 +407,7 @@ private fun AppBarOverflowMenuButton(
                     selectableItem(
                         selected = false,
                         enabled = model.canRedo,
-                        keybinding = setOf("⇧", "⌘", "Z"),
+                        keybinding = StudioKeymap.Default.shortcutText(StudioActions.Redo)?.let { setOf(it) },
                         onClick = {
                             expanded = false
                             actions.onRedo()

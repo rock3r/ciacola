@@ -2,6 +2,8 @@
 
 This guide covers presenting, authoring, reviewing, and exporting decks in Ciacola. For the `.deck.json` file format see [DECK-SCHEMA.md](DECK-SCHEMA.md), and for internal architecture see [DECK-FOUNDATION.md](DECK-FOUNDATION.md).
 
+**Shortcut notation:** shortcuts are written macOS-first. On Linux and Windows, read `⌘` as `Ctrl`, `⌥` as `Alt`, `⇧` as `Shift` and `↩` as `Enter` (for example `⇧⌘Z` is `Ctrl+Shift+Z`). Ciacola's own tooltips, menus and hints always show the form for your OS.
+
 ---
 
 ## 1. Running Ciacola and Choosing a Deck
@@ -26,7 +28,7 @@ Four canonical decks are included out of the box:
 Switch decks at any time using any of these:
 - **Launch flag:** `./gradlew :deck:run -Pciacola.deck=<deck-id>` (e.g. `shaders-quickie-2025`)
 - **App Bar switcher:** click the leftmost deck selector in the Studio top bar (`Open .deck.json…` loads any external deck file)
-- **Menu bar / shortcuts:** **Deck** menu or `⌘⌥1`..`⌘⌥4` (`⌘⌥1`..`⌘⌥9` when additional `.deck.json` files are discovered in `-Dciacola.decks.dir=<path>`)
+- **Menu bar / shortcuts:** **Deck** menu or `⌥⌘1`..`⌥⌘4` / `Ctrl+Alt+1`..`Ctrl+Alt+4` (up to `9` when additional `.deck.json` files are discovered in `-Dciacola.decks.dir=<path>`)
 
 ### Compose Hot Reload
 
@@ -41,13 +43,13 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 ## 2. Presenting and Presenter View
 
-Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** on macOS).
+Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**).
 
 - **Overview Grid / Quick Jump (`Esc`):** toggles the overview of all non-skipped slides. On larger decks, press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide title or number.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
   - **`T`**: start or pause the talk timer (`R` resets it)
-  - **`⌘-` / `⌘=`**: zoom speaker notes text size
-  - **`⌘G`** (or `G` outside text fields): quick-jump to slide `1..N`
+  - **`⌘-` / `⌘=`** (`Ctrl+-` / `Ctrl+=`): zoom speaker notes text size
+  - **`⌘G`** / `Ctrl+G` (or `G` outside text fields): quick-jump to slide `1..N`
   - **Present on Display** menu / toolbar: route the audience stage to a secondary display
 - **Stage curtains (`B` / `W`):** toggle a solid blackout or whiteout screen over the audience stage (`Esc`, repeating `B`/`W`, clicking the stage, or advancing clears the curtain).
 
@@ -58,7 +60,7 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
 The Studio shell organizes deck editing around three modes in the centered App Bar selector (**`Edit` | `Review` | `Present`**) plus standalone/overlay tools:
 
 ### Direct Stage & Selection Inspector (`Design | Animate`)
-- Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` saves inline edits, `Esc` cancels or pops selection).
+- Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves inline edits, `Esc` cancels or pops selection).
 - Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge with `Arrow` (`1 dp`) / `Shift+Arrow` (`10 dp`). Delete selected elements with `⌘⌫`.
 - **`Design` tab:** edit placement, alignment, styling, text payload properties, code language/fit, and custom parameters for live specimens.
 - **`Animate` tab:** inspect and sculpt enter, exit, emphasis, and `change` builds, curves, stagger, and intra-text morph settings.
@@ -79,7 +81,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Theme ▸ Motion menu:** choose **`System`**, **`Full Motion`**, **`Reduced Motion`**, or **`Pause Ambient Loops`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`).
 
 ### Copying builds between elements
-- **Animation Painter:** in the `Animate` inspector, **`Copy builds`** (`⇧⌘C`) takes the inspected element's enter, exit and emphasis builds, with their effects, args, channels, delivery, stagger, timing and repeats. Select another element and **`Paste builds`** (`⇧⌘V`) to replace its enter, exit and emphasis builds with them, as one undoable step; its `change`, playback and particle builds stay.
+- **Animation Painter:** in the `Animate` inspector, **`Copy builds`** (`⇧⌘C` / `Ctrl+Shift+C`) takes the inspected element's enter, exit and emphasis builds, with their effects, args, channels, delivery, stagger, timing and repeats. Select another element and **`Paste builds`** (`⇧⌘V` / `Ctrl+Shift+V`) to replace its enter, exit and emphasis builds with them, as one undoable step; its `change`, playback and particle builds stay.
 - Pasted builds keep their beats (clamped to the slide's beats) and drop their ids, `after` links and manual stagger offsets. On an element of a different kind, text delivery falls back to the whole element and effects that cannot play there (such as `keyboard` on a shape) are left out; the inspector reports what was skipped. `change` builds are never copied, because they describe the source element's own content.
 
 ### Undo / Redo & Live File Sync
@@ -104,15 +106,15 @@ The Studio shell organizes deck editing around three modes in the centered App B
 | `Esc` | Global | Dismiss popup/curtain, exit inline edit/selection/Review Inspect, close Studio panels, or toggle Overview |
 | `B` / `W` | Show / Presenter | Toggle Blackout / Whiteout stage curtain |
 | `⌘K` / `Ctrl+K` | Overview | Quick-jump filter across slides |
-| `⌘G` | Presenter | Jump to slide `1..N` |
+| `⌘G` / `Ctrl+G` | Presenter | Jump to slide `1..N` |
 | `T` / `R` | Presenter | Start/pause talk timer / reset timer |
 | `R` | Show | Restart the animated images on the current slide (same beat) |
 | `P` | Show | Pause / resume the animated images on the current slide |
 | `P` / `⇧R` | Presenter | Pause / resume / restart the animated images on the current slide (`R` there still resets the timer) |
-| `⌘-` / `⌘=` | Presenter | Decrease / increase speaker notes font size |
-| `⌥⌘P` | Window | Toggle Easel fullscreen |
-| `⌘⌥1`..`⌘⌥9` | Global | Switch catalog deck |
-| `⇧⌘E` / `⇧⌘R` / `⇧⌘P` | Studio | Switch to `Edit` / `Review` / `Present` mode |
+| `⌘-` / `⌘=` (`Ctrl+-` / `Ctrl+=`) | Presenter | Decrease / increase speaker notes font size |
+| `⌥⌘P` / `Ctrl+Alt+P` | Window | Toggle Easel fullscreen |
+| `⌥⌘1`..`⌥⌘9` / `Ctrl+Alt+1`..`Ctrl+Alt+9` | Global | Switch catalog deck |
+| `⇧⌘E` / `⇧⌘R` / `⇧⌘P` (`Ctrl+Shift+E` / `R` / `P`) | Studio | Switch to `Edit` / `Review` / `Present` mode |
 | `F2` | Global | Toggle Presenter window |
 | `F3` / hold `Ctrl` | Global | Toggle / hold Review Inspect mode |
 | `F4` | Global | Toggle Review window |
