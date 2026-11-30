@@ -31,6 +31,12 @@ adaptation listed below and marked in the source with a `// Ciacola vendoring:` 
    their `org.jetbrains.jewel.foundation.JewelFlags` import so the unqualified name resolves to it.
 2. **Test dependency.** `deck-core` adds `compose.desktop.uiTestJUnit4` to `desktopTest` because the
    vendored UI tests use the JUnit4 `createComposeRule()`.
+3. **Punctuation labels.** `JewelKeyStroke.displayText()` printed `Key.toString()`, which reads
+   AWT's key text: `Slash`, `Open Bracket` or `Back Quote` until the AWT toolkit loads, and `/`,
+   `[` or `` ` `` afterwards. `JewelKeyStroke.kt` now maps the punctuation keys to their symbols in
+   `shortcutKeyLabel` on every OS, and adds an internal `displayText(isMac)` overload so
+   `JewelKeyStrokePunctuationTest.kt` (new) covers the macOS and the Windows/Linux notation on one
+   host.
 
 Nothing else needed changing: `com.intellij.platform.icons.IconDescriptor` comes from
 `com.jetbrains.intellij.platform:icons-api` (already on the classpath through Jewel 0.42 and the

@@ -44,8 +44,11 @@ public data class JewelKeyStroke(
      * (in that order, no separators) and key glyphs like `⌫ ⌦ ↩`, every other OS uses `Ctrl+Alt+Shift+Meta+` text. It
      * is display only — never parse it back.
      */
-    public fun displayText(): String =
-        if (hostOs.isMacOS) {
+    public fun displayText(): String = displayText(isMac = hostOs.isMacOS)
+
+    // Ciacola vendoring: the host check moves to [displayText] so tests can render both notations on one host.
+    internal fun displayText(isMac: Boolean): String =
+        if (isMac) {
             buildString {
                 if (ctrl) append("⌃") // ⌃
                 if (alt) append("⌥") // ⌥
@@ -59,7 +62,7 @@ public data class JewelKeyStroke(
                 if (alt) append("Alt+")
                 if (shift) append("Shift+")
                 if (meta) append("Meta+")
-                append(key.toString().removePrefix("Key: "))
+                append(shortcutKeyLabel(key))
             }
         }
 
@@ -76,7 +79,7 @@ public data class JewelKeyStroke(
             Key.DirectionDown -> "↓" // ↓
             Key.DirectionLeft -> "←" // ←
             Key.DirectionRight -> "→" // →
-            else -> key.toString().removePrefix("Key: ")
+            else -> shortcutKeyLabel(key)
         }
 
     /** Factory and event-conversion helpers for [JewelKeyStroke]. */
@@ -139,6 +142,28 @@ public data class JewelKeyStroke(
         }
     }
 }
+
+// Ciacola vendoring: punctuation keys print their symbol on every OS. `Key.toString()` reads AWT's key text, which is
+// "Slash", "Open Bracket" or "Back Quote" until the AWT toolkit loads and "/", "[" or "`" afterwards, so the label
+// depended on whether anything had touched the toolkit yet.
+private val punctuationKeyLabels =
+    mapOf(
+        Key.Slash to "/",
+        Key.Backslash to "\\",
+        Key.Equals to "=",
+        Key.Minus to "-",
+        Key.Plus to "+",
+        Key.Comma to ",",
+        Key.Period to ".",
+        Key.Semicolon to ";",
+        Key.Apostrophe to "'",
+        Key.Grave to "`",
+        Key.LeftBracket to "[",
+        Key.RightBracket to "]",
+    )
+
+/** The label for [key] alone, without modifiers: a symbol for punctuation, the key name for everything else. */
+internal fun shortcutKeyLabel(key: Key): String = punctuationKeyLabels[key] ?: key.toString().removePrefix("Key: ")
 
 /** A one- or two-stroke shortcut, deliberately matching IJPL `KeyboardShortcut`'s arity. */
 @ApiStatus.Experimental
