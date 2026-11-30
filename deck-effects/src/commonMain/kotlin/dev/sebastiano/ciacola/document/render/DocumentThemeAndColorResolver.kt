@@ -39,6 +39,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
@@ -46,6 +47,7 @@ import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectDirection8
 import dev.sebastiano.ciacola.effects.v2.IrisDirection
+import dev.sebastiano.ciacola.effects.v2.MaskShape
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionV2
 import dev.sebastiano.ciacola.theme.DeckCodePalette
@@ -390,6 +392,20 @@ fun TransitionSpec.toSlideTransitionV2(
         )
         TransitionType.Wipe -> SlideTransitionV2.Wipe(
             direction = direction?.let { EffectDirection8.parse(it) } ?: EffectDirection8.LeftToRight,
+            curve = effectiveCurve ?: CurveV2.EaseInOut,
+            shape = when (shape) {
+                null, WipeShape.Edge -> null
+                WipeShape.Circle -> MaskShape.Circle
+                WipeShape.Diamond -> MaskShape.Diamond
+                WipeShape.Plus -> MaskShape.Plus
+                WipeShape.Bars -> MaskShape.Bars
+            },
+            center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
+            count = (count ?: 8).coerceIn(2, 40),
+        )
+        TransitionType.Split -> SlideTransitionV2.Split(
+            vertical = !direction.orEmpty().startsWith("horizontal"),
+            outward = !direction.orEmpty().endsWith("In"),
             curve = effectiveCurve ?: CurveV2.EaseInOut,
         )
         TransitionType.Iris -> SlideTransitionV2.Iris(

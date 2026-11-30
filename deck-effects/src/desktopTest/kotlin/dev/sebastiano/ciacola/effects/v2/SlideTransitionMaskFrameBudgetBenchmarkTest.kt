@@ -1,0 +1,134 @@
+package dev.sebastiano.ciacola.effects.v2
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.platform.FrameRecomposer
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.zIndex
+import dev.sebastiano.ciacola.text.v2.GpuBackend
+import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
+import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
+import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import org.jetbrains.skia.DirectContext
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Surface
+
+/**
+ * Frame-time budget for the masked slide transitions (`split`, shaped `wipe`s) at 1920x1080: two
+ * full-stage slide layers composed every frame, the incoming one clipped by the transition's mask.
+ * Runs on the host's GPU backend against the 60 fps budget when a hardware GPU is present, and on
+ * the CPU raster backend as a software reference.
+ */
+class SlideTransitionMaskFrameBudgetBenchmarkTest {
+
+    private data class FrameTimes(val p50Ms: Double, val p95Ms: Double, val maxMs: Double)
+
+    @Test
+    fun maskedTransitions() {
+        MagicTextV2TestSupport.ensureComposeRegistered()
+        val cases = listOf(
+            "split" to SlideTransitionV2.Split(vertical = false, outward = false),
+            "wipe circle" to SlideTransitionV2.Wipe(shape = MaskShape.Circle),
+            "wipe diamond" to SlideTransitionV2.Wipe(shape = MaskShape.Diamond),
+            "wipe plus" to SlideTransitionV2.Wipe(shape = MaskShape.Plus),
+            "wipe bars 40" to SlideTransitionV2.Wipe(shape = MaskShape.Bars, count = 40),
+            "wipe edge (baseline)" to SlideTransitionV2.Wipe(),
+        )
+        val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
+        val gpuProbe = probeHardwareGpu(gpuBackend)
+        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
+            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
+        val backends = buildList<Pair<String, GpuBackend?>> {
+            if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
+            add("CPU" to null)
+        }
+        val report = StringBuilder("\n=== masked slide transition frame budget (1920x1080) ===\n")
+        report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
+        val failures = mutableListOf<String>()
+        for ((backendName, gpu) in backends) {
+            val budgetMs = when {
+                gpu != null -> 16.67
+                isCi -> 100.0
+                else -> 33.33
+            }
+            for ((name, transition) in cases) {
+                val t = if (gpu == null) measure(transition, null) else gpu.withDirectContext { ctx -> measure(transition, ctx) }
+                report.append(
+                    String.format(Locale.US, "  [%-6s] %-20s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
+                )
+                if (t.p95Ms >= budgetMs) failures += "$name ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
+            }
+        }
+        println(report)
+        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    private fun measure(transition: SlideTransitionV2, gpuContext: DirectContext?): FrameTimes {
+        val frameIdx = mutableIntStateOf(0)
+        val surface = if (gpuContext != null) {
+            Surface.makeRenderTarget(gpuContext, false, ImageInfo.makeN32Premul(1920, 1080))
+                ?: error("Failed to create a 1920x1080 GPU render target")
+        } else {
+            Surface.makeRasterN32Premul(1920, 1080)
+        }
+        val canvas = surface.canvas.asComposeCanvas()
+        val frameRecomposer = FrameRecomposer(Dispatchers.Unconfined)
+        val scene = CanvasLayersComposeScene(frameRecomposer = frameRecomposer, density = Density(1f), size = IntSize(1920, 1080))
+        var frameSeq = 0L
+        val stage = Size(1920f, 1080f)
+
+        fun renderFrame(index: Int) {
+            frameIdx.intValue = index
+            Snapshot.sendApplyNotifications()
+            frameRecomposer.performFrame(frameSeq++ * 16_666_667L)
+            scene.measureAndLayout()
+            surface.canvas.clear(0xFF000000.toInt())
+            scene.draw(canvas)
+            gpuContext?.flushAndSubmit(surface, syncCpu = true)
+        }
+
+        val durationsNs = LongArray(FRAMES)
+        try {
+            scene.setContent {
+                val p = (frameIdx.intValue + 1f) / (FRAMES + 1f)
+                val c = composeSlideTransition(transition, p, stage)
+                Box(Modifier.fillMaxSize().zIndex(c.slideA.zIndex).slideLayerTransform(c.slideA.layer).background(Color(0xFFD62828)))
+                Box(Modifier.fillMaxSize().zIndex(c.slideB.zIndex).slideLayerTransform(c.slideB.layer).background(Color(0xFF1D4ED8)))
+            }
+            for (f in 0 until FRAMES) renderFrame(f)
+            for (f in 0 until FRAMES) {
+                val t0 = System.nanoTime()
+                renderFrame(f)
+                durationsNs[f] = System.nanoTime() - t0
+            }
+        } finally {
+            scene.close()
+            frameRecomposer.close()
+            surface.close()
+        }
+        val sorted = durationsNs.map { it / 1_000_000.0 }.sorted()
+        return FrameTimes(
+            p50Ms = sorted[sorted.size / 2],
+            p95Ms = sorted[(sorted.size * 0.95).toInt().coerceAtMost(sorted.lastIndex)],
+            maxMs = sorted.last(),
+        )
+    }
+
+    private companion object {
+        const val FRAMES = 40
+    }
+}

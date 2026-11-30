@@ -52,4 +52,4 @@ Build.Emphasis: beat, id, effect, direction, args, channels, by, stagger, after,
 Build.Change: beat, id, set, path, alignToPath, alignOffset, morph, after, delayMs, durationMs, curve
 Build.Playback: beat, id, action, atMs, rate
 Build.Sim: beat, id, action, target, count, delayMs, value, tweenMs, ease, staggerMs
-TransitionSpec: type, direction, color, center, delayMs, durationMs, curve, phases, stagger, text, fadeUnmatched
+TransitionSpec: type, direction, color, center, delayMs, durationMs, curve, phases, stagger, text, fadeUnmatched, shape, count

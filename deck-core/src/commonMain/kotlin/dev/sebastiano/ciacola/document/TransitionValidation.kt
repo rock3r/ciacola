@@ -1,14 +1,20 @@
 package dev.sebastiano.ciacola.document
 
 /**
- * Lint for Magic Move `match` pairing keys and `fadeUnmatched`:
+ * Lint for slide transition options and Magic Move `match` pairing keys:
  *
+ * - `TRANSITION_UNKNOWN_DIRECTION`: a `split` direction other than `verticalOut`, `verticalIn`,
+ *   `horizontalOut` or `horizontalIn`.
+ * - `TRANSITION_SHAPE_IGNORED` / `TRANSITION_COUNT_IGNORED`: `shape` only applies to `wipe`,
+ *   `count` only to `bars`; `TRANSITION_COUNT_RANGE`: `count` outside 2..40.
  * - `MATCH_KEY_BLANK`: a `match` key must not be blank.
  * - `MATCH_KEY_AMBIGUOUS`: two nodes on one slide share a key; the first in document order pairs.
  * - `MATCH_KEY_UNPAIRED`: no node on a Magic Move neighbour carries the key, so the node never travels.
  * - `TRANSITION_FADE_UNMATCHED_IGNORED`: `fadeUnmatched` only applies to Magic Move.
  */
-internal object MagicMovePairingValidation {
+internal object TransitionValidation {
+
+    val SPLIT_DIRECTIONS: Set<String> = setOf("verticalOut", "verticalIn", "horizontalOut", "horizontalIn")
 
     fun validate(document: DeckDocument, issues: MutableList<DocumentIssue>) {
         val slides = document.slides.filterNot { it.skipped }
@@ -16,8 +22,9 @@ internal object MagicMovePairingValidation {
         fun outgoingIsMagicMove(slide: SlideSpec) = (slide.transition ?: themeTransition)?.type == TransitionType.MagicMove
 
         for (slide in document.slides) {
-            val t = slide.transition
-            if (t != null && !t.fadeUnmatched && t.type != TransitionType.MagicMove) {
+            val t = slide.transition ?: continue
+            validateOptions(t, "${slide.id}/transition", issues)
+            if (!t.fadeUnmatched && t.type != TransitionType.MagicMove) {
                 issues += lintWarning(
                     "TRANSITION_FADE_UNMATCHED_IGNORED",
                     "${slide.id}/transition/fadeUnmatched",
@@ -59,6 +66,25 @@ internal object MagicMovePairingValidation {
                     },
                 )
             }
+        }
+    }
+
+    private fun validateOptions(t: TransitionSpec, addr: String, issues: MutableList<DocumentIssue>) {
+        if (t.type == TransitionType.Split && t.direction != null && t.direction !in SPLIT_DIRECTIONS) {
+            issues += lintWarning(
+                "TRANSITION_UNKNOWN_DIRECTION",
+                "$addr/direction",
+                "Split direction '${t.direction}' is not one of ${SPLIT_DIRECTIONS.joinToString()}; it plays 'verticalOut'.",
+            )
+        }
+        if (t.shape != null && t.type != TransitionType.Wipe) {
+            issues += lintWarning("TRANSITION_SHAPE_IGNORED", "$addr/shape", "'shape' only applies to a 'wipe' transition.")
+        }
+        val count = t.count ?: return
+        if (t.type != TransitionType.Wipe || t.shape != WipeShape.Bars) {
+            issues += lintWarning("TRANSITION_COUNT_IGNORED", "$addr/count", "'count' only applies to a 'wipe' with shape 'bars'.")
+        } else if (count !in 2..40) {
+            issues += lintWarning("TRANSITION_COUNT_RANGE", "$addr/count", "'count' must be 2..40 (got $count); it is clamped.")
         }
     }
 

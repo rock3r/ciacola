@@ -889,6 +889,10 @@ internal object MagicTextV2Drawing {
                         val p = LayerEffects.buildIrisClipPath(Size(pieceW, pieceH), clip)
                         native.clipPath(p.asSkiaPath(), antiAlias = true)
                     }
+                    is EffectClip.Mask -> {
+                        val p = LayerEffects.buildMaskClipPath(Size(pieceW, pieceH), clip)
+                        native.clipPath(p.asSkiaPath(), antiAlias = true)
+                    }
                     is EffectClip.RestBounds -> Unit
                 }
 

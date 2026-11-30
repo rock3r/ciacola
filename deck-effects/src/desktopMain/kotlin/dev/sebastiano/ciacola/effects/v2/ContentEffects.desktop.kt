@@ -55,6 +55,11 @@ fun Modifier.applyLayerState(state: LayerState): Modifier {
                 this@drawWithContent.drawContent()
             }
         }
+        is EffectClip.Mask -> transformed.drawWithContent {
+            clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
+                this@drawWithContent.drawContent()
+            }
+        }
         is EffectClip.RestBounds -> this.restBoundsClip(clip).graphicsLayer(layerBlock).perspective(state)
     }
 }

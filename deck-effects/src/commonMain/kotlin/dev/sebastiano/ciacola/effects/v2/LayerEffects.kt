@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlin.math.PI
 import kotlin.math.abs
@@ -657,6 +658,71 @@ object LayerEffects {
      * Constructs an exact circular clip [Path] for [EffectClip.Iris] over [size], sized to reach
      * the farthest corner from [EffectClip.Iris.center] at `radiusFraction = 1f`.
      */
+    /** Constructs the clip [Path] for an [EffectClip.Mask] over [size]. */
+    fun buildMaskClipPath(size: Size, clip: EffectClip.Mask): Path {
+        val path = Path()
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return path
+        val f = clip.fraction.coerceIn(0f, 1f)
+        val full = Rect(0f, 0f, w, h)
+        val shape = Path()
+        if (f >= 1f) {
+            shape.addRect(full)
+        } else if (f > 0f) {
+            val cx = w * clip.center.x.coerceIn(0f, 1f)
+            val cy = h * clip.center.y.coerceIn(0f, 1f)
+            val reachX = max(cx, w - cx)
+            val reachY = max(cy, h - cy)
+            when (clip.shape) {
+                MaskShape.Circle -> {
+                    val r = (hypot(reachX, reachY) + 1f) * f
+                    shape.addOval(Rect(cx - r, cy - r, cx + r, cy + r))
+                }
+                MaskShape.Diamond -> {
+                    // |dx| + |dy| <= d covers the farthest corner at d = reachX + reachY.
+                    val d = (reachX + reachY + 1f) * f
+                    shape.moveTo(cx, cy - d)
+                    shape.lineTo(cx + d, cy)
+                    shape.lineTo(cx, cy + d)
+                    shape.lineTo(cx - d, cy)
+                    shape.close()
+                }
+                MaskShape.Plus -> {
+                    // Arms grow twice as long as they are thick; both cover the bounds at f = 1.
+                    val arm = 2f * (max(reachX, reachY) + 1f) * f
+                    val half = arm / 2f
+                    shape.addRect(Rect(cx - arm, cy - half, cx + arm, cy + half))
+                    shape.addRect(Rect(cx - half, cy - arm, cx + half, cy + arm))
+                }
+                MaskShape.Bars -> {
+                    val n = clip.count.coerceIn(2, 40)
+                    val span = if (clip.vertical) w else h
+                    val bar = span / n
+                    val reveal = bar * f
+                    for (i in 0 until n) {
+                        val start = i * bar + if (clip.reverse) bar - reveal else 0f
+                        if (clip.vertical) {
+                            shape.addRect(Rect(start, 0f, start + reveal, h))
+                        } else {
+                            shape.addRect(Rect(0f, start, w, start + reveal))
+                        }
+                    }
+                }
+                MaskShape.Split -> if (clip.vertical) {
+                    val half = w * f / 2f
+                    shape.addRect(Rect(w / 2f - half, 0f, w / 2f + half, h))
+                } else {
+                    val half = h * f / 2f
+                    shape.addRect(Rect(0f, h / 2f - half, w, h / 2f + half))
+                }
+            }
+        }
+        if (clip.keepInside) return shape
+        path.addRect(full)
+        return Path.combine(PathOperation.Difference, path, shape)
+    }
+
     fun buildIrisClipPath(size: Size, clip: EffectClip.Iris): Path {
         val path = Path()
         val w = size.width

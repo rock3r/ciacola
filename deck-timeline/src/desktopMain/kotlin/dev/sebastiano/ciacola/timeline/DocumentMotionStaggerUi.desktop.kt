@@ -23,7 +23,9 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
@@ -170,6 +172,7 @@ fun DocumentMotionStaggerInspector(
                 TransitionType.Wipe,
                 -> listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
                 TransitionType.Iris -> listOf("in" to "In", "out" to "Out")
+                TransitionType.Split -> SPLIT_DIRECTION_OPTIONS
                 else -> emptyList()
             }
 
@@ -229,6 +232,9 @@ fun DocumentMotionStaggerInspector(
                                 },
                             ) { Text(currentDirLabel, style = studioLabelStyle()) }
                         }
+                    }
+                    if (transition.type == TransitionType.Wipe) {
+                        WipeShapeControls(controller, selection.fromSlideId, transition, focusRingColor)
                     }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
                         val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
@@ -553,6 +559,8 @@ internal fun resolveTransitionDirection(type: TransitionType, rawDirection: Stri
             else -> "in" to "In"
         }
 
+        TransitionType.Split -> SPLIT_DIRECTION_OPTIONS.firstOrNull { it.first.lowercase() == normalized } ?: SPLIT_DIRECTION_OPTIONS.first()
+
         TransitionType.Push,
         TransitionType.Slide,
         TransitionType.Reveal,
@@ -578,3 +586,67 @@ internal fun DocumentTimelineController.updateTransitionFadeUnmatched(fromSlideI
     applyDocumentMutation(if (fade) "Fade unmatched objects" else "Cut unmatched objects", useActiveGesture = false) { doc ->
         DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(fadeUnmatched = fade) }
     }
+
+private val SPLIT_DIRECTION_OPTIONS: List<Pair<String, String>> = listOf(
+    "verticalOut" to "Vertical out",
+    "verticalIn" to "Vertical in",
+    "horizontalOut" to "Horizontal out",
+    "horizontalIn" to "Horizontal in",
+)
+
+/** `wipe` mask shape dropdown, plus the bar count for `bars`. */
+@Composable
+private fun WipeShapeControls(
+    controller: DocumentTimelineController,
+    fromSlideId: String,
+    transition: TransitionSpec,
+    focusRingColor: Color,
+) {
+    val shape = transition.shape ?: WipeShape.Edge
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Shape", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+        Dropdown(
+            modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-wipe-shape"),
+            menuContent = {
+                for (option in WipeShape.entries) {
+                    selectableItem(
+                        selected = shape == option,
+                        onClick = { controller.updateTransitionWipeShape(fromSlideId, option, transition.count) },
+                    ) { Text(TimelineDisplayNames.humanizeId(option.name), style = studioLabelStyle()) }
+                }
+            },
+        ) { Text(TimelineDisplayNames.humanizeId(shape.name), style = studioLabelStyle()) }
+    }
+    if (shape == WipeShape.Bars) {
+        ScrubbableMsField(
+            label = "Bars",
+            value = (transition.count ?: 8).coerceIn(2, 40),
+            onValueChange = { v, g -> controller.updateTransitionWipeShape(fromSlideId, WipeShape.Bars, v, useActiveGesture = g) },
+            tag = "transition-wipe-bars",
+            step = 1,
+            range = 2..40,
+            suffix = "",
+            onBeginGesture = { controller.beginGesture("Adjust wipe bars") },
+            onCommitGesture = { controller.commitActiveGesture() },
+        )
+    }
+}
+
+/** Sets the `wipe` mask [shape] (`edge` clears it) and, for `bars`, the bar [count]. */
+internal fun DocumentTimelineController.updateTransitionWipeShape(
+    fromSlideId: String,
+    shape: WipeShape,
+    count: Int?,
+    useActiveGesture: Boolean = false,
+): Boolean = applyDocumentMutation("Change wipe shape", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        tr.copy(
+            shape = shape.takeUnless { it == WipeShape.Edge },
+            count = if (shape == WipeShape.Bars) count else null,
+        )
+    }
+}

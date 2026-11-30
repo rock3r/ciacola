@@ -783,6 +783,19 @@ enum class TransitionType {
     @SerialName("wipe") Wipe,
     @SerialName("iris") Iris,
     @SerialName("fadeThroughColor") FadeThroughColor,
+
+    /** The incoming slide opens from (`*Out`) or closes in to (`*In`) a centre seam. */
+    @SerialName("split") Split,
+}
+
+/** Mask shape of a `wipe` transition. */
+@Serializable
+enum class WipeShape {
+    @SerialName("edge") Edge,
+    @SerialName("circle") Circle,
+    @SerialName("diamond") Diamond,
+    @SerialName("plus") Plus,
+    @SerialName("bars") Bars,
 }
 
 @Immutable
@@ -800,6 +813,10 @@ data class TransitionSpec(
     val text: Map<String, TextMorphSpec> = emptyMap(),
     /** Magic Move: `false` cuts unmatched objects instead of fading them (out at the start, in at the end). */
     val fadeUnmatched: Boolean = true,
+    /** `wipe` mask: a moving `edge` (default), a shape growing from `center`, or `bars` (blinds). */
+    val shape: WipeShape? = null,
+    /** Number of `bars` in a `wipe` (default 8). */
+    val count: Int? = null,
 )
 
 // ── Custom Serializers ───────────────────────────────────────────────────────────────────────────

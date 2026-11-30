@@ -631,6 +631,10 @@ class KeynoteEffectsAndTransitionsTest {
             SlideTransitionV2.Iris(IrisDirection.Out),
             SlideTransitionV2.FadeThroughColor(color = Color(0x00102030)), // Alpha=0 input must be forced opaque!
             SlideTransitionV2.MagicMove(),
+            SlideTransitionV2.Split(vertical = true, outward = true),
+            SlideTransitionV2.Split(vertical = false, outward = false),
+            SlideTransitionV2.Wipe(EffectDirection8.LeftToRight, shape = MaskShape.Diamond),
+            SlideTransitionV2.Wipe(EffectDirection8.LeftToRight, shape = MaskShape.Bars, count = 4),
         )
 
         // Verify sceneZIndex stacking contract for every transition.
@@ -788,7 +792,16 @@ class KeynoteEffectsAndTransitionsTest {
                     assertPixelClose(mid, w, 145, 50, colorB)
                 }
                 is SlideTransitionV2.Wipe -> {
-                    if (tr.direction == EffectDirection8.LeftToRight) {
+                    if (tr.shape == MaskShape.Diamond) {
+                        // A diamond of B grows from the centre; the corners are still A.
+                        assertPixelClose(mid, w, 80, 50, colorB)
+                        assertPixelClose(mid, w, 5, 5, colorA)
+                    } else if (tr.shape == MaskShape.Bars) {
+                        // Four 40 px bars, each half revealed from its left edge.
+                        assertPixelClose(mid, w, 10, 50, colorB)
+                        assertPixelClose(mid, w, 30, 50, colorA)
+                        assertPixelClose(mid, w, 50, 50, colorB)
+                    } else if (tr.direction == EffectDirection8.LeftToRight) {
                         assertPixelClose(mid, w, 20, 50, colorB)
                         assertPixelClose(mid, w, 140, 50, colorA)
                     } else {
@@ -806,6 +819,17 @@ class KeynoteEffectsAndTransitionsTest {
                         // Iris Out: A stacked ABOVE B shrinking into center circle; corners already B!
                         assertPixelClose(mid, w, 80, 50, colorA)
                         assertPixelClose(mid, w, 5, 5, colorB)
+                    }
+                }
+                is SlideTransitionV2.Split -> {
+                    if (tr.outward) {
+                        // B opens from the vertical seam: centre is B, left and right edges still A.
+                        assertPixelClose(mid, w, 80, 50, colorB)
+                        assertPixelClose(mid, w, 5, 50, colorA)
+                    } else {
+                        // B closes in from top and bottom: edges are B, the horizontal middle still A.
+                        assertPixelClose(mid, w, 80, 5, colorB)
+                        assertPixelClose(mid, w, 80, 50, colorA)
                     }
                 }
                 is SlideTransitionV2.FadeThroughColor -> {
