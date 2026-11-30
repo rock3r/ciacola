@@ -296,6 +296,7 @@ fun StudioAppBarHost(
         onExportVideo = commands.onExportVideo,
         onToggleReducedMotion = commands.onToggleReducedMotion,
         onToggleAmbientLoopsPaused = commands.onToggleAmbientLoopsPaused,
+        onOpenQuickJump = commands.onOpenQuickJump,
         insightsScope = insightsScope,
         deckSwitcher = deckSwitcher,
     )
@@ -315,6 +316,7 @@ fun StudioAppBarHost(
     onExportVideo: (() -> Unit)? = null,
     onToggleReducedMotion: (() -> Unit)? = null,
     onToggleAmbientLoopsPaused: (() -> Unit)? = null,
+    onOpenQuickJump: (() -> Unit)? = null,
     insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     deckSwitcher: @Composable () -> Unit,
 ) {
@@ -378,6 +380,7 @@ fun StudioAppBarHost(
             onToggleIssues = { workspace.toggleDeckLinter() },
             onToggleTimeline = { workspace.toggleStudioTimeline() },
             onToggleOverview = workspace::toggleOverview,
+            onOpenQuickJump = onOpenQuickJump,
             onTogglePresenter = onTogglePresenter,
             onRestoreStageFocus = { workspace.onRestoreStageFocus?.invoke() },
             onToggleInspector = { workspace.toggleInspector() },
