@@ -259,6 +259,8 @@ class VisualCritiqueTest {
                 ),
             )
             val eval = evaluator(root, client)
+            eval.calibrate(config)
+            val calibrationRequests = client.requests.size
             val mechanical = listOf(
                 DocumentLintIssue(
                     id = "m1",
@@ -291,8 +293,10 @@ class VisualCritiqueTest {
             assertTrue(findings.all { it.source == DocumentLintSource.VisualInsight && it.severity == LintSeverity.Insight })
             assertTrue(findings.all { it.evaluatedContentFingerprint != null && it.themeName == theme })
             // The model never saw the mechanical finding.
-            assertTrue(client.requests.none { "WEAK_TYPOGRAPHIC_HIERARCHY" in it.state.toString() })
-            assertTrue(client.requests.none { it.questions.keys.single() == VisualCritiqueCheckIds.TALK_SPECIFICITY })
+            val deckRequests = client.requests.drop(calibrationRequests)
+            assertTrue(deckRequests.isNotEmpty())
+            assertTrue(deckRequests.none { "WEAK_TYPOGRAPHIC_HIERARCHY" in it.state.toString() })
+            assertTrue(deckRequests.none { it.questions.keys.single() == VisualCritiqueCheckIds.TALK_SPECIFICITY })
 
             val withBrief = DocumentDeckVisualInsights.evaluate(
                 document = doc,
