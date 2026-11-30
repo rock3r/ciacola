@@ -145,6 +145,7 @@ fun transitionDisplayName(transition: TransitionSpec?, toSlideTitle: String? = n
         TransitionType.Iris -> "Iris"
         TransitionType.FadeThroughColor -> "Fade through color"
         TransitionType.Split -> "Split"
+        TransitionType.Scale -> "Scale"
     }
     val dest = toSlideTitle?.trim()?.takeIf { it.isNotEmpty() }
     return if (dest != null) "$typeLabel → $dest" else typeLabel

@@ -582,6 +582,47 @@
           "text": { "value": "circle", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
         }
       ]
+    },
+    {
+      "id": "zoom-1",
+      "title": "Zoom in",
+      "background": "#0E7490",
+      "transition": { "type": "scale", "direction": "in", "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next scale transition." }],
+      "nodes": [
+        {
+          "id": "zoom-1:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "zoom in", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "zoom-2",
+      "title": "Zoom out",
+      "background": "#9D174D",
+      "transition": { "type": "scale", "direction": "out", "center": { "x": 0.25, "y": 0.3 }, "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next scale transition." }],
+      "nodes": [
+        {
+          "id": "zoom-2:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "zoom out", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "zoom-3",
+      "title": "Landed",
+      "background": "#1F2937",
+      "beats": [{ "notes": "Leaves by the next scale transition." }],
+      "nodes": [
+        {
+          "id": "zoom-3:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "landed", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
     }
   ]
 }

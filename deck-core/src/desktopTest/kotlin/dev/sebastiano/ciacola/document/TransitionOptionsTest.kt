@@ -38,6 +38,10 @@ class TransitionOptionsTest {
     fun `lint flags directions, shapes and counts that do not apply`() {
         assertTrue(codes(TransitionSpec(type = TransitionType.Split, direction = "verticalIn")).none { it.startsWith("TRANSITION_") })
         assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Split, direction = "left")))
+        assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Scale, direction = "left")))
+        assertTrue(codes(TransitionSpec(type = TransitionType.Scale, direction = "out", center = Vec2(0.3, 0.3))).none { it.startsWith("TRANSITION_") })
+        val scale = TransitionSpec(type = TransitionType.Scale, direction = "out")
+        assertEquals(SlideLayerOrder.AOverB, CrossSlideGeometry.transitionLayerOrder(scale))
         assertTrue("TRANSITION_SHAPE_IGNORED" in codes(TransitionSpec(type = TransitionType.Dissolve, shape = WipeShape.Circle)))
         assertTrue("TRANSITION_COUNT_IGNORED" in codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Circle, count = 4)))
         assertTrue("TRANSITION_COUNT_RANGE" in codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 1)))

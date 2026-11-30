@@ -171,7 +171,7 @@ fun DocumentMotionStaggerInspector(
                 TransitionType.Reveal,
                 TransitionType.Wipe,
                 -> listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
-                TransitionType.Iris -> listOf("in" to "In", "out" to "Out")
+                TransitionType.Iris, TransitionType.Scale -> listOf("in" to "In", "out" to "Out")
                 TransitionType.Split -> SPLIT_DIRECTION_OPTIONS
                 else -> emptyList()
             }
@@ -558,6 +558,8 @@ internal fun resolveTransitionDirection(type: TransitionType, rawDirection: Stri
             "out", "close", "shrink", "tocenter" -> "out" to "Out"
             else -> "in" to "In"
         }
+
+        TransitionType.Scale -> if (normalized == "out") "out" to "Out" else "in" to "In"
 
         TransitionType.Split -> SPLIT_DIRECTION_OPTIONS.firstOrNull { it.first.lowercase() == normalized } ?: SPLIT_DIRECTION_OPTIONS.first()
 
