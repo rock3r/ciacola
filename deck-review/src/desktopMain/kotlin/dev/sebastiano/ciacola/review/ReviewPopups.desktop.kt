@@ -616,15 +616,18 @@ internal fun AnchoredSelectedPinPopup(
                 }
                 .testTag("ciacola-review-pin-popup")
                 .focusRequester(pinPopupFocusRequester)
-                .focusable()
-                .onPreviewKeyEvent { ev ->
-                    if (ev.key == Key.Escape) {
-                        if (ev.type == KeyEventType.KeyDown) onClose(true)
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .focusable(),
+            // Through the popup, not a modifier on its content: once the popup's native window has the
+            // keyboard, Jewel hands each key to these callbacks and then swallows Esc before the
+            // content sees it.
+            onPreviewKeyEvent = { ev ->
+                if (ev.key == Key.Escape) {
+                    if (ev.type == KeyEventType.KeyDown) onClose(true)
+                    true
+                } else {
+                    false
+                }
+            },
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
