@@ -85,7 +85,7 @@ class TransportShortcutTooltipsTest {
         showPanel(controller)
 
         assertEquals("Zoom in", tooltipText("ciacola-doc-timeline-zoom-in")["description"])
-        assertEquals("Equals", tooltipText("ciacola-doc-timeline-zoom-in")["shortcut"])
+        assertEquals("=", tooltipText("ciacola-doc-timeline-zoom-in")["shortcut"])
         assertEquals("0", tooltipText("ciacola-doc-timeline-fit-all")["shortcut"])
         assertEquals("Showing every slide's tracks", tooltipText("ciacola-timeline-filter-all")["description"])
     }
