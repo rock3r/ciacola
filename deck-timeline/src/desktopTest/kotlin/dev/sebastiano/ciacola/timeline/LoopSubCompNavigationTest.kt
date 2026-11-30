@@ -60,7 +60,7 @@ class LoopSubCompNavigationTest {
         assertEquals(0, onAllNodesWithText("← Master", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
         val back = onNodeWithTag("ciacola-timeline-exit-subcomp")
         assertEquals("Back to Slide Timeline", back.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
-        hoverShows("ciacola-timeline-exit-subcomp", "Back to Slide Timeline (Esc)")
+        hoverShows("ciacola-timeline-exit-subcomp", "Back to Slide Timeline")
 
         val slide = controller.currentPresentedSceneIndex.takeIf { it in ref.sceneIndices } ?: ref.sceneIndices.min()
         val crumb = onNodeWithTag("ciacola-timeline-subcomp-title", useUnmergedTree = true).fetchSemanticsNode()

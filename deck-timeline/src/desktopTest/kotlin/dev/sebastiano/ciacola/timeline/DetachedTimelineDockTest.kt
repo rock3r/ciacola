@@ -31,7 +31,8 @@ class DetachedTimelineDockTest {
         button.performMouseInput { moveTo(center) }
         mainClock.advanceTimeBy(2_000)
         waitForIdle()
-        onNodeWithText("Dock in Main Window (F6)", useUnmergedTree = true).fetchSemanticsNode()
+        onNodeWithText("Dock in Main Window", useUnmergedTree = true).fetchSemanticsNode()
+        onNodeWithText("F6", useUnmergedTree = true).fetchSemanticsNode()
 
         button.performClick()
         waitForIdle()

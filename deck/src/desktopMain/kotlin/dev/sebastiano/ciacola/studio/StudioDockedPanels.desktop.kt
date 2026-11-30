@@ -1,5 +1,10 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,7 +95,11 @@ fun StudioThemeSheet(
         PanelHeader(
             title = "Deck Theme",
             subtitle = "Applies to every slide",
-            closeTooltip = "Close deck theme (Esc / F7)",
+            closeTooltip = "Close deck theme",
+            closeShortcut = listOfNotNull(
+                plainShortcutText(Key.Escape),
+                StudioKeymap.Default.shortcutText(StudioActions.DeckTheme),
+            ).joinToString(" / "),
             closeTestTag = "ciacola-theme-sheet-close",
             onClose = { workspace.themeSheetOpen = false },
         )
@@ -133,6 +142,8 @@ fun StudioBottomDockTabStrip(
     ) {
         BottomDockTabChip(
             label = "Timeline",
+            tooltip = if (issuesActive) "Show the timeline" else "Showing the timeline",
+            shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
             selected = !issuesActive,
             focusRingColor = focusRingColor,
             testTag = "ciacola-bottom-dock-tab-timeline",
@@ -140,6 +151,8 @@ fun StudioBottomDockTabStrip(
         )
         BottomDockTabChip(
             label = issuesLabel,
+            tooltip = if (issuesActive) "Showing issues" else "Show issues",
+            shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
             selected = issuesActive,
             focusRingColor = focusRingColor,
             testTag = "ciacola-bottom-dock-tab-issues",
@@ -152,6 +165,8 @@ fun StudioBottomDockTabStrip(
 @Composable
 private fun BottomDockTabChip(
     label: String,
+    tooltip: String,
+    shortcut: String?,
     selected: Boolean,
     focusRingColor: Color,
     testTag: String,
@@ -168,34 +183,36 @@ private fun BottomDockTabChip(
         else -> Color.Transparent
     }
     val border = if (selected) globalColors.outlines.focused else globalColors.borders.normal
-    Box(
-        modifier = Modifier
-            .height(24.dp)
-            .clip(shape)
-            .background(bg, shape)
-            .border(1.dp, border, shape)
-            .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
+    ShortcutTooltip(tooltip, shortcut) {
+        Box(
+            modifier = Modifier
+                .height(24.dp)
+                .clip(shape)
+                .background(bg, shape)
+                .border(1.dp, border, shape)
+                .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = onClick,
+                )
+                .semantics { this.selected = selected }
+                .padding(horizontal = 8.dp)
+                .testTag(testTag),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = JewelTheme.typography.regular.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (selected) globalColors.text.normal else globalColors.text.info,
+                maxLines = 1,
             )
-            .semantics { this.selected = selected }
-            .padding(horizontal = 8.dp)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = JewelTheme.typography.regular.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                fontFeatureSettings = "tnum",
-            ),
-            color = if (selected) globalColors.text.normal else globalColors.text.info,
-            maxLines = 1,
-        )
+        }
     }
 }
 
@@ -212,7 +229,8 @@ fun StudioBottomIssuesDockHeaderTrailing(
         AppBarButton(
             icon = AllIconsKeys.Actions.Close,
             label = null,
-            tooltip = "Close issues (F8)",
+            tooltip = "Close issues",
+            shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
             testTag = "ciacola-issues-dock-close",
             onClick = { workspace.issuesDockOpen = false },
         )
@@ -308,7 +326,8 @@ fun StudioIssuesDock(
         })
         PanelHeader(
             title = "Issues",
-            closeTooltip = "Close issues (F8)",
+            closeTooltip = "Close issues",
+            closeShortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
             closeTestTag = "ciacola-issues-dock-close",
             onClose = { workspace.issuesDockOpen = false },
         )
@@ -369,6 +388,7 @@ private fun IssuesDockSplitter(onDrag: (Float) -> Unit) {
 internal fun PanelHeader(
     title: String,
     closeTooltip: String,
+    closeShortcut: String? = null,
     subtitle: String? = null,
     closeTestTag: String,
     onClose: () -> Unit,
@@ -399,6 +419,7 @@ internal fun PanelHeader(
             icon = AllIconsKeys.Actions.Close,
             label = null,
             tooltip = closeTooltip,
+            shortcut = closeShortcut,
             testTag = closeTestTag,
             onClick = onClose,
         )
