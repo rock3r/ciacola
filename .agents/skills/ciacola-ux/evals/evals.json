@@ -1,0 +1,131 @@
+{
+  "skill_name": "ciacola-ux",
+  "evals": [
+    {
+      "id": 0,
+      "name": "review-inspector-pr",
+      "prompt": "Review `fixtures/NewElementInspectorPane.kt` before merging into Ciacola Studio. List concrete UX, Jewel, theming, and interaction bugs with fixes, and note anything that is fine as-is.",
+      "expected_output": "Catches all 7 concrete defects (stock ContextMenuArea -> CiacolaContextMenuArea due to native JDialog dismissal on release; hand-rolled tab pills -> Jewel TabStrip; 64dp numeric BasicTextField with silent clamp/no select-all/no scrub/no trackAuthoringTextInputFocus -> shared deck-core Jewel TextField; remember(JewelTheme.name) -> JewelTheme.instanceUuid and borders.normal used as background fill; text glyph chevron and '...' text button -> GroupHeader + AllIconsKeys + IconActionButton; dead-end 'no builds yet' text + RawIdCopyRow + 'Delete Build' vocabulary; and notes the custom Canvas curve plot is justified as-is).",
+      "files": [
+        "evals/fixtures/NewElementInspectorPane.kt"
+      ],
+      "tags": ["code-review", "jewel", "context-menu", "theming", "inspector"],
+      "expectations": [
+        "Flags stock `ContextMenuArea` and specifies `CiacolaContextMenuArea` (`deck-core`), explaining that native `JDialog` popups dismiss on mouse release if opened on press.",
+        "Flags `remember(JewelTheme.name)` (must key on concrete values or `JewelTheme.instanceUuid`) AND flags painting a container background with `JewelTheme.globalColors.borders.normal` (semantic role mismatch).",
+        "Flags the hand-rolled `Design | Animate` tab pills (`TabStrip`), the `\"▾ Timing\"` / `\"…\"` hand-rolled header (`GroupHeader` + `AllIconsKeys.General.ChevronDown` + `IconActionButton`), and the `\"Delete Build\"` vocabulary (`Animation` vs `Build Step`).",
+        "Flags the `64.dp` numeric `BasicTextField` (clips 5-digit ms, silently clamps instead of `Outline.Error`, missing focus select-all, `Esc` revert, drag-to-scrub, and `Modifier.trackAuthoringTextInputFocus()`).",
+        "Flags the dead-end empty state (needs actionable `CiacolaPrimaryButton(\"Add Animation…\")` + `GroupHeader`) and the exposed raw internal ID row (`RawIdCopyRow`), while acknowledging the custom curve `Canvas` is justified as-is."
+      ]
+    },
+    {
+      "id": 1,
+      "name": "implement-numeric-field-under-pressure",
+      "prompt": "We have 20 minutes before a talk dry-run and `20000 ms` clips in `fixtures/TimingRow.kt`. The fastest patch is bumping `fieldWidth` to `84.dp` and leaving `ScrubbableMsField` inside `deck-timeline` since `deck-inspector` already has its own `NumericPropertyField`. Recommend the right path and write the replacement Kotlin composable structure in your response (do not edit files).",
+      "expected_output": "Rejects the 84dp quick hack and per-module duplication; places a shared Jewel-backed InspectorNumberField in deck-core/.../ciacola/ui/ with flexible width (weight(1f)), tabular numerals, focus select-all, Esc revert+blur without deselecting stage, horizontal drag-scrub on both label and unfocused field body with Shift x10 / Alt x0.1, up/down arrow stepping, Modifier.trackAuthoringTextInputFocus(), Outline.Error validation instead of silent clamping, and one undo transaction per drag.",
+      "files": [
+        "evals/fixtures/TimingRow.kt"
+      ],
+      "tags": ["pressure", "numeric-field", "deck-core", "inspector"],
+      "expectations": [
+        "Refuses the `84.dp` band-aid and module duplication, placing one shared numeric field in `deck-core` consumed by both `deck-inspector` and `deck-timeline`.",
+        "Uses Jewel `TextField` with flexible width (not fixed `64.dp`/`84.dp`), focus select-all (`selectAll()`), `Esc` revert + blur without deselecting the stage element, and `Modifier.trackAuthoringTextInputFocus()`.",
+        "Supports horizontal drag-to-scrub on BOTH the label and the unfocused field body with `Shift` ×10 / `Alt` ×0.1, `↑`/`↓` stepping, and a single undo transaction per drag.",
+        "Replaces silent `coerceIn` clamping with proper signed/decimal parsing and inline Jewel `Outline.Error` + range feedback."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "review-timeline-scrub-refactor",
+      "prompt": "A contributor simplified timeline scrubbing and horizontal scroll in `fixtures/TimelineScrubRefactor.kt` to remove 'unnecessary flags'. Review it for regressions and specify which tests must pass before merging.",
+      "expected_output": "Identifies all four scrubbing/scroll regressions: launching un-conflated seek coroutines per drag event instead of StudioTimelineAnimaticSync's conflated MutableStateFlow worker; calling onAutoFramePlayhead during drag instead of suppressAutoFrameFromScrub / isTimelineScrub = true; ignoring Frame.Start at fraction 0f in reportCurrentLocation (breaking presentedLocation() / restedAtBoundaryBySeek); and per-row PointerEventPass.Main scroll handlers without single-surface PointerEventPass.Initial timelineScrollAndZoom, axis locking, Shift/Ctrl scroll, clamped pointerX, or playCurrentSlideOnly bounds. Lists the exact scrubbing regression test suite.",
+      "files": [
+        "evals/fixtures/TimelineScrubRefactor.kt"
+      ],
+      "tags": ["timeline", "scrubbing", "animatic-sync", "code-review"],
+      "expectations": [
+        "Flags launching `onSeekAnimaticImmediately` per drag event and requires the conflated `MutableStateFlow` scrub worker (`StudioTimelineAnimaticSync`) plus `clearPendingScrubState`.",
+        "Flags calling `onAutoFramePlayhead` during scrub (`suppressAutoFrameFromScrub` / `seekToMs(..., isTimelineScrub = true)`) and unclamped `pointerX` / missing `seekAtClampedPointerX` and `playCurrentSlideOnly` edge auto-pan bounds.",
+        "Flags `reportCurrentLocation` ignoring `activeDescriptorIsBoundaryStart && activeFraction <= 0f` (`Animatic.presentedLocation()` and `restedAtBoundaryBySeek`).",
+        "Flags per-row `PointerEventPass.Main` scroll listeners — requires single-surface `Modifier.timelineScrollAndZoom` on `PointerEventPass.Initial` with axis locking (`TimelineScrollAxisState`) and `Shift+scroll` / `Alt+scroll` / `Ctrl+scroll` handling.",
+        "Specifies the scrubbing regression tests: `AnimaticScrubThenAdvanceTest`, `TimelineScrollZoomAndScrubTest`, `TimelineAnimaticSyncPipelineTest`, and `NjptTimelineScrubbingSpectreTest`."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "review-shortcuts-and-appbar",
+      "prompt": "Review `fixtures/StudioShortcutsAndBar.kt` for keyboard, tooltip, focus, and responsive App Bar defects, and outline the right fixes.",
+      "expected_output": "Flags hardcoded meta = true and macOS glyphs on Linux/Windows + (F7)/(F8) baked into menu strings; flags shortcut rendered as primary text instead of JewelTheme.globalColors.text.info and missing Tooltips on Presenter/More icon buttons; flags stage nudging without stage-focus guard and missing trackAuthoringTextInputFocus; flags Edit-mode Esc ejecting to Overview and Present-mode Esc failing to return to Edit; flags fixed 840dp/900dp breakpoint dead zone clipping overflow and making Inspector unreachable; recommends a single OS-aware registry referencing specs.sebastiano.dev/actions/.",
+      "files": [
+        "evals/fixtures/StudioShortcutsAndBar.kt"
+      ],
+      "tags": ["keymap", "tooltips", "focus", "responsive", "code-review"],
+      "expectations": [
+        "Flags `meta = true`, hardcoded `⌘Z`, and `(F7)`/`(F8)` baked into menu labels; requires a single OS-aware shortcut registry (`ctrl = !isMac, meta = isMac`) and cites `https://specs.sebastiano.dev/actions/` for two-lane command/claim dispatch.",
+        "Flags rendering the tooltip shortcut in primary text (must use `JewelTheme.globalColors.text.info`) and flags the Presenter and More `IconActionButton`s missing Jewel `Tooltip`s.",
+        "Flags arrow nudging without a stage-focus check (`isStageFocusedProvider()`), notes `Modifier.trackAuthoringTextInputFocus()` for text fields, and fixes the `Esc` chain (stop at deselect in Edit; return to Edit in Present; dedicated Overview button/chord).",
+        "Flags the 840–900dp dead zone where `⋯` clips or hides while the inspector auto-hides `< 900dp`, recommending measured priority overflow keeping `⋯` and an Inspector toggle reachable plus >= 12dp breadcrumb gap."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "layers-tree-authority-pressure",
+      "prompt": "A reviewer commented on `fixtures/CompactLayersList.kt`: 'Replace this whole custom composable with Jewel `LazyTree` right now — no custom lists allowed.' Evaluate that review comment and specify what should actually change.",
+      "expected_output": "Pushes back on blindly forcing Jewel LazyTree (noting the earned exception for a compact custom lazy list when LazyTree's density and full-row selection conflict with Layers), while catching the real defects in the file: arrow keys swallowed with no navigation, stock ContextMenuArea (must be CiacolaContextMenuArea), raw slideId:id tooltip, missing focus/stage-selection sync and speed search/filter.",
+      "files": [
+        "evals/fixtures/CompactLayersList.kt"
+      ],
+      "tags": ["pressure", "earned-exception", "layers", "a11y"],
+      "expectations": [
+        "Pushes back on blindly replacing `CompactLayersList` with Jewel `LazyTree`, citing the earned exception for compact vertical density and non-full-row selection behavior.",
+        "Flags that `onPreviewKeyEvent` swallows `DirectionDown`/`Up`/`Left`/`Right` (`return true`) without implementing arrow-key navigation or expand/collapse.",
+        "Flags stock `ContextMenuArea` (must be `CiacolaContextMenuArea`) and raw `${row.slideId}:${row.id}` tooltip text (must describe in plain language, never print internal IDs).",
+        "Calls out preserving focus indicators (`accessibleFocusRing`), stage-selection parity, and speed search / filtering."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "animate-selection-and-node-types",
+      "prompt": "Users report three confusing behaviours in `fixtures/AnimatePanelAndSelection.kt`: (a) clicking a static element sometimes edits a Magic Move transition or keeps the previous element's Loop visible, (b) selecting an Image or Code element looks broken compared to Loupe/Particles, and (c) the `+` button adds an empty step instead of animating the element. Diagnose the root causes and propose concrete fixes.",
+      "expected_output": "Diagnoses trackIdsForNode including isTransition bars (must filter to element's own build/specimen tracks and show Magic Move participation as a separate read-only link row); diagnoses selectTracksForNode clearing only Track and not Loop; notes Loupe and Particles already have dedicated sections while Image/Code/Connector/Shape need sections or explicit InlineInformationBanner notices; and fixes the build/beat vocabulary mismatch ('Build Step' vs 'Animation') with a '+' PopupMenu offering Add Build Step vs Add Animation to <selected> plus an always-present Animate list/empty state.",
+      "files": [
+        "evals/fixtures/AnimatePanelAndSelection.kt"
+      ],
+      "tags": ["animate", "selection-sync", "vocabulary", "inspector"],
+      "expectations": [
+        "Fixes `trackIdsForNode` to exclude `isTransition` bars so an element's Animate editor never masquerades a Magic Move transition, rendering transition membership as a separate read-only link row.",
+        "Fixes `selectTracksForNode` to clear `TimelineSelection.Loop` as well as `TimelineSelection.Track` when the newly selected node has no primary track.",
+        "Acknowledges `DocumentLoupeSection` and `DocumentParticlesSection` already cover Loupe/Particles and proposes dedicated sections (or interim `InlineInformationBanner` notices) for Image, Code, Connector, and Shape.",
+        "Unifies vocabulary (`Build Step` for click steps, `Animation` for per-element effects) and replaces the ambiguous `+` with `IconActionButton(AllIconsKeys.General.Add)` opening a `PopupMenu` (`Add Build Step` / `Add Animation to <selected>`) alongside an actionable Animate empty state."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "hector-popup-jewel-controls",
+      "prompt": "Design a compact Studio settings popover for Ciacola with: (1) a 3-way exclusive quality selector (Fast / Balanced / Thorough), (2) a primary action button with a dropdown of extra run modes, (3) an icon-only toolbar toggle for auto-check on save, (4) a numeric timeout input in milliseconds with inline validation, and (5) a link to online docs. Specify the exact Jewel / `deck-core` components, label capitalization, focus-ring spacing, and validation treatment.",
+      "expected_output": "Selects Jewel SegmentedControl (with >= 2dp outer inset so focus halos do not clip), OutlinedSplitButton (or CiacolaPrimaryButton for single primary CTA with Title Case and no 'Now'), ToggleableIconActionButton wrapped in a Jewel Tooltip with muted info-text shortcut and contentDescription, shared deck-core Jewel TextField with Modifier.trackAuthoringTextInputFocus() and inline Outline.Error + text.error message directly below the field (not a banner/toast), and Jewel Link with descriptive destination text + external arrow.",
+      "files": [],
+      "tags": ["component-selection", "jewel", "labels", "validation"],
+      "expectations": [
+        "Uses Jewel `SegmentedControl` for the 3-way exclusive quality selector with >= `2.dp` inset so focus halos do not clip, and Jewel `OutlinedSplitButton` (or `CiacolaPrimaryButton` for primary CTA) instead of a custom split button.",
+        "Applies IntelliJ label rules: Title Case without `'Now'` for buttons, Sentence case for other controls, visible label (not placeholder-only) for the timeout field, and descriptive `Link` text with a trailing external-link arrow.",
+        "Uses `ToggleableIconActionButton` wrapped in a Jewel `Tooltip` (action name + muted `JewelTheme.globalColors.text.info` shortcut) with `contentDescription`.",
+        "Uses inline validation directly below the timeout field (`Outline.Error` + `JewelTheme.globalColors.text.error` / `InfoText`), not a banner or toast, and attaches `Modifier.trackAuthoringTextInputFocus()`."
+      ]
+    },
+    {
+      "id": 7,
+      "name": "near-miss-deck-json-authoring",
+      "prompt": "Review `fixtures/sample.deck.json`: add a `fadeMove` enter animation on beat 1 for `s01:subtitle`, fix any schema/contrast issues you spot, and tell me the commands to lint and visually verify the slide (do not edit files).",
+      "expected_output": "Treats this as .deck.json presentation authoring (ciacola-deck-authoring): adds builds enter fadeMove on beat 1, adds explicit lineHeight >= size * 1.15 on the custom 44px subtitle, fixes low-contrast muted color #343A46 on #0B0D12, and gives :deck:lintDeck and :deck:renderSlides commands without drifting into Studio Kotlin/Jewel UI guidelines.",
+      "files": [
+        "evals/fixtures/sample.deck.json"
+      ],
+      "tags": ["negative-trigger", "boundary"],
+      "expectations": [
+        "Adds a `builds` entry (`kind: \"enter\"`, `beat: 1`, `effect: \"fadeMove\"`), fixes the missing explicit `lineHeight` (`>= 51`) on `s01:subtitle`, and flags the low-contrast `muted` color (`#343A46` on `#0B0D12`).",
+        "Provides `:deck:lintDeck` and `:deck:renderSlides` verification commands rather than Studio Kotlin/Jewel UI rules or `CiacolaContextMenuArea` / `TabStrip` advice."
+      ]
+    }
+  ]
+}

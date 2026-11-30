@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "skill": "ciacola-ux",
+  "attribution": "Repo-local Ciacola Studio UX skill informed by Ciacola's own Compose/Jewel codebase and tests, JetBrains IntelliJ Platform UI Guidelines, JetBrains Jewel documentation (jewel-ui.dev) and upstream intellij-community Jewel/Compose/accessibility skills (Apache-2.0), and the standalone Jewel keyboard dispatch spec (specs.sebastiano.dev/actions).",
+  "sources": [
+    {
+      "fetchedAt": "2026-11-30",
+      "label": "JetBrains Jewel, Compose UI, and UI Accessibility skills in intellij-community",
+      "role": "upstream-source",
+      "type": "upstream-reference",
+      "url": "https://github.com/JetBrains/intellij-community/tree/master/.agents/skills",
+      "version": "master",
+      "versionSource": "fetchDate",
+      "license": "Apache-2.0",
+      "check": {
+        "type": "github",
+        "repository": "JetBrains/intellij-community",
+        "path": ".agents/skills/jewel",
+        "trackingRef": "master"
+      }
+    },
+    {
+      "fetchedAt": "2026-11-30",
+      "label": "JetBrains Jewel documentation (jewel-ui.dev) and IntelliJ Platform UI Guidelines",
+      "role": "upstream-source",
+      "type": "upstream-reference",
+      "url": "https://jewel-ui.dev/docs/",
+      "version": "2026-11-30",
+      "versionSource": "fetchDate",
+      "license": "Apache-2.0"
+    },
+    {
+      "fetchedAt": "2026-11-30",
+      "label": "Jewel keyboard dispatch & actions spec",
+      "role": "upstream-source",
+      "type": "upstream-reference",
+      "url": "https://specs.sebastiano.dev/actions/",
+      "version": "2.0.1",
+      "versionSource": "fetchDate",
+      "license": "Apache-2.0"
+    },
+    {
+      "fetchedAt": "2026-11-30",
+      "label": "Ciacola Studio UX invariants and regression lessons",
+      "role": "original-content",
+      "type": "local-original-content",
+      "version": "2026-11-30",
+      "versionSource": "fetchDate",
+      "license": "Apache-2.0"
+    }
+  ]
+}

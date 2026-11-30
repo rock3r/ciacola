@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "demo-talk",
+  "title": "Demo Talk",
+  "stage": { "width": 1920, "height": 1080 },
+  "defaultTheme": "dark",
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#343A46",
+        "accent": "#FF6B5E",
+        "surface": "#171B24",
+        "elevatedSurface": "#202634",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "title": "Intro",
+      "beats": [{ "notes": "Open strongly." }, { "notes": "Reveal subtitle." }],
+      "nodes": [
+        {
+          "id": "s01:title",
+          "frame": { "x": 128, "y": 320, "w": 1664, "h": 160 },
+          "text": { "value": "Declarative Decks", "style": "title" }
+        },
+        {
+          "id": "s01:subtitle",
+          "frame": { "x": 128, "y": 500, "w": 1400, "h": 90 },
+          "text": { "value": "Subtle contrast check", "size": 44, "color": "muted" }
+        }
+      ]
+    }
+  ]
+}
