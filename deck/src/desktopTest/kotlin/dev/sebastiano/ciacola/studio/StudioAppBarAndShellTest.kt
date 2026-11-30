@@ -1001,6 +1001,80 @@ class StudioAppBarAndShellTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun arrowsNudgeTheSelectedElementOnlyWhileTheStageHoldsFocus() = runComposeUiTest {
+        val doc = dev.sebastiano.ciacola.document.DeckDocument(
+            id = "nudge-focus-test",
+            slides = listOf(
+                dev.sebastiano.ciacola.document.SlideSpec(
+                    id = "s1",
+                    beats = listOf(dev.sebastiano.ciacola.document.BeatSpec()),
+                    nodes = listOf(
+                        dev.sebastiano.ciacola.document.NodeSpec(
+                            id = "box",
+                            frame = dev.sebastiano.ciacola.document.FrameSpec(x = 128.0, y = 200.0, w = 400.0, h = 140.0),
+                            text = dev.sebastiano.ciacola.document.TextPayload(
+                                value = dev.sebastiano.ciacola.document.RichTextValue.Plain("Card"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = createLoadedTestDeckStore(doc)
+        val specimens = AllDocumentDecks.foundation.specimens
+        lateinit var elementController: DocumentElementInspectorController
+        var stageFocused = false
+
+        setContent {
+            val timelineController = remember { DocumentTimelineController(store = store, specimens = specimens) }
+            val timelineWindow = rememberDocumentTimelineWindow(controller = timelineController, initialDocked = true)
+            elementController = remember { DocumentElementInspectorController(store = store, specimens = specimens) }
+            val workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    elementController = elementController,
+                    themeController = DocumentThemeInspectorController(store = store),
+                    timelineController = timelineController,
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                ).apply {
+                    this.timelineWindow = timelineWindow
+                    isStageFocusedProvider = { stageFocused }
+                }
+            }
+            CiacolaJewelTheme(isDark = true) {
+                Box(
+                    Modifier
+                        .size(420.dp, 320.dp)
+                        .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }
+                        .focusable()
+                        .testTag("key-host"),
+                )
+            }
+        }
+        waitForIdle()
+        runOnIdle {
+            elementController.selectLocation("s1", 0)
+            elementController.selectNode("box")
+        }
+        onNodeWithTag("key-host").requestFocus()
+        waitForIdle()
+
+        // Keyboard focus elsewhere (e.g. after clicking a timeline bar): arrows never touch the document.
+        val before = elementController.selectedResolvedNode()?.frame
+        onNodeWithTag("key-host").performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(before?.x, elementController.selectedResolvedNode()?.frame?.x, "Arrow without stage focus must not nudge")
+        assertEquals(false, store.canUndo, "Arrow without stage focus must not create an undo entry")
+
+        // Stage focused: the same arrow nudges by one unit.
+        stageFocused = true
+        onNodeWithTag("key-host").performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(before!!.x!! + 1.0, elementController.selectedResolvedNode()?.frame?.x)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun handleStudioPreviewKeySkipsReviewPinningWhileAudiencePresenting() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens

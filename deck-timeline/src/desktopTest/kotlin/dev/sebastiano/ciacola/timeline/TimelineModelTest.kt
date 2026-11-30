@@ -389,6 +389,34 @@ class TimelineModelTest {
     }
 
     @Test
+    fun upDownStepTheTrackSelectionThroughVisibleRowsWithoutTouchingTheDocument() {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 0)
+        val rows = controller.snapshot.snapshot.tracks
+            .filter { controller.snapshot.trackRefsByTrackId[it.trackId] !is DocumentTimelineTrackRef.LoopTrackBar }
+            .take(3)
+        assertTrue(rows.size == 3, "Fixture needs at least three track rows")
+        val ids = rows.map { it.trackId }
+        val revisionBefore = controller.store.revision
+
+        // Nothing selected: Down starts at the first row, Up at the last.
+        assertTrue(controller.selectAdjacentTrack(ids, 1))
+        assertEquals(ids[0], (controller.selection as DocumentTimelineSelection.Track).trackId)
+        controller.clearSelection()
+        assertTrue(controller.selectAdjacentTrack(ids, -1))
+        assertEquals(ids[2], (controller.selection as DocumentTimelineSelection.Track).trackId)
+
+        // Steps clamp at the ends.
+        assertTrue(controller.selectAdjacentTrack(ids, -1))
+        assertEquals(ids[1], (controller.selection as DocumentTimelineSelection.Track).trackId)
+        assertTrue(controller.selectAdjacentTrack(ids, -1))
+        assertFalse(controller.selectAdjacentTrack(ids, -1), "Up on the first row has nowhere to go")
+        assertEquals(ids[0], (controller.selection as DocumentTimelineSelection.Track).trackId)
+
+        assertEquals(revisionBefore, controller.store.revision, "Track traversal must never edit the document")
+    }
+
+    @Test
     fun fragmentSummaryReadsAsCountAndCascade() {
         assertEquals("12 words · 45ms cascade", fragmentSummaryLabel(12, MorphBy.Word, Stagger(ms = 45)))
         assertEquals("1 character · together", fragmentSummaryLabel(1, MorphBy.Character, Stagger(ms = 0)))
