@@ -140,7 +140,7 @@ class StudioVisualCritiqueController(
                         deckBrief = brief,
                         mechanicalIssues = mechanical,
                         ignoreStore = ignoreStore,
-                        assetFingerprints = lintController::assetFingerprints,
+                        assetFingerprints = { _, index -> capture.assetFingerprints[index].orEmpty() },
                         onProgress = { done, total -> update(VisualCritiqueRunState.Critiquing(done, total)) },
                     )
                     issues to (brief != null)

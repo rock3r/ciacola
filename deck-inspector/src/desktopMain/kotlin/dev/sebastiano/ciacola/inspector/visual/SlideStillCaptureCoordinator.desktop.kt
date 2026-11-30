@@ -59,7 +59,11 @@ class SlideStillCaptureCoordinator(
         request: VisualCaptureRequest,
         onProgress: (done: Int, total: Int) -> Unit,
     ): VisualCaptureResult {
-        val targets = VisualCapturePlanner.computeContentHashes(document, request, specimens, assetFingerprints)
+        // Frozen with the stills, so findings judged on them can be fingerprinted with what was rendered.
+        val frozenFingerprints = HashMap<Int, Map<String, String>>()
+        val targets = VisualCapturePlanner.computeContentHashes(document, request, specimens) { doc, index ->
+            frozenFingerprints.getOrPut(index) { assetFingerprints(doc, index) }
+        }
         val previous = store.load()
         val plan = VisualCapturePlanner.plan(document, request, targets, previous, store::pngExists)
 
@@ -139,6 +143,7 @@ class SlideStillCaptureCoordinator(
             capturedCount = done,
             reusedCount = plan.reused.size,
             allStills = all,
+            assetFingerprints = frozenFingerprints,
         )
     }
 

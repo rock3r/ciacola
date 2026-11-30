@@ -182,6 +182,19 @@ class SlideStillCaptureTest {
     }
 
     @Test
+    fun captureFreezesTheAssetFingerprintsItPlannedWith() = runBlocking {
+        val doc = sixSlides()
+        var version = 1
+        val coordinator = SlideStillCaptureCoordinator(tempStore(), FakeRendererFactory(), assetFingerprints = { _, index ->
+            mapOf("photo.png" to "v$version:$index")
+        })
+        val result = coordinator.capture(doc, darkOnly)
+        version = 2
+        assertEquals(mapOf("photo.png" to "v1:0"), result.assetFingerprints[0])
+        assertEquals(doc.slides.indices.toSet(), result.assetFingerprints.keys)
+    }
+
+    @Test
     fun skippedSlidesAreNeverCapturedAndSceneIndicesSkipThem() {
         val doc = deck(slide("a", "A"), slide("hidden", "H", skipped = true), slide("b", "B", beats = 3))
         val targets = VisualCapturePlanner.computeContentHashes(doc, darkOnly)

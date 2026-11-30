@@ -99,7 +99,7 @@ internal object DeckVisualCritiqueCli {
                     mechanicalIssues = mechanicalIssues,
                     targetSlideIds = targets,
                     ignoreStore = ignoreStore,
-                    assetFingerprints = assetFingerprints,
+                    assetFingerprints = { _, index -> capture.assetFingerprints[index].orEmpty() },
                 )
             }
         }

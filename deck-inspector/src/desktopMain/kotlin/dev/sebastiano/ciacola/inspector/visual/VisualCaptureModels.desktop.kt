@@ -110,6 +110,8 @@ data class VisualCaptureResult(
     val reusedCount: Int,
     /** Stills for every requested slide beat and theme, in deck order, whether changed or not. */
     val allStills: List<CapturedStill> = critiqueStills,
+    /** Asset fingerprints per document slide index, as read when the stills were planned. */
+    val assetFingerprints: Map<Int, Map<String, String>> = emptyMap(),
 )
 
 /** Observable progress of a capture run. */
