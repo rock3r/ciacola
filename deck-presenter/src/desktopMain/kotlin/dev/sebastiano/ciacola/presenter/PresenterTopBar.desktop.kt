@@ -381,7 +381,7 @@ private fun StageStatusIndicator(
     val indicator = @Composable {
         Row(
             modifier = Modifier
-                .semantics(mergeDescendants = true) { contentDescription = label }
+                .semantics(mergeDescendants = true) { if (compact) contentDescription = label }
                 .testTag("ciacola-presenter-stage-status"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),

@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.getBoundsInRoot
@@ -165,6 +168,9 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build 1 of 3")
         onNodeWithTag("ciacola-presenter-scene-title").assertTextContains("Beats", substring = true)
         onNodeWithTag("ciacola-presenter-stage-status").assertTextContains("Ready")
+        // The visible label is the only name a screen reader gets; a description too would read "Ready" twice.
+        onNodeWithTag("ciacola-presenter-stage-status")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         onNodeWithTag("ciacola-presenter-wall-clock").assertTextContains("14:30")
         onNodeWithTag("ciacola-presenter-target-duration").assertTextContains("35:00")
         onNodeWithTag("ciacola-presenter-pace-pill").assertTextContains("On pace", substring = true)
