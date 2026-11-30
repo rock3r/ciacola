@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,6 +61,17 @@ class StudioPlaybackPerformanceTracker(
     internal var currentSpecimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty
     internal var currentThemeName: String? = null
     internal var currentIgnoreStore: InsightsIgnoreStore? = null
+
+    /**
+     * Findings evaluated when a session ended but not yet merged into the lint controller, because
+     * Present mode or the lint pause had not lifted yet. Later findings for the same issue id win.
+     */
+    internal var pendingPublish: List<DocumentLintIssue> by mutableStateOf(emptyList())
+
+    internal fun queueForPublish(issues: List<DocumentLintIssue>) {
+        if (issues.isEmpty()) return
+        pendingPublish = (pendingPublish + issues).associateBy { it.id }.values.toList()
+    }
 
     /** Updates stage viewport dimensions so resizes trigger clean warmup skipping. */
     fun updateStageSize(widthPx: Int, heightPx: Int) {
@@ -115,12 +129,14 @@ class StudioPlaybackPerformanceTracker(
         currentInsightsEnabled = insightsEnabled
         if (lastDeckId != null && lastDeckId != deckId) {
             sampler.resetAll()
+            pendingPublish = emptyList()
             lastSessionActive = false
         }
         lastDeckId = deckId
 
         if (!insightsEnabled) {
             sampler.resetAll()
+            pendingPublish = emptyList()
             lastSessionActive = false
             return
         }
@@ -281,12 +297,19 @@ fun rememberStudioPlaybackPerformanceTracker(
             deckId = deckId,
             sessionActive = sessionActive,
             insightsEnabled = insightsEnabled,
-            onPublishIssues = { newIssues ->
-                if (!workspace.isAudiencePresenting && !lintController.isPaused) {
-                    lintController.mergePlaybackPerformanceInsights(newIssues)
-                }
-            },
+            // Exiting Present mode ends the session before the lint pause lifts, so findings are
+            // queued and merged by the effect below once publishing is allowed.
+            onPublishIssues = tracker::queueForPublish,
         )
+    }
+
+    val canPublish = !workspace.isAudiencePresenting && !lintController.isPaused
+    val pending = tracker.pendingPublish
+    LaunchedEffect(canPublish, pending) {
+        if (canPublish && pending.isNotEmpty()) {
+            tracker.pendingPublish = emptyList()
+            lintController.mergePlaybackPerformanceInsights(pending)
+        }
     }
 
     DisposableEffect(tracker) {

@@ -23,6 +23,7 @@ data class PlaybackFrameBudgetThresholds(
     val stallMultiplier: Double = DEFAULT_STALL_MULTIPLIER,
     val minConsecutiveStallConfirmFrames: Int = DEFAULT_MIN_CONSECUTIVE_STALL_CONFIRM_FRAMES,
     val idleGapMs: Double = DEFAULT_IDLE_GAP_MS,
+    val sustainedCadenceTolerance: Double = DEFAULT_SUSTAINED_CADENCE_TOLERANCE,
 ) {
     init {
         require(targetFrameBudgetMs > 0.0) { "targetFrameBudgetMs must be > 0" }
@@ -34,6 +35,7 @@ data class PlaybackFrameBudgetThresholds(
         require(stallMultiplier >= 1.0) { "stallMultiplier must be >= 1.0" }
         require(minConsecutiveStallConfirmFrames >= 1) { "minConsecutiveStallConfirmFrames must be >= 1" }
         require(idleGapMs > 0.0) { "idleGapMs must be > 0" }
+        require(sustainedCadenceTolerance >= 1.0) { "sustainedCadenceTolerance must be >= 1.0" }
     }
 
     val consecutiveSlowFrameMs: Double
@@ -41,6 +43,10 @@ data class PlaybackFrameBudgetThresholds(
 
     val stallFrameMs: Double
         get() = targetFrameBudgetMs * stallMultiplier
+
+    /** p95 frame time above which a window counts as sustained slow cadence (budget plus vsync jitter). */
+    val sustainedSlowFrameMs: Double
+        get() = targetFrameBudgetMs * sustainedCadenceTolerance
 
     /** Idle-gap cutoff, never below twice the stall threshold so large custom budgets still see stalls. */
     val effectiveIdleGapMs: Double
@@ -61,6 +67,12 @@ data class PlaybackFrameBudgetThresholds(
          * was drawing in between (idle rest, minimized window, held key), not a playback stall.
          */
         const val DEFAULT_IDLE_GAP_MS: Double = 500.0
+
+        /**
+         * Healthy 60 Hz playback jitters around 16.67 ms (e.g. 16.6 / 16.7 / 17.1 ms); only a p95
+         * more than 10% over budget (> 18.3 ms) counts as a sustained slowdown.
+         */
+        const val DEFAULT_SUSTAINED_CADENCE_TOLERANCE: Double = 1.1
     }
 }
 
@@ -333,8 +345,8 @@ class PlaybackFrameBudgetSampler(
                 effectiveSorted.first()
             }
             val sustainedBudgetExceeded = count >= thresholds.minSamplesForP95 &&
-                (p95Effective > thresholds.targetFrameBudgetMs || effectiveFps < thresholds.effectiveFpsThreshold) &&
-                nonStallMax > thresholds.targetFrameBudgetMs
+                (p95Effective > thresholds.sustainedSlowFrameMs || effectiveFps < thresholds.effectiveFpsThreshold) &&
+                nonStallMax > thresholds.sustainedSlowFrameMs
 
             val reason: PlaybackDropReason? = when {
                 hasConfirmedStall -> PlaybackDropReason.ConfirmedMultiFrameStall

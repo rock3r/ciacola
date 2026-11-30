@@ -176,6 +176,41 @@ class PlaybackFrameBudgetSamplerTest {
     }
 
     @Test
+    fun ordinaryVsyncJitterAroundTheBudgetNeverFlags() {
+        val sampler = PlaybackFrameBudgetSampler()
+        var tNs = 0L
+        val jitter = listOf(16.6, 16.7, 16.8, 16.5, 17.1, 16.3)
+        repeat(60) { idx ->
+            tNs += msToNanos(jitter[idx % jitter.size])
+            sampler.recordFrame(
+                slideId = "s2",
+                beatIndex = 0,
+                frameTimestampNanos = tNs,
+                renderWorkNanos = msToNanos(5.0),
+                isMotionActive = true,
+            )
+        }
+        assertTrue(sampler.evaluateHotspots().isEmpty(), "Jitter around 16.67 ms is healthy 60 fps playback")
+    }
+
+    @Test
+    fun steadyFiftyOneFpsCadenceIsStillFlaggedAsSustained() {
+        val sampler = PlaybackFrameBudgetSampler()
+        var tNs = 0L
+        repeat(30) {
+            tNs += msToNanos(19.5)
+            sampler.recordFrame(
+                slideId = "s2",
+                beatIndex = 0,
+                frameTimestampNanos = tNs,
+                renderWorkNanos = msToNanos(5.0),
+                isMotionActive = true,
+            )
+        }
+        assertEquals(PlaybackDropReason.SustainedSlowCadence, sampler.evaluateHotspots().single().reason)
+    }
+
+    @Test
     fun singleFrameOsJitterHiccupIsIgnored() {
         val sampler = PlaybackFrameBudgetSampler()
         var tNs = 0L
