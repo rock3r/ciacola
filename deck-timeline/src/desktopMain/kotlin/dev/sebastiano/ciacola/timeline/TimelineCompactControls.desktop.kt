@@ -3,6 +3,8 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,16 +39,21 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -170,9 +177,37 @@ internal fun CompactTextButton(
     enabled: Boolean = true,
 ) = CompactToggleChip(label = label, selected = false, onClick = onClick, tag = tag, modifier = modifier, enabled = enabled)
 
+/** Result of parsing what the user typed into a [ScrubbableMsField]. */
+internal sealed interface MsFieldInput {
+    data class Valid(val value: Int) : MsFieldInput
+    data class OutOfRange(val value: Long) : MsFieldInput
+    data object Invalid : MsFieldInput
+}
+
+/**
+ * Accepts [next] only when it is a plausible partial integer: digits, plus a single leading `-` when
+ * [allowNegative]. Anything else (letters, a decimal point, a second sign) keeps [previous], so a
+ * stray keystroke can never be spliced into the number.
+ */
+internal fun sanitizeMsFieldEdit(previous: String, next: String, allowNegative: Boolean, maxDigits: Int = 7): String {
+    val body = if (allowNegative && next.startsWith('-')) next.drop(1) else next
+    if (!body.all { it.isDigit() } || body.length > maxDigits) return previous
+    return next
+}
+
+/** Parses typed text against [range]: a whole number inside it, outside it, or not a number. */
+internal fun parseMsFieldInput(text: String, range: IntRange): MsFieldInput {
+    val parsed = text.trim().toLongOrNull() ?: return MsFieldInput.Invalid
+    return if (parsed in range.first.toLong()..range.last.toLong()) MsFieldInput.Valid(parsed.toInt()) else MsFieldInput.OutOfRange(parsed)
+}
+
 /**
  * Compact numeric field (24dp): typed entry (Enter or focus loss commits), drag on the label to
  * scrub (Shift ×10), and Up/Down arrow keys to step (Shift ×10). Tabular, right-aligned digits.
+ *
+ * Focusing the field selects its value, so typing replaces it. `Esc` reverts and leaves the field.
+ * An out-of-range or non-numeric entry is never clamped into the document: `Enter` keeps focus and
+ * flags the field with the error outline, and leaving the field reverts it.
  */
 @Composable
 internal fun ScrubbableMsField(
@@ -191,21 +226,39 @@ internal fun ScrubbableMsField(
     onCommitGesture: () -> Unit = {},
 ) {
     val colors = JewelTheme.globalColors
+    val focusManager = LocalFocusManager.current
     val latestValue by rememberUpdatedState(value)
     val latestOnChange by rememberUpdatedState(onValueChange)
-    var text by remember(tag) { mutableStateOf(value.toString()) }
+    var field by remember(tag) { mutableStateOf(TextFieldValue(value.toString())) }
     var focused by remember(tag) { mutableStateOf(false) }
-    LaunchedEffect(value, focused) { if (!focused) text = value.toString() }
-
-    fun commitTyped() {
-        val parsed = text.filter { it.isDigit() || it == '-' }.toIntOrNull()
-        if (parsed == null) {
-            text = latestValue.toString()
-            return
+    var invalid by remember(tag) { mutableStateOf(false) }
+    // The click that focuses the field moves the caret (on press and again on release); until the next
+    // press, key or edit, a caret-only change after a pointer focus is turned back into select-all.
+    var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
+    LaunchedEffect(value, focused) {
+        if (!focused) {
+            field = TextFieldValue(value.toString())
+            invalid = false
         }
-        val clamped = parsed.coerceIn(range)
-        text = clamped.toString()
-        if (clamped != latestValue) latestOnChange(clamped, false)
+    }
+
+    fun revert() {
+        field = TextFieldValue(latestValue.toString(), selection = TextRange(0, latestValue.toString().length))
+        invalid = false
+    }
+
+    /** Commits a valid entry; returns `false` (and flags the field) when the entry cannot be committed. */
+    fun commitTyped(): Boolean = when (val input = parseMsFieldInput(field.text, range)) {
+        is MsFieldInput.Valid -> {
+            invalid = false
+            field = field.copy(text = input.value.toString(), selection = TextRange(input.value.toString().length))
+            if (input.value != latestValue) latestOnChange(input.value, false)
+            true
+        }
+        else -> {
+            invalid = true
+            false
+        }
     }
 
     Row(
@@ -263,13 +316,37 @@ internal fun ScrubbableMsField(
                 .width(fieldWidth)
                 .height(STUDIO_CONTROL_HEIGHT)
                 .clip(STUDIO_CONTROL_SHAPE)
-                .border(1.dp, if (focused) studioAccentColor() else colors.borders.normal, STUDIO_CONTROL_SHAPE)
+                .border(
+                    1.dp,
+                    when {
+                        invalid -> colors.outlines.error
+                        focused -> studioAccentColor()
+                        else -> colors.borders.normal
+                    },
+                    STUDIO_CONTROL_SHAPE,
+                )
+                .pointerInput(tag) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        selectAllOnNextCaret = !focused
+                    }
+                }
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
-                value = text,
-                onValueChange = { next -> text = next.filter { it.isDigit() }.take(6) },
+                value = field,
+                onValueChange = { next ->
+                    if (selectAllOnNextCaret && next.text == field.text && next.selection.collapsed) {
+                        field = next.copy(selection = TextRange(0, next.text.length))
+                        return@BasicTextField
+                    }
+                    selectAllOnNextCaret = false
+                    val text = sanitizeMsFieldEdit(field.text, next.text, allowNegative = range.first < 0)
+                    if (text != next.text) return@BasicTextField
+                    if (text != field.text) invalid = false
+                    field = next
+                },
                 enabled = enabled,
                 singleLine = true,
                 textStyle = studioLabelStyle().copy(
@@ -284,17 +361,23 @@ internal fun ScrubbableMsField(
                     .weight(1f)
                     .studioTextInputFocus()
                     .onFocusChanged { state ->
-                        if (focused && !state.isFocused) commitTyped()
+                        if (!focused && state.isFocused) {
+                            field = field.copy(selection = TextRange(0, field.text.length))
+                        }
+                        if (focused && !state.isFocused && !commitTyped()) revert()
+                        if (!state.isFocused) selectAllOnNextCaret = false
                         focused = state.isFocused
                     }
                     .onPreviewKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        selectAllOnNextCaret = false
                         val mult = if (ev.isShiftPressed) 10 else 1
                         when (ev.key) {
                             Key.DirectionUp, Key.DirectionDown -> {
                                 val delta = if (ev.key == Key.DirectionUp) step * mult else -step * mult
                                 val next = (latestValue + delta).coerceIn(range)
-                                text = next.toString()
+                                field = TextFieldValue(next.toString(), selection = TextRange(next.toString().length))
+                                invalid = false
                                 if (next != latestValue) latestOnChange(next, false)
                                 true
                             }
@@ -302,9 +385,15 @@ internal fun ScrubbableMsField(
                                 commitTyped()
                                 true
                             }
+                            Key.Escape -> {
+                                revert()
+                                focusManager.clearFocus()
+                                true
+                            }
                             else -> false
                         }
                     }
+                    .semantics { if (invalid) this.error("Enter a whole number from ${range.first} to ${range.last}") }
                     .testTag("ciacola-scrub-input-$tag"),
             )
             if (suffix.isNotEmpty()) {
