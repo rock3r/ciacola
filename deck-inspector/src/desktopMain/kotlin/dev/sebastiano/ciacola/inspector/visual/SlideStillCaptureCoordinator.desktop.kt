@@ -100,7 +100,12 @@ class SlideStillCaptureCoordinator(
         // Also records removed slides and size changes when nothing needed rendering.
         persist()
         store.pruneUnreferenced(
-            VisualCaptureManifest(document.id, request.width, request.height, entries.values.toList()),
+            VisualCaptureManifest(
+                deckId = document.id,
+                width = request.width,
+                height = request.height,
+                entries = entries.values.toList(),
+            ),
         )
 
         val critiqueSet = plan.critiqueSlideIds.toHashSet()
