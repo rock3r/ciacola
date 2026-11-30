@@ -35,13 +35,23 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
         CommandItem(workspace, StudioActions.ExportVideo, enabled = !actions.isExporting, onClick = actions.onExportVideo)
     }
     Menu("Edit") {
-        // Document undo/redo yields to a focused text field, which owns its own undo stack.
-        CommandItem(workspace, StudioActions.Undo, enabled = workspace.store.canUndo) {
-            if (!workspace.isTextEditingActive) workspace.undo()
-        }
-        CommandItem(workspace, StudioActions.Redo, enabled = workspace.store.canRedo) {
-            if (!workspace.isTextEditingActive) workspace.redo()
-        }
+        // A focused text field owns its own undo stack, so document undo/redo steps aside entirely:
+        // no accelerator a native menu bar could consume before the field sees the key.
+        val textEditing = workspace.isTextEditingActive
+        CommandItem(
+            workspace,
+            StudioActions.Undo,
+            enabled = workspace.store.canUndo && !textEditing,
+            withShortcut = !textEditing,
+            onClick = { workspace.undo() },
+        )
+        CommandItem(
+            workspace,
+            StudioActions.Redo,
+            enabled = workspace.store.canRedo && !textEditing,
+            withShortcut = !textEditing,
+            onClick = { workspace.redo() },
+        )
     }
     Menu("View") {
         StudioMode.entries.forEachIndexed { index, mode ->
@@ -74,12 +84,13 @@ private fun MenuScope.CommandItem(
     workspace: StudioWorkspaceController,
     action: JewelAction,
     enabled: Boolean = true,
+    withShortcut: Boolean = true,
     onClick: () -> Unit,
 ) {
     Item(
         text = action.title,
         enabled = enabled,
-        shortcut = workspace.keymap.keyShortcut(action),
+        shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onClick) },
     )
 }

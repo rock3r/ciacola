@@ -173,8 +173,13 @@ fun JewelKeyStroke.toKeyShortcut(): KeyShortcut =
  *
  * A menu-bar accelerator and the window's preview key handler can both see the same key press
  * (the macOS screen menu bar handles accelerators natively, ahead of Compose). Commands invoked
- * from both routes go through [run]: when the *other* route ran the same action within
- * [windowNanos], the second invocation is dropped. Repeated presses from one route always run.
+ * from both routes go through [run], and an invocation is dropped only when it is the other
+ * route's echo of the same press:
+ * - a menu invocation is an echo while the key press that ran the action from the keyboard is
+ *   still held (no [onKeyReleased] since). Once a key is released, a menu click always runs.
+ * - a keyboard invocation is an echo when a menu accelerator ran the action within [windowNanos],
+ *   which is far shorter than a person can click a menu item and then press its shortcut.
+ * Repeated invocations from one route always run.
  */
 class StudioCommandGate(
     private val windowNanos: Long = DEFAULT_WINDOW_NANOS,
@@ -182,22 +187,40 @@ class StudioCommandGate(
 ) {
     enum class Origin { Keyboard, Menu }
 
-    private var lastAction: JewelActionId? = null
-    private var lastOrigin: Origin? = null
-    private var lastAtNanos: Long = 0L
+    private var heldKeyboardAction: JewelActionId? = null
+    private var heldKeyboardAtNanos: Long = 0L
+    private var lastMenuAction: JewelActionId? = null
+    private var lastMenuAtNanos: Long = 0L
 
-    /** Runs [block] for [action] from [origin] unless the other origin just ran it; returns whether it ran. */
+    /** Runs [block] for [action] from [origin] unless it echoes the other route's run; returns whether it ran. */
     fun run(action: JewelActionId, origin: Origin, block: () -> Unit): Boolean {
         val now = clock()
-        if (action == lastAction && origin != lastOrigin && now - lastAtNanos < windowNanos) {
-            lastAction = null
-            return false
+        when (origin) {
+            Origin.Menu -> {
+                if (action == heldKeyboardAction && now - heldKeyboardAtNanos < windowNanos) {
+                    heldKeyboardAction = null
+                    return false
+                }
+                lastMenuAction = action
+                lastMenuAtNanos = now
+            }
+
+            Origin.Keyboard -> {
+                if (action == lastMenuAction && now - lastMenuAtNanos < windowNanos) {
+                    lastMenuAction = null
+                    return false
+                }
+                heldKeyboardAction = action
+                heldKeyboardAtNanos = now
+            }
         }
-        lastAction = action
-        lastOrigin = origin
-        lastAtNanos = now
         block()
         return true
+    }
+
+    /** A key went up: the press that ran a keyboard command is over, so later menu invocations are clicks. */
+    fun onKeyReleased() {
+        heldKeyboardAction = null
     }
 
     companion object {

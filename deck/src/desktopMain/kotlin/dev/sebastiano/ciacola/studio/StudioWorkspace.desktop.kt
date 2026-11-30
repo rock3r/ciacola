@@ -609,6 +609,7 @@ class StudioWorkspaceController(
         event: KeyEvent,
         allowStageAuthoringShortcuts: Boolean = true,
     ): Boolean {
+        if (event.type == KeyEventType.KeyUp) commandGate.onKeyReleased()
         if (event.key == Key.Escape && event.type == KeyEventType.KeyUp) {
             if (swallowNextEscapeKeyUp) {
                 swallowNextEscapeKeyUp = false

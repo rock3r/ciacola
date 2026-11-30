@@ -90,8 +90,15 @@ class StudioKeymapTest {
         assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "a second press runs")
         now = 25
         assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "same-route repeats always run")
+        gate.onKeyReleased()
+        now = 30
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a menu click after the key is released runs")
         now = 500
         assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a later menu click runs")
-        assertEquals(4, runs)
+        now = 510
+        assertFalse(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "key echo of a menu accelerator")
+        now = 700
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "a later key press runs")
+        assertEquals(6, runs)
     }
 }

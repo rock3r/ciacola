@@ -74,16 +74,32 @@ class StudioModeChordTest {
         waitForIdle()
         assertEquals(StudioMode.Present, workspace.mode)
 
-        stage.performKeyInput { chord(Key.CtrlLeft, Key.E) }
+        // While Ctrl+Shift+E is held, the View menu's accelerator echo of that press must not run again.
+        stage.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.ShiftLeft)
+            keyDown(Key.E)
+        }
         waitForIdle()
         assertEquals(StudioMode.Edit, workspace.mode)
-
-        // The View menu's accelerator echo of that same key press must not run the command again.
         var echoed = false
         runOnIdle {
             workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { echoed = true }
         }
         assertEquals(false, echoed)
+        stage.performKeyInput {
+            keyUp(Key.E)
+            keyUp(Key.ShiftLeft)
+            keyUp(Key.CtrlLeft)
+        }
+        waitForIdle()
+
+        // Once the key is released, a real menu click runs even straight away.
+        var clicked = false
+        runOnIdle {
+            workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { clicked = true }
+        }
+        assertEquals(true, clicked)
 
         // Presenter readiness labels read their keys from the keymap.
         assertEquals(listOf("Review Inspect (F3)"), runOnIdle { workspace.openAuthoringToolLabels(true) }.takeLast(1))
