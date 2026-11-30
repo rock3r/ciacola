@@ -72,7 +72,7 @@ internal fun HectorVisualCritiqueSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
+            .padding(start = 10.dp, end = 10.dp, bottom = 6.dp)
             .testTag("ciacola-hector-visual-critique-status"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
