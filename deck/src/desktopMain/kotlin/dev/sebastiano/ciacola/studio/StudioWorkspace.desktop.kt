@@ -819,16 +819,19 @@ class StudioWorkspaceController(
         if (reviewInspectOpen) add(StudioActions.ReviewInspect)
     }.map { action -> keymap.shortcutText(action)?.let { "${action.title} ($it)" } ?: action.title }
 
-    /** Shows or hides the detached timeline window (`F6`). */
+    /** Detaches the timeline into its own window, or docks it back in the main window (`F6`). */
     fun toggleDetachedTimeline() {
         val custom = onToggleDetachedTimeline
         if (custom != null) {
             custom()
         } else {
             timelineWindow?.let { tw ->
-                val next = !tw.detachedWindowVisible
-                if (next) tw.dockedInStoryWindow = false
-                tw.detachedWindowVisible = next
+                if (tw.detachedWindowVisible) {
+                    tw.dockInMainWindow()
+                } else {
+                    tw.dockedInStoryWindow = false
+                    tw.detachedWindowVisible = true
+                }
             }
         }
         syncModeWithOpenTools()

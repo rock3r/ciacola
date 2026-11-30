@@ -56,8 +56,10 @@ import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** Inset around the docked stage preview in Edit mode. */
 internal val EDIT_STAGE_INSET = 8.dp
@@ -147,6 +149,16 @@ class DocumentTimelineWindow(
 
     fun toggleTimelineExpanded() {
         timelineExpanded = !timelineExpanded
+    }
+
+    /**
+     * Docks the timeline back in the main window, expanded, and closes the detached window: what `F6`,
+     * the menu and the detached window's Dock button do when the timeline is detached.
+     */
+    fun dockInMainWindow() {
+        detachedWindowVisible = false
+        dockedInStoryWindow = true
+        timelineExpanded = true
     }
 
     private fun updateSplitFraction(value: Float) {
@@ -437,8 +449,12 @@ class DocumentTimelineWindow(
             text = "Show Detached Timeline Window (F6)",
             checked = visible,
         ) {
-            if (it) dockedInStoryWindow = false
-            visible = it
+            if (it) {
+                dockedInStoryWindow = false
+                visible = true
+            } else {
+                dockInMainWindow()
+            }
         }
         val extraMenu = extraMenuContent
         if (extraMenu != null) {
@@ -501,6 +517,7 @@ class DocumentTimelineWindow(
                         surface = TimelineSurface.Detached,
                         showInlineInspector = hoistedPane == null,
                         leadingToolbarContent = leadingToolbarContent,
+                        trailingToolbarContent = { DockInMainWindowButton(::dockInMainWindow) },
                     )
                 }
             }
@@ -556,4 +573,17 @@ fun rememberDocumentTimelineWindow(
     it.leadingToolbarContent = leadingToolbarContent
     it.extraPreviewKeyHandler = extraPreviewKeyHandler
     it.extraMenuContent = extraMenuContent
+}
+
+/** The detached timeline's way back: docks it in the main window, like `F6` and the menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun DockInMainWindowButton(onDock: () -> Unit) {
+    IconActionButton(
+        key = AllIconsKeys.Actions.MoveToBottomLeft,
+        contentDescription = "Dock in Main Window",
+        onClick = onDock,
+        modifier = Modifier.testTag("ciacola-timeline-dock-in-main-window"),
+        tooltip = { Text("Dock in Main Window (F6)") },
+    )
 }
