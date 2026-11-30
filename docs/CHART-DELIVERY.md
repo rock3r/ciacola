@@ -78,7 +78,7 @@ Neither source describes reversing the order within a chart build, so `reverse` 
 Builds on one beat run in order, whole or in pieces: an `enter`, a `change` that sets `chart` and an
 `exit` on the same beat each play when the one before them ends, and the chart always shows the first
 one still in progress. Once an exit has finished the chart stays hidden until a later enter on the beat starts (a change in
-between moves the data unseen), and every partial delivery masks marks in its own unit, so a
+between moves the data unseen), and an exit ends a `perBeat` delivery (its later beats deliver nothing more, and a re-entry shows the chart whole or in its own pieces); every partial delivery masks marks in its own unit, so a
 `perBeat` enter `by: series` and an exit `by: set` hide each mark either of them hides. A build's pieces are those of the chart when it starts, after every change
 before it: an `exit` after a `change` that added a series takes that series away too. A `perBeat`
 enter keeps the order it planned on its first beat, delivers the chart as it is on each later beat

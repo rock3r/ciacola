@@ -72,20 +72,18 @@ internal sealed interface ChartState {
  */
 internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: DocumentNodeRenderContext): ChartState {
     val segment = ctx.clock.segment
-    val lastBeat = ctx.slide.beats.lastIndex
-    fun rest(chart: ChartPayload, mask: ChartPieces?) = ChartState.Whole(ChartMoment(null, chart, 1f), mask)
-    val beat = when {
+    val activeBeat = when {
         segment is DocSegment.Beat && segment.slideId == ctx.slide.id -> segment.fromBeat + 1
         segment is DocSegment.Entrance && segment.slideId == ctx.slide.id -> 0
-        else -> {
-            var mask: ChartPieces? = null
-            for ((index, build) in rawNode.builds.withIndex()) {
-                if (build !is Build.Enter || !build.perBeat) continue
-                mask = chartPieceBuild(rawNode, index, build, ctx)?.partial(ctx.beatIndex, lastBeat)?.within(mask) ?: mask
-            }
-            return rest(resolved, mask)
-        }
+        else -> null
     }
+    val beat = activeBeat ?: ctx.beatIndex
+    // Every build already over: all before this beat, and at rest the beat's own builds too. The
+    // segment's builds continue from that state below, so a segment ends where the beat rests.
+    val visibility = ChartVisibility(rawNode, ctx)
+    visibility.settle(throughBeat = if (activeBeat == null) beat else beat - 1)
+    if (activeBeat == null) return visibility.rest(resolved)
+
     val t = ctx.clock.t
     // A patch that does not decode is a load error; the chart then keeps its data.
     fun chartAt(beat: Int) = runCatching { ctx.resolveNodeAtBeat(rawNode, beat).chart }.getOrNull()
@@ -93,8 +91,6 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
     fun progressOf(track: TrackPlan) = if (ctx.reducedMotion) 1f else track.progressAt(t).coerceIn(0f, 1f)
 
     var before: ChartPayload = chartAt(beat - 1) ?: resolved
-    var mask: ChartPieces? = null
-    var hidden = false
     for ((index, build) in rawNode.builds.withIndex()) {
         val kind = when {
             build is Build.Enter -> TrackKind.Enter
@@ -103,14 +99,7 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
             else -> continue
         }
         // Only builds playing in this segment have a track (a `perBeat` enter has one on each of its beats).
-        val track = ctx.segmentPlan.tracks.firstOrNull { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index }
-        if (track == null) {
-            // A `perBeat` enter from an earlier beat keeps masking what it has not delivered yet.
-            if (build is Build.Enter && build.perBeat && build.beat < beat) {
-                mask = chartPieceBuild(rawNode, index, build, ctx)?.partial(beat, lastBeat)?.within(mask) ?: mask
-            }
-            continue
-        }
+        val track = ctx.segmentPlan.tracks.firstOrNull { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index } ?: continue
         val pieces = chartPieceBuild(rawNode, index, build, ctx)?.takeIf { track.pieces != null }
         val started = t > track.startMs
         val done = t >= track.endMs
@@ -118,37 +107,87 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
             is Build.Enter -> {
                 // A later beat of a `perBeat` enter delivers the chart as it is now, not as it started.
                 val to = if (build.beat == beat) chartAfter(index) ?: before else before
-                if (pieces != null) {
-                    if (!done) return ChartState.Piecewise(to, pieces.entering(track, beat, ctx).within(mask))
-                    mask = pieces.partial(beat, lastBeat)?.within(mask) ?: mask
-                } else {
-                    val p = progressOf(track)
-                    if (p < 1f) return ChartState.Whole(ChartMoment(null, to, p), mask)
+                if (pieces != null && !done) {
+                    return ChartState.Piecewise(to, pieces.entering(track, beat, ctx).within(visibility.mask(except = index)))
                 }
+                if (pieces == null) {
+                    val p = progressOf(track)
+                    if (p < 1f) return ChartState.Whole(ChartMoment(null, to, p), visibility.mask())
+                }
+                visibility.complete(index, build, beat)
                 before = to
-                hidden = false
             }
             is Build.Change -> {
                 val after = chartAfter(index) ?: continue
                 val p = progressOf(track)
-                if (p <= 0f) return if (hidden) ChartState.Hidden else rest(before, mask)
-                if (p < 1f) return if (hidden) ChartState.Hidden else ChartState.Whole(ChartMoment(before, after, p), mask)
+                if (p < 1f) {
+                    return when {
+                        visibility.hidden -> ChartState.Hidden
+                        p <= 0f -> visibility.rest(before)
+                        else -> ChartState.Whole(ChartMoment(before, after, p), visibility.mask())
+                    }
+                }
                 before = after
             }
             is Build.Exit -> {
-                if (hidden) continue
-                if (!started) return rest(before, mask)
+                if (visibility.hidden) continue
+                if (!started) return visibility.rest(before)
                 if (!done) {
-                    return if (pieces == null) rest(before, mask) else ChartState.Piecewise(before, pieces.exiting(track, ctx).within(mask))
+                    return if (pieces == null) visibility.rest(before) else ChartState.Piecewise(before, pieces.exiting(track, ctx).within(visibility.mask()))
                 }
-                // Gone until a later enter brings it back; what it had not delivered starts over then.
-                hidden = true
-                mask = null
+                visibility.complete(index, build, beat)
             }
             else -> Unit
         }
     }
-    return if (hidden) ChartState.Hidden else rest(resolved, mask)
+    return visibility.rest(resolved)
+}
+
+/**
+ * Which parts of a chart node show once its enter and exit builds are over, followed in play order
+ * (by beat, then list order): an exit hides the chart until a later enter brings it back, and a
+ * `perBeat` enter masks what it has not delivered yet until an exit ends it. [chartState] uses it
+ * both to settle the builds before a segment and to finish the segment's own, so a beat at rest
+ * (settled, jumped to or exported) shows what the segment into it ends on.
+ */
+private class ChartVisibility(private val rawNode: NodeSpec, private val ctx: DocumentNodeRenderContext) {
+    private val lastBeat = ctx.slide.beats.lastIndex
+
+    /** Masks of `perBeat` enters still delivering, by build index; each in its own unit. */
+    private val masks = LinkedHashMap<Int, ChartPieces>()
+
+    var hidden: Boolean = false
+        private set
+
+    /** Completes every enter and exit up to [throughBeat], in play order, as delivered by then. */
+    fun settle(throughBeat: Int) {
+        val ordered = rawNode.builds.withIndex().filter { it.value.beat <= throughBeat }.sortedWith(compareBy({ it.value.beat }, { it.index }))
+        for ((index, build) in ordered) complete(index, build, throughBeat)
+    }
+
+    /** [build] (at [index]) is over, as of [beat]. */
+    fun complete(index: Int, build: Build, beat: Int) {
+        when (build) {
+            is Build.Enter -> {
+                hidden = false
+                val partial = if (build.perBeat) chartPieceBuild(rawNode, index, build, ctx)?.partial(beat, lastBeat) else null
+                if (partial != null) masks[index] = partial else masks.remove(index)
+            }
+            is Build.Exit -> {
+                // Gone until a later enter brings it back; what it had not delivered starts over then.
+                hidden = true
+                masks.clear()
+            }
+            else -> Unit
+        }
+    }
+
+    /** Every delivery mask but [except]'s, applied together mark by mark, or `null` when none masks. */
+    fun mask(except: Int? = null): ChartPieces? =
+        masks.filterKeys { it != except }.values.fold(null as ChartPieces?) { acc, m -> m.within(acc) }
+
+    /** [chart] at rest as these builds leave it. */
+    fun rest(chart: ChartPayload): ChartState = if (hidden) ChartState.Hidden else ChartState.Whole(ChartMoment(null, chart, 1f), mask())
 }
 
 /** The compose-charts spec for this payload, or `null` when there is nothing to plot. */

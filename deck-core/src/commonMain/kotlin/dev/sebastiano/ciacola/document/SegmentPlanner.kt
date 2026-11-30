@@ -443,6 +443,7 @@ object SegmentPlanner {
      */
     private fun perBeatStep(node: NodeSpec, buildIndex: Int, build: Build, beat: Int, lastBeat: Int, effects: BuildEffectRegistry): IntRange? {
         if (build !is Build.Enter || !build.perBeat || !ChartDelivery.isChartUnit(build.by) || beat < build.beat) return null
+        if (ChartDelivery.deliveryEnded(node, buildIndex, beat)) return null
         // The delivery order is the chart's when the build starts; a chart patch that does not decode
         // (a load error) leaves the build on its own beat.
         val resolved = ChartDelivery.nodeAtBuild(node, buildIndex) ?: return null

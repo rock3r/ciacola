@@ -182,4 +182,21 @@ class ChartDeliveryTest {
         assertTrue("CHART_BY_COARSENED" in codes(coarsened), "${codes(coarsened)}")
         assertEquals(listOf("axes", "s0", "s1", "s2"), slotsOf(coarsened, 1, beat = 2))
     }
+
+    @Test
+    fun `an exit ends a perBeat delivery`() {
+        val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Series, perBeat = true)
+        val reEnter = Build.Enter(beat = 1, effect = "dissolve")
+        fun stepsOn(d: DeckDocument, beat: Int, enterIndex: Int = 0) =
+            SegmentPlanner.planSegment(d, "s", beat).tracks.any { it.nodeId == "c" && it.buildIndex == enterIndex }
+        val chart = bars.copy(series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)), ChartSeries("y", listOf(4.0, 5.0, 6.0))))
+        // Without an exit the second series arrives on beat 2.
+        assertTrue(stepsOn(deck(chart, listOf(enter), beats = 4), 2))
+        // An exit and a re-entry on beat 1 end the delivery: beat 2 has no step.
+        assertTrue(!stepsOn(deck(chart, listOf(enter, Build.Exit(beat = 1, effect = "dissolve"), reEnter), beats = 4), 2))
+        // An exit later on beat 2 does not cancel beat 2's step, which plays before it.
+        assertTrue(stepsOn(deck(chart, listOf(enter, Build.Exit(beat = 2, effect = "dissolve")), beats = 4), 2))
+        // ...but an exit listed before the enter on beat 2 plays first and ends it.
+        assertTrue(!stepsOn(deck(chart, listOf(Build.Exit(beat = 2, effect = "dissolve"), enter), beats = 4), 2, enterIndex = 1))
+    }
 }
