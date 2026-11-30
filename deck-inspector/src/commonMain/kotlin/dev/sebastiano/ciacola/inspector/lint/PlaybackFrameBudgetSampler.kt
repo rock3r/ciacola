@@ -22,6 +22,7 @@ data class PlaybackFrameBudgetThresholds(
     val consecutiveSlowMultiplier: Double = DEFAULT_CONSECUTIVE_SLOW_MULTIPLIER,
     val stallMultiplier: Double = DEFAULT_STALL_MULTIPLIER,
     val minConsecutiveStallConfirmFrames: Int = DEFAULT_MIN_CONSECUTIVE_STALL_CONFIRM_FRAMES,
+    val idleGapMs: Double = DEFAULT_IDLE_GAP_MS,
 ) {
     init {
         require(targetFrameBudgetMs > 0.0) { "targetFrameBudgetMs must be > 0" }
@@ -32,6 +33,7 @@ data class PlaybackFrameBudgetThresholds(
         require(consecutiveSlowMultiplier >= 1.0) { "consecutiveSlowMultiplier must be >= 1.0" }
         require(stallMultiplier >= 1.0) { "stallMultiplier must be >= 1.0" }
         require(minConsecutiveStallConfirmFrames >= 1) { "minConsecutiveStallConfirmFrames must be >= 1" }
+        require(idleGapMs > 0.0) { "idleGapMs must be > 0" }
     }
 
     val consecutiveSlowFrameMs: Double
@@ -39,6 +41,10 @@ data class PlaybackFrameBudgetThresholds(
 
     val stallFrameMs: Double
         get() = targetFrameBudgetMs * stallMultiplier
+
+    /** Idle-gap cutoff, never below twice the stall threshold so large custom budgets still see stalls. */
+    val effectiveIdleGapMs: Double
+        get() = maxOf(idleGapMs, stallFrameMs * 2.0)
 
     companion object {
         const val DEFAULT_FRAME_BUDGET_MS: Double = 1_000.0 / 60.0 // ~16.6667 ms
@@ -49,6 +55,12 @@ data class PlaybackFrameBudgetThresholds(
         const val DEFAULT_CONSECUTIVE_SLOW_MULTIPLIER: Double = 1.2 // > 20.0 ms at 60 fps
         const val DEFAULT_STALL_MULTIPLIER: Double = 2.0 // > 33.33 ms at 60 fps (>= 2 missed frames)
         const val DEFAULT_MIN_CONSECUTIVE_STALL_CONFIRM_FRAMES: Int = 2
+
+        /**
+         * A gap between two produced frames longer than this (with cheap draw work) means nothing
+         * was drawing in between (idle rest, minimized window, held key), not a playback stall.
+         */
+        const val DEFAULT_IDLE_GAP_MS: Double = 500.0
     }
 }
 
@@ -130,6 +142,7 @@ class PlaybackFrameBudgetSampler(
     private var currentStageHeightPx: Int = 0
     private var warmupRemaining: Int = thresholds.warmupFramesPerWindow
     private var prevActiveProducedNanos: Long? = null
+    private var lastActiveFrameNanos: Long? = null
     private var inActiveMotionWindow: Boolean = false
 
     /**
@@ -139,6 +152,7 @@ class PlaybackFrameBudgetSampler(
     fun endMotionSegment() {
         inActiveMotionWindow = false
         prevActiveProducedNanos = null
+        lastActiveFrameNanos = null
         warmupRemaining = thresholds.warmupFramesPerWindow
     }
 
@@ -184,7 +198,17 @@ class PlaybackFrameBudgetSampler(
         val resized = stageWidthPx > 0 && stageHeightPx > 0 &&
             (stageWidthPx != currentStageWidthPx || stageHeightPx != currentStageHeightPx)
         val beatChanged = targetKey != currentBeat
-        val resumingMotion = !inActiveMotionWindow
+        val renderWorkMs = (renderWorkNanos.coerceAtLeast(0L)) / 1_000_000.0
+        val previousActiveFrame = lastActiveFrameNanos
+        lastActiveFrameNanos = frameTimestampNanos
+        // A long gap with cheap draw work means no frames were requested in between (the stage sat
+        // idle under a continuous-motion beat, the window was minimized, or the next advance came
+        // after a pause). Treat it as a fresh motion segment rather than a multi-second "stall".
+        val resumedAfterIdleGap = evaluateIntervalCadence &&
+            previousActiveFrame != null &&
+            (frameTimestampNanos - previousActiveFrame) / 1_000_000.0 > thresholds.effectiveIdleGapMs &&
+            renderWorkMs <= thresholds.stallFrameMs
+        val resumingMotion = !inActiveMotionWindow || resumedAfterIdleGap
 
         if (beatChanged || resized || resumingMotion) {
             currentBeat = targetKey
@@ -216,7 +240,6 @@ class PlaybackFrameBudgetSampler(
             null
         }
 
-        val renderWorkMs = (renderWorkNanos.coerceAtLeast(0L)) / 1_000_000.0
         val effectiveFrameMs = maxOf(renderWorkMs, intervalMs ?: 0.0)
 
         val acc = buckets.getOrPut(targetKey) { BeatBucketAccumulator() }

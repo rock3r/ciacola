@@ -96,6 +96,57 @@ class PlaybackFrameBudgetSamplerTest {
     }
 
     @Test
+    fun idleGapUnderContinuousMotionBeatIsNotAStall() {
+        val sampler = PlaybackFrameBudgetSampler()
+        var tNs = 0L
+        fun frame(gapMs: Double, workMs: Double = 4.0) {
+            tNs += msToNanos(gapMs)
+            sampler.recordFrame(
+                slideId = "s2",
+                beatIndex = 0,
+                frameTimestampNanos = tNs,
+                renderWorkNanos = msToNanos(workMs),
+                isMotionActive = true,
+            )
+        }
+        repeat(12) { frame(16.0) }
+        // Nothing drew for 30 s on the same beat (single-beat slide resting, then the next advance),
+        // and the first frames back are the usual slow composition warmup.
+        frame(30_000.0, workMs = 6.0)
+        frame(28.0, workMs = 26.0)
+        frame(24.0, workMs = 22.0)
+        repeat(12) { frame(16.0) }
+        assertTrue(
+            sampler.evaluateHotspots().isEmpty(),
+            "A long idle gap followed by warmup frames must restart the motion window, not flag a stall",
+        )
+    }
+
+    @Test
+    fun longDrawWorkStallIsStillFlaggedDespiteGap() {
+        val sampler = PlaybackFrameBudgetSampler()
+        var tNs = 0L
+        fun frame(gapMs: Double, workMs: Double) {
+            tNs += msToNanos(gapMs)
+            sampler.recordFrame(
+                slideId = "s2",
+                beatIndex = 0,
+                frameTimestampNanos = tNs,
+                renderWorkNanos = msToNanos(workMs),
+                isMotionActive = true,
+            )
+        }
+        repeat(6) { frame(16.0, 4.0) }
+        // The draw itself took 600 ms twice in a row: that is a real hitch, not idle time.
+        frame(600.0, 600.0)
+        frame(600.0, 600.0)
+        repeat(6) { frame(16.0, 4.0) }
+        val hotspots = sampler.evaluateHotspots()
+        assertEquals(1, hotspots.size)
+        assertEquals(PlaybackDropReason.ConfirmedMultiFrameStall, hotspots.single().reason)
+    }
+
+    @Test
     fun singleFrameOsJitterHiccupIsIgnored() {
         val sampler = PlaybackFrameBudgetSampler()
         var tNs = 0L

@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -28,6 +30,7 @@ import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds
 import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import kotlinx.coroutines.isActive
 
 /**
  * Coordinates silent runtime frame-budget sampling during active motion windows inside Present
@@ -165,8 +168,35 @@ class StudioPlaybackPerformanceTracker(
         val minimizedState = rememberUpdatedState(isWindowMinimizedProvider())
         val specimensState = rememberUpdatedState(specimens)
 
+        // The stage content sits in its own graphics layers, so a looping specimen, live particles
+        // or a playing clip on a resting beat redraws without re-running this modifier. While such
+        // a beat is on stage during a recording session, tick a frame-time state that the draw
+        // block reads so every produced frame is observed. Resting beats without continuous motion
+        // never start the ticker, so idle slides stay at 0 Hz.
+        val frameTick = remember { mutableLongStateOf(0L) }
+        val restingLoopCandidate = sessionActiveState.value && currentInsightsEnabled &&
+            clock?.isActive != true && !reducedMotion && !ambientLoopsPaused &&
+            DocumentDeckPlaybackInsights.activeLocationForSegment(clock?.segment, 1f)?.let { loc ->
+                session.document.slides.firstOrNull { it.id == loc.slideId }?.let { slide ->
+                    DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+                        slide = slide,
+                        beatIndex = loc.beatIndex,
+                        specimens = specimens,
+                    )
+                }
+            } == true
+        LaunchedEffect(restingLoopCandidate) {
+            if (restingLoopCandidate) {
+                while (isActive) {
+                    withFrameNanos { frameTick.longValue = it }
+                }
+            }
+        }
+
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.drawWithContent {
+                // Read so the ticker above invalidates this draw block once per produced frame.
+                frameTick.longValue
                 val activeRecording = sessionActiveState.value
                 if (!activeRecording || !currentInsightsEnabled) {
                     drawContent()
