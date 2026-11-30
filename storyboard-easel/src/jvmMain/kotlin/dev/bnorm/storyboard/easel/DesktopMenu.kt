@@ -31,6 +31,7 @@ internal fun MenuBarScope.DesktopMenu(
     windowState: WindowState?,
     window: ComposeWindow?,
     overview: OverviewVisibility? = null,
+    fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
 ) {
     Menu("Easel") {
         if (overview != null) {
@@ -39,7 +40,7 @@ internal fun MenuBarScope.DesktopMenu(
             CheckboxItem("Overview (Esc)", checked = overview.isVisible) { overview.isVisible = it }
         }
         if (windowState != null && window != null) {
-            Item("Fullscreen", shortcut = KeyShortcut(Key.P, alt = true, meta = true)) {
+            Item("Fullscreen", shortcut = fullscreenShortcut) {
                 // TODO keynote seems to create a new window which fades in over the entire screen
                 //  - is this a better experience then converting the window to full screen?
                 //  - would *just* the overview be shown when not in full screen?
@@ -78,6 +79,12 @@ internal fun MenuBarScope.DesktopMenu(
             }
         }
     }
+}
+
+/** `Ctrl+Alt+P` on Linux and Windows, `⌥⌘P` on macOS (Meta would bind to Super on Linux). */
+fun defaultFullscreenShortcut(): KeyShortcut {
+    val isMac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+    return KeyShortcut(Key.P, alt = true, ctrl = !isMac, meta = isMac)
 }
 
 internal fun clampScaledWindowSize(

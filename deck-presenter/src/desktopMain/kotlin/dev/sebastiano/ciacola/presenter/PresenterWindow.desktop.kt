@@ -33,8 +33,11 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Window as AwtWindow
 import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
 /**
  * Storyboard [EaselWindow] providing Ciacola's Jewel-styled `F2` Presenter View, live stage
@@ -61,6 +64,7 @@ class PresenterWindow(
         )
     }
 
+    @OptIn(ExperimentalJewelApi::class)
     @Composable
     override fun MenuScope.Menu() {
         val scope = rememberCoroutineScope()
@@ -100,7 +104,7 @@ class PresenterWindow(
         )
         Item(
             text = "Jump to Slide…",
-            shortcut = KeyShortcut(Key.G, meta = true),
+            shortcut = StudioKeymap.Default.keyShortcut(StudioActions.JumpToSlide),
             enabled = !controller.isOverviewOpen && !controller.isExternalTextInputActive,
             onClick = {
                 val presenterFocused = runCatching {

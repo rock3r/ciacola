@@ -121,7 +121,10 @@ import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
+import dev.sebastiano.ciacola.studio.StudioMenuActions
+import dev.sebastiano.ciacola.studio.StudioMenus
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
@@ -203,7 +206,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     }
 }
 
-@OptIn(DelicateHotReloadApi::class)
+@OptIn(DelicateHotReloadApi::class, ExperimentalJewelApi::class)
 @Composable
 private fun ApplicationScope.CiacolaStudioApplication(
     launch: StudioLaunch,
@@ -909,14 +912,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isStudioOpenProvider = { studioWorkspace.hasExpandedAuthoringTools },
         isStageAuthoringChromeOpenProvider = { studioWorkspace.isAnyAuthoringToolOpen },
         isInspectOpenProvider = { reviewStageCoordinator.inspectModeEnabled },
-        openAuthoringToolsProvider = {
-            buildList {
-                if (studioWorkspace.isTimelineTracksOpen) add("Timeline (F5)")
-                if (studioWorkspace.isDesignEditorVisible) add("Deck Theme (F7)")
-                if (studioWorkspace.isLinterVisible) add("Issues (F8)")
-                if (reviewStageCoordinator.inspectModeEnabled) add("Review Inspect (F3)")
-            }
-        },
+        openAuthoringToolsProvider = { studioWorkspace.openAuthoringToolLabels(reviewStageCoordinator.inspectModeEnabled) },
         onEnterCleanShowMode = {
             closeAuthoringChrome()
             studioWorkspace.markPresentMode()
@@ -981,6 +977,16 @@ private fun ApplicationScope.CiacolaStudioApplication(
         beatIndex = activeBeatIndex,
         beatCount = activeSlide?.beats?.size ?: 1,
     )
+    val studioCommands = StudioMenuActions(
+        onOpenDeck = ::requestOpenDeckFile,
+        onExportPdf = { exportActionsHolder?.exportPdf?.invoke() },
+        onExportVideo = { exportActionsHolder?.exportVideo?.invoke() },
+        isExporting = exportActionsHolder?.isExporting?.invoke() == true,
+        reducedMotion = effectiveReducedMotion,
+        onToggleReducedMotion = { onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced) },
+        ambientLoopsPaused = ambientLoopsPaused,
+        onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
+    )
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,
         appBar = {
@@ -989,15 +995,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 breadcrumb = breadcrumb,
                 presenterOpen = presenterWindow.visible,
                 onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
-                reducedMotion = effectiveReducedMotion,
-                ambientLoopsPaused = ambientLoopsPaused,
-                isExporting = exportActionsHolder?.isExporting?.invoke() == true,
-                onExportPdf = { exportActionsHolder?.exportPdf?.invoke() },
-                onExportVideo = { exportActionsHolder?.exportVideo?.invoke() },
-                onToggleReducedMotion = {
-                    onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced)
-                },
-                onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
+                commands = studioCommands,
                 insightsScope = appScope,
                 deckSwitcher = {
                     DeckSwitcherDropdown(
@@ -1082,6 +1080,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         videoExportStoryboardProvider = videoExportStoryboardProvider,
                         holdDurationForState = videoHoldDurationForState,
                         onRegisterExportActions = { exportActionsHolder = it },
+                        leadingMenus = { StudioMenus(studioWorkspace, studioCommands) },
+                        fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
                         windowHost = { onClose, state, title, content ->
                             androidx.compose.runtime.SideEffect { windowMinimizedHolder[0] = state.isMinimized }
                             CiacolaJewelWindow(
