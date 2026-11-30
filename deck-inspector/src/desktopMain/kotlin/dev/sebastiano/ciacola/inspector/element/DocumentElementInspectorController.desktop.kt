@@ -137,6 +137,8 @@ class DocumentElementInspectorController(
 
     private var activeTx: EditTransaction? = null
     private var gestureStartDocument: DeckDocument? = null
+    /** Remap notices of a live text edit in the active gesture, published when it commits. */
+    private var pendingLiveTextNotices: List<ManualDelayRemapNotice> = emptyList()
 
     val hasActiveTransaction: Boolean
         get() = activeTx?.isActive == true || store.hasOpenTransaction
@@ -266,6 +268,8 @@ class DocumentElementInspectorController(
         activeTx = null
         gestureStartDocument = null
         tx.commit()
+        if (pendingLiveTextNotices.isNotEmpty()) remapNotices = remapNotices + pendingLiveTextNotices
+        pendingLiveTextNotices = emptyList()
     }
 
     fun cancelGesture(): Boolean {
@@ -275,6 +279,7 @@ class DocumentElementInspectorController(
         resizeParentOrigin = Offset.Zero
         resizeIsFlowChild = false
         gestureStartDocument = null
+        pendingLiveTextNotices = emptyList()
         val tx = activeTx
         if (tx != null && tx.isActive) {
             activeTx = null
@@ -625,8 +630,8 @@ class DocumentElementInspectorController(
         return setTextProperty("morph", el)
     }
 
-    fun applyWholeTextReplacement(newText: String, nodeId: String? = selectedNodeId): Boolean =
-        applyTextEdits(nodeId) { doc, slideId, id, beat ->
+    fun applyWholeTextReplacement(newText: String, nodeId: String? = selectedNodeId, live: Boolean = false): Boolean =
+        applyTextEdits(nodeId, live = live) { doc, slideId, id, beat ->
             DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat, newText)
         }
 
@@ -635,11 +640,15 @@ class DocumentElementInspectorController(
             DeckStructureEdits.applyTextRangeEdit(doc, slideId, id, beat, edit)
         }
 
-    /** Runs provenance-safe text edits in ONE `store.edit`, collecting manual-delay remap notices. */
+    /**
+     * Runs provenance-safe text edits in ONE `store.edit`, collecting manual-delay remap notices. A [live] edit
+     * joins the active gesture, recomputed from its start document so the typing commits as one step.
+     */
     private fun applyTextEdits(
         nodeId: String?,
         targetSlideId: String? = null,
         targetBeat: Int? = null,
+        live: Boolean = false,
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
         val id = nodeId ?: return false
@@ -647,9 +656,10 @@ class DocumentElementInspectorController(
         val beat = targetBeat ?: activeBeat
         var capturedNotices: List<ManualDelayRemapNotice> = emptyList()
         val allBuilds = editAllBuilds && beat > 0
-        val ok = store.edit("Edit text") { doc ->
-            val slide = doc.slides.firstOrNull { it.id == slideId } ?: return@edit doc
-            if (beat !in slide.beats.indices) return@edit doc
+        val ok = applyMutation("Edit text", useActiveGesture = live) { current ->
+            val doc = if (live) activeGestureStartDocument() ?: current else current
+            val slide = doc.slides.firstOrNull { it.id == slideId } ?: return@applyMutation current
+            if (beat !in slide.beats.indices) return@applyMutation current
             val (updated, notices) = edit(doc, slideId, id, beat)
             if (allBuilds) {
                 // Apply the resulting text across every beat first, then remap every build's
@@ -675,9 +685,8 @@ class DocumentElementInspectorController(
                 updated
             }
         }
-        if (ok && capturedNotices.isNotEmpty()) {
-            remapNotices = remapNotices + capturedNotices
-        }
+        if (ok && live) pendingLiveTextNotices = capturedNotices
+        else if (ok && capturedNotices.isNotEmpty()) remapNotices = remapNotices + capturedNotices
         return ok
     }
 
