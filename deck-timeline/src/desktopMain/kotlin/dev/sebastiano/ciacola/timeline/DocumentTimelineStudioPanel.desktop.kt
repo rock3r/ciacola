@@ -184,6 +184,7 @@ fun DocumentTimelineStudioPanel(
     }
 
     val openLoopRef = controller.activeSubCompLoopRef()
+    val filterFocusRequest = remember { TrackFilterFocusRequest() }
     val panelFocusRequester = remember { FocusRequester() }
     var childHoldsFocus by remember { mutableStateOf(false) }
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
@@ -198,6 +199,7 @@ fun DocumentTimelineStudioPanel(
                 overrideDescendants = activeDragCursor != null,
             )
             .onPreviewKeyEvent { ev -> controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
+            .onPreviewKeyEvent { ev -> requestTrackFilterFocusOnFind(ev, filterFocusRequest) }
             // Up/Down walk the master rows only after focused children (curve handles, fields) had
             // their turn, and never in a loop sub-composition, which shows a single row.
             .onKeyEvent { ev ->
@@ -231,6 +233,7 @@ fun DocumentTimelineStudioPanel(
             headerLeadingContent = headerLeadingContent,
             isExpanded = true,
             onToggleExpanded = onToggleExpanded,
+            filterFocusRequest = filterFocusRequest,
         )
 
         if (openLoopRef != null) {
