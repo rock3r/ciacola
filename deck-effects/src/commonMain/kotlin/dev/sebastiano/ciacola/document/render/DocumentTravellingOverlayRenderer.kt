@@ -351,10 +351,13 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 // A named exit effect carries its own visibility; the fade steps aside.
                                 val exitAlpha = if (exitLayer != null) exitLayer.alpha else (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f)
                                 val hooksOwned = if (entry.node.id in skeleton.collidingUnmatchedIds) {
-                                    val enterAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f)
-                                    val exitEff = exitAlpha * entry.node.opacity.toFloat()
-                                    val enterEff = enterAlpha * (skeleton.enteringBaseOpacityById[entry.node.id] ?: 1f)
-                                    exitEff > enterEff
+                                    unmatchedEffects.collidingHookOwners(
+                                        id = entry.node.id,
+                                        exitFadeAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f),
+                                        enterFadeAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f),
+                                        exitOpacity = entry.node.opacity.toFloat(),
+                                        enterOpacity = skeleton.enteringBaseOpacityById[entry.node.id] ?: 1f,
+                                    ).first
                                 } else {
                                     true
                                 }
@@ -376,10 +379,13 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 val enterLayer = unmatchedEffects.enters[entry.node.id]
                                 val enterAlpha = if (enterLayer != null) enterLayer.alpha else (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f)
                                 val hooksOwned = if (entry.node.id in skeleton.collidingUnmatchedIds) {
-                                    val exitAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f)
-                                    val enterEff = enterAlpha * entry.node.opacity.toFloat()
-                                    val exitEff = exitAlpha * (skeleton.exitingBaseOpacityById[entry.node.id] ?: 1f)
-                                    enterEff >= exitEff
+                                    unmatchedEffects.collidingHookOwners(
+                                        id = entry.node.id,
+                                        exitFadeAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f),
+                                        enterFadeAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f),
+                                        exitOpacity = skeleton.exitingBaseOpacityById[entry.node.id] ?: 1f,
+                                        enterOpacity = entry.node.opacity.toFloat(),
+                                    ).second
                                 } else {
                                     true
                                 }

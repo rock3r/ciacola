@@ -80,3 +80,22 @@ internal class MagicMoveUnmatchedEffects(
         }
     }
 }
+
+/**
+ * Who owns the stage hooks (connector anchor, Studio inspection) of an id that an exiting and an
+ * entering unmatched root both use: `(exiting owns, entering owns)`, exactly one of them true.
+ * Both sides' visibility is resolved the same way, from the named effect when there is one and
+ * from the fade otherwise, and the more visible side wins (the entering one on a tie).
+ */
+internal fun MagicMoveUnmatchedEffects.collidingHookOwners(
+    id: String,
+    exitFadeAlpha: Float,
+    enterFadeAlpha: Float,
+    exitOpacity: Float,
+    enterOpacity: Float,
+): Pair<Boolean, Boolean> {
+    val exit = (exits[id]?.alpha ?: exitFadeAlpha).coerceIn(0f, 1f) * exitOpacity
+    val enter = (enters[id]?.alpha ?: enterFadeAlpha).coerceIn(0f, 1f) * enterOpacity
+    val exitingOwns = exit > enter
+    return exitingOwns to !exitingOwns
+}

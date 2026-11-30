@@ -143,4 +143,50 @@ class MagicMoveUnmatchedEffectsTest {
         assertTrue(distance(androidx.compose.ui.geometry.Size(800f, 120f)) >= 1200f, "measured 800 px wide")
         assertTrue(distance(null) >= 1920f * 1.5f, "falls back to the stage size")
     }
+
+    @Test
+    fun `exactly one of two unmatched roots sharing an id owns the stage hooks`() {
+        // Different kinds never pair, so "dup" leaves as a shape and arrives as a text.
+        val textDup = NodeSpec(
+            id = "dup",
+            frame = FrameSpec(600.0, 100.0, 200.0, 100.0),
+            text = dev.sebastiano.ciacola.document.TextPayload(dev.sebastiano.ciacola.document.RichTextValue.Plain("dup")),
+        )
+        for ((exit, enter) in listOf("appear" to null, null to "appear")) {
+            val t = magic.copy(unmatchedExit = exit, unmatchedEnter = enter)
+            val d = DeckDocument(
+                format = CURRENT_DECK_FORMAT_VERSION,
+                id = "dup-ids",
+                slides = listOf(
+                    SlideSpec(id = "a", beats = listOf(BeatSpec()), transition = t, nodes = listOf(box("shared", 100.0), box("dup", 600.0))),
+                    SlideSpec(id = "b", beats = listOf(BeatSpec()), nodes = listOf(box("shared", 900.0), textDup)),
+                ),
+            )
+            val plan = SegmentPlanner.planTransition(d, "a", "b")
+            val exitTrack = plan.tracks.single { it.nodeId == "dup" && it.kind == dev.sebastiano.ciacola.document.TrackKind.TransitionExit }
+            val enterTrack = plan.tracks.single { it.nodeId == "dup" && it.kind == dev.sebastiano.ciacola.document.TrackKind.TransitionEnter }
+            for (step in 0..20) {
+                val tMs = step * 50f
+                val effects = MagicMoveUnmatchedEffects.evaluate(
+                    transition = t,
+                    plan = plan,
+                    tMs = tMs,
+                    nodesById = { id -> d.slides[0].nodes.firstOrNull { it.id == id } ?: d.slides[1].nodes.firstOrNull { it.id == id } },
+                    stageSize = Size(1920f, 1080f),
+                    density = 1f,
+                    reducedMotion = false,
+                    colorResolver = DocumentColorResolver(themeSpec = null, baseTheme = resolveDeckTheme(d, null)),
+                )
+                // The fade alphas the overlay derives from the plan.
+                val (exitOwns, enterOwns) = effects.collidingHookOwners(
+                    id = "dup",
+                    exitFadeAlpha = 1f - exitTrack.progressAt(tMs).coerceIn(0f, 1f),
+                    enterFadeAlpha = enterTrack.progressAt(tMs).coerceIn(0f, 1f),
+                    exitOpacity = 1f,
+                    enterOpacity = 1f,
+                )
+                assertTrue(exitOwns != enterOwns, "exit=$exit enter=$enter t=$tMs: exitOwns=$exitOwns enterOwns=$enterOwns")
+            }
+        }
+    }
 }
