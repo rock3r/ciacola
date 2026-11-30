@@ -246,6 +246,12 @@ internal object DeckPlaybackPerformanceCli {
                             isSettling = settling,
                         )
                     }
+                    // Advancing past an unfinished segment would attribute later frames to the wrong
+                    // beats and return a silently incomplete report, so fail like the video exporter.
+                    check(advanceJob.isCompleted) {
+                        "Playback profiling did not reach slide ${targetIndex.sceneIndex + 1} beat " +
+                            "${targetIndex.frameIndex} within $MAX_SEGMENT_FRAMES frames"
+                    }
                 } finally {
                     advanceJob.cancel()
                 }

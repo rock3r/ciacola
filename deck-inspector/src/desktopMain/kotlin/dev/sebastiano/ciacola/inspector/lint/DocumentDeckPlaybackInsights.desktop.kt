@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.ClipPlayback
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -131,7 +132,7 @@ object DocumentDeckPlaybackInsights {
     ): Boolean {
         if (reducedMotion || ambientLoopsPaused) return false
         var hasLoopingOrLiveNode = false
-        visitNodes(slide.nodes) { node ->
+        visitNodes(slide.nodes, beatIndex) { node, hiddenByAncestor ->
             when {
                 node.kind == NodeKind.Particles && node.particles != null -> hasLoopingOrLiveNode = true
                 node.kind == NodeKind.Specimen && node.specimen != null -> {
@@ -144,8 +145,11 @@ object DocumentDeckPlaybackInsights {
                     }
                 }
                 node.kind == NodeKind.Image && node.image != null && node.image!!.isAnimatedAsset() -> {
+                    // Mirrors the renderer: a clip before its `enter`, after its `exit`, or inside a
+                    // container that is not present is held and does not play.
+                    val present = !hiddenByAncestor && JsonMergePatch.isNodePresentAtBeat(node, beatIndex)
                     val clipState = ClipPlayback.stateAtBeat(node.image!!, node.builds, beatIndex)
-                    if (clipState.playing && !clipState.showPoster) hasLoopingOrLiveNode = true
+                    if (present && clipState.playing && !clipState.showPoster) hasLoopingOrLiveNode = true
                 }
             }
         }
@@ -236,6 +240,29 @@ object DocumentDeckPlaybackInsights {
         for (node in nodes) {
             block(node)
             if (node.children.isNotEmpty()) visitNodes(node.children, block)
+        }
+    }
+
+    private val HIDEABLE_CONTAINERS = setOf(NodeKind.Stack, NodeKind.Row, NodeKind.Column)
+
+    /**
+     * Visits [nodes] depth-first, telling [block] whether a Stack/Row/Column ancestor with builds is
+     * absent at [beatIndex] (the renderer draws such subtrees invisible and holds their clips).
+     */
+    private fun visitNodes(
+        nodes: List<NodeSpec>,
+        beatIndex: Int,
+        hiddenByAncestor: Boolean = false,
+        block: (NodeSpec, Boolean) -> Unit,
+    ) {
+        for (node in nodes) {
+            block(node, hiddenByAncestor)
+            if (node.children.isEmpty()) continue
+            val hidesChildren = hiddenByAncestor || (
+                node.kind in HIDEABLE_CONTAINERS && node.builds.isNotEmpty() &&
+                    !JsonMergePatch.isNodePresentAtBeat(node, beatIndex)
+                )
+            visitNodes(node.children, beatIndex, hidesChildren, block)
         }
     }
 }
