@@ -16,7 +16,15 @@ const val INSIGHTS_VERDICT_CACHE_DIR_NAME: String = "insights-verdicts"
 
 const val DEFAULT_LOCAL_SYSTEM_ONE_ENDPOINT: String = "http://localhost:11434/v1/systemone"
 const val DEFAULT_TYPESAFE_JEV_ENDPOINT: String = "https://api.typesafe.ai/v1/systemone"
-const val DEFAULT_CLOUDFLARE_CLEF_MODEL: String = "@cf/cloudflare/clef-flash"
+/**
+ * Default Cloudflare Workers AI decision model. Measured against Ciacola's calibration battery,
+ * `clef-flash` (9B) swung between 83% and 93% across identical runs and `clef-omni` missed the
+ * fail-recall gate, while the 27B `clef` scored 100% with no abstains, so the default is `clef`.
+ */
+const val DEFAULT_CLOUDFLARE_CLEF_MODEL: String = "@cf/cloudflare/clef"
+
+/** Short `"model"` selector sent in the request body for [DEFAULT_CLOUDFLARE_CLEF_MODEL]. */
+const val DEFAULT_CLOUDFLARE_CLEF_SELECTOR: String = "clef"
 
 const val DEFAULT_INSIGHTS_SAMPLES: Int = 3
 const val DEFAULT_INSIGHTS_TIMEOUT_MS: Long = 15_000L
@@ -251,14 +259,15 @@ data class InsightsConfig(
         /**
          * Resolves the JSON `"model"` field sent in the `/v1/systemone` request body.
          *
-         * Cloudflare Workers AI REST endpoints require the short model selector (`"clef"` or
-         * `"clef-flash"`) inside the JSON body even when the URL includes `@cf/cloudflare/clef-flash`.
+         * Cloudflare Workers AI REST endpoints require the short model selector (`"clef"`,
+         * `"clef-flash"` or `"clef-omni"`) inside the JSON body even when the URL includes the full
+         * `@cf/cloudflare/<model>` path.
          */
         fun resolveRequestModel(provider: InsightsProviderKind, rawModel: String): String? {
             val trimmed = rawModel.trim()
             return when (provider) {
                 InsightsProviderKind.CloudflareWorkersAi -> when {
-                    trimmed.isEmpty() -> "clef-flash"
+                    trimmed.isEmpty() -> DEFAULT_CLOUDFLARE_CLEF_SELECTOR
                     trimmed.startsWith("@cf/cloudflare/") -> trimmed.removePrefix("@cf/cloudflare/")
                     trimmed.startsWith("cloudflare/") -> trimmed.removePrefix("cloudflare/")
                     else -> trimmed

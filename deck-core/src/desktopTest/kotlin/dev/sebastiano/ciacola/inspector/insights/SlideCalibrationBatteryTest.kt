@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SlideCalibrationBatteryTest {
@@ -76,5 +77,42 @@ class SlideCalibrationBatteryTest {
         assertFailsWith<IllegalArgumentException> {
             SlideCalibrationBatteryLoader.validate(unbalanced)
         }
+    }
+
+    @Test
+    fun `criteria are optional but must be declared together`() {
+        val battery = SlideCalibrationBatteryLoader.loadBundled()
+        val withoutCriteria = battery.checks.filter { it.trueCriteria == null }.map { it.id }.toSet()
+        assertEquals(
+            setOf(
+                SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER,
+                SlideInsightCheckIds.STAGE_PROSE_WALL,
+                SlideInsightCheckIds.MEANING_PRESERVED,
+            ),
+            withoutCriteria,
+        )
+        for (check in battery.checks) {
+            val question = check.toSystemOneQuestion()
+            if (check.trueCriteria == null) {
+                assertNull(question.criteria, "Check '${check.id}' should send plain instructions")
+            } else {
+                assertEquals(check.trueCriteria, question.criteria?.trueText)
+                assertEquals(check.falseCriteria, question.criteria?.falseText)
+            }
+        }
+
+        val halfDeclared = battery.copy(
+            checks = battery.checks.map {
+                if (it.id == SlideInsightCheckIds.STAGE_PROSE_WALL) it.copy(trueCriteria = "Long prose") else it
+            },
+        )
+        assertFailsWith<IllegalArgumentException> { SlideCalibrationBatteryLoader.validate(halfDeclared) }
+
+        val blank = battery.copy(
+            checks = battery.checks.map {
+                if (it.id == SlideInsightCheckIds.FORMULAIC_ANTITHESIS) it.copy(falseCriteria = " ") else it
+            },
+        )
+        assertFailsWith<IllegalArgumentException> { SlideCalibrationBatteryLoader.validate(blank) }
     }
 }
