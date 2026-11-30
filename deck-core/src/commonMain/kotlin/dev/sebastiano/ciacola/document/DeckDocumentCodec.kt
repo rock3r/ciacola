@@ -275,6 +275,7 @@ object DeckDocumentCodec {
                 issues = issues,
             )
         }
+        MagicMovePairingValidation.validate(document, issues)
 
         return issues
     }

@@ -283,6 +283,24 @@ fun DocumentMotionStaggerInspector(
                         }
                     }
                 } else {
+                    TimelineFlatSection(title = "Unmatched objects", tag = "transition-unmatched") {
+                        CheckboxRow(
+                            text = "Fade unmatched objects",
+                            checked = transition.fadeUnmatched,
+                            onCheckedChange = { on -> if (!controller.store.isReadOnly) controller.updateTransitionFadeUnmatched(selection.fromSlideId, on) },
+                            textStyle = studioLabelStyle(),
+                            modifier = Modifier.testTag("ciacola-transition-fade-unmatched"),
+                        )
+                        Text(
+                            text = if (transition.fadeUnmatched) {
+                                "Objects without a partner fade out and in while the matched ones travel."
+                            } else {
+                                "Objects without a partner disappear as the move starts and appear once it ends."
+                            },
+                            style = studioCaptionStyle(),
+                            color = JewelTheme.globalColors.text.normal.copy(alpha = 0.8f),
+                        )
+                    }
                     TimelineFlatSection(title = "Stagger", tag = "transition-stagger") {
                         StaggerControlsSection(
                             stagger = stagger,
@@ -554,3 +572,9 @@ internal fun resolveTransitionDirection(type: TransitionType, rawDirection: Stri
         else -> null
     }
 }
+
+/** Magic Move `fadeUnmatched`: fade unmatched objects (the default) or cut them. */
+internal fun DocumentTimelineController.updateTransitionFadeUnmatched(fromSlideId: String, fade: Boolean): Boolean =
+    applyDocumentMutation(if (fade) "Fade unmatched objects" else "Cut unmatched objects", useActiveGesture = false) { doc ->
+        DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(fadeUnmatched = fade) }
+    }

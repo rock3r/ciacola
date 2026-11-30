@@ -462,6 +462,43 @@
           ]
         }
       ]
+    },
+    {
+      "id": "pair-a",
+      "title": "Pairing keys",
+      "transition": { "type": "magicMove", "durationMs": 1200, "fadeUnmatched": false },
+      "beats": [{ "notes": "Different node ids, one match key: the word travels; the rest cuts." }],
+      "nodes": [
+        {
+          "id": "pair-a:word",
+          "match": "hero",
+          "frame": { "x": 160, "y": 160, "w": 700, "h": 200 },
+          "text": { "value": "travel", "font": "Inter", "size": 140, "lineHeight": 170, "weight": 700, "align": "left" }
+        },
+        {
+          "id": "pair-a:note",
+          "frame": { "x": 160, "y": 700, "w": 900, "h": 120 },
+          "text": { "value": "leaves at once", "font": "Inter", "size": 72, "lineHeight": 90, "weight": 500, "align": "left" }
+        }
+      ]
+    },
+    {
+      "id": "pair-b",
+      "title": "Pairing keys, after",
+      "beats": [{ "notes": "The paired word has moved; the new line cut in when the move ended." }],
+      "nodes": [
+        {
+          "id": "pair-b:headline",
+          "match": "hero",
+          "frame": { "x": 1000, "y": 560, "w": 760, "h": 260 },
+          "text": { "value": "travel", "font": "Inter", "size": 200, "lineHeight": 240, "weight": 700, "align": "right" }
+        },
+        {
+          "id": "pair-b:note",
+          "frame": { "x": 160, "y": 160, "w": 900, "h": 120 },
+          "text": { "value": "arrives after", "font": "Inter", "size": 72, "lineHeight": 90, "weight": 500, "align": "left" }
+        }
+      ]
     }
   ]
 }

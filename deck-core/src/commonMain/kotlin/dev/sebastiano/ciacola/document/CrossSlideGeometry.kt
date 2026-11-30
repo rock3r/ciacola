@@ -150,6 +150,7 @@ sealed interface DocumentTransformResult {
  */
 @Immutable
 data class MatchedPair(
+    /** The node's id on the destination slide; overlay, tracks and keys use it. */
     val nodeId: String,
     val kind: NodeKind,
     val fromNode: NodeSpec,
@@ -164,6 +165,8 @@ data class MatchedPair(
     val isDocumentDetermined: Boolean = true,
     val rawFromNode: NodeSpec = fromNode,
     val rawToNode: NodeSpec = toNode,
+    /** The paired node's id on the source slide: [nodeId] unless a `match` key paired different ids. */
+    val fromNodeId: String = nodeId,
 )
 
 @Immutable
@@ -304,13 +307,18 @@ object CrossSlideGeometry {
         val pairs = mutableListOf<MatchedPair>()
         val lintIssues = mutableListOf<DocumentIssue>()
         val matchedIds = hashSetOf<String>()
+        // Source nodes by pairing key; the first in document order wins a duplicated key.
+        val fromIdByKey = LinkedHashMap<String, String>()
+        for ((fromId, entry) in fromPresent) fromIdByKey.putIfAbsent(pairingKey(entry.raw), fromId)
+        val usedFromIds = hashSetOf<String>()
 
         // Traverse B's tree top-down (B's document order gives overlay z-order and enforces outermost-owner).
         fun walkTarget(nodes: List<NodeSpec>, ancestorMatched: Boolean, underUnmatchedLoupe: Boolean) {
             for (rawTo in nodes) {
                 val id = rawTo.id
                 val toEntry = toPresent[id]
-                val fromEntry = fromPresent[id]
+                val fromId = fromIdByKey[pairingKey(rawTo)]?.takeIf { it !in usedFromIds }
+                val fromEntry = fromId?.let { fromPresent[it] }
 
                 if (ancestorMatched) {
                     // Outermost matched ancestor already owns this subtree.
@@ -348,7 +356,7 @@ object CrossSlideGeometry {
                             }
 
                             else -> {
-                                val fromGeom = computeDocumentTransform(fromSlide, id, fromBeat, stage, shearTolerance)
+                                val fromGeom = computeDocumentTransform(fromSlide, fromId!!, fromBeat, stage, shearTolerance)
                                 val toGeom = computeDocumentTransform(toSlide, id, 0, stage, shearTolerance)
 
                                 val fromDetermined = fromGeom is DocumentTransformResult.Determined
@@ -362,7 +370,7 @@ object CrossSlideGeometry {
                                     dFrom = fromGeom.decomposed
                                     fromAvailW = fromGeom.availableWidth
                                 } else {
-                                    val linear = computeDocumentLinearTransform(fromSlide, id, fromBeat) ?: Affine2D.Identity
+                                    val linear = computeDocumentLinearTransform(fromSlide, fromId!!, fromBeat) ?: Affine2D.Identity
                                     fromAffine = linear
                                     dFrom = linear.decompose(shearTolerance)
                                     fromAvailW = fromNode.frame?.w ?: stage.width.toDouble()
@@ -405,8 +413,10 @@ object CrossSlideGeometry {
                                         isDocumentDetermined = fromDetermined && toDetermined,
                                         rawFromNode = fromEntry.raw,
                                         rawToNode = toEntry.raw,
+                                        fromNodeId = fromId!!,
                                     )
                                     matchedIds += id
+                                    usedFromIds += fromId
                                     isMatchedHere = true
                                 }
                             }
@@ -621,6 +631,12 @@ object CrossSlideGeometry {
         visit(nodes, parentNode = null, nearestLoupeId = null)
         return map
     }
+
+    /**
+     * Key that pairs nodes across slides: an explicit `match` (never equal to a plain id, so keyed
+     * and unkeyed nodes do not pair), otherwise the node id.
+     */
+    fun pairingKey(node: NodeSpec): String = node.match?.let { "match:$it" } ?: "id:${node.id}"
 
     private fun findNodeChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
         for (node in nodes) {

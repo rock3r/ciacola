@@ -485,6 +485,11 @@ enum class NodeKind(val payloadKey: String) {
 @Serializable
 data class NodeSpec(
     val id: String,
+    /**
+     * Magic Move pairing key: pairs with the node holding the same key on the neighbouring slide,
+     * whatever their ids. A keyed node never pairs by id (like PowerPoint Morph's `!!` names).
+     */
+    val match: String? = null,
     val frame: FrameSpec? = null,
     val align: String? = null,
     val weight: Double? = null,
@@ -793,51 +798,11 @@ data class TransitionSpec(
     val phases: Phases? = null,
     val stagger: Stagger? = null,
     val text: Map<String, TextMorphSpec> = emptyMap(),
+    /** Magic Move: `false` cuts unmatched objects instead of fading them (out at the start, in at the end). */
+    val fadeUnmatched: Boolean = true,
 )
 
 // ── Custom Serializers ───────────────────────────────────────────────────────────────────────────
-
-object ScaleValueSerializer : KSerializer<ScaleValue> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ScaleValue")
-
-    override fun serialize(encoder: Encoder, value: ScaleValue) {
-        val jsonEncoder = encoder as? JsonEncoder
-            ?: throw SerializationException("ScaleValue only supports JSON serialization.")
-        val element: JsonElement = when (value) {
-            is ScaleValue.Uniform -> JsonPrimitive(value.value)
-            is ScaleValue.NonUniform -> buildJsonObject {
-                put("x", JsonPrimitive(value.x))
-                put("y", JsonPrimitive(value.y))
-            }
-        }
-        jsonEncoder.encodeJsonElement(element)
-    }
-
-    override fun deserialize(decoder: Decoder): ScaleValue {
-        val jsonDecoder = decoder as? JsonDecoder
-            ?: throw SerializationException("ScaleValue only supports JSON deserialization.")
-        return when (val el = jsonDecoder.decodeJsonElement()) {
-            is JsonPrimitive -> {
-                if (el.isString) throw SerializationException("Scale must be a number or {x, y}, got string '${el.content}'.")
-                val v = el.doubleOrNull ?: throw SerializationException("Invalid numeric scale: $el")
-                ScaleValue.Uniform(v)
-            }
-            is JsonObject -> {
-                val allowed = setOf("x", "y")
-                val unknown = el.keys - allowed
-                if (unknown.isNotEmpty()) {
-                    throw SerializationException("Unknown keys in scale object: ${unknown.joinToString(", ")}")
-                }
-                val x = el["x"]?.jsonPrimitive?.takeIf { !it.isString }?.doubleOrNull
-                    ?: throw SerializationException("Non-uniform scale requires numeric 'x'.")
-                val y = el["y"]?.jsonPrimitive?.takeIf { !it.isString }?.doubleOrNull
-                    ?: throw SerializationException("Non-uniform scale requires numeric 'y'.")
-                ScaleValue.NonUniform(x, y)
-            }
-            else -> throw SerializationException("Scale must be a number or {x, y}, got $el")
-        }
-    }
-}
 
 object PaddingSpecSerializer : KSerializer<PaddingSpec> {
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("PaddingSpec")

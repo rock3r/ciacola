@@ -193,6 +193,8 @@ internal class IncrementalDeckValidator {
                 cachedSlideHits = cachedHits,
             )
         }
+        // Pairing spans neighbouring slides, so it runs on the whole deck rather than per cached slide.
+        MagicMovePairingValidation.validate(document, issues)
 
         return issues
     }

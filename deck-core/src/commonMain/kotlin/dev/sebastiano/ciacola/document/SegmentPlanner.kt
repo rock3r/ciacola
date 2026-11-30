@@ -218,14 +218,15 @@ object SegmentPlanner {
         // Magic Move: plan matched travelling nodes (Move phase), unmatched A nodes (Exit), unmatched B nodes (Enter).
         val matchResult = CrossSlideGeometry.matchCrossSlidePairs(fromSlide, toSlide, document.stage)
         val matchedIds = matchResult.pairs.mapTo(hashSetOf()) { it.nodeId }
+        val matchedFromIds = matchResult.pairs.mapTo(hashSetOf()) { it.fromNodeId }
         val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
 
         // The outermost matched node owns the move; descendants inside a matched travelling
         // container MUST NOT receive separate unmatched Exit / Enter tracks.
         val exitNodes = SegmentStaggerOrdering.flattenSlideNodes(fromSlide.nodes).filter { entry ->
             JsonMergePatch.isNodePresentAtBeat(entry.node, fromLastBeat) &&
-                entry.node.id !in matchedIds &&
-                entry.ancestors.none { it.id in matchedIds }
+                entry.node.id !in matchedFromIds &&
+                entry.ancestors.none { it.id in matchedFromIds }
         }
         val enterNodes = SegmentStaggerOrdering.flattenSlideNodes(toSlide.nodes).filter { entry ->
             JsonMergePatch.isNodePresentAtStart(entry.node) &&
@@ -266,14 +267,17 @@ object SegmentPlanner {
         val exitBaseDelay = (transition.delayMs ?: 0) + (exitPhaseTiming?.delayMs ?: 0)
         val exitCurve = exitPhaseTiming?.curve ?: defaultCurve
         val exitDur = resolveCurveDurationMs(exitCurve, exitPhaseTiming?.durationMs, defaultDuration)
+        // Without fade, unmatched objects cut: out as the transition starts, in once the moves end.
+        val cut = !transition.fadeUnmatched
         for (entry in exitNodes) {
             val id = entry.node.id
             val st = staggerDelayFor(id, exitRanks, stagger)
+            val start = if (cut) transition.delayMs ?: 0 else exitBaseDelay + st
             tracks += TrackPlan(
                 nodeId = id,
                 buildId = null,
-                startMs = exitBaseDelay + st,
-                endMs = exitBaseDelay + st + exitDur,
+                startMs = start,
+                endMs = if (cut) start else start + exitDur,
                 curve = exitCurve,
                 pieces = null,
                 kind = TrackKind.TransitionExit,
@@ -344,14 +348,16 @@ object SegmentPlanner {
         val enterBaseDelay = (transition.delayMs ?: 0) + (enterPhaseTiming?.delayMs ?: 0)
         val enterCurve = enterPhaseTiming?.curve ?: defaultCurve
         val enterDur = resolveCurveDurationMs(enterCurve, enterPhaseTiming?.durationMs, defaultDuration)
+        val cutInMs = tracks.filter { it.kind == TrackKind.TransitionMove }.maxOfOrNull { it.endMs } ?: (transition.delayMs ?: 0)
         for (entry in enterNodes) {
             val id = entry.node.id
             val st = staggerDelayFor(id, enterRanks, stagger)
+            val start = if (cut) cutInMs else enterBaseDelay + st
             tracks += TrackPlan(
                 nodeId = id,
                 buildId = null,
-                startMs = enterBaseDelay + st,
-                endMs = enterBaseDelay + st + enterDur,
+                startMs = start,
+                endMs = if (cut) start else start + enterDur,
                 curve = enterCurve,
                 pieces = null,
                 kind = TrackKind.TransitionEnter,
