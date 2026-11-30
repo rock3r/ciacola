@@ -30,8 +30,14 @@ import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Point
 import org.jetbrains.skia.TextBlob
 import org.jetbrains.skia.Typeface as SkiaTypeface
+import org.jetbrains.skia.shaper.HbIcuScriptRunIterator
+import org.jetbrains.skia.shaper.IcuBidiRunIterator
+import org.jetbrains.skia.shaper.RunHandler
+import org.jetbrains.skia.shaper.RunInfo
 import org.jetbrains.skia.shaper.Shaper
 import org.jetbrains.skia.shaper.ShapingOptions
+import org.jetbrains.skia.shaper.TrivialFontRunIterator
+import org.jetbrains.skia.shaper.TrivialLanguageRunIterator
 
 /**
  * Bounded cache of Skia typeface clones at animated variable-axis coordinates.
@@ -150,6 +156,87 @@ internal object AxisVariationCache {
     }
 }
 
+/** Glyphs, pen positions (x, y pairs) and total advance of one shaped line. */
+internal class ShapedGlyphLine(val glyphs: ShortArray, val positions: FloatArray, val width: Float)
+
+/**
+ * Shapes a line in exactly one font, for pieces drawn glyph by glyph every frame.
+ *
+ * Skia's `Shaper.shapeLine` builds a font-fallback run iterator over the default font manager on
+ * every call, which costs several milliseconds per call (a per-character axis wave calls it twice
+ * per glyph per frame) and returns glyph ids of fallback faces that a single-font text blob cannot
+ * draw anyway. This shapes with the same bidi, script and language iterators but a single font
+ * run, at microseconds per call. Callers check [covers] first, so no character needs fallback,
+ * and pass left-to-right options only.
+ */
+internal object SingleFaceShaper {
+    // The language shapeLine's default iterator reports (the process's C++ std::locale).
+    private const val LANGUAGE = "C"
+
+    // ICU's UBIDI_DEFAULT_LTR, as shapeLine passes it for left-to-right options. Every caller
+    // shapes left-to-right pieces only (right-to-left and mixed-direction pieces keep their paint).
+    private const val DEFAULT_LTR = 0xFE
+
+    /** True when [typeface] has a glyph for every character of [text]. */
+    fun covers(typeface: SkiaTypeface, text: String): Boolean =
+        typeface.getStringGlyphs(text).none { it == 0.toShort() }
+
+    fun shape(text: String, font: SkiaFont, options: ShapingOptions): ShapedGlyphLine {
+        if (text.isEmpty()) return ShapedGlyphLine(ShortArray(0), FloatArray(0), 0f)
+        val collector = Collector()
+        val shaper = Shaper.makeShapeDontWrapOrReorder()
+        try {
+            val bidi = IcuBidiRunIterator(text, DEFAULT_LTR)
+            val script = HbIcuScriptRunIterator(text)
+            try {
+                shaper.shape(
+                    text,
+                    TrivialFontRunIterator(text, font),
+                    bidi,
+                    script,
+                    TrivialLanguageRunIterator(text, LANGUAGE),
+                    options,
+                    Float.POSITIVE_INFINITY,
+                    collector,
+                )
+            } finally {
+                bidi.close()
+                script.close()
+            }
+        } finally {
+            shaper.close()
+        }
+        return collector.line()
+    }
+
+    private class Collector : RunHandler {
+        private val glyphs = ArrayList<Short>()
+        private val positions = ArrayList<Float>()
+        private var pen = 0f
+
+        override fun beginLine() = Unit
+
+        override fun runInfo(info: RunInfo?) = Unit
+
+        override fun commitRunInfo() = Unit
+
+        override fun runOffset(info: RunInfo?): Point = Point(pen, 0f)
+
+        override fun commitRun(info: RunInfo?, glyphs: ShortArray?, positions: Array<Point?>?, clusters: IntArray?) {
+            glyphs?.forEach { this.glyphs += it }
+            positions?.forEach { p ->
+                this.positions += p?.x ?: 0f
+                this.positions += p?.y ?: 0f
+            }
+            pen += info?.advanceX ?: 0f
+        }
+
+        override fun commitLine() = Unit
+
+        fun line() = ShapedGlyphLine(glyphs.toShortArray(), positions.toFloatArray(), pen)
+    }
+}
+
 /**
  * Draws one admitted piece glyph for glyph instead of painting its prebuilt paragraph layout, with
  * variable-axis offsets and substitute (scrambled) glyphs applied.
@@ -201,6 +288,9 @@ internal object AxisPiecePainter {
             fontResolver = fontResolver,
             fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
         ) ?: return null
+        // Glyph-by-glyph drawing has only the piece's own face: a character it lacks needs the
+        // paragraph's font fallback, so such a piece keeps its normal paint.
+        if (!SingleFaceShaper.covers(rest, raw)) return null
         val varies = rest.variationAxes?.any { it.tag in offsets } == true
         if (!varies && scramble == null) return null
         // An offset that rounds to rest still draws here, with the rest face: switching to the
@@ -285,36 +375,30 @@ internal object AxisPiecePainter {
         }
 
         return paint@{ canvas ->
-            val shaper = Shaper.makeShapeDontWrapOrReorder()
-            try {
-                val restAdvance = SkiaFont(rest, sizePx).use { font ->
-                    configure(font, raster)
-                    shaper.shapeLine(raw, font, options).use { it.width }
+            val restAdvance = SkiaFont(rest, sizePx).use { font ->
+                configure(font, raster)
+                SingleFaceShaper.shape(raw, font, options).width
+            }
+            SkiaFont(varied, sizePx).use { font ->
+                configure(font, raster)
+                val line = SingleFaceShaper.shape(raw, font, options)
+                val glyphs = line.glyphs
+                if (glyphs.isEmpty()) return@paint
+                val positions = line.positions
+                val shift = (restAdvance - line.width) / 2f
+                val placed = Array(glyphs.size) { gi ->
+                    Point(
+                        shift + positions[gi * 2] + gi * letterSpacingPx,
+                        baselineLocal + positions[gi * 2 + 1],
+                    )
                 }
-                SkiaFont(varied, sizePx).use { font ->
-                    configure(font, raster)
-                    shaper.shapeLine(raw, font, options).use { line ->
-                        val glyphs = line.glyphs
-                        if (glyphs.isEmpty()) return@paint
-                        val positions = line.positions
-                        val shift = (restAdvance - line.width) / 2f
-                        val placed = Array(glyphs.size) { gi ->
-                            Point(
-                                shift + positions[gi * 2] + gi * letterSpacingPx,
-                                baselineLocal + positions[gi * 2 + 1],
-                            )
-                        }
-                        val blob = TextBlob.makeFromPos(glyphs, placed, font) ?: return@paint
-                        SkiaPaint().use { paint ->
-                            paint.isAntiAlias = true
-                            paint.color = argb
-                            canvas.drawTextBlob(blob, 0f, 0f, paint)
-                        }
-                        blob.close()
-                    }
+                val blob = TextBlob.makeFromPos(glyphs, placed, font) ?: return@paint
+                SkiaPaint().use { paint ->
+                    paint.isAntiAlias = true
+                    paint.color = argb
+                    canvas.drawTextBlob(blob, 0f, 0f, paint)
                 }
-            } finally {
-                shaper.close()
+                blob.close()
             }
         }
     }
@@ -556,12 +640,7 @@ internal object ScrambleGlyphs {
         synchronized(lock) { oneToOne[key]?.let { return it } }
         val result = SkiaFont(typeface, sizePx).use { font ->
             val nominal = font.getStringGlyphs(text)
-            val shaper = Shaper.makeShapeDontWrapOrReorder()
-            try {
-                shaper.shapeLine(text, font, options).use { line -> line.glyphs.contentEquals(nominal) }
-            } finally {
-                shaper.close()
-            }
+            SingleFaceShaper.shape(text, font, options).glyphs.contentEquals(nominal)
         }
         synchronized(lock) { oneToOne[key] = result }
         return result
@@ -618,14 +697,7 @@ internal object ScrambleGlyphs {
     ): Short? {
         val key = "${typeface.uniqueId}|${featureSettings.orEmpty()}|$text"
         synchronized(lock) { singleGlyphs[key]?.let { return it.takeIf { g -> g != NOT_SINGLE } } }
-        val glyph = SkiaFont(typeface, sizePx).use { font ->
-            val shaper = Shaper.makeShapeDontWrapOrReorder()
-            try {
-                shaper.shapeLine(text, font, options).use { line -> line.glyphs.singleOrNull() }
-            } finally {
-                shaper.close()
-            }
-        }
+        val glyph = SkiaFont(typeface, sizePx).use { font -> SingleFaceShaper.shape(text, font, options).glyphs.singleOrNull() }
         synchronized(lock) { singleGlyphs[key] = glyph ?: NOT_SINGLE }
         return glyph
     }
