@@ -4,12 +4,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,9 +22,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.ui.InspectorRow
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.PopupMenu
+import org.jetbrains.jewel.ui.component.SegmentedControl
+import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
+import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
+import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
+import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
@@ -103,7 +109,13 @@ internal fun AnimateInspectorHeader(title: String, caption: String?, rawId: Stri
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag(tag)) {
             Text(title, style = studioTitleStyle(), color = JewelTheme.globalColors.text.normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (caption != null) {
-                Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f), maxLines = 1)
+                Text(
+                    caption,
+                    style = studioCaptionStyle(),
+                    color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("$tag-caption"),
+                )
             }
         }
     }
@@ -136,13 +148,22 @@ internal fun SectionOverflowMenu(tag: String, items: List<Triple<String, String,
 }
 
 /** Formats loop repetition count for inspector captions, sub-comp headers, and transport titles. */
+/** The Loop pane caption's account of how often a loop plays, in words. */
+internal fun loopRepeatCaption(iterations: Int?): String = when {
+    iterations == null -> "Repeats forever"
+    iterations == 1 -> "Plays once"
+    else -> "Plays $iterations times"
+}
+
+/** How a loop repeats, as the Loop pane's Repeat control offers it. */
+private enum class LoopRepeatMode(val label: String) { Once("Once"), Count("Count"), Forever("Forever") }
+
 internal fun formatLoopRepeatLabel(iterations: Int?): String = when {
     iterations == null -> "∞"
     iterations == 1 -> "Once"
     else -> "${iterations}×"
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoopPeriodInspectorSection(
     controller: DocumentTimelineController,
@@ -160,7 +181,7 @@ private fun LoopPeriodInspectorSection(
     } else {
         ""
     }
-    val repeatText = " · ${formatLoopRepeatLabel(ref.effectiveIterations)}"
+    val repeatText = " · ${loopRepeatCaption(ref.effectiveIterations)}"
     AnimateInspectorHeader(
         title = "Loop · ${ref.label}",
         caption = "$slideScopeText$pauseText$repeatText",
@@ -168,8 +189,8 @@ private fun LoopPeriodInspectorSection(
         tag = "ciacola-animate-loop-header",
     )
     TimelineFlatSection(title = "Timing", tag = "loop-timing") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Period", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+        // One label column, so both sliders and the Repeat control start at the same x.
+        InspectorRow("Period", labelStyle = studioLabelStyle()) {
             Slider(
                 value = ref.effectivePeriodMs.toFloat().coerceIn(200f, 20_000f),
                 valueRange = 200f..20_000f,
@@ -203,8 +224,7 @@ private fun LoopPeriodInspectorSection(
         }
         val maxPauseMs = (ref.effectivePeriodMs - 50L).coerceAtLeast(0L)
         val pauseSliderMax = maxPauseMs.coerceAtLeast(50L).toFloat()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Pause", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+        InspectorRow("Pause", labelStyle = studioLabelStyle()) {
             Slider(
                 value = ref.effectivePauseMs.toFloat().coerceIn(0f, pauseSliderMax),
                 valueRange = 0f..pauseSliderMax,
@@ -237,54 +257,7 @@ private fun LoopPeriodInspectorSection(
                 onCommitGesture = { controller.commitActiveGesture() },
             )
         }
-        FlowRow(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Repeat", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
-            val iterations = ref.effectiveIterations
-            val isOnce = iterations == 1
-            val isCount = iterations != null && iterations >= 2
-            val isInfinite = iterations == null
-            CompactToggleChip(
-                label = "Once",
-                selected = isOnce,
-                onClick = { if (!isOnce) controller.setLoopIterations(ref.loopId, 1) },
-                tag = "ciacola-loop-repeat-once-${ref.loopId}",
-            )
-            CompactToggleChip(
-                label = if (isCount) "${iterations}×" else "Count",
-                selected = isCount,
-                onClick = {
-                    if (!isCount) {
-                        controller.setLoopIterations(ref.loopId, ref.defaultIterations?.takeIf { it >= 2 } ?: 2)
-                    }
-                },
-                tag = "ciacola-loop-repeat-finite-${ref.loopId}",
-            )
-            if (isCount) {
-                val count = iterations!!
-                CompactTextButton(
-                    label = "−",
-                    onClick = { controller.setLoopIterations(ref.loopId, (count - 1).coerceAtLeast(2)) },
-                    tag = "ciacola-loop-repeat-minus-${ref.loopId}",
-                    enabled = count > 2,
-                )
-                CompactTextButton(
-                    label = "+",
-                    onClick = { controller.setLoopIterations(ref.loopId, (count + 1).coerceAtMost(99)) },
-                    tag = "ciacola-loop-repeat-plus-${ref.loopId}",
-                    enabled = count < 99,
-                )
-            }
-            CompactToggleChip(
-                label = "∞",
-                selected = isInfinite,
-                onClick = { if (!isInfinite) controller.setLoopIterations(ref.loopId, null) },
-                tag = "ciacola-loop-repeat-infinite-${ref.loopId}",
-            )
-        }
+        LoopRepeatRow(controller, ref)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (controller.activeSubCompLoopId != ref.loopId) {
                 CompactTextButton("Open loop timeline", { controller.enterLoopSubComp(ref.loopId) }, "ciacola-loop-open-subcomp-${ref.loopId}")
@@ -433,4 +406,88 @@ internal fun fragmentSummaryLabel(count: Int, by: MorphBy?, stagger: Stagger?): 
     }
     val ms = stagger?.ms ?: 0
     return if (ms > 0) "$count $unit · ${ms}ms cascade" else "$count $unit · together"
+}
+
+/**
+ * Repeat: Once, Count or Forever, with the count beside them. The count field always holds its
+ * place (enabled only for Count, showing the count Count would use), so choosing an option never
+ * moves anything under the pointer.
+ */
+@Composable
+private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.LoopTrackBar) {
+    val iterations = ref.effectiveIterations
+    val mode = when {
+        iterations == null -> LoopRepeatMode.Forever
+        iterations == 1 -> LoopRepeatMode.Once
+        else -> LoopRepeatMode.Count
+    }
+    // The count Count returns to: the last one set here, else the loop's own, else 2.
+    var lastCount by remember(ref.loopId) { mutableStateOf(ref.defaultIterations?.takeIf { it >= 2 } ?: 2) }
+    SideEffect { if (iterations != null && iterations >= 2) lastCount = iterations }
+    // Jewel's own segmented style with tighter segments, so the control fits the narrowest pane.
+    val baseStyle = JewelTheme.segmentedControlButtonStyle
+    val buttonStyle = remember(baseStyle) {
+        val padding = baseStyle.metrics.segmentedButtonPadding
+        SegmentedControlButtonStyle(
+            colors = baseStyle.colors,
+            metrics = SegmentedControlButtonMetrics(
+                cornerSize = baseStyle.metrics.cornerSize,
+                segmentedButtonPadding = PaddingValues(
+                    start = 8.dp,
+                    top = padding.calculateTopPadding(),
+                    end = 8.dp,
+                    bottom = padding.calculateBottomPadding(),
+                ),
+                minSize = baseStyle.metrics.minSize,
+                borderWidth = baseStyle.metrics.borderWidth,
+            ),
+        )
+    }
+    InspectorRow("Repeat", labelStyle = studioLabelStyle()) {
+        // The options take the room the count field leaves, so the field keeps its slot at any width.
+        Box(Modifier.weight(1f)) {
+            SegmentedControl(
+                buttons = LoopRepeatMode.entries.map { option ->
+                    SegmentedControlButtonData(
+                        selected = option == mode,
+                        content = { _ ->
+                            Text(
+                                option.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("ciacola-loop-repeat-${option.name.lowercase()}-${ref.loopId}"),
+                            )
+                        },
+                        onSelect = {
+                            if (option != mode) {
+                                val next = when (option) {
+                                    LoopRepeatMode.Once -> 1
+                                    LoopRepeatMode.Count -> lastCount
+                                    LoopRepeatMode.Forever -> null
+                                }
+                                controller.setLoopIterations(ref.loopId, next)
+                            }
+                        },
+                    )
+                },
+                buttonStyle = buttonStyle,
+                textStyle = studioLabelStyle(),
+                modifier = Modifier.testTag("ciacola-loop-repeat-${ref.loopId}"),
+            )
+        }
+        ScrubbableMsField(
+            label = "",
+            labelWidth = 0.dp,
+            value = if (mode == LoopRepeatMode.Count) iterations!! else lastCount,
+            step = 1,
+            range = 2..99,
+            suffix = "×",
+            fieldWidth = 44.dp,
+            tag = "loop-repeat-count",
+            enabled = mode == LoopRepeatMode.Count,
+            onValueChange = { v, inGesture -> controller.setLoopIterations(ref.loopId, v, useActiveGesture = inGesture) },
+            onBeginGesture = { controller.beginGesture("Adjust loop repeat ${ref.label}") },
+            onCommitGesture = { controller.commitActiveGesture() },
+        )
+    }
 }

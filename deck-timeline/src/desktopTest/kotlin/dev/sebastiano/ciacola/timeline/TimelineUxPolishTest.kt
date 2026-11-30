@@ -12,6 +12,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -691,43 +697,47 @@ class TimelineUxPolishTest {
         }
         waitForIdle()
 
-        // Initially ∞: Once, Count, ∞ are visible; −/+ are hidden.
-        onNodeWithTag("ciacola-loop-repeat-once-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-loop-repeat-finite-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-loop-repeat-infinite-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals(0, onAllNodesWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).fetchSemanticsNodes().size)
+        val id = loopRef.loopId
+        val countInput = onNodeWithTag("ciacola-scrub-input-loop-repeat-count")
+        // Initially forever: Once, Count and Forever are offered; the count field waits, disabled.
+        for (option in listOf("once", "count", "forever")) onNodeWithTag("ciacola-loop-repeat-$option-$id", useUnmergedTree = true).assertIsDisplayed()
+        countInput.assertIsNotEnabled()
 
-        // Clicking Once sets iterations = 1, displays "Once" in header caption, and keeps −/+ hidden.
-        onNodeWithTag("ciacola-loop-repeat-once-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        // Once sets iterations = 1 and the caption says so in words.
+        onNodeWithTag("ciacola-loop-repeat-once-$id", useUnmergedTree = true).performClick()
         waitForIdle()
-        assertEquals(1, store.document.loopConfigs[loopRef.loopId]?.iterations)
-        onNodeWithText("Slide 1 · Once", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals(0, onAllNodesWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).fetchSemanticsNodes().size)
-        assertEquals(0, onAllNodesWithText("1×", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, store.document.loopConfigs[id]?.iterations)
+        onNodeWithText("Slide 1 · Plays once", useUnmergedTree = true).assertIsDisplayed()
+        countInput.assertIsNotEnabled()
 
-        // Clicking Count from Once switches to 2× and reveals − (disabled at 2) and +.
-        onNodeWithTag("ciacola-loop-repeat-finite-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        // Count switches to 2 and enables the count field, which sets the count (never below 2).
+        onNodeWithTag("ciacola-loop-repeat-count-$id", useUnmergedTree = true).performClick()
         waitForIdle()
-        assertEquals(2, store.document.loopConfigs[loopRef.loopId]?.iterations)
-        onNodeWithText("2×", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-loop-repeat-plus-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        assertEquals(2, store.document.loopConfigs[id]?.iterations)
+        countInput.assertIsEnabled()
+        countInput.performClick()
+        countInput.performTextInput("3")
+        countInput.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        assertEquals(3, store.document.loopConfigs[loopRef.loopId]?.iterations)
-        onNodeWithText("3×", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(3, store.document.loopConfigs[id]?.iterations)
+        onNodeWithText("Slide 1 · Plays 3 times", useUnmergedTree = true).assertIsDisplayed()
+        // Leave and come back, which selects the value, then try a count below 2.
+        countInput.performKeyInput { pressKey(Key.Escape) }
+        countInput.performClick()
+        countInput.performTextInput("1")
+        countInput.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(3, store.document.loopConfigs[id]?.iterations, "a count below 2 is refused, not clamped")
+        countInput.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
 
-        // Clicking − from 3 drops to 2, and clicking − again cannot go below 2.
-        onNodeWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).performClick()
-        waitForIdle()
-        assertEquals(2, store.document.loopConfigs[loopRef.loopId]?.iterations)
-        onNodeWithTag("ciacola-loop-repeat-minus-${loopRef.loopId}", useUnmergedTree = true).performClick()
-        waitForIdle()
-        assertEquals(2, store.document.loopConfigs[loopRef.loopId]?.iterations)
-
-        // Clicking ∞ sets back to infinite.
-        onNodeWithTag("ciacola-loop-repeat-infinite-${loopRef.loopId}", useUnmergedTree = true).performClick()
+        // Forever sets back to infinite; Count then returns to the last count.
+        onNodeWithTag("ciacola-loop-repeat-forever-$id", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(null, (controller.snapshot.trackRefsByTrackId[loopRef.trackId] as DocumentTimelineTrackRef.LoopTrackBar).effectiveIterations)
+        onNodeWithTag("ciacola-loop-repeat-count-$id", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(3, store.document.loopConfigs[id]?.iterations)
     }
 
     @Test
