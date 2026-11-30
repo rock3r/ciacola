@@ -4,6 +4,20 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.inspector.element.ColorPopoverPositionProvider
+import dev.sebastiano.ciacola.inspector.element.ColorSwatch
+import org.jetbrains.jewel.ui.component.Popup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,15 +58,12 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.util.Locale
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
-import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
-import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
 
@@ -68,156 +79,124 @@ data class ContrastPairing(
 )
 
 /**
- * Reusable color token row displaying a clickable swatch, hex value, live WCAG 2.1 contrast ratio
- * badge, 1-click "Fix AA" button when contrast `< 4.5:1`, reset control, and an expandable inline
- * HSV/Alpha/Hex/Preset-swatch color editor.
+ * A theme colour's swatch. Click, Enter or Space opens the HSV picker (hex, [presetSwatches] and,
+ * with [contrastPairing], contrast against it) in a popover. A picker session edits live:
+ * [onColorChanged] applies each change inside one gesture, closing the popover calls [onCommit]
+ * and Esc calls [onCancel], so a session is one undo step or nothing.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ColorTokenRow(
+internal fun ThemeColorSwatchPicker(
     tokenId: String,
     label: String,
     color: Color,
-    isOverridden: Boolean,
+    enabled: Boolean,
     presetSwatches: List<Color>,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onColorChanged: (Color, coalesce: Boolean) -> Unit,
-    onReset: () -> Unit,
-    modifier: Modifier = Modifier,
-    supportsAlpha: Boolean = false,
-    contrastPairing: ContrastPairing? = null,
-    onGestureStart: () -> Unit = {},
-    onGestureEnd: () -> Unit = {},
-    onTextInputFocusChanged: (Boolean) -> Unit = {},
+    contrastPairing: ContrastPairing?,
+    onColorChanged: (Color) -> Boolean,
+    onCommit: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
     val focusRingColor = rememberAccessibleFocusRingColor()
-    val hexText = color.toHexString(includeAlpha = supportsAlpha)
-    val rowShape = RoundedCornerShape(5.dp)
+    var open by remember(tokenId) { mutableStateOf(false) }
+    val hexText = color.toHexString()
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                color = if (expanded) globalColors.panelBackground else Color.Transparent,
-                shape = rowShape,
-            )
-            .then(
-                if (expanded) {
-                    Modifier.border(1.dp, globalColors.borders.normal, rowShape).padding(6.dp)
-                } else {
-                    Modifier.padding(vertical = 2.dp, horizontal = 2.dp)
-                },
-            )
-            .testTag("design-color-$tokenId-row"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tooltip(
-                    tooltip = {
-                        Text(if (expanded) "Collapse $label color picker" else "Edit $label color ($hexText)")
-                    },
-                ) {
-                    val swatchShape = RoundedCornerShape(4.dp)
-                    val swatchBorderColor = if (JewelTheme.isDark) Color(0x4DFFFFFF) else Color(0x3D000000)
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .designActivatableFocus(focusRingColor, cornerRadius = 4.dp)
-                            .clip(swatchShape)
-                            .clickable(onClick = onToggleExpand)
-                            .testTag("design-color-$tokenId-swatch")
-                            .semantics {
-                                role = Role.Button
-                                contentDescription = "Edit $label color"
-                                stateDescription = if (expanded) "Expanded, $hexText" else "Collapsed, $hexText"
-                            },
-                    ) {
-                        if (supportsAlpha && color.alpha < 0.999f) {
-                            CheckerboardBackground(Modifier.fillMaxSize())
-                        }
-                        Box(Modifier.fillMaxSize().background(color))
-                        Box(Modifier.fillMaxSize().border(1.dp, swatchBorderColor, swatchShape))
+    // One box for the swatch and its popover, so an open popover adds no spacing to the caller's row.
+    Box {
+        Tooltip(tooltip = { Text("Edit $label color ($hexText)") }) {
+            Box(
+                modifier = Modifier
+                    .designActivatableFocus(focusRingColor, cornerRadius = 4.dp)
+                    .onPreviewKeyEvent { ev ->
+                        val activates = ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar
+                        if (!enabled || !activates) return@onPreviewKeyEvent false
+                        if (ev.type == KeyEventType.KeyDown) open = true
+                        true
                     }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isOverridden) {
-                            ModifiedDotBadge(tooltip = "$label is overridden")
-                        }
-                        Text(
-                            text = label,
-                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.Medium),
-                            color = globalColors.text.normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    .clickable(enabled = enabled, role = Role.Button) { open = true }
+                    .semantics {
+                        contentDescription = "Edit $label color"
+                        stateDescription = hexText
                     }
-                    Text(
-                        text = hexText,
-                        style = JewelTheme.typography.small.copy(fontFamily = FontFamily.Monospace),
-                        color = globalColors.text.info,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("design-color-$tokenId-hex-label"),
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .testTag("ciacola-doc-theme-color-swatch-$tokenId"),
             ) {
-                if (contrastPairing != null) {
-                    ContrastRatioControls(
-                        tokenId = tokenId,
-                        color = color,
-                        pairing = contrastPairing,
-                        onFixAa = { fixed -> onColorChanged(fixed, false) },
-                    )
-                }
-                DesignTooltipIconButton(
-                    icon = AllIconsKeys.Actions.Rollback,
-                    contentDescription = "Reset $label",
-                    tooltip = "Reset $label to preset default",
-                    testTag = "design-color-$tokenId-reset",
-                    enabled = isOverridden,
-                    size = 22.dp,
-                    iconSize = 12.dp,
-                    onClick = onReset,
-                )
+                ColorSwatch(color, 16.dp)
             }
         }
 
-        if (expanded) {
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-            InlineHsvColorEditor(
-                tokenId = tokenId,
-                label = label,
-                color = color,
-                supportsAlpha = supportsAlpha,
-                presetSwatches = presetSwatches,
-                onGestureStart = onGestureStart,
-                onGestureEnd = onGestureEnd,
-                onColorChanged = onColorChanged,
-                onTextInputFocusChanged = onTextInputFocusChanged,
-            )
+        if (open) {
+            // Whether this session has changed the colour, so closing commits or reverts it.
+            var changed by remember { mutableStateOf(false) }
+            fun change(next: Color) {
+                if (onColorChanged(next)) changed = true
+            }
+            fun close(revert: Boolean) {
+                if (changed) if (revert) onCancel() else onCommit()
+                changed = false
+                open = false
+            }
+            // Closing the Theme sheet or switching its tab with the picker open keeps the session.
+            DisposableEffect(Unit) { onDispose { if (changed) onCommit() } }
+            val density = LocalDensity.current
+            val positionProvider = remember(density) {
+                ColorPopoverPositionProvider(gapPx = with(density) { 4.dp.roundToPx() }, marginPx = with(density) { 8.dp.roundToPx() })
+            }
+            val focusRequester = remember { FocusRequester() }
+            val shape = RoundedCornerShape(6.dp)
+            Popup(
+                popupPositionProvider = positionProvider,
+                onDismissRequest = { close(revert = false) },
+                properties = PopupProperties(focusable = true),
+                onPreviewKeyEvent = { ev ->
+                    if (ev.key != Key.Escape) return@Popup false
+                    if (ev.type == KeyEventType.KeyDown) close(revert = true)
+                    true
+                },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(268.dp)
+                        .clip(shape)
+                        .background(globalColors.panelBackground)
+                        .border(1.dp, globalColors.borders.normal, shape)
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .padding(10.dp)
+                        .testTag("design-color-$tokenId-popover"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (contrastPairing != null) {
+                            ContrastRatioControls(tokenId = tokenId, color = color, pairing = contrastPairing, onFixAa = ::change)
+                        }
+                    }
+                    InlineHsvColorEditor(
+                        tokenId = tokenId,
+                        label = label,
+                        color = color,
+                        supportsAlpha = false,
+                        presetSwatches = presetSwatches,
+                        // The whole popover session is the gesture, not each drag.
+                        onGestureStart = {},
+                        onGestureEnd = {},
+                        onColorChanged = { next, _ -> change(next) },
+                        onTextInputFocusChanged = {},
+                    )
+                }
+            }
+            LaunchedEffect(Unit) { focusRequester.requestFocus() }
         }
     }
 }

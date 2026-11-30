@@ -557,12 +557,20 @@ private fun CodeSchemeEditorSection(
     }
 }
 
+/** Text colours whose picker shows contrast against Background. */
+private val CONTRAST_PAIRED_THEME_COLORS = setOf("foreground", "muted", "accent")
+
 @Composable
 private fun ThemeColorsEditorSection(
     controller: DocumentThemeInspectorController,
     overriddenMap: Map<String, String>,
     resolvedColors: Map<String, Color>,
 ) {
+    // The picker offers the theme's own colours as presets, and rates text colours against Background.
+    val presetSwatches = remember(resolvedColors) {
+        DOCUMENT_THEME_COLOR_KEYS.mapNotNull { resolvedColors[it] }.distinctBy { it.toArgbLong() }
+    }
+    val backgroundPairing = ContrastPairing(targetLabel = "Background", primaryBackground = resolvedColors["background"] ?: Color.Black)
     FlatCollapsibleSection(title = "Theme colors", testTag = "ciacola-doc-theme-colors-section") {
         for (token in DOCUMENT_THEME_COLOR_KEYS) {
             val color = resolvedColors[token] ?: Color.Gray
@@ -578,7 +586,17 @@ private fun ThemeColorsEditorSection(
                     tag = "ciacola-doc-theme-color-reset-$token",
                     onReset = { controller.resetThemeColor(token) },
                 )
-                ColorSwatch(color, 16.dp)
+                ThemeColorSwatchPicker(
+                    tokenId = token,
+                    label = humanizeTokenKey(token),
+                    color = color,
+                    enabled = !controller.store.isReadOnly,
+                    presetSwatches = presetSwatches,
+                    contrastPairing = if (token in CONTRAST_PAIRED_THEME_COLORS) backgroundPairing else null,
+                    onColorChanged = { controller.setThemeColor(token, it.toHexString(), useActiveGesture = true) },
+                    onCommit = controller::commitGesture,
+                    onCancel = { controller.cancelGesture() },
+                )
                 Text(
                     text = humanizeTokenKey(token),
                     style = inspectorBodyStyle(),
