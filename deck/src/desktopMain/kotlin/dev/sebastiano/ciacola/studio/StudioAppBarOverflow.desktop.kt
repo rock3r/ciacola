@@ -16,6 +16,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -32,18 +34,19 @@ import org.jetbrains.jewel.ui.typography
 
 /**
  * The App Bar's right-hand actions, in display order. When the bar runs out of room they move into
- * `⋯` in [collapseRank] order (0 first), so Presenter and the inspector toggle are the last to go.
+ * `⋯` in [collapseRank] order (0 first). Presenter is the last to go; the inspector toggle goes before
+ * Hector, Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway.
  */
 internal enum class AppBarSlot(val collapseRank: Int) {
     SaveState(0),
     Undo(3),
     Redo(2),
     Theme(1),
-    Hector(4),
-    Issues(6),
-    Timeline(5),
+    Hector(5),
+    Issues(7),
+    Timeline(6),
     Presenter(8),
-    Inspector(7),
+    Inspector(4),
 }
 
 /** What the last layout pass chose: which labelled slots went icon-only, and which slots moved into `⋯`. */
@@ -185,7 +188,8 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
             Text(full, style = style, color = color, maxLines = 1, softWrap = false)
             Text(short, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
-        modifier = modifier,
+        // Whichever form is drawn, assistive tech and tests read the full breadcrumb once.
+        modifier = modifier.clearAndSetSemantics { text = AnnotatedString(full) },
     ) { measurables, constraints ->
         val fullPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
         val chosen = if (fullPlaceable.width <= constraints.maxWidth) {

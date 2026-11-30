@@ -88,7 +88,7 @@ val StudioAppBarHeight: Dp = 36.dp
 /** Below this bar width the bar tightens its spacing and mode segments (which actions show is measured). */
 private val NarrowAppBarWidth: Dp = 840.dp
 
-/** Space kept on each side of the `Edit | Review | Present` switch. */
+/** Space kept between the breadcrumb and the `Edit | Review | Present` switch. */
 internal val ModeSwitchGap: Dp = 12.dp
 
 /** Minimum bar width that keeps the breadcrumb beside the deck switcher. */
@@ -241,8 +241,11 @@ fun StudioAppBar(
                 .padding(horizontal = if (narrow) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val modePadding = if (narrow) 4.dp else 12.dp
             Row(
-                modifier = Modifier.weight(1f).testTag("ciacola-app-bar-left"),
+                // The breadcrumb keeps ModeSwitchGap clear of the switch; the rest of the gap is the
+                // left group's own end padding, so both groups keep equal weight and the switch stays centered.
+                modifier = Modifier.weight(1f).padding(end = ModeSwitchGap - modePadding).testTag("ciacola-app-bar-left"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -270,12 +273,11 @@ fun StudioAppBar(
                 }
             }
 
-            // A fixed 12dp on each side keeps the breadcrumb and the right-hand actions clear of the switch.
             StudioModeSegmentedControl(
                 mode = model.mode,
                 onSelectMode = actions.onSelectMode,
                 segmentWidth = if (narrow) 54.dp else 64.dp,
-                modifier = Modifier.padding(horizontal = ModeSwitchGap),
+                modifier = Modifier.padding(horizontal = modePadding),
             )
 
             AppBarOverflowRow(
