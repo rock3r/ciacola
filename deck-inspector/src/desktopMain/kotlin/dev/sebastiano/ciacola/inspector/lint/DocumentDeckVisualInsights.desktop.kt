@@ -43,6 +43,7 @@ object DocumentDeckVisualInsights {
         mechanicalIssues: List<DocumentLintIssue> = emptyList(),
         targetSlideIds: Set<String>? = null,
         ignoreStore: InsightsIgnoreStore? = null,
+        assetFingerprints: (document: DeckDocument, documentSlideIndex: Int) -> Map<String, String> = { _, _ -> emptyMap() },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): List<DocumentLintIssue> {
         val brief = deckBrief?.trim()?.takeIf { it.isNotEmpty() }
@@ -95,7 +96,7 @@ object DocumentDeckVisualInsights {
                             detail = check.message,
                         )
                         collected += draft.copy(
-                            evaluatedContentFingerprint = visualInsightContentFingerprint(document, draft, specimens),
+                            evaluatedContentFingerprint = visualInsightContentFingerprint(document, draft, specimens, assetFingerprints),
                         )
                     }
                 }
@@ -143,13 +144,15 @@ object DocumentDeckVisualInsights {
 
 /**
  * Fingerprint of what a [DocumentLintSource.VisualInsight] issue judged: the slide's render cache
- * key in the issue's theme, plus its non-skipped neighbours for the pacing check. `null` when the
+ * key in the issue's theme (including referenced asset contents), plus its non-skipped neighbours
+ * for the pacing check. `null` when the
  * slide (or a needed neighbour) is gone, so the finding is dropped.
  */
 internal fun visualInsightContentFingerprint(
     document: DeckDocument,
     issue: DocumentLintIssue,
     specimens: DeckSpecimenRegistry,
+    assetFingerprints: (document: DeckDocument, documentSlideIndex: Int) -> Map<String, String> = { _, _ -> emptyMap() },
 ): String? {
     val themeName = issue.themeName ?: return null
     val order = document.slides.withIndex().filter { !it.value.skipped }
@@ -163,6 +166,7 @@ internal fun visualInsightContentFingerprint(
             slideIndex = entry.index,
             themeName = themeName,
             specimens = specimens,
+            assetFingerprints = assetFingerprints(document, entry.index),
         )
     }
     return "visual:" + keys.joinToString("|")

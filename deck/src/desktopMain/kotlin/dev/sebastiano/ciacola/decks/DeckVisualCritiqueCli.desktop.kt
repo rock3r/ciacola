@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.SystemOneCalibrationException
 import dev.sebastiano.ciacola.inspector.lint.DeckBriefResolver
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckVisualInsights
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.visual.ComposeSlideStillRendererFactory
@@ -61,36 +62,46 @@ internal object DeckVisualCritiqueCli {
             is DeckSource.Resource -> decksDir?.toString()
         }
         val deckFile = (source as? DeckSource.File)?.file
-        val renderer = rendererFactoryOverride
-            ?: ComposeSlideStillRendererFactory(entry.specimens, assetsRootDir, fontsDir)
-        val coordinator = SlideStillCaptureCoordinator(
-            store = VisualCaptureStore(appPaths, document.id),
-            rendererFactory = renderer,
-            specimens = entry.specimens,
-        )
-        val capture = coordinator.capture(document, VisualCaptureRequest(themeNames = listOf(theme)))
-        val targets = slideIndices0Based?.mapNotNullTo(HashSet()) { document.slides.getOrNull(it)?.id }
-        return evaluatorFactory(appPaths).use { evaluator ->
-            val calibration = evaluator.calibrate(config)
-            if (!calibration.passed) {
-                throw SystemOneCalibrationException(
-                    calibrationResult = calibration,
-                    message = "Configured SystemOne model failed visual calibration: " +
-                        (calibration.failureReason ?: "accuracy below floor"),
+        val deckDir = deckFile?.parent ?: decksDir
+        val assetsDir = (source as? DeckSource.File)?.assetsDir
+        // Only used for its asset fingerprint cache, so changed image files bust cached stills.
+        return DocumentDeckLintEngine(specimens = entry.specimens).use { fingerprintEngine ->
+            val assetFingerprints = { doc: DeckDocument, slideIndex: Int ->
+                fingerprintEngine.computeAssetFingerprints(deckDir, doc, slideIndex, assetsDir = assetsDir)
+            }
+            val renderer = rendererFactoryOverride
+                ?: ComposeSlideStillRendererFactory(entry.specimens, assetsRootDir, fontsDir)
+            val coordinator = SlideStillCaptureCoordinator(
+                store = VisualCaptureStore(appPaths, document.id),
+                rendererFactory = renderer,
+                specimens = entry.specimens,
+                assetFingerprints = assetFingerprints,
+            )
+            val capture = coordinator.capture(document, VisualCaptureRequest(themeNames = listOf(theme)))
+            val targets = slideIndices0Based?.mapNotNullTo(HashSet()) { document.slides.getOrNull(it)?.id }
+            evaluatorFactory(appPaths).use { evaluator ->
+                val calibration = evaluator.calibrate(config)
+                if (!calibration.passed) {
+                    throw SystemOneCalibrationException(
+                        calibrationResult = calibration,
+                        message = "Configured SystemOne model failed visual calibration: " +
+                            (calibration.failureReason ?: "accuracy below floor"),
+                    )
+                }
+                DocumentDeckVisualInsights.evaluate(
+                    document = document,
+                    themeName = theme,
+                    stills = capture.allStills,
+                    config = config,
+                    evaluator = evaluator,
+                    specimens = entry.specimens,
+                    deckBrief = DeckBriefResolver.resolve(deckFile, document.id),
+                    mechanicalIssues = mechanicalIssues,
+                    targetSlideIds = targets,
+                    ignoreStore = ignoreStore,
+                    assetFingerprints = assetFingerprints,
                 )
             }
-            DocumentDeckVisualInsights.evaluate(
-                document = document,
-                themeName = theme,
-                stills = capture.allStills,
-                config = config,
-                evaluator = evaluator,
-                specimens = entry.specimens,
-                deckBrief = DeckBriefResolver.resolve(deckFile, document.id),
-                mechanicalIssues = mechanicalIssues,
-                targetSlideIds = targets,
-                ignoreStore = ignoreStore,
-            )
         }
     }
 }

@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -15,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -164,6 +166,19 @@ class SlideStillCaptureTest {
 
         val bigger = coordinator.plan(doc, darkOnly.copy(width = 1920, height = 1080))
         assertEquals(6, bigger.toCapture.size)
+    }
+
+    @Test
+    fun replacedImageContentsChangeTheStillHash() {
+        val base = slide("pic", "Picture")
+        val doc = deck(base.copy(nodes = base.nodes + NodeSpec(id = "pic:photo", image = ImagePayload(src = "photo.png"))))
+        fun hashWith(fingerprint: String) = VisualCapturePlanner.computeContentHashes(doc, darkOnly) { d, index ->
+            assertEquals(doc, d)
+            assertEquals(0, index)
+            mapOf("photo.png" to fingerprint)
+        }.values.single().contentHash
+        assertEquals(hashWith("1:1:aa"), hashWith("1:1:aa"))
+        assertNotEquals(hashWith("1:1:aa"), hashWith("1:2:bb"))
     }
 
     @Test

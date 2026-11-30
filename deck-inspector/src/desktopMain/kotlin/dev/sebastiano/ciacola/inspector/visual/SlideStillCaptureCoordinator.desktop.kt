@@ -31,7 +31,8 @@ class SlideStillCaptureCoordinator(
     private val store: VisualCaptureStore,
     private val rendererFactory: SlideStillRendererFactory,
     private val specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
-    private val assetFingerprints: (documentSlideIndex: Int) -> Map<String, String> = { emptyMap() },
+    private val assetFingerprints: (document: DeckDocument, documentSlideIndex: Int) -> Map<String, String> =
+        { _, _ -> emptyMap() },
     private val clockMillis: () -> Long = System::currentTimeMillis,
 ) {
     /** Plans the capture without rendering anything. */

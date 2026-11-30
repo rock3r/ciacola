@@ -184,6 +184,7 @@ class StudioInsightsController(
         persistConfig(updated)
         syncLintControllerStructuralFlag()
         copyInsightsError = null
+        if (nextLevel != InsightsLevel.All) visualCritique?.stopForLevelChange()
 
         if (nextLevel == InsightsLevel.Off) {
             cancelCopyCheck()
@@ -193,6 +194,7 @@ class StudioInsightsController(
         if (nextLevel == InsightsLevel.Structure) {
             cancelCopyCheck()
             lintController.replaceCopyInsights(emptyList())
+            lintController.replaceVisualInsights(emptyList())
         }
         if (scope != null && !isPaused && !lintController.isPaused) {
             val shouldRefresh = lintController.auditScope != LintAuditScope.None || prevLevel == InsightsLevel.Off

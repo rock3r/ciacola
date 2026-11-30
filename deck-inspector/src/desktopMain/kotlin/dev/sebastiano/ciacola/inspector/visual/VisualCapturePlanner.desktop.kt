@@ -49,14 +49,14 @@ object VisualCapturePlanner {
         document: DeckDocument,
         request: VisualCaptureRequest,
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
-        assetFingerprints: (documentSlideIndex: Int) -> Map<String, String> = { emptyMap() },
+        assetFingerprints: (document: DeckDocument, documentSlideIndex: Int) -> Map<String, String> = { _, _ -> emptyMap() },
     ): LinkedHashMap<SlideStillKey, VisualCaptureTarget> {
         val out = LinkedHashMap<SlideStillKey, VisualCaptureTarget>()
         val tag = "$RENDERER_TAG|${request.width}x${request.height}|${request.beats.name}"
         var sceneIndex = 0
         document.slides.forEachIndexed { docIndex, slide ->
             if (slide.skipped) return@forEachIndexed
-            val fingerprints = assetFingerprints(docIndex)
+            val fingerprints = assetFingerprints(document, docIndex)
             for (theme in request.themeNames.distinct()) {
                 val hash = SegmentPlanner.slideLintCacheKey(
                     document = document,

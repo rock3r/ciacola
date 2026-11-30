@@ -60,6 +60,8 @@ class StudioVisualCritiqueController(
     private val coordinator: SlideStillCaptureCoordinator,
     private val specimens: DeckSpecimenRegistry,
     private val deckFileProvider: () -> Path?,
+    /** Theme Studio is showing; `null` or a name the deck lacks falls back to the deck's active theme. */
+    private val themeNameProvider: () -> String? = { null },
     private val evaluatorFactory: (CiacolaAppPaths, InsightsCredentialResolver) -> VisualCritiqueEvaluator =
         { paths, resolver -> VisualCritiqueEvaluator(appPaths = paths, credentialResolver = resolver) },
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -102,7 +104,8 @@ class StudioVisualCritiqueController(
         val lintController = insights.lintController
         val config = insights.config.normalized()
         val (doc, _) = lintController.store.committedSnapshot()
-        val themeName = DocumentThemeResolver.resolveActiveThemeName(doc)
+        val themeName = themeNameProvider()?.takeIf { it.isNotBlank() && it in doc.themes }
+            ?: DocumentThemeResolver.resolveActiveThemeName(doc)
         val mechanical = lintController.issues.filter { it.source != DocumentLintSource.VisualInsight }
         val ignoreStore = lintController.ignoreStore
         val deckFile = deckFileProvider()
@@ -137,13 +140,18 @@ class StudioVisualCritiqueController(
                         deckBrief = brief,
                         mechanicalIssues = mechanical,
                         ignoreStore = ignoreStore,
+                        assetFingerprints = lintController::assetFingerprints,
                         onProgress = { done, total -> update(VisualCritiqueRunState.Critiquing(done, total)) },
                     )
                     issues to (brief != null)
                 }
-                if (runId == currentRun && !closed && insights.level == InsightsLevel.All) {
-                    insights.lintController.replaceVisualInsights(findings)
-                    state = VisualCritiqueRunState.Completed(findings.size, usedBrief)
+                if (runId == currentRun && !closed) {
+                    if (insights.level == InsightsLevel.All) {
+                        insights.lintController.replaceVisualInsights(findings)
+                        state = VisualCritiqueRunState.Completed(findings.size, usedBrief)
+                    } else {
+                        state = VisualCritiqueRunState.Idle
+                    }
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -171,6 +179,18 @@ class StudioVisualCritiqueController(
         job = null
         resumeAfterPresent = false
         state = VisualCritiqueRunState.Cancelled(byPresentMode = false)
+    }
+
+    /**
+     * Insights left `All`: stops a running critique and returns to idle, since visual findings
+     * only exist at `All`.
+     */
+    fun stopForLevelChange() {
+        runId++
+        job?.cancel()
+        job = null
+        resumeAfterPresent = false
+        state = VisualCritiqueRunState.Idle
     }
 
     /** Silent pause when Present mode starts; the run restarts from its caches afterwards. */

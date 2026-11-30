@@ -2,7 +2,9 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.insights.StudioVisualCritiqueController
@@ -61,7 +63,8 @@ fun bindLintWindowInsights(
 
 /**
  * Remembers the open deck's [StudioVisualCritiqueController] and attaches it to [insights] so
- * Hector can start it and Present mode can pause it. A new deck or asset location gets a new one.
+ * Hector can start it and Present mode can pause it. It critiques the [themeName] Studio is
+ * showing. A new deck or asset location gets a new one.
  */
 @Composable
 fun rememberStudioVisualCritique(
@@ -71,7 +74,9 @@ fun rememberStudioVisualCritique(
     fontsDir: String?,
     deckId: String,
     deckFilePath: String?,
+    themeName: String?,
 ): StudioVisualCritiqueController {
+    val latestThemeName by rememberUpdatedState(themeName)
     val controller = remember(insights, specimens, assetsRootDir, fontsDir, deckId, deckFilePath) {
         StudioVisualCritiqueController(
             insights = insights,
@@ -79,9 +84,11 @@ fun rememberStudioVisualCritique(
                 store = VisualCaptureStore(insights.appPaths, deckId),
                 rendererFactory = ComposeSlideStillRendererFactory(specimens, assetsRootDir, fontsDir),
                 specimens = specimens,
+                assetFingerprints = { document, slideIndex -> insights.lintController.assetFingerprints(document, slideIndex) },
             ),
             specimens = specimens,
             deckFileProvider = { deckFilePath?.let { Path.of(it) } },
+            themeNameProvider = { latestThemeName },
         )
     }
     insights.visualCritique = controller
