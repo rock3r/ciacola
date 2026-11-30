@@ -81,6 +81,11 @@ class MotionPresetFrameBudgetBenchmarkTest {
     @Test
     fun colorPulse() = benchmark(MotionPresetDeclarations.COLOR_PULSE, kind = TextBuildKind.Action)
 
+    // A brightness matrix while the scale changes every frame: the colour-matrix pieces stay on
+    // the layer path rather than repainting a cached raster each frame.
+    @Test
+    fun fromDarkness() = benchmark(BuildEffects.FROM_DARKNESS)
+
     /**
      * Renders [effectId] on a 300-word body paragraph by word and on a large headline by character,
      * with every piece animating at once, and checks the p95 frame time against the budget.

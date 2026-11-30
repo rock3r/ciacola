@@ -25,7 +25,8 @@ import org.jetbrains.skia.Surface
  * The layer path paints the piece into a fresh transparent layer and filters the whole layer
  * through the matrix as it lands. Here the piece is painted the same way once, into a cached image
  * at the same device scale and sub-pixel offset, and every frame draws that image with the matrix
- * as the draw's colour filter. The glyphs are rasterised in the piece's own colour exactly as in the
+ * as the draw's colour filter, once the piece's scale and sub-pixel offset have held for two
+ * draws in a row (a piece that keeps moving or scaling stays on the layer). The glyphs are rasterised in the piece's own colour exactly as in the
  * layer, so the pixels match it; painting the text in the transformed colour instead would not,
  * because Skia picks the glyph mask gamma from the paint's luminance and the edges would step as
  * the tint sweeps. Drawing an image with a colour filter needs no render pass of its own, which on
@@ -50,10 +51,15 @@ internal object PieceTint {
         val context: DirectContext?,
     )
 
-    private class Entry(val key: Key, val image: Image)
+    /** The key last seen for a layout, and its raster once that key held for two draws in a row. */
+    private class Entry(val key: Key, val image: Image?)
 
     // Piece layouts live as long as their plan, so weak keys drop the images with the plan.
     private val cache: MutableMap<TextLayoutResult, Entry> = Collections.synchronizedMap(WeakHashMap())
+
+    /** Rasters painted so far (tests check that a moving piece never rebuilds one per frame). */
+    @Volatile
+    internal var rastersPaintedForTests: Int = 0
 
     /**
      * Draws [layout] (at the canvas origin) through [matrix] at [alpha] from a cached raster, and
@@ -74,8 +80,18 @@ internal object PieceTint {
         if (width.toLong() * height > MAX_CACHED_PIXELS) return false
         val context = native.recordingContext
         val key = Key(m[0], m[4], m[2] - left, m[5] - top, width, height, context)
-        val image = cache[layout]?.takeIf { it.key == key }?.image
-            ?: (render(layout, key) ?: return false).also { cache[layout] = Entry(key, it) }
+        // A piece whose scale or sub-pixel offset keeps changing (fromDarkness scales as it
+        // brightens) would need a new raster every frame, which costs more than the layer. Paint
+        // one only once the key has held for two draws in a row; until then keep the layer.
+        val entry = cache[layout]
+        val image = when {
+            entry?.key != key -> {
+                cache[layout] = Entry(key, null)
+                return false
+            }
+            entry.image != null -> entry.image
+            else -> (render(layout, key) ?: return false).also { cache[layout] = Entry(key, it) }
+        }
 
         val filter = ColorFilter.makeMatrix(ColorMatrix(matrix))
         try {
@@ -101,6 +117,7 @@ internal object PieceTint {
         val info = ImageInfo.makeN32Premul(key.width, key.height)
         val surface = (if (key.context != null) Surface.makeRenderTarget(key.context, false, info) else null)
             ?: Surface.makeRasterN32Premul(key.width, key.height)
+        rastersPaintedForTests++
         return try {
             val c = surface.canvas
             c.clear(0)

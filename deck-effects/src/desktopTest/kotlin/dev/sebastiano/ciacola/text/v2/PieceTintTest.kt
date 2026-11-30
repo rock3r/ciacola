@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.document.TextTokenizer
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -53,10 +54,13 @@ class PieceTintTest {
     private val density = Density(2f)
     private val background = 0xFF0E1117.toInt()
 
+    // Other test classes in the same JVM draw tinted text too, so start every test from zero.
+    @BeforeTest
     @AfterTest
     fun reset() {
         PieceTint.layerOnlyForTests = false
         PieceTint.clearForTests()
+        PieceTint.rastersPaintedForTests = 0
     }
 
     private fun layout(text: AnnotatedString, style: TextStyle): TextLayoutResult {
@@ -87,10 +91,24 @@ class PieceTintTest {
         cf.close()
     }
 
+    /** Draws through the cached path; a steady piece is admitted on its second draw at a key. */
+    private fun drawAdmitted(
+        canvas: androidx.compose.ui.graphics.Canvas,
+        layout: TextLayoutResult,
+        bounds: org.jetbrains.skia.Rect,
+        matrix: FloatArray,
+        alpha: Float,
+        paint: SkiaPaint,
+    ): Boolean {
+        // A refused draw paints nothing, so drawing again is safe.
+        return PieceTint.draw(canvas, layout, bounds, matrix, alpha, paint) ||
+            PieceTint.draw(canvas, layout, bounds, matrix, alpha, paint)
+    }
+
     private fun direct(layout: TextLayoutResult, matrix: FloatArray, alpha: Float) = render(layout) { canvas ->
         val h = layout.size.height.toFloat()
         val bounds = org.jetbrains.skia.Rect.makeLTRB(-h, -h, layout.size.width + h, h * 2f)
-        SkiaPaint().use { paint -> assertTrue(PieceTint.draw(canvas, layout, bounds, matrix, alpha, paint)) }
+        SkiaPaint().use { paint -> assertTrue(drawAdmitted(canvas, layout, bounds, matrix, alpha, paint)) }
     }
 
     @Test
@@ -133,7 +151,7 @@ class PieceTintTest {
                 canvas.restore()
                 canvas.save()
                 canvas.scale(1.5f, 1.5f)
-                assertTrue(PieceTint.draw(canvas, piece, bounds, m, 1f, paint), "scaled is fine")
+                assertTrue(drawAdmitted(canvas, piece, bounds, m, 1f, paint), "scaled is fine")
                 canvas.restore()
             }
         }
@@ -162,7 +180,7 @@ class PieceTintTest {
             }
             val cached = at { c ->
                 val h = piece.size.height.toFloat()
-                SkiaPaint().use { p -> assertTrue(PieceTint.draw(c, piece, org.jetbrains.skia.Rect.makeLTRB(-h, -h, piece.size.width + h, 2 * h), m, 1f, p)) }
+                SkiaPaint().use { p -> assertTrue(drawAdmitted(c, piece, org.jetbrains.skia.Rect.makeLTRB(-h, -h, piece.size.width + h, 2 * h), m, 1f, p)) }
             }
             val diff = MagicTextV2TestSupport.compareRgba(layer, cached, tolerance = 1)
             assertTrue(diff.maxDelta <= 1, "scale $scale dx $dx: $diff")
@@ -186,6 +204,7 @@ class PieceTintTest {
 
     private fun compareColorPulse(gpu: DirectContext?, tolerance: Int) {
         val fast = renderColorPulse(gpu)
+        assertTrue(PieceTint.rastersPaintedForTests > 0, "the cached path really ran")
         // The frames really are tinted, or the comparison proves nothing.
         assertTrue(fast.all { MagicTextV2TestSupport.countColoredNonGrayscalePixels(it) > 500 })
         assertContentEquals(fast, renderColorPulse(gpu), "same frames, same pixels")
@@ -206,8 +225,17 @@ class PieceTintTest {
         for (i in a.indices) assertContentEquals(a[i], b[i], "$message (frame $i)")
     }
 
+    private fun renderColorPulse(gpu: DirectContext?): List<ByteArray> =
+        renderBuild(MotionPresetDeclarations.COLOR_PULSE, TextBuildKind.Action, listOf(150f, 300f, 450f, 700f), EffectArgs(mapOf("cycles" to 2f)), gpu)
+
     @OptIn(InternalComposeUiApi::class)
-    private fun renderColorPulse(gpu: DirectContext?): List<ByteArray> {
+    private fun renderBuild(
+        effectId: String,
+        kind: TextBuildKind,
+        times: List<Float>,
+        args: EffectArgs = EffectArgs.Empty,
+        gpu: DirectContext? = null,
+    ): List<ByteArray> {
         MagicTextV2TestSupport.ensureComposeRegistered()
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val config = MagicTextV2Config(fontResolver = resolver, stageSizeForEffects = Size(960f, 540f))
@@ -216,9 +244,9 @@ class PieceTintTest {
         val slots = TextTokenizer.tokenizeForDelivery(text.text.text, DeliveryBy.Word).map {
             Slot(address = it.address, startMs = 0, durationMs = 900, curve = Curve.Linear, phase = SlotPhase.Enter)
         }
-        val effect = EffectCall(effectId = MotionPresetDeclarations.COLOR_PULSE, args = EffectArgs(mapOf("cycles" to 2f)))
-        val frames = listOf(150f, 300f, 450f, 700f).map { ms ->
-            TextContent.Build(text = text, by = DeliveryBy.Word, effect = effect, kind = TextBuildKind.Action, schedule = PieceSchedule(slots), localMs = ms)
+        val effect = EffectCall(effectId = effectId, args = args)
+        val frames = times.map { ms ->
+            TextContent.Build(text = text, by = DeliveryBy.Word, effect = effect, kind = kind, schedule = PieceSchedule(slots), localMs = ms)
         }
         val renderer = MagicTextV2Renderer()
         val frameIdx = mutableIntStateOf(0)
@@ -246,5 +274,47 @@ class PieceTintTest {
             recomposer.close()
             surface.close()
         }
+    }
+
+    @Test
+    fun `a piece that keeps scaling stays on the layer and never paints a raster`() {
+        val piece = layout(AnnotatedString("word042"), TextStyle(color = Color.White, fontSize = 16.sp))
+        val m = MotionPresets.tintColorMatrix(Color(0xFFFF9F0A), 0.5f)
+        val bounds = org.jetbrains.skia.Rect.makeLTRB(-20f, -20f, piece.size.width + 20f, piece.size.height + 20f)
+        render(piece) { canvas ->
+            SkiaPaint().use { paint ->
+                for (i in 0 until 20) {
+                    canvas.save()
+                    canvas.scale(0.94f + i * 0.003f, 0.94f + i * 0.003f)
+                    assertFalse(PieceTint.draw(canvas, piece, bounds, m, 1f, paint), "frame $i")
+                    canvas.restore()
+                }
+            }
+        }
+        assertEquals(0, PieceTint.rastersPaintedForTests)
+    }
+
+    @Test
+    fun `a steady piece paints one raster on its second draw and reuses it`() {
+        val piece = layout(AnnotatedString("word042"), TextStyle(color = Color.White, fontSize = 16.sp))
+        val bounds = org.jetbrains.skia.Rect.makeLTRB(-20f, -20f, piece.size.width + 20f, piece.size.height + 20f)
+        val drawn = ArrayList<Boolean>()
+        render(piece) { canvas ->
+            SkiaPaint().use { paint ->
+                for (i in 0 until 6) {
+                    // The tint changes every frame; only the transform decides admission.
+                    drawn += PieceTint.draw(canvas, piece, bounds, MotionPresets.tintColorMatrix(Color(0xFFFF9F0A), i / 6f), 1f, paint)
+                }
+            }
+        }
+        assertEquals(listOf(false, true, true, true, true, true), drawn)
+        assertEquals(1, PieceTint.rastersPaintedForTests)
+    }
+
+    @Test
+    fun `a fromDarkness sweep through the renderer never rebuilds rasters`() {
+        val frames = renderBuild(dev.sebastiano.ciacola.effects.v2.BuildEffects.FROM_DARKNESS, TextBuildKind.In, listOf(100f, 200f, 300f, 400f, 500f, 600f))
+        assertTrue(frames.all { MagicTextV2TestSupport.countInkPixels(it) > 0 })
+        assertEquals(0, PieceTint.rastersPaintedForTests, "fromDarkness scales every frame, so it keeps the layer")
     }
 }
