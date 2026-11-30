@@ -76,6 +76,7 @@ For live Kotlin specimen editing without restarting the app:
 | [`deck-timeline/`](deck-timeline/) | Docked/detached Timeline Studio, analytical track planner cache, stagger and phase sculpting |
 | [`deck-inspector/`](deck-inspector/) | Unified Studio inspector (`Design | Animate`), direct stage overlay, Deck Theme sheet, and Deck Linter |
 | [`storyboard-text/`](storyboard-text/), [`storyboard-warp/`](storyboard-warp/), [`storyboard-easel/`](storyboard-easel/), [`storyboard/`](storyboard/), [`storyboard-layout/`](storyboard-layout/) | Storyboard core modules with `MagicTextDiff`, [Warp](https://github.com/tikurahul/warp)-derived code-morph diffing wired to 32 `:syntax-highlight` languages, and deterministic PDF/video export hooks |
+| [`third-party/compose-charts/`](third-party/compose-charts/), [`third-party/compose-charts-core/`](third-party/compose-charts-core/) | Vendored [Compose Charts](https://github.com/c5inco/compose-charts) (Apache-2.0, pinned upstream commit) that draws `chart` nodes, plus Ciacola's deterministic `ChartFrame` |
 | [`tools/`](tools/) | Apple Keynote `.kpf` -> `.deck.json` Python 3 converter (`kpf_to_deck_json.py`) |
 
 The [`examples/`](examples/) modules are retained from upstream Storyboard.

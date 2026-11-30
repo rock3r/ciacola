@@ -866,6 +866,7 @@ private fun RenderTravellingChildEntry(
                     modifier = childMod,
                 )
                 NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = ctx, modifier = childMod)
+                NodeKind.Chart -> DocumentChartPayloadView(rawNode = node, payload = node.chart!!, ctx = ctx, modifier = childMod)
                 null -> Unit
             }
         }

@@ -951,6 +951,8 @@ class CanonicalJsonAndValidationTest {
             "PhysicsConstraintSpec" to PhysicsConstraintSpec.serializer().descriptor,
             "ParticleLook" to ParticleLook.serializer().descriptor,
             "ZoomPayload" to ZoomPayload.serializer().descriptor,
+            "ChartPayload" to ChartPayload.serializer().descriptor,
+            "ChartSeries" to ChartSeries.serializer().descriptor,
             "NodeSpec" to NodeSpec.serializer().descriptor,
             "Timing" to Timing.serializer().descriptor,
             "Phases" to Phases.serializer().descriptor,

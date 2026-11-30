@@ -24,3 +24,12 @@ GitHub Primer Color Themes via shikijs/textmate-grammars-themes (MIT):
 Copyright (c) 2020 Primer
 Copyright (c) 2021 Pine Wu
 Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
+
+Compose Charts (Apache-2.0), vendored in third-party/compose-charts-core and
+third-party/compose-charts:
+Copyright 2026 Chris Sinco
+https://github.com/c5inco/compose-charts
+It includes Kotlin ports of parts of D3 (ISC), Copyright 2010-2023 Mike Bostock,
+and credits the design of TanStack Charts (MIT), Copyright (c) 2026-present
+Tanner Linsley; no TanStack source is included. Its full NOTICE is kept at
+third-party/compose-charts/NOTICE.

@@ -39,7 +39,9 @@ PhysicsCollisionEvent: collisions, color, colors, thenColor, opacity, fadeMs, im
 PhysicsConstraintSpec: kind, body, to, anchor, toAnchor
 ParticleLook: kind, glyphs, font, path, blend, alignToVelocity, opacity, scale, rotation, color
 ZoomPayload: target, beat, background, border
-NodeSpec: id, match, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, zoom, builds
+ChartPayload: type, categories, series, colors, labelSize
+ChartSeries: name, values
+NodeSpec: id, match, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, zoom, chart, builds
 Timing: delayMs, durationMs, curve
 Phases: exit, move, enter
 Stagger: ms, order, reverse, manual, distribution, curve, totalMs, seed

@@ -863,6 +863,7 @@ internal fun DocumentTravellingOverlayNode(
             modifier = overlayTransformMod,
         )
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = ctx, modifier = overlayTransformMod)
+        NodeKind.Chart -> DocumentChartPayloadView(rawNode = node, payload = node.chart!!, ctx = ctx, modifier = overlayTransformMod)
         null -> Unit
     }
 }

@@ -473,7 +473,10 @@ enum class NodeKind(val payloadKey: String) {
     Particles("particles"),
 
     /** A thumbnail of another slide that a `zoom` transition flies into (see [ZoomPayload]). */
-    Zoom("zoom");
+    Zoom("zoom"),
+
+    /** A data chart (see [ChartPayload]). */
+    Chart("chart");
 
     companion object {
         val ALL_PAYLOAD_KEYS: Set<String> = entries.mapTo(linkedSetOf()) { it.payloadKey }
@@ -511,6 +514,7 @@ data class NodeSpec(
     val loupe: LoupePayload? = null,
     val particles: ParticlesPayload? = null,
     val zoom: ZoomPayload? = null,
+    val chart: ChartPayload? = null,
     val builds: List<Build> = emptyList(),
 ) {
     /** All non-null payload kinds declared on this node (valid nodes always have size == 1). */
@@ -528,6 +532,7 @@ data class NodeSpec(
             if (loupe != null) add(NodeKind.Loupe)
             if (particles != null) add(NodeKind.Particles)
             if (zoom != null) add(NodeKind.Zoom)
+            if (chart != null) add(NodeKind.Chart)
         }
 
     /** The single payload kind of this node, or `null` if invalid (0 or >1 payloads). */

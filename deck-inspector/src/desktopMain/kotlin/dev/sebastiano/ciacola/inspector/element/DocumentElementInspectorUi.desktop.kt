@@ -136,6 +136,9 @@ fun DocumentElementInspectorUi(
                         if (resolvedNode.zoom != null) {
                             DocumentZoomSection(controller = controller, node = resolvedNode)
                         }
+                        if (resolvedNode.chart != null) {
+                            DocumentChartSection(controller = controller, node = resolvedNode)
+                        }
                         DocumentLayoutSection(controller = controller, targets = targets)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = resolvedNode)
                         if (resolvedNode.text != null) {
