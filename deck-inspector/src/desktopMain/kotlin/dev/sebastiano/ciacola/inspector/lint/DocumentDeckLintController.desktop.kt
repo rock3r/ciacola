@@ -389,6 +389,7 @@ class DocumentDeckLintController(
                             ) ||
                         (
                             existing.source != DocumentLintSource.CopyInsight &&
+                                existing.source != DocumentLintSource.PlaybackPerformance &&
                                 (
                                     existing.slideIndex == slideIndex ||
                                         existing.id in refreshedIds ||
@@ -404,7 +405,7 @@ class DocumentDeckLintController(
                                     )
                             )
                 } + publishedReportIssues
-                merged.sortedWith(
+                DocumentDeckPlaybackInsights.applyIgnores(merged, ignoreStore).sortedWith(
                     compareBy<DocumentLintIssue> { it.severity.ordinal }
                         .thenBy { it.slideIndex }
                         .thenBy { it.beatIndex }
@@ -412,16 +413,21 @@ class DocumentDeckLintController(
                         .thenBy { it.id },
                 )
             } else {
-                val preservedCopyInsights = if (currentIncludeStructural) {
-                    issues.filter { existing ->
-                        existing.severity == LintSeverity.Insight &&
-                            existing.source == DocumentLintSource.CopyInsight &&
-                            isCopyInsightStillValid(store.document, existing)
-                    }
+                val preservedExternalInsights = if (currentIncludeStructural) {
+                    DocumentDeckPlaybackInsights.applyIgnores(
+                        issues.filter { existing ->
+                            existing.severity == LintSeverity.Insight &&
+                                (
+                                    (existing.source == DocumentLintSource.CopyInsight && isCopyInsightStillValid(store.document, existing)) ||
+                                        (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
+                                    )
+                        },
+                        ignoreStore,
+                    )
                 } else {
                     emptyList()
                 }
-                (publishedReportIssues + preservedCopyInsights).distinctBy { it.id }.sortedWith(
+                (publishedReportIssues + preservedExternalInsights).distinctBy { it.id }.sortedWith(
                     compareBy<DocumentLintIssue> { it.severity.ordinal }
                         .thenBy { it.slideIndex }
                         .thenBy { it.beatIndex }
@@ -496,16 +502,21 @@ class DocumentDeckLintController(
                     } else {
                         report.issues.filterNot { it.severity == LintSeverity.Insight }
                     }
-                    val preservedCopyInsights = if (currentIncludeStructural) {
-                        issues.filter { existing ->
-                            existing.severity == LintSeverity.Insight &&
-                                existing.source == DocumentLintSource.CopyInsight &&
-                                isCopyInsightStillValid(store.document, existing)
-                        }
+                    val preservedExternalInsights = if (currentIncludeStructural) {
+                        DocumentDeckPlaybackInsights.applyIgnores(
+                            issues.filter { existing ->
+                                existing.severity == LintSeverity.Insight &&
+                                    (
+                                        (existing.source == DocumentLintSource.CopyInsight && isCopyInsightStillValid(store.document, existing)) ||
+                                            (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
+                                        )
+                            },
+                            ignoreStore,
+                        )
                     } else {
                         emptyList()
                     }
-                    issues = (structuralAndLintIssues + preservedCopyInsights)
+                    issues = (structuralAndLintIssues + preservedExternalInsights)
                         .distinctBy { it.id }
                         .sortedWith(
                             compareBy<DocumentLintIssue> { it.severity.ordinal }
@@ -585,6 +596,32 @@ class DocumentDeckLintController(
         val kept = issues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
         val validIncoming = newCopyInsights.filter { isCopyInsightStillValid(store.document, it) }
         val merged = (kept + validIncoming).distinctBy { it.id }
+        issues = merged.sortedWith(
+            compareBy<DocumentLintIssue> { it.severity.ordinal }
+                .thenBy { it.slideIndex }
+                .thenBy { it.beatIndex }
+                .thenBy { it.code }
+                .thenBy { it.id },
+        )
+    }
+
+    /**
+     * Publishes runtime playback performance [LintSeverity.Insight] findings
+     * ([DocumentLintSource.PlaybackPerformance]) after Present mode exits or mechanical playback
+     * finishes, merging by issue ID and honoring [ignoreStore].
+     */
+    fun mergePlaybackPerformanceInsights(newPlaybackInsights: List<DocumentLintIssue>) {
+        if (closed || !includeStructuralInsights || newPlaybackInsights.isEmpty()) return
+        val incoming = DocumentDeckPlaybackInsights.applyIgnores(
+            newPlaybackInsights.filter {
+                it.severity == LintSeverity.Insight && it.source == DocumentLintSource.PlaybackPerformance
+            },
+            ignoreStore,
+        )
+        if (incoming.isEmpty()) return
+        val incomingIds = incoming.mapTo(HashSet(incoming.size)) { it.id }
+        val kept = issues.filterNot { it.id in incomingIds }
+        val merged = DocumentDeckPlaybackInsights.applyIgnores(kept + incoming, ignoreStore)
         issues = merged.sortedWith(
             compareBy<DocumentLintIssue> { it.severity.ordinal }
                 .thenBy { it.slideIndex }

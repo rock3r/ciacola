@@ -27,6 +27,25 @@ import org.jetbrains.skia.svg.SVGDOM
 import org.jetbrains.skia.svg.SVGLengthContext
 
 /**
+ * True when [src] in `<deckId>.assets/` is a multi-frame GIF/WebP that the renderer plays as a clip.
+ * Single-frame, missing or unreadable assets are stills, and so are clips over their decode budget
+ * ([maxPixels], or the default), which render only their first frame. Cached, like the renderer's
+ * own probe.
+ */
+fun isPlayableDocumentClip(deckId: String, src: String, assetsRootDir: String?, maxPixels: Long? = null): Boolean {
+    val info = DocumentAssetLoader.probeAnimation(deckId, src, assetsRootDir) ?: return false
+    return DocumentAssetLoader.fitsDecodeBudget(info, maxPixels)
+}
+
+/**
+ * Decodes and caches [src]'s frames synchronously, so a later clip mount finds them ready instead of
+ * showing a still while it decodes in the background. Slow: call it off the UI thread.
+ */
+fun preloadDocumentClip(deckId: String, src: String, assetsRootDir: String?, maxPixels: Long?) {
+    DocumentAssetLoader.loadAnimation(deckId, src, assetsRootDir, maxPixels)
+}
+
+/**
  * Loads and caches raster (PNG/JPG/WebP) and vector (`.svg`) image assets for `<deckId>.assets/`
  * from an explicit [assetsRootDir], `-Dciacola.decks.dir`, or JVM classpath resources, plus the
  * decoded frames of animated GIF/WebP assets.
@@ -151,6 +170,10 @@ internal object DocumentAssetLoader {
         if (!isAnimatableSource(clean)) return null
         return "${assetsRootDir.orEmpty()}|$deckId|$clean|${budgetFor(maxPixels).maxPixels}"
     }
+
+    /** True when a clip described by [info] decodes within [maxPixels] (or the default budget). */
+    fun fitsDecodeBudget(info: AnimationInfo, maxPixels: Long?): Boolean =
+        runCatching { budgetFor(maxPixels).check(info.width, info.height, info.frameCount) }.isSuccess
 
     private fun budgetFor(maxPixels: Long?): AnimationBudget =
         maxPixels?.takeIf { it > 0 }?.let { AnimationBudget(maxPixels = it) } ?: AnimationBudget()

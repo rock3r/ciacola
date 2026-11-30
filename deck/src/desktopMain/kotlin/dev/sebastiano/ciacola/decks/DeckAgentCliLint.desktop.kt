@@ -24,6 +24,9 @@ import java.nio.file.Path
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 
+import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds
+
 internal data class LintCliRequest(
     val deckArg: String,
     val dirArg: String?,
@@ -32,6 +35,10 @@ internal data class LintCliRequest(
     val jsonOutput: Boolean,
     val failOn: LintFailThreshold,
     val insightsLevel: InsightsLevel,
+    val playbackCheck: Boolean = false,
+    val frameBudgetMs: Double = PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
+    val playbackFps: Int = 60,
+    val playbackSize: IntSize = IntSize(1280, 720),
 )
 
 internal object DeckAgentCliLint {
@@ -180,7 +187,34 @@ internal object DeckAgentCliLint {
             emptyList()
         }
 
-        val allIssues = (report.issues + copyInsights)
+        val playbackInsights: List<DocumentLintIssue> = if (request.playbackCheck && request.insightsLevel != InsightsLevel.Off) {
+            runCatching {
+                val activeThemeForPlayback = themeNames.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(doc)
+                DeckPlaybackPerformanceCli.profileDeckPlayback(
+                    entry = resolved.entry,
+                    source = resolved.source,
+                    document = doc,
+                    themeName = activeThemeForPlayback,
+                    slideIndices0Based = selectedIndices,
+                    decksDir = resolved.decksDir,
+                    ignoreStore = ignoreStore,
+                    targetFps = request.playbackFps,
+                    frameBudgetMs = request.frameBudgetMs,
+                    widthPx = request.playbackSize.width,
+                    heightPx = request.playbackSize.height,
+                )
+            }.getOrElse { err ->
+                return emitLintCliError(
+                    request = request,
+                    code = "PLAYBACK_PROFILE_ERROR",
+                    message = err.message ?: "Headless playback profiling failed",
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val allIssues = (report.issues + copyInsights + playbackInsights)
             .distinctBy { it.id }
             .sortedWith(
                 compareBy<DocumentLintIssue> { it.severity.ordinal }

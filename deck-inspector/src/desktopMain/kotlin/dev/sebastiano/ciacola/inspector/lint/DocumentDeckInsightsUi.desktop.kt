@@ -116,6 +116,7 @@ fun humanInsightRuleTitle(rule: String): String = when (rule.trim()) {
     SlideInsightCheckIds.STAGE_PROSE_WALL -> "Dense prose wall on stage"
     SlideInsightCheckIds.NOTES_VERBATIM_REDUNDANCY -> "Speaker notes repeat slide"
     SlideInsightCheckIds.MEANING_PRESERVED -> "Meaning check"
+    PlaybackInsightRules.FRAME_BUDGET_DROP -> "Playback dropped below 60 fps"
     else -> humanizeTokenKey(rule.trim()).ifEmpty { "Insight rule" }
 }
 

@@ -117,6 +117,10 @@ object DeckAgentCli {
                     jsonOutput = parsed.jsonOutput,
                     failOn = parsed.failOn,
                     insightsLevel = parsed.insightsLevel,
+                    playbackCheck = parsed.playbackCheck,
+                    frameBudgetMs = parsed.frameBudgetMs,
+                    playbackFps = parsed.fps ?: 60,
+                    playbackSize = parsed.size,
                 ),
             )
             CliMode.VerifyRewrite -> DeckInsightsCli.runVerifyRewrite(
@@ -200,12 +204,14 @@ object DeckAgentCli {
         val slideRanges1Based: List<IntRange>?,
         val beatFilter: Set<Int>?,
         val outArg: String?,
-        val fps: Int,
+        val fps: Int?,
         val size: IntSize,
         val theme: String?,
         val jsonOutput: Boolean,
         val failOn: LintFailThreshold,
         val insightsLevel: InsightsLevel,
+        val playbackCheck: Boolean = false,
+        val frameBudgetMs: Double = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
         val beforeText: String? = null,
         val afterText: String? = null,
         val slideIdArg: String? = null,
@@ -235,12 +241,14 @@ object DeckAgentCli {
         var slidesRaw: String? = null
         var beatsRaw: String? = null
         var outArg: String? = null
-        var fps = 30
+        var fps: Int? = null
         var size = IntSize(1280, 720)
         var theme: String? = null
         var jsonOutput = false
         var failOn = LintFailThreshold.Error
         var insightsLevel = InsightsLevel.Structure
+        var playbackCheck = false
+        var frameBudgetMs = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS
         var beforeText: String? = null
         var afterText: String? = null
         var slideIdArg: String? = null
@@ -281,6 +289,13 @@ object DeckAgentCli {
                     reviewTimeoutMillis = parseReviewTimeout(arg.removePrefix("--timeout=").trim())
                 }
                 arg == "--lint" -> setMode(CliMode.Lint)
+                arg == "--playback-check" -> playbackCheck = true
+                arg.startsWith("--frame-budget-ms=") -> {
+                    val v = arg.removePrefix("--frame-budget-ms=").trim().toDoubleOrNull()
+                        ?: error("Invalid --frame-budget-ms value: $arg")
+                    require(v > 0.0) { "--frame-budget-ms must be positive, got $v" }
+                    frameBudgetMs = v
+                }
                 arg == "--verify-rewrite" -> setMode(CliMode.VerifyRewrite)
                 arg == "--insights-ignore-list" -> setMode(CliMode.InsightsIgnoreList)
                 arg == "--insights-ignore-add" -> setMode(CliMode.InsightsIgnoreAdd)
@@ -356,6 +371,8 @@ object DeckAgentCli {
             jsonOutput = jsonOutput,
             failOn = failOn,
             insightsLevel = insightsLevel,
+            playbackCheck = playbackCheck,
+            frameBudgetMs = frameBudgetMs,
             beforeText = beforeText,
             afterText = afterText,
             slideIdArg = slideIdArg,
@@ -752,10 +769,11 @@ object DeckAgentCli {
             decksDir = resolved.decksDir,
         )
 
+        val exportFps = options.fps ?: 30
         val recordedSpans = ArrayList<ExportedBeatSpan>(storyboard.indices.size)
         val startNanos = System.nanoTime()
         val exporter = videoExporterFactory(
-            options.fps,
+            exportFps,
             { idx -> exportHoldDuration(prepared.document, idx) },
             options.size,
             { span ->
@@ -776,7 +794,7 @@ object DeckAgentCli {
 
         println(
             "Exporting '${rawDoc.id}' (${prepared.slides.size} slide(s), ${storyboard.indices.size} beat(s), " +
-                "${options.size.width}x${options.size.height} @ ${options.fps}fps) -> $mp4Path",
+                "${options.size.width}x${options.size.height} @ ${exportFps}fps) -> $mp4Path",
         )
         runBlocking {
             exporter.exportAsMp4(storyboard, mp4Path)
@@ -802,7 +820,7 @@ object DeckAgentCli {
 
         val totalFrames = recordedSpans.lastOrNull()?.span?.endFrameExclusive ?: 0
         val wallSec = (System.nanoTime() - startNanos) / 1_000_000_000.0
-        val videoSec = totalFrames.toDouble() / options.fps
+        val videoSec = totalFrames.toDouble() / exportFps
         println(
             String.format(
                 Locale.US,

@@ -131,6 +131,14 @@ class ClipPlayhead {
     var showPoster: Boolean by mutableStateOf(true)
         private set
 
+    /** `true` while a non-looping clip holds its last frame, so nothing more animates. */
+    var atEnd: Boolean by mutableStateOf(false)
+        private set
+
+    /** `true` when this playhead produces no new frames: paused, on its poster, or held at the end. */
+    val isIdle: Boolean
+        get() = !playing || showPoster || atEnd
+
     /** Beat currently applied, or `null` when the node is not composed. */
     var currentBeat: Int? = null
         private set
@@ -164,6 +172,7 @@ class ClipPlayhead {
         }
         if (forwardStep || previous == null) entryPositions[beat] = window.clamp(position)
         apply(beat, state, window.clamp(position))
+        updateAtEnd(window)
     }
 
     /** Replays the current beat from its entry position without changing beat (the `R` key). */
@@ -172,6 +181,7 @@ class ClipPlayhead {
         val state = currentState ?: return
         val position = if (state.pinnedAtBeat) state.anchorMs.toDouble() else entryPositions[beat] ?: state.anchorMs.toDouble()
         apply(beat, state, window.clamp(position))
+        updateAtEnd(window)
     }
 
     /** `true` while the mouse button is held on the clip: the frame under the pointer stays put. */
@@ -182,6 +192,7 @@ class ClipPlayhead {
     fun seek(ms: Double, window: ClipWindow) {
         positionMs = window.clamp(ms)
         showPoster = false
+        updateAtEnd(window)
     }
 
     /** Freezes playback while the mouse button is held, so a scrubbed frame can be shown. */
@@ -208,6 +219,7 @@ class ClipPlayhead {
         if (heldAtEnd) positionMs = window.startMs
         playing = true
         showPoster = false
+        updateAtEnd(window)
     }
 
     /** Advances by [elapsedMs] of wall time; non-looping clips hold their last frame at the end. */
@@ -219,6 +231,12 @@ class ClipPlayhead {
             window.loop && window.lengthMs > 0.0 -> window.startMs + (next - window.startMs) % window.lengthMs
             else -> window.endMs
         }
+        updateAtEnd(window)
+    }
+
+    private fun updateAtEnd(window: ClipWindow) {
+        val ended = !window.loop && positionMs >= window.endMs
+        if (atEnd != ended) atEnd = ended
     }
 
     /**

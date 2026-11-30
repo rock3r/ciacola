@@ -37,9 +37,14 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
    # Control Insights tier (default: structure; off disables Insights; all adds /v1/systemone copy/notes checks):
    ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=structure -Pciacola.json=true
    ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=all -Pciacola.json=true
+   # Headless mechanical-playback frame-budget check (flags < 60 fps transitions/loops as FRAME_BUDGET_DROP Insights):
+   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.playbackCheck=true -Pciacola.json=true
+   # Override per-frame budget threshold in ms for software-rendered CI environments (default: 16.67 ms):
+   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.playbackCheck=true -Pciacola.frameBudgetMs=33.3 -Pciacola.json=true
    ```
    - Fix all `ERROR` findings (unknown keys, missing assets, out-of-bounds text, low WCAG contrast) and check warnings (`SAFE_AREA_BLEED`, `TINY_STAGE_TEXT`, `TEXT_OVERLAP`, `CODE_NATURAL_SIZE_EXCEEDS_BOX`).
-   - Insights (`severity: "insight"`) flag presentation-craft issues (`TEMPLATE_REPETITION`, `CARDITIS`, `DECORATIVE_EYEBROW`, `WEAK_TYPOGRAPHIC_HIERARCHY`, `STAGE_DENSITY`, `MARGIN_JITTER`, `THEME_TOKEN_BYPASS`, `EMOJI_AS_ICON`, `ANIMATION_SPAM`, and under `all`: `chatbot_corporate_filler`, `formulaic_antithesis`, `stage_prose_wall`, `notes_verbatim_redundancy`) without failing normal `error`/`warning` exit gates unless `-Pciacola.failOn=insight` is passed.
+   - Insights (`severity: "insight"`) flag presentation-craft issues (`TEMPLATE_REPETITION`, `CARDITIS`, `DECORATIVE_EYEBROW`, `WEAK_TYPOGRAPHIC_HIERARCHY`, `STAGE_DENSITY`, `MARGIN_JITTER`, `THEME_TOKEN_BYPASS`, `EMOJI_AS_ICON`, `ANIMATION_SPAM`, runtime playback hotspots `FRAME_BUDGET_DROP`, and under `all`: `chatbot_corporate_filler`, `formulaic_antithesis`, `stage_prose_wall`, `notes_verbatim_redundancy`) without failing normal `error`/`warning` exit gates unless `-Pciacola.failOn=insight` is passed.
+   - `-Pciacola.playbackCheck=true` runs an offscreen mechanical sweep across non-skipped transitions and continuous animations (ignoring static `0 Hz` resting beats and warmup frames), outputs the same `LintCliJsonIssue` JSON shape (`code: "FRAME_BUDGET_DROP"`, `source: "PlaybackPerformance"`), and honors `<deckId>.insights-ignores.json`.
    - `-Pciacola.insights=all` resolves `/v1/systemone` settings from `CiacolaAppPaths.configDir/insights.json` (override path with `-Pciacola.home.dir=<dir>`) and environment variables (`CIACOLA_INSIGHTS_PROVIDER` / `SYSTEMONE_PROVIDER`, `CIACOLA_INSIGHTS_ENDPOINT` / `SYSTEMONE_ENDPOINT`, `CIACOLA_INSIGHTS_MODEL` / `SYSTEMONE_MODEL`, `CIACOLA_INSIGHTS_API_KEY` / `SYSTEMONE_API_KEY` / provider env vars, `CIACOLA_INSIGHTS_SAMPLES`, `CIACOLA_INSIGHTS_TIMEOUT_MS`).
 
 4. **Render deterministic slide PNGs & inspect visually:**

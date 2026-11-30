@@ -195,7 +195,7 @@ internal fun printAgentCliUsage() {
           --slides=<1,3-5>       1-based non-skipped slide numbers / ranges
           --beats=<0,1>          0-based beat indices filter (--render-slides only)
           --out=<dir|file>       Output directory (or .mp4 path for --export-video)
-          --fps=<30|60>          Frame rate for --export-video (default: 30)
+          --fps=<30|60>          Frame rate for --export-video (default: 30) or --playback-check (default: 60)
           --size=<WxH>           Pixel resolution (default: 1280x720)
           --theme=<name>         Theme override (e.g. dark or light)
           --json                 Machine-readable JSON report (--lint, --verify-rewrite,
@@ -205,6 +205,8 @@ internal fun printAgentCliUsage() {
           --insights=<off|structure|all>
                                  Insights tier for --lint (default: structure; 'all' also runs
                                  /v1/systemone copy/notes checks using insights.json or env vars)
+          --playback-check       Enable headless mechanical-playback frame-budget check during --lint
+          --frame-budget-ms=<ms> Per-frame budget threshold in ms for --playback-check (default: 16.67)
           --before=<text|@file>  Original copy text or @path for --verify-rewrite
           --after=<text|@file>   Rewritten copy text or @path for --verify-rewrite
           --rule=<RULE_ID>       Insight rule ID for --insights-ignore-add / --insights-ignore-restore
