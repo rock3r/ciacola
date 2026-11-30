@@ -919,15 +919,15 @@ class StudioWorkspaceController(
             !event.isShiftPressed
         if (event.type != KeyEventType.KeyDown || !deckSwitcherMod) return false
         val deckIndex = when (event.key) {
-            Key.One -> 0
-            Key.Two -> 1
-            Key.Three -> 2
-            Key.Four -> 3
-            Key.Five -> 4
-            Key.Six -> 5
-            Key.Seven -> 6
-            Key.Eight -> 7
-            Key.Nine -> 8
+            Key.One, Key.NumPad1 -> 0
+            Key.Two, Key.NumPad2 -> 1
+            Key.Three, Key.NumPad3 -> 2
+            Key.Four, Key.NumPad4 -> 3
+            Key.Five, Key.NumPad5 -> 4
+            Key.Six, Key.NumPad6 -> 5
+            Key.Seven, Key.NumPad7 -> 6
+            Key.Eight, Key.NumPad8 -> 7
+            Key.Nine, Key.NumPad9 -> 8
             else -> -1
         }
         val select = onSelectDeckByIndex
