@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -35,11 +36,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -232,6 +236,16 @@ fun HectorInsightsPopup(
 ) {
     val globalColors = JewelTheme.globalColors
     var swallowEscapeKeyUp by remember { mutableStateOf(false) }
+    // Pull keyboard focus into the popup as it opens (pointer or keyboard), so its Esc handler
+    // and Tab traversal work before anything inside has been clicked.
+    val popupFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(popupFocusRequester) {
+        withFrameNanos {}
+        if (runCatching { popupFocusRequester.requestFocus() }.isFailure) {
+            withFrameNanos {}
+            runCatching { popupFocusRequester.requestFocus() }
+        }
+    }
 
     PopupContainer(
         onDismissRequest = { onDismiss(false) },
@@ -256,6 +270,8 @@ fun HectorInsightsPopup(
                 }
                 false
             }
+            .focusRequester(popupFocusRequester)
+            .focusable()
             .testTag("ciacola-hector-popup"),
     ) {
         Column(

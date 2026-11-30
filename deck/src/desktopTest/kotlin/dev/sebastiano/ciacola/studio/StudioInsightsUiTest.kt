@@ -376,6 +376,8 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-app-bar-hector").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
+            // A pointer-opened popup owns keyboard focus straight away, so its first Esc closes it.
+            onNodeWithTag("ciacola-hector-popup").assertIsFocused()
             onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
 
             onNodeWithTag("ciacola-hector-level-structure").performClick()
