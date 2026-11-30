@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +47,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isAltPressed as isPointerAltPressed
@@ -187,6 +190,23 @@ internal fun NumericPropertyField(
     LaunchedEffect(display, focused) {
         if (!focused && state.text.toString() != display) state.setTextAndPlaceCursorAtEnd(display)
     }
+    // Focusing the field selects its value so typing replaces it. The click that focuses it moves the
+    // caret (on press and again on release); until the next press, key or edit, a caret move is turned
+    // back into select-all.
+    var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
+    LaunchedEffect(state, focused) {
+        if (!focused) {
+            selectAllOnNextCaret = false
+            return@LaunchedEffect
+        }
+        val textAtFocus = state.text.toString()
+        state.edit { selectAll() }
+        snapshotFlow { state.selection }.collect { selection ->
+            if (selectAllOnNextCaret && selection.collapsed && state.text.toString() == textAtFocus) {
+                state.edit { selectAll() }
+            }
+        }
+    }
 
     fun commitTyped() {
         // Untouched text (still the rounded display) is never a commit: blurring or tabbing through a
@@ -265,6 +285,7 @@ internal fun NumericPropertyField(
                 .pointerInput(tag, onReset) {
                     awaitEachGesture {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) selectAllOnNextCaret = !focused
                         if (event.buttons.isSecondaryPressed && onReset != null) {
                             event.changes.forEach { it.consume() }
                             onReset()
@@ -300,6 +321,7 @@ internal fun NumericPropertyField(
                     .trackAuthoringTextInputFocus()
                     .onPreviewKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        selectAllOnNextCaret = false
                         when (ev.key) {
                             Key.Enter, Key.NumPadEnter -> {
                                 commitTyped()
