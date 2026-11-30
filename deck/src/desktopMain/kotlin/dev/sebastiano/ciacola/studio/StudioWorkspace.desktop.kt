@@ -801,6 +801,14 @@ class StudioWorkspaceController(
         return false
     }
 
+    /** Labels such as `Timeline (F5)` for each open authoring tool, with keys from [keymap]. */
+    fun openAuthoringToolLabels(reviewInspectOpen: Boolean): List<String> = buildList {
+        if (isTimelineTracksOpen) add(StudioActions.Timeline)
+        if (isDesignEditorVisible) add(StudioActions.DeckTheme)
+        if (isLinterVisible) add(StudioActions.Issues)
+        if (reviewInspectOpen) add(StudioActions.ReviewInspect)
+    }.map { action -> keymap.shortcutText(action)?.let { "${action.title} ($it)" } ?: action.title }
+
     /** Shows or hides the detached timeline window (`F6`). */
     fun toggleDetachedTimeline() {
         val custom = onToggleDetachedTimeline

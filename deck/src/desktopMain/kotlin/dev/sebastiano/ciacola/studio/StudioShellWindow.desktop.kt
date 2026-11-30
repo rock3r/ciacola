@@ -272,6 +272,34 @@ fun studioShellBackground(chromeVisible: Boolean, panelBackground: Color): Color
 private val PRESENT_REVEAL_ZONE_HEIGHT = 6.dp
 private const val PRESENT_REVEAL_HIDE_DELAY_MS = 600L
 
+/** [StudioAppBarHost] fed from the same [StudioMenuActions] as the File, Edit and View menus. */
+@Composable
+fun StudioAppBarHost(
+    workspace: StudioWorkspaceController,
+    breadcrumb: String,
+    presenterOpen: Boolean,
+    onTogglePresenter: () -> Unit,
+    commands: StudioMenuActions,
+    insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+    deckSwitcher: @Composable () -> Unit,
+) {
+    StudioAppBarHost(
+        workspace = workspace,
+        breadcrumb = breadcrumb,
+        presenterOpen = presenterOpen,
+        onTogglePresenter = onTogglePresenter,
+        reducedMotion = commands.reducedMotion,
+        ambientLoopsPaused = commands.ambientLoopsPaused,
+        isExporting = commands.isExporting,
+        onExportPdf = commands.onExportPdf,
+        onExportVideo = commands.onExportVideo,
+        onToggleReducedMotion = commands.onToggleReducedMotion,
+        onToggleAmbientLoopsPaused = commands.onToggleAmbientLoopsPaused,
+        insightsScope = insightsScope,
+        deckSwitcher = deckSwitcher,
+    )
+}
+
 /** Binds [StudioAppBar] to the live [StudioWorkspaceController] state. */
 @Composable
 fun StudioAppBarHost(

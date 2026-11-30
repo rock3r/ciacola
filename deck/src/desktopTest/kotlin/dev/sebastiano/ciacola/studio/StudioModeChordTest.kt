@@ -84,6 +84,9 @@ class StudioModeChordTest {
             workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { echoed = true }
         }
         assertEquals(false, echoed)
+
+        // Presenter readiness labels read their keys from the keymap.
+        assertEquals(listOf("Review Inspect (F3)"), runOnIdle { workspace.openAuthoringToolLabels(true) }.takeLast(1))
     }
 
     @Test
