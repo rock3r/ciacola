@@ -3,12 +3,18 @@ package dev.sebastiano.ciacola.inspector.design
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
@@ -21,6 +27,7 @@ import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ThemeInspectorFlatTest {
@@ -90,5 +97,37 @@ class ThemeInspectorFlatTest {
         onNodeWithTag("ciacola-doc-theme-preset-stageDark", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-doc-theme-undo", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-theme-colors-section", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun hexFieldCommitsOnEnterNormalisesAndFlagsInvalidInput() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentThemeInspectorController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true)
+
+        // Enter commits, and the stored value is normalised.
+        field.performClick()
+        field.performTextReplacement("00ff88")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+        field.assertTextContains("#00FF88")
+
+        // Invalid input is flagged and never committed; Esc restores the last valid value.
+        field.performTextReplacement("zzz")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertTrue(field.fetchSemanticsNode().config.contains(SemanticsProperties.Error))
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+        field.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        field.assertTextContains("#00FF88")
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
     }
 }

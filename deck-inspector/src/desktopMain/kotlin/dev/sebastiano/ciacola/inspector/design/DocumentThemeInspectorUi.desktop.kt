@@ -25,14 +25,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -72,8 +80,10 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.nio.file.Path
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Dropdown
@@ -282,23 +292,81 @@ fun DocumentThemeInspectorUi(
     }
 }
 
-/** Compact hex text field committing on focus loss. */
+/**
+ * Compact hex colour field. `Enter` and focus loss commit; the value is normalised to `#RRGGBB` or
+ * `#AARRGGBB` (upper case). An unparseable entry shows the error outline and is never committed:
+ * leaving the field or pressing `Esc` restores the last valid value. With [allowEmpty], clearing
+ * the field commits an empty string (falls back to the inherited colour).
+ */
 @Composable
-private fun HexField(value: String, tag: String, onCommit: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun HexField(
+    value: String,
+    tag: String,
+    onCommit: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    allowEmpty: Boolean = false,
+) {
     val tfState = rememberTextFieldState(initialText = value)
-    LaunchedEffect(value) {
-        if (tfState.text.toString() != value) tfState.setTextAndPlaceCursorAtEnd(value)
+    val focusManager = LocalFocusManager.current
+    val latestValue by rememberUpdatedState(value)
+    val latestOnCommit by rememberUpdatedState(onCommit)
+    var invalid by remember(tag) { mutableStateOf(false) }
+    var focused by remember(tag) { mutableStateOf(false) }
+    LaunchedEffect(value, focused) {
+        if (!focused && tfState.text.toString() != value) tfState.setTextAndPlaceCursorAtEnd(value)
     }
+    // Any edit clears a previous error until the next commit attempt.
+    LaunchedEffect(tfState) {
+        snapshotFlow { tfState.text.toString() }.drop(1).collect { invalid = false }
+    }
+
+    fun revert() {
+        tfState.setTextAndPlaceCursorAtEnd(latestValue)
+        invalid = false
+    }
+
+    fun tryCommit(): Boolean {
+        val raw = tfState.text.toString().trim()
+        if (raw.isEmpty() && allowEmpty) {
+            if (latestValue.isNotEmpty()) latestOnCommit("")
+            return true
+        }
+        val normalized = normalizeHexColorOrNull(raw)
+        if (normalized == null) {
+            invalid = true
+            return false
+        }
+        if (tfState.text.toString() != normalized) tfState.setTextAndPlaceCursorAtEnd(normalized)
+        invalid = false
+        if (normalized != latestValue) latestOnCommit(normalized)
+        return true
+    }
+
     TextField(
         state = tfState,
+        outline = if (invalid) Outline.Error else Outline.None,
         modifier = modifier
             .height(InspectorTokens.RowHeight)
             .onFocusChanged { st ->
-                if (!st.isFocused) {
-                    val candidate = tfState.text.toString().trim()
-                    if (candidate != value) onCommit(candidate)
+                if (focused && !st.isFocused && !tryCommit()) revert()
+                focused = st.isFocused
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.Enter, Key.NumPadEnter -> {
+                        tryCommit()
+                        true
+                    }
+                    Key.Escape -> {
+                        revert()
+                        focusManager.clearFocus()
+                        true
+                    }
+                    else -> false
                 }
             }
+            .semantics { if (invalid) this.error("Enter a colour as #RRGGBB or #AARRGGBB") }
             .trackAuthoringTextInputFocus()
             .testTag(tag),
     )
@@ -741,6 +809,7 @@ private fun ThemePalettesEditorSection(
                 HexField(
                     value = value.orEmpty(),
                     tag = "ciacola-doc-palette-$slotName",
+                    allowEmpty = true,
                     onCommit = { raw ->
                         val nextVal = raw.ifEmpty { null }
                         controller.updatePalette(activePaletteName) { spec ->

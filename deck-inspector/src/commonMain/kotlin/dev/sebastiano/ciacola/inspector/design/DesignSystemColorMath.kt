@@ -106,6 +106,22 @@ fun parseHexColorOrNull(
 }
 
 /**
+ * Normalises a typed hex colour to the canonical upper-case `#RRGGBB` (six digits) or `#AARRGGBB`
+ * (eight digits, alpha first) form, accepting the same spellings as [parseHexColorOrNull].
+ * Returns `null` when [raw] is not a valid hex colour.
+ */
+fun normalizeHexColorOrNull(raw: String): String? {
+    if (parseHexColorOrNull(raw) == null) return null
+    val digits = raw.trim()
+        .removePrefix("#")
+        .removePrefix("0x")
+        .removePrefix("0X")
+        .removeSuffix("L")
+        .removeSuffix("l")
+    return "#" + digits.uppercase()
+}
+
+/**
  * Converts an sRGB [Color] to [HsvColor].
  */
 fun Color.toHsv(): HsvColor {

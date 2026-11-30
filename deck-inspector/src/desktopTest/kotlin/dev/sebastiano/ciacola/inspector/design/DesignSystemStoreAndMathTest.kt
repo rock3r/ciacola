@@ -22,6 +22,13 @@ class DesignSystemStoreAndMathTest {
         assertNull(parseHexColorOrNull("#12345"))
         assertNull(parseHexColorOrNull("not-hex"))
 
+        assertEquals("#00FF88", normalizeHexColorOrNull("00ff88"))
+        assertEquals("#00FF88", normalizeHexColorOrNull(" #00ff88 "))
+        assertEquals("#8000FF88", normalizeHexColorOrNull("#8000ff88"))
+        assertEquals("#8000FF88", normalizeHexColorOrNull("0x8000ff88L"))
+        assertNull(normalizeHexColorOrNull("zzz"))
+        assertNull(normalizeHexColorOrNull(""))
+
         val hsv = sample.toHsv()
         val fromHsv = hsvToColor(hsv.hue, hsv.saturation, hsv.value, hsv.alpha)
         assertEquals(sample.red, fromHsv.red, 0.01f)
