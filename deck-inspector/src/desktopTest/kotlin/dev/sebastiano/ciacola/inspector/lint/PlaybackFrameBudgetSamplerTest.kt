@@ -123,6 +123,35 @@ class PlaybackFrameBudgetSamplerTest {
     }
 
     @Test
+    fun slowFramesInSeparateMotionWindowsNeverPairUp() {
+        val sampler = PlaybackFrameBudgetSampler()
+        var tNs = 0L
+        fun frame(gapMs: Double, workMs: Double, active: Boolean = true) {
+            tNs += msToNanos(gapMs)
+            sampler.recordFrame(
+                slideId = "s2",
+                beatIndex = 0,
+                frameTimestampNanos = tNs,
+                renderWorkNanos = msToNanos(workMs),
+                isMotionActive = active,
+            )
+        }
+        // Window 1 ends on a single stall frame, then motion goes idle.
+        repeat(16) { frame(16.0, 4.0) }
+        frame(40.0, 40.0)
+        frame(16.0, 1.0, active = false)
+        // Window 2 on the same beat: warmup, then a single stall frame first thing.
+        frame(16.0, 4.0)
+        frame(16.0, 4.0)
+        frame(40.0, 40.0)
+        repeat(16) { frame(16.0, 4.0) }
+        assertTrue(
+            sampler.evaluateHotspots().isEmpty(),
+            "Two isolated stalls in different motion windows must not confirm each other",
+        )
+    }
+
+    @Test
     fun longDrawWorkStallIsStillFlaggedDespiteGap() {
         val sampler = PlaybackFrameBudgetSampler()
         var tNs = 0L

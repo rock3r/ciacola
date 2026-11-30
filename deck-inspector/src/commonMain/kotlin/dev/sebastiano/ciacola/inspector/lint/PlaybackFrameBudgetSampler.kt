@@ -116,6 +116,12 @@ private class BeatBucketAccumulator {
     var previousFrameWasSlow: Boolean = false
     var stallConfirmedByAdjacentSlow: Boolean = false
     var maxFrameMs: Double = 0.0
+
+    /** Motion segment the last sample belonged to; adjacency checks never cross segments. */
+    var segment: Long = -1L
+
+    /** Index in [samples] where the current segment's samples start. */
+    var segmentStartIndex: Int = 0
 }
 
 /**
@@ -144,6 +150,7 @@ class PlaybackFrameBudgetSampler(
     private var prevActiveProducedNanos: Long? = null
     private var lastActiveFrameNanos: Long? = null
     private var inActiveMotionWindow: Boolean = false
+    private var motionSegment: Long = 0L
 
     /**
      * Resets the current contiguous active motion segment (e.g. when motion goes idle, window
@@ -219,6 +226,7 @@ class PlaybackFrameBudgetSampler(
             inActiveMotionWindow = true
             prevActiveProducedNanos = null
             warmupRemaining = thresholds.warmupFramesPerWindow
+            motionSegment++
         }
 
         if (warmupRemaining > 0) {
@@ -243,6 +251,14 @@ class PlaybackFrameBudgetSampler(
         val effectiveFrameMs = maxOf(renderWorkMs, intervalMs ?: 0.0)
 
         val acc = buckets.getOrPut(targetKey) { BeatBucketAccumulator() }
+        if (acc.segment != motionSegment) {
+            // A new motion window (beat change, resize, idle-gap resume, or returning to this
+            // beat later) must not pair its frames with slow frames from an earlier window.
+            acc.segment = motionSegment
+            acc.segmentStartIndex = acc.samples.size
+            acc.currentSlowStreak = 0
+            acc.previousFrameWasSlow = false
+        }
         acc.samples += ProducedFrameSample(
             effectiveFrameMs = effectiveFrameMs,
             intervalMs = intervalMs,
@@ -268,7 +284,8 @@ class PlaybackFrameBudgetSampler(
             acc.currentSlowStreak = 0
         }
         // Also catch two consecutive frames where the first was a stall and the second remained slow.
-        if (acc.samples.size >= 2) {
+        val hasPrevInSegment = acc.samples.size - 2 >= acc.segmentStartIndex
+        if (hasPrevInSegment) {
             val prevSample = acc.samples[acc.samples.size - 2]
             if (prevSample.effectiveFrameMs > thresholds.stallFrameMs &&
                 effectiveFrameMs > thresholds.targetFrameBudgetMs * 1.1
@@ -278,7 +295,7 @@ class PlaybackFrameBudgetSampler(
         }
         acc.previousFrameWasSlow = isSlow
 
-        if (acc.samples.size >= 2 && isStall) {
+        if (hasPrevInSegment && isStall) {
             val prevSample = acc.samples[acc.samples.size - 2]
             if (prevSample.effectiveFrameMs > thresholds.stallFrameMs) {
                 acc.consecutiveStallPairs++
