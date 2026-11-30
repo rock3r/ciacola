@@ -556,7 +556,8 @@ class StudioInsightsControllerTest {
             )
             controller.selectLevel(InsightsLevel.All)
 
-            val uiScope = kotlinx.coroutines.CoroutineScope(uiDispatcher + kotlinx.coroutines.SupervisorJob())
+            val uiJob = kotlinx.coroutines.SupervisorJob()
+            val uiScope = kotlinx.coroutines.CoroutineScope(uiDispatcher + uiJob)
             controller.testConnection(uiScope).join()
             assertTrue(client.observedThreadNames.isNotEmpty())
             assertTrue(
@@ -577,6 +578,10 @@ class StudioInsightsControllerTest {
                 "Expected checkDeck evaluator calls on backgroundDispatcher, saw ${client.observedThreadNames}",
             )
 
+            // checkDeck records a trend snapshot under the temp dir once its audit settles: wait for
+            // that write before deleting the dir.
+            uiJob.complete()
+            kotlinx.coroutines.withTimeout(30_000) { uiJob.join() }
             controller.close()
             lint.close()
         } finally {
