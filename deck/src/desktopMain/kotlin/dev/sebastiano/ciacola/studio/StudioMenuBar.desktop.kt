@@ -54,26 +54,56 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
         )
     }
     Menu("View") {
+        // Like the window's key handler, View accelerators yield while a text field owns the
+        // keyboard (a native menu bar would otherwise take keys such as F7 before the field).
+        // The items stay clickable.
+        val textEditing = workspace.isTextEditingActive
         StudioMode.entries.forEachIndexed { index, mode ->
             val action = StudioActions.Modes[index]
             RadioButtonItem(
                 text = action.title,
                 selected = workspace.mode == mode,
-                shortcut = workspace.keymap.keyShortcut(action),
+                shortcut = if (textEditing) null else workspace.keymap.keyShortcut(action),
                 onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu) { workspace.switchMode(mode) } },
             )
         }
         Separator()
-        ToggleItem(workspace, StudioActions.Timeline, workspace.isTimelineTracksOpen, workspace::toggleStudioTimeline)
-        ToggleItem(workspace, StudioActions.Inspector, workspace.isInspectorVisible, workspace::toggleInspector)
-        ToggleItem(workspace, StudioActions.DeckTheme, workspace.themeSheetOpen, workspace::toggleDesignSystemEditor)
-        ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, workspace::toggleDeckLinter)
+        val withShortcut = !textEditing
+        ToggleItem(
+            workspace,
+            StudioActions.Timeline,
+            workspace.isTimelineTracksOpen,
+            withShortcut,
+            workspace::toggleStudioTimeline,
+        )
+        ToggleItem(
+            workspace,
+            StudioActions.Inspector,
+            workspace.isInspectorVisible,
+            withShortcut,
+            workspace::toggleInspector,
+        )
+        ToggleItem(
+            workspace,
+            StudioActions.DeckTheme,
+            workspace.themeSheetOpen,
+            withShortcut,
+            workspace::toggleDesignSystemEditor,
+        )
+        ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, withShortcut, workspace::toggleDeckLinter)
         Separator()
-        ToggleItem(workspace, StudioActions.ReducedMotion, actions.reducedMotion, actions.onToggleReducedMotion)
+        ToggleItem(
+            workspace,
+            StudioActions.ReducedMotion,
+            actions.reducedMotion,
+            withShortcut,
+            actions.onToggleReducedMotion,
+        )
         ToggleItem(
             workspace,
             StudioActions.PauseAmbientLoops,
             actions.ambientLoopsPaused,
+            withShortcut,
             actions.onToggleAmbientLoopsPaused,
         )
     }
@@ -100,12 +130,13 @@ private fun MenuScope.ToggleItem(
     workspace: StudioWorkspaceController,
     action: JewelAction,
     checked: Boolean,
+    withShortcut: Boolean,
     onToggle: () -> Unit,
 ) {
     CheckboxItem(
         text = action.title,
         checked = checked,
-        shortcut = workspace.keymap.keyShortcut(action),
+        shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onCheckedChange = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onToggle) },
     )
 }
