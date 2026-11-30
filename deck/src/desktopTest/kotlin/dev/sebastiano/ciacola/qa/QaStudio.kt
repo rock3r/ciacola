@@ -35,6 +35,7 @@ import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
@@ -1573,6 +1574,7 @@ fun launchStudio(
                                     LocalOverviewOpen provides overviewVisibility.isVisible,
                                     LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),
                                     LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
+                                    LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
                                     LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
                                 ) {
                                     Box(Modifier.fillMaxSize()) {

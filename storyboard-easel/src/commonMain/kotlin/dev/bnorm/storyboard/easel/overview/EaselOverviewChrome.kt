@@ -295,6 +295,7 @@ internal fun BoxScope.OverviewGridView(
     onSelectOrExit: (OverviewState.SceneColumn<*>) -> Unit,
 ) {
     val style = currentOverviewChromeStyle()
+    val slideBadge = LocalOverviewSlideBadgeProvider.current
     val selectedPositionInGrid = columns.indexOfFirst {
         it.index == (highlightedColumnIndex ?: overviewState.currentColumnIndex)
     }
@@ -361,6 +362,7 @@ internal fun BoxScope.OverviewGridView(
             }
             val selectedItem = column.items[previewFrameIdx]
             val captionText = overviewCardCaption(column.index, overviewSlideLabel(column, slideTitle))
+            val badgeText = slideBadge?.invoke(column.index)?.trim()?.takeIf { it.isNotEmpty() }
 
             Column(
                 modifier = Modifier
@@ -410,6 +412,15 @@ internal fun BoxScope.OverviewGridView(
                             modifier = Modifier.testTag("easel-overview-grid-builds-${column.index}"),
                         )
                     }
+                }
+                if (badgeText != null) {
+                    Text(
+                        text = badgeText,
+                        style = style.caption(color = style.accent),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp).testTag("easel-overview-grid-badge-${column.index}"),
+                    )
                 }
             }
         }

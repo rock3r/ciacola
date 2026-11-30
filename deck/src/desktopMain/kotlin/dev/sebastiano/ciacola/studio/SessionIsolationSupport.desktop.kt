@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.documentSceneZIndex
@@ -62,6 +63,11 @@ internal fun representativeOverviewBeatIndex(slide: SlideSpec): Int {
  * Precomputes one representative frame index per slide in [nonSkippedSlides] so Grid Overview
  * thumbnail rendering reads cached beat indices without scanning merge patches per frame.
  */
+internal fun buildOverviewSlideBadges(nonSkippedSlides: List<SlideSpec>): List<String?> {
+    val byId = nonSkippedSlides.associateBy { it.id }
+    return nonSkippedSlides.map { ZoomNavigation.repriseBadge(it, byId) }
+}
+
 internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<SlideSpec>): List<Int> =
     nonSkippedSlides.map(::representativeOverviewBeatIndex)
 
@@ -69,18 +75,22 @@ internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<Slide
 internal class OverviewSlideProviders(
     val titleProvider: (Int) -> String?,
     val thumbnailFrameProvider: (Int, Int) -> Int,
+    /** "Return to <hub title>" on reprise slides (zoom navigation). */
+    val badgeProvider: (Int) -> String? = { null },
 )
 
 @Composable
 internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>): OverviewSlideProviders {
     val titles = remember(nonSkippedSlides) { nonSkippedSlides.map { it.title?.takeIf { t -> t.isNotBlank() } } }
     val repBeats = remember(nonSkippedSlides) { buildRepresentativeOverviewBeatIndices(nonSkippedSlides) }
-    return remember(titles, repBeats) {
+    val badges = remember(nonSkippedSlides) { buildOverviewSlideBadges(nonSkippedSlides) }
+    return remember(titles, repBeats, badges) {
         OverviewSlideProviders(
             titleProvider = { idx -> titles.getOrNull(idx) },
             thumbnailFrameProvider = { idx, currentFrameIdx ->
                 if (currentFrameIdx > 0) currentFrameIdx else repBeats.getOrElse(idx) { currentFrameIdx }
             },
+            badgeProvider = { idx -> badges.getOrNull(idx) },
         )
     }
 }

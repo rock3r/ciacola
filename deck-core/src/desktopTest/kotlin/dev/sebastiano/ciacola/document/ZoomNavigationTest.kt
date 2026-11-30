@@ -115,4 +115,18 @@ class ZoomNavigationTest {
         assertEquals(SlideLayerOrder.AOverB, CrossSlideGeometry.transitionLayerOrder(TransitionSpec(type = TransitionType.Zoom, direction = "out")))
         assertEquals(SlideLayerOrder.BOverA, CrossSlideGeometry.transitionLayerOrder(TransitionSpec(type = TransitionType.Zoom)))
     }
+
+    @Test
+    fun `overview badges and presenter lines name the hub and the target`() {
+        val d = hubDeck().let { d -> d.copy(slides = d.slides.map { if (it.id == "hub") it.copy(title = "Agenda") else it }) }
+        val byId = d.slides.associateBy { it.id }
+        fun next(id: String) = d.slides.getOrNull(d.slides.indexOfFirst { it.id == id } + 1)
+        assertEquals("Return to Agenda", ZoomNavigation.repriseBadge(byId.getValue("hub-2"), byId))
+        assertEquals(null, ZoomNavigation.repriseBadge(byId.getValue("hub"), byId))
+        assertEquals("Zooms into basics", ZoomNavigation.departureLine(byId.getValue("hub"), next("hub"), byId))
+        assertEquals("Returns to Agenda", ZoomNavigation.departureLine(byId.getValue("basics"), next("basics"), byId))
+        // A reprise zooms through the hub's nodes it shows.
+        assertEquals("Zooms into advanced", ZoomNavigation.departureLine(byId.getValue("hub-2"), next("hub-2"), byId))
+        assertEquals(null, ZoomNavigation.departureLine(byId.getValue("advanced"), null, byId))
+    }
 }

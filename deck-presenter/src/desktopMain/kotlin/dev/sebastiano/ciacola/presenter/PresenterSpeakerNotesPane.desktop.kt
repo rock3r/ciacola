@@ -122,6 +122,20 @@ internal fun PresenterSpeakerNotesPane(
                         .padding(horizontal = 6.dp, vertical = 1.dp),
                 )
             }
+            val zoomLine = remember(document, controller.currentSceneIndex) { controller.currentZoomLine() }
+            if (zoomLine != null) {
+                Text(
+                    text = zoomLine,
+                    style = JewelTheme.typography.small,
+                    color = globalColors.text.info,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .testTag("ciacola-presenter-notes-zoom"),
+                )
+            }
             Spacer(Modifier.weight(1f))
             if (resolved.hasNotes && !controller.isEditingNotes && controller.canEditNotes) {
                 PresenterToolbarButton(

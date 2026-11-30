@@ -172,5 +172,7 @@ transitions. It does the reverse when the option is turned off.
   while it fades in over the first 40 % of the move. On the way out, the roles swap and the section
   stacks above the hub. Frame-budget benchmark (four thumbnails, Radeon 780M, OpenGL): zoom in p95
   0.83 ms and zoom out p95 0.84 ms, against 0.92 ms for the edge wipe.
-- **Not done yet:** the Overview "Return to" badge and the Presenter "Zooms into" / "Returns to"
-  notes header.
+- **Overview and Presenter:** a reprise card is badged "Return to <hub title>" (under the caption
+  in Grid, after the slide number in Strip). The Presenter notes header shows "Zooms into <target
+  title>" or "Returns to <hub title>" on every beat of a slide that leaves by a zoom transition.
+  Titles fall back to slide ids.

@@ -96,4 +96,28 @@ object ZoomNavigation {
         }
         return find(slide.nodes)
     }
+
+    private fun titleOf(slide: SlideSpec?, fallbackId: String): String =
+        slide?.title?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackId
+
+    /** Overview badge for a reprise slide: "Return to <hub title>", or `null` for other slides. */
+    fun repriseBadge(slide: SlideSpec, slidesById: Map<String, SlideSpec>): String? {
+        val hubId = slide.reprise ?: return null
+        return "Return to ${titleOf(slidesById[hubId], hubId)}"
+    }
+
+    /**
+     * Presenter line for a slide that leaves by a zoom transition into [next]: "Zooms into <target
+     * title>" through the `via` node, or "Returns to <hub title>" for a zoom out. `null` otherwise.
+     */
+    fun departureLine(slide: SlideSpec, next: SlideSpec?, slidesById: Map<String, SlideSpec>): String? {
+        val t = slide.transition?.takeIf { it.type == TransitionType.Zoom } ?: return null
+        return if (t.direction?.trim().equals("out", ignoreCase = true)) {
+            val hubId = next?.let { it.reprise ?: it.id } ?: return null
+            "Returns to ${titleOf(slidesById[hubId], hubId)}"
+        } else {
+            val targetId = zoomNode(resolveReprise(slide, slidesById), t.via)?.zoom?.target ?: next?.id ?: return null
+            "Zooms into ${titleOf(slidesById[targetId], targetId)}"
+        }
+    }
 }
