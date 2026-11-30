@@ -9,6 +9,8 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.PlaybackAction
 import dev.sebastiano.ciacola.document.SlideSpec
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -31,7 +33,7 @@ class PlaybackContinuousMotionTest {
         slide = slide,
         beatIndex = beat,
         specimens = DeckSpecimenRegistry.Empty,
-        isPlayableClip = PlayableClipProbe { _, _, image -> isPlayableClip(image) },
+        isPlayableClip = PlayableClipProbe { _, _, image -> if (isPlayableClip(image)) null else false },
     )
 
     @Test
@@ -128,7 +130,7 @@ class PlaybackContinuousMotionTest {
             specimens = DeckSpecimenRegistry.Empty,
             isPlayableClip = PlayableClipProbe { slideId, nodeId, image ->
                 seen += Triple(slideId, nodeId, image.src)
-                false
+                null
             },
         )
         assertEquals(listOf(Triple("s", "clip", "loop.webp")), seen)
@@ -161,5 +163,46 @@ class PlaybackContinuousMotionTest {
         val sources = DocumentDeckPlaybackInsights.animatedClipPayloads(DeckDocument(id = "d", slides = listOf(slide)))
             .map { it.src }.toSet()
         assertEquals(setOf("loop.webp", "later.gif"), sources)
+    }
+
+    @Test
+    fun liveClipPlayheadOverridesTheBeatCommands() {
+        val paused = SlideSpec(
+            id = "s",
+            beats = beats,
+            nodes = listOf(clip(listOf(Build.Playback(beat = 0, action = PlaybackAction.Pause)))),
+        )
+        assertFalse(motionAt(paused, 0))
+        fun withLive(slide: SlideSpec, live: Boolean?) = DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+            slide = slide,
+            beatIndex = 0,
+            specimens = DeckSpecimenRegistry.Empty,
+            isPlayableClip = PlayableClipProbe { _, _, _ -> live },
+        )
+        assertTrue(withLive(paused, live = true), "a clip the presenter resumed plays")
+        val autoplay = SlideSpec(id = "s", beats = beats, nodes = listOf(clip()))
+        assertFalse(withLive(autoplay, live = false), "a finished or paused playhead is still")
+        assertTrue(withLive(autoplay, live = null), "without a playhead the beat commands decide")
+    }
+
+    @Test
+    fun hotspotAttributionIgnoresContentThatIsNotOnStage() {
+        val slide = SlideSpec(
+            id = "s",
+            beats = beats,
+            nodes = listOf(
+                NodeSpec(
+                    id = "sparks",
+                    particles = ParticlesPayload(),
+                    builds = listOf(Build.Exit(beat = 1, effect = "dissolve")),
+                ),
+                clip(),
+            ),
+        )
+        // On beat 0 the particles outweigh the clip; on beat 1 they are exiting, so they still count.
+        assertEquals("sparks", DocumentDeckPlaybackInsights.attributeHotspotNode(slide, 0, DeckSpecimenRegistry.Empty)?.id)
+        assertEquals("sparks", DocumentDeckPlaybackInsights.attributeHotspotNode(slide, 1, DeckSpecimenRegistry.Empty)?.id)
+        // Once gone, only the clip is left to blame.
+        assertEquals("clip", DocumentDeckPlaybackInsights.attributeHotspotNode(slide, 2, DeckSpecimenRegistry.Empty)?.id)
     }
 }

@@ -175,7 +175,7 @@ class StudioPlaybackPerformanceTracker(
         sessionActiveProvider: () -> Boolean,
         isTimelinePlayingProvider: () -> Boolean,
         isWindowMinimizedProvider: () -> Boolean = { false },
-        isPlayableClip: PlayableClipProbe = PlayableClipProbe { _, _, _ -> true },
+        isPlayableClip: PlayableClipProbe = PlayableClipProbe { _, _, _ -> null },
     ): ContentDecorator = ContentDecorator { content ->
         val clock = LocalDeckClock.current
         val reducedMotion = LocalReducedMotion.current
