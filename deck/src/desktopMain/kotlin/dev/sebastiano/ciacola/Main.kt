@@ -528,16 +528,16 @@ private fun ApplicationScope.CiacolaStudioApplication(
         stageDecorator = ContentDecorator.None,
     )
 
-    val liveStoryboard = rememberDocumentStoryboard(
-        session = liveSession,
-        config = liveConfig,
+    val windowMinimizedHolder = remember { booleanArrayOf(false) }
+    val animaticBox = remember { dev.sebastiano.ciacola.studio.PlaybackAnimaticBox() }
+    val effectiveLiveConfig = dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig(
+        activeDeck.id, currentDoc, activeSpecimens, resolvedThemeName, studioWorkspace, timelineController,
+        lintController, insightsController, liveConfig, liveSession, animaticBox, { windowMinimizedHolder[0] },
     )
+    val liveStoryboard = rememberDocumentStoryboard(session = liveSession, config = effectiveLiveConfig)
     // Isolated RenderSession #3: Overview thumbnails each receive their own Still RenderSession.
     val overviewStoryboard = remember(committedOverviewDoc, stillConfig) {
-        buildPerThumbnailOverviewStoryboard(
-            frozenDoc = committedOverviewDoc,
-            config = stillConfig,
-        )
+        buildPerThumbnailOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
     }
     val presenterCurrentStoryboard = if (presenterVisible && presenterCurrentSession != null) {
         rememberDocumentStoryboard(session = presenterCurrentSession, config = stillConfig)
@@ -566,6 +566,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         )
     }
     animaticRef[0] = animatic
+    animaticBox.animatic = animatic
 
     TimelineAnimaticSyncEffects(
         timelineController = timelineController,
@@ -1079,6 +1080,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         holdDurationForState = videoHoldDurationForState,
                         onRegisterExportActions = { exportActionsHolder = it },
                         windowHost = { onClose, state, title, content ->
+                            androidx.compose.runtime.SideEffect { windowMinimizedHolder[0] = state.isMinimized }
                             CiacolaJewelWindow(
                                 onCloseRequest = onClose,
                                 state = state,

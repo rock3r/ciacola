@@ -1,0 +1,289 @@
+package dev.sebastiano.ciacola.decks
+
+import androidx.compose.material.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.unit.Density
+import dev.bnorm.storyboard.AdvanceDirection
+import dev.bnorm.storyboard.ContentDecorator
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.DeckTextRendererProvider
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckPlaybackInsights
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetSampler
+import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.nio.file.Path
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Headless mechanical-playback frame-budget profiler backed by an offscreen `ImageComposeScene`
+ * driving [Animatic] through active transitions, animated/looping beats, and slides.
+ *
+ * Static resting beats (`0 Hz`) do not enter active motion sampling and are never flagged; beats
+ * with active transitions (`Entrance`, `Beat`, `Cross`) or continuous motion (mounted specimen
+ * loops, live particles, or playing animated clips) are measured via real `ImageComposeScene.render`
+ * wall-clock work duration against [frameBudgetMs] (skipping warmup frames).
+ */
+internal object DeckPlaybackPerformanceCli {
+
+    private const val CONTINUOUS_LOOP_SAMPLE_FRAMES = 14
+    private const val MAX_SEGMENT_FRAMES = 1_800
+    private const val MAX_INITIAL_SETTLE_PASSES = 6
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    fun profileDeckPlayback(
+        entry: DeckEntry,
+        source: DeckSource,
+        document: DeckDocument,
+        themeName: String,
+        slideIndices0Based: List<Int>?,
+        decksDir: Path?,
+        ignoreStore: InsightsIgnoreStore?,
+        targetFps: Int = 60,
+        frameBudgetMs: Double = PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
+        widthPx: Int = 1280,
+        heightPx: Int = 720,
+    ): List<DocumentLintIssue> {
+        val nonSkippedSlides = document.slides.filterNot { it.skipped }
+        if (nonSkippedSlides.isEmpty()) return emptyList()
+
+        val selectedDocIndices = slideIndices0Based?.toSet()
+        val preparedDoc = if (selectedDocIndices != null) {
+            val filteredSlides = document.slides.filterIndexed { idx, slide ->
+                !slide.skipped && idx in selectedDocIndices
+            }
+            if (filteredSlides.isEmpty()) return emptyList()
+            document.copy(slides = filteredSlides)
+        } else {
+            document
+        }
+
+        val thresholds = PlaybackFrameBudgetThresholds(targetFrameBudgetMs = frameBudgetMs)
+        val sampler = PlaybackFrameBudgetSampler(thresholds)
+
+        var simTimeMillis = 0L
+        val session = RenderSession.forPresent(
+            store = DeckDocumentStore(preparedDoc),
+            freeClockMillis = { simTimeMillis },
+            masterPlayheadMillis = { null },
+            subCompositionScrubMillis = { null },
+            loopActivationOriginMillis = { _, _ -> null },
+        )
+
+        val hostTheme = resolveDeckTheme(preparedDoc, themeName)
+        val materialColors = hostTheme.toMaterialColors()
+        val materialTypography = hostTheme.toMaterialTypography()
+        val isDark = !hostTheme.isLight
+        var currentClock: dev.sebastiano.ciacola.document.DeckClock? = null
+
+        val stageDecorator = ContentDecorator { inner ->
+            val clk = LocalDeckClock.current
+            SideEffect { currentClock = clk }
+            DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
+                CiacolaJewelTheme(isDark = isDark) {
+                    MaterialTheme(
+                        colors = materialColors,
+                        typography = materialTypography,
+                    ) {
+                        inner()
+                    }
+                }
+            }
+        }
+        val assetsRootDir = when (source) {
+            is DeckSource.File -> (source.assetsDir ?: source.file.toAbsolutePath().normalize().parent)?.toString()
+            is DeckSource.Resource -> entry.assetsResourceDir
+        }
+        val fontsDir = when (source) {
+            is DeckSource.File -> source.file.toAbsolutePath().normalize().parent?.toString()
+            is DeckSource.Resource -> decksDir?.toString()
+        }
+        val config = DocumentRenderConfig(
+            themeName = themeName,
+            specimens = entry.specimens,
+            reducedMotion = false,
+            assetsRootDir = assetsRootDir,
+            fontsDir = fontsDir,
+            isEditMode = false,
+            keyboardController = null,
+            stageDecorator = stageDecorator,
+        )
+        val storyboard: Storyboard = buildDocumentStoryboard(session = session, config = config)
+        val indices = storyboard.indices
+        if (indices.isEmpty()) return emptyList()
+
+        val frameDurationNanos = (1_000_000_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
+        val frameStepMillis = (1_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
+        var clockNanos = 0L
+        var animatic: Animatic? = null
+        val sceneScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+        val scale = minOf(
+            widthPx.toFloat() / preparedDoc.stage.width.toFloat(),
+            heightPx.toFloat() / preparedDoc.stage.height.toFloat(),
+        ).coerceAtLeast(0.1f)
+
+        val scene = ImageComposeScene(
+            width = widthPx,
+            height = heightPx,
+            density = Density(scale),
+            coroutineContext = Dispatchers.Unconfined,
+        ) {
+            val activeAnimatic = rememberAnimatic(
+                initialIndex = indices.first(),
+                storyboard = { storyboard },
+            )
+            animatic = activeAnimatic
+            Easel(activeAnimatic)
+        }
+
+        fun renderAndRecord(
+            isMotionActive: Boolean,
+            fallbackSlideId: String,
+            fallbackBeatIndex: Int,
+            isSettling: Boolean,
+        ) {
+            clockNanos += frameDurationNanos
+            simTimeMillis += frameStepMillis
+            val t0 = System.nanoTime()
+            val image = scene.render(clockNanos)
+            val renderWorkNanos = (System.nanoTime() - t0).coerceAtLeast(0L)
+            image.close()
+
+            val clk = currentClock
+            val loc = DocumentDeckPlaybackInsights.activeLocationForSegment(
+                segment = clk?.segment,
+                progress = clk?.progress() ?: 0f,
+            )
+            val slideId = loc?.slideId ?: fallbackSlideId
+            val beatIdx = loc?.beatIndex ?: fallbackBeatIndex
+            sampler.recordFrame(
+                slideId = slideId,
+                beatIndex = beatIdx,
+                frameTimestampNanos = clockNanos,
+                renderWorkNanos = renderWorkNanos,
+                isMotionActive = isMotionActive,
+                isWindowFocused = true,
+                isWindowMinimized = false,
+                isScrubSettling = isSettling,
+                stageWidthPx = widthPx,
+                stageHeightPx = heightPx,
+                evaluateIntervalCadence = false,
+            )
+        }
+
+        try {
+            val firstSlide = preparedDoc.slides.first { !it.skipped }
+            val initImg = scene.render(clockNanos)
+            initImg.close()
+            var settlePasses = 0
+            while (scene.hasInvalidations() && settlePasses < MAX_INITIAL_SETTLE_PASSES) {
+                clockNanos += frameDurationNanos
+                scene.render(clockNanos).close()
+                settlePasses++
+            }
+            val activeAnimatic = animatic ?: return emptyList()
+
+            // Sample continuous loops on Beat 0 only when the beat genuinely has active continuous motion.
+            val firstHasContinuous = DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+                slide = firstSlide,
+                beatIndex = indices[0].frameIndex,
+                specimens = entry.specimens,
+                session = session,
+                reducedMotion = false,
+                ambientLoopsPaused = false,
+            )
+            if (firstHasContinuous) {
+                repeat(CONTINUOUS_LOOP_SAMPLE_FRAMES) {
+                    renderAndRecord(
+                        isMotionActive = true,
+                        fallbackSlideId = firstSlide.id,
+                        fallbackBeatIndex = indices[0].frameIndex,
+                        isSettling = activeAnimatic.scrubSettling,
+                    )
+                }
+                sampler.endMotionSegment()
+            }
+
+            // Sweep every transition segment + sample continuous-motion resting beats.
+            val nonSkippedPrepared = preparedDoc.slides.filterNot { it.skipped }
+            for (idxPos in 1 until indices.size) {
+                val targetIndex = indices[idxPos]
+                val targetSlide = nonSkippedPrepared.getOrNull(targetIndex.sceneIndex) ?: continue
+                val advanceJob = sceneScope.launch {
+                    activeAnimatic.advance(AdvanceDirection.Forward)
+                }
+                try {
+                    var safety = 0
+                    while (!advanceJob.isCompleted && safety++ < MAX_SEGMENT_FRAMES) {
+                        val settling = activeAnimatic.scrubSettling
+                        val clk = currentClock
+                        val seg = clk?.segment
+                        val clockIsActiveMotion = clk != null && clk.isActive && clk.effMs > 0f && seg != null
+                        renderAndRecord(
+                            isMotionActive = !settling && clockIsActiveMotion,
+                            fallbackSlideId = targetSlide.id,
+                            fallbackBeatIndex = targetIndex.frameIndex,
+                            isSettling = settling,
+                        )
+                    }
+                } finally {
+                    advanceJob.cancel()
+                }
+                sampler.endMotionSegment()
+
+                val beatHasContinuous = DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+                    slide = targetSlide,
+                    beatIndex = targetIndex.frameIndex,
+                    specimens = entry.specimens,
+                    session = session,
+                    reducedMotion = false,
+                    ambientLoopsPaused = false,
+                )
+                if (beatHasContinuous) {
+                    repeat(CONTINUOUS_LOOP_SAMPLE_FRAMES) {
+                        renderAndRecord(
+                            isMotionActive = true,
+                            fallbackSlideId = targetSlide.id,
+                            fallbackBeatIndex = targetIndex.frameIndex,
+                            isSettling = activeAnimatic.scrubSettling,
+                        )
+                    }
+                    sampler.endMotionSegment()
+                }
+            }
+        } finally {
+            sceneScope.cancel()
+            scene.close()
+        }
+
+        val hotspots = sampler.evaluateHotspots()
+        return DocumentDeckPlaybackInsights.buildIssues(
+            document = document,
+            hotspots = hotspots,
+            specimens = entry.specimens,
+            themeName = themeName,
+            ignoreStore = ignoreStore,
+            thresholds = thresholds,
+        )
+    }
+}

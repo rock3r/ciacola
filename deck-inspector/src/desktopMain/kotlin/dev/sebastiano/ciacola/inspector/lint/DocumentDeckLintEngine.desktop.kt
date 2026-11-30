@@ -41,6 +41,7 @@ enum class DocumentLintSource {
     TodoVideo,
     StructuralInsight,
     CopyInsight,
+    PlaybackPerformance,
 }
 
 @Immutable

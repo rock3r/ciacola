@@ -1,0 +1,239 @@
+package dev.sebastiano.ciacola.inspector.lint
+
+import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ClipPlayback
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Resolves `(slideId, beatIndex)` hotspot reports from [PlaybackFrameBudgetSampler] into
+ * plain-English [DocumentLintIssue] insights (`LintSeverity.Insight`, code
+ * [PlaybackInsightRules.FRAME_BUDGET_DROP]), attributes an unambiguous heavy element when one is
+ * active on that beat, and filters against [InsightsIgnoreStore].
+ */
+object DocumentDeckPlaybackInsights {
+
+    private data class CandidateNode(
+        val node: NodeSpec,
+        val weight: Int,
+    )
+
+    /**
+     * Converts recorded [hotspots] into filtered [DocumentLintIssue] items ready for `Issues → Insights`
+     * and headless CLI reports.
+     */
+    fun buildIssues(
+        document: DeckDocument,
+        hotspots: List<PlaybackHotspotReport>,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+        themeName: String? = null,
+        ignoreStore: InsightsIgnoreStore? = null,
+        thresholds: PlaybackFrameBudgetThresholds = PlaybackFrameBudgetThresholds(),
+    ): List<DocumentLintIssue> {
+        if (hotspots.isEmpty()) return emptyList()
+
+        val slideIndexById = HashMap<String, Int>(document.slides.size)
+        document.slides.forEachIndexed { idx, slide -> slideIndexById[slide.id] = idx }
+
+        val raw = hotspots.mapNotNull { report ->
+            val slideIdx = slideIndexById[report.slideId] ?: return@mapNotNull null
+            val slide = document.slides.getOrNull(slideIdx) ?: return@mapNotNull null
+            val beatIdx = report.beatIndex.coerceIn(0, (slide.beats.size - 1).coerceAtLeast(0))
+            val hotspotNode = attributeHotspotNode(slide = slide, beatIndex = beatIdx, specimens = specimens)
+            val nodeId = hotspotNode?.id
+            val bounds = hotspotNode?.frame?.let { f ->
+                val x = (f.x ?: 0.0).toFloat()
+                val y = (f.y ?: 0.0).toFloat()
+                val w = (f.w ?: 0.0).toFloat()
+                val h = (f.h ?: 0.0).toFloat()
+                if (w > 0f && h > 0f) Rect(x, y, x + w, y + h) else Rect.Zero
+            } ?: Rect.Zero
+
+            val approxFps = report.effectiveFps.roundToInt().coerceIn(1, 120)
+            val targetMsText = String.format(Locale.US, "%.1f", thresholds.targetFrameBudgetMs)
+            val p95Text = String.format(Locale.US, "%.1f", report.p95FrameMs)
+            val maxText = String.format(Locale.US, "%.1f", report.maxFrameMs)
+            val reasonSentence = when (report.reason) {
+                PlaybackDropReason.SustainedSlowCadence ->
+                    "Playback dropped to ~${approxFps} fps on beat ${beatIdx + 1} (p95 ${p95Text} ms vs ${targetMsText} ms 60 fps budget across ${report.sampleCount} frames)."
+                PlaybackDropReason.ConsecutiveSlowFrames ->
+                    "Playback dropped below 60 fps on beat ${beatIdx + 1} (~${approxFps} fps, ${report.maxConsecutiveSlowFrames} consecutive slow frames, p95 ${p95Text} ms)."
+                PlaybackDropReason.ConfirmedMultiFrameStall ->
+                    "Playback stalled on beat ${beatIdx + 1} (peak ${maxText} ms, p95 ${p95Text} ms vs ${targetMsText} ms budget)."
+            }
+            val title = "Dropped below 60 fps (~${approxFps} fps)"
+            val detail = if (nodeId != null) {
+                "$reasonSentence Heavy active element '$nodeId'."
+            } else {
+                reasonSentence
+            }
+
+            DocumentLintIssue(
+                id = "insight:${PlaybackInsightRules.FRAME_BUDGET_DROP}:${slide.id}:b$beatIdx",
+                code = PlaybackInsightRules.FRAME_BUDGET_DROP,
+                severity = LintSeverity.Insight,
+                source = DocumentLintSource.PlaybackPerformance,
+                slideIndex = slideIdx,
+                slideId = slide.id,
+                beatIndex = beatIdx,
+                nodeId = nodeId,
+                themeName = themeName,
+                title = title,
+                detail = detail,
+                stageBounds = bounds,
+            )
+        }
+
+        return applyIgnores(raw, ignoreStore)
+    }
+
+    /** Filters [DocumentLintSource.PlaybackPerformance] issues against [ignoreStore]. */
+    fun applyIgnores(
+        issues: List<DocumentLintIssue>,
+        ignoreStore: InsightsIgnoreStore?,
+    ): List<DocumentLintIssue> {
+        if (ignoreStore == null || issues.isEmpty()) return issues
+        val perfIssues = issues.filter { it.source == DocumentLintSource.PlaybackPerformance }
+        if (perfIssues.isEmpty()) return issues
+        val kept = ignoreStore.filterUnignored(
+            items = perfIssues,
+            ruleOf = { it.code },
+            slideIdOf = { it.slideId },
+            nodeIdOf = { it.nodeId },
+        )
+        val keptIds = kept.mapTo(HashSet(kept.size)) { it.id }
+        return issues.filter { it.source != DocumentLintSource.PlaybackPerformance || it.id in keptIds }
+    }
+
+    /**
+     * Determines whether a resting slide beat has continuous active motion (mounted specimen loops,
+     * live particles simulation, or a playing animated clip) when ambient loops are allowed.
+     */
+    fun hasContinuousMotionAtBeat(
+        slide: SlideSpec,
+        beatIndex: Int,
+        specimens: DeckSpecimenRegistry,
+        session: RenderSession? = null,
+        reducedMotion: Boolean = false,
+        ambientLoopsPaused: Boolean = false,
+    ): Boolean {
+        if (reducedMotion || ambientLoopsPaused) return false
+        var hasLoopingOrLiveNode = false
+        visitNodes(slide.nodes) { node ->
+            when {
+                node.kind == NodeKind.Particles && node.particles != null -> hasLoopingOrLiveNode = true
+                node.kind == NodeKind.Specimen && node.specimen != null -> {
+                    val decl = specimens.find(node.specimen!!.ref)
+                    if (decl != null && decl.loops.isNotEmpty()) {
+                        val anyMounted = session == null || decl.loops.any { loop ->
+                            session.isLoopMounted(loop.loopId(decl.id, slide.id, node.id))
+                        }
+                        if (anyMounted) hasLoopingOrLiveNode = true
+                    }
+                }
+                node.kind == NodeKind.Image && node.image != null && node.image!!.isAnimatedAsset() -> {
+                    val clipState = ClipPlayback.stateAtBeat(node.image!!, node.builds, beatIndex)
+                    if (clipState.playing && !clipState.showPoster) hasLoopingOrLiveNode = true
+                }
+            }
+        }
+        return hasLoopingOrLiveNode
+    }
+
+    /**
+     * Resolves the `(slideId, beatIndex)` currently owning active motion from [segment].
+     */
+    fun activeLocationForSegment(segment: DocSegment?, progress: Float): PlaybackBeatKey? = when (segment) {
+        is DocSegment.Rest -> PlaybackBeatKey(segment.slideId, segment.beat)
+        is DocSegment.AtStart -> PlaybackBeatKey(segment.slideId, 0)
+        is DocSegment.Entrance -> PlaybackBeatKey(segment.slideId, 0)
+        is DocSegment.Beat -> PlaybackBeatKey(segment.slideId, segment.fromBeat + 1)
+        is DocSegment.Cross -> {
+            if (progress >= 0.5f) {
+                PlaybackBeatKey(segment.toSlideId, 0)
+            } else {
+                PlaybackBeatKey(segment.fromSlideId, 0)
+            }
+        }
+        null -> null
+    }
+
+    private fun attributeHotspotNode(
+        slide: SlideSpec,
+        beatIndex: Int,
+        specimens: DeckSpecimenRegistry,
+    ): NodeSpec? {
+        val candidates = ArrayList<CandidateNode>()
+        visitNodes(slide.nodes) { node ->
+            var weight = 0
+            if (node.kind == NodeKind.Particles && node.particles != null) {
+                weight += 4
+            }
+            val specimenRef = node.specimen?.ref
+            if (specimenRef != null) {
+                val decl = specimens.find(specimenRef)
+                if (decl != null && decl.loops.isNotEmpty()) weight += 4
+                if (specimenRef.contains("shader", ignoreCase = true) || specimenRef.contains("mesh", ignoreCase = true)) {
+                    weight += 2
+                }
+            }
+            if (node.builds.any { build -> buildTargetsBeat(build, beatIndex) && isExpensiveBuild(build) }) {
+                weight += 3
+            }
+            if (node.kind == NodeKind.Image && node.image?.isAnimatedAsset() == true) {
+                val clipState = ClipPlayback.stateAtBeat(node.image!!, node.builds, beatIndex)
+                if (clipState.playing && !clipState.showPoster) weight += 2
+            }
+            if (weight > 0) {
+                candidates += CandidateNode(node, weight)
+            }
+        }
+        if (candidates.isEmpty()) return null
+        val maxWeight = candidates.maxOf { it.weight }
+        val top = candidates.filter { it.weight == maxWeight }
+        return if (top.size == 1) top.single().node else null
+    }
+
+    private fun buildTargetsBeat(build: Build, beatIndex: Int): Boolean = when (build) {
+        is Build.Enter -> build.beat == beatIndex
+        is Build.Exit -> build.beat == beatIndex
+        is Build.Emphasis -> build.beat == beatIndex
+        is Build.Change -> build.beat == beatIndex
+        is Build.Playback -> build.beat == beatIndex
+        is Build.Sim -> build.beat == beatIndex
+    }
+
+    private fun isExpensiveBuild(build: Build): Boolean = when (build) {
+        is Build.Emphasis -> build.effect == MotionPresetDeclarations.AXIS_WAVE ||
+            build.effect == MotionPresetDeclarations.AXIS_RISE ||
+            build.effect == MotionPresetDeclarations.SCRAMBLE
+        is Build.Enter -> build.effect == MotionPresetDeclarations.AXIS_WAVE ||
+            build.effect == MotionPresetDeclarations.AXIS_RISE
+        is Build.Change -> build.morph != null
+        is Build.Sim -> true
+        is Build.Playback -> true
+        is Build.Exit -> false
+    }
+
+    private fun dev.sebastiano.ciacola.document.ImagePayload.isAnimatedAsset(): Boolean {
+        val lower = src.lowercase()
+        return lower.endsWith(".gif") || lower.endsWith(".webp")
+    }
+
+    private fun visitNodes(nodes: List<NodeSpec>, block: (NodeSpec) -> Unit) {
+        for (node in nodes) {
+            block(node)
+            if (node.children.isNotEmpty()) visitNodes(node.children, block)
+        }
+    }
+}

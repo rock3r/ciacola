@@ -293,6 +293,12 @@ class RenderSession private constructor(
         }
     }
 
+    /** Returns `true` while at least one live specimen declaring [loopId] is currently mounted. */
+    fun isLoopMounted(loopId: String): Boolean = (mountedLoopCounts[loopId] ?: 0) > 0
+
+    /** Returns `true` while any live specimen with a declared loop is currently mounted. */
+    fun hasAnyMountedLoops(): Boolean = mountedLoopCounts.isNotEmpty()
+
     private fun currentPresentRawMillis(): Long {
         val masterMs = masterPlayheadMillis()
         val domain = if (masterMs != null) PresentClockDomain.MasterPlayhead else PresentClockDomain.FreeClock
