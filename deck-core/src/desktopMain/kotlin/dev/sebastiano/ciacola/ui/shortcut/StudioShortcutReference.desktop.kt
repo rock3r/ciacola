@@ -7,6 +7,7 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.shortcutKeyLabel
 import org.jetbrains.skiko.hostOs
 
 /** One way to trigger a shortcut, rendered in macOS or Linux/Windows notation. */
@@ -72,7 +73,7 @@ fun shortcutNotation(sequence: JewelKeySequence, isMac: Boolean): String {
     return "$first, ${shortcutNotation(second, isMac)}"
 }
 
-private fun keyName(key: Key): String = key.toString().removePrefix("Key: ")
+private fun keyName(key: Key): String = shortcutKeyLabel(key)
 
 private val macKeyGlyphs = mapOf(
     Key.Backspace to "⌫",
