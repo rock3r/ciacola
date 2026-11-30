@@ -403,6 +403,11 @@ fun TransitionSpec.toSlideTransitionV2(
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
             count = (count ?: 8).coerceIn(2, 40),
         )
+        TransitionType.Scale -> SlideTransitionV2.Scale(
+            outward = direction?.trim().equals("out", ignoreCase = true),
+            center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
+            curve = effectiveCurve ?: CurveV2.EaseInOut,
+        )
         TransitionType.Split -> SlideTransitionV2.Split(
             vertical = !direction.orEmpty().startsWith("horizontal"),
             outward = !direction.orEmpty().endsWith("In"),

@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,6 +70,20 @@ sealed interface SlideTransitionV2 {
         val count: Int = 8,
     ) : SlideTransitionV2 {
         override val canonicalName: String = "wipe"
+    }
+
+    /**
+     * Zoom: `B` grows from [startScale] at [center] while fading in ([outward] `false`), or `A`
+     * shrinks into [center] while fading out over `B` ([outward] `true`).
+     */
+    @Immutable
+    data class Scale(
+        val outward: Boolean = false,
+        val center: Offset = Offset(0.5f, 0.5f),
+        val curve: CurveV2 = CurveV2.Preset(KeynoteCurves.EASE_IN_OUT),
+        val startScale: Float = 0.2f,
+    ) : SlideTransitionV2 {
+        override val canonicalName: String = "scale"
     }
 
     /**
@@ -188,6 +203,7 @@ data class SlideTransitionComposition(
  */
 fun SlideTransitionV2.stacksOutgoingAboveIncoming(): Boolean = when (this) {
     is SlideTransitionV2.Reveal -> true
+    is SlideTransitionV2.Scale -> outward
     is SlideTransitionV2.Iris -> direction == IrisDirection.Out
     else -> false
 }
@@ -422,6 +438,8 @@ fun composeSlideTransition(
             )
         }
 
+        is SlideTransitionV2.Scale -> composeScale(transition, p)
+
         is SlideTransitionV2.FadeThroughColor -> {
             val veilColor = transition.opaqueColor
             val (showA, showB, veilAlpha) = when {
@@ -490,6 +508,47 @@ fun composeSlideTransition(
                 ),
             )
         }
+    }
+}
+
+private fun composeScale(transition: SlideTransitionV2.Scale, p: Float): SlideTransitionComposition {
+    val e = transition.curve.sample(p).coerceIn(0f, 1f)
+    val origin = TransformOrigin(transition.center.x.coerceIn(0f, 1f), transition.center.y.coerceIn(0f, 1f))
+    val small = transition.startScale.coerceIn(0.01f, 1f)
+    // The moving slide fades over the first part of its scale so it never pops in or out at a point.
+    val fade = (if (transition.outward) 1f - e else e).let { (it / 0.6f).coerceIn(0f, 1f) }
+    return if (!transition.outward) {
+        val scale = small + (1f - small) * e
+        SlideTransitionComposition(
+            canonicalProgress = p,
+            slideA = SlideLayerComposition(SlideSlot.OutgoingA, zIndex = 0f, visible = p < 1f, layer = if (p < 1f) LayerState.Identity else LayerState.Hidden),
+            slideB = SlideLayerComposition(
+                slot = SlideSlot.IncomingB,
+                zIndex = 1f,
+                visible = p > 0f,
+                layer = when {
+                    p <= 0f -> LayerState.Hidden
+                    p >= 1f -> LayerState.Identity
+                    else -> LayerState(alpha = fade, scaleX = scale, scaleY = scale, transformOrigin = origin)
+                },
+            ),
+        )
+    } else {
+        val scale = 1f - (1f - small) * e
+        SlideTransitionComposition(
+            canonicalProgress = p,
+            slideA = SlideLayerComposition(
+                slot = SlideSlot.OutgoingA,
+                zIndex = 1f,
+                visible = p < 1f,
+                layer = when {
+                    p <= 0f -> LayerState.Identity
+                    p >= 1f -> LayerState.Hidden
+                    else -> LayerState(alpha = fade, scaleX = scale, scaleY = scale, transformOrigin = origin)
+                },
+            ),
+            slideB = SlideLayerComposition(SlideSlot.IncomingB, zIndex = 0f, visible = p > 0f, layer = if (p > 0f) LayerState.Identity else LayerState.Hidden),
+        )
     }
 }
 

@@ -327,13 +327,14 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 
 ### `TransitionSpec` (`slide.transition`)
 
-- `type`: `"none"`, `"dissolve"` (default), `"magicMove"`, `"push"`, `"slide"`, `"reveal"`, `"wipe"`, `"iris"`, `"fadeThroughColor"`, `"split"`
+- `type`: `"none"`, `"dissolve"` (default), `"magicMove"`, `"push"`, `"slide"`, `"reveal"`, `"wipe"`, `"iris"`, `"fadeThroughColor"`, `"split"`, `"scale"`
   - `slide` is PowerPoint's Cover and Keynote's Move In (the incoming slide moves over the outgoing one); `reveal` is PowerPoint's Uncover (the outgoing slide moves off, uncovering the incoming one).
+  - `scale` (zoom, like PowerPoint's Zoom transition): `direction` `"in"` (default) grows the incoming slide from small at `center` (default the middle) while it fades in over the outgoing one; `"out"` shrinks the outgoing slide into `center` while it fades out over the incoming one. Pairs well with `magicMove` for diagram zoom-ins (lint `TRANSITION_UNKNOWN_DIRECTION`).
   - `split`: the incoming slide opens from a centre seam or closes in to it. `direction` `"verticalOut"` (default; a vertical seam opening left and right), `"verticalIn"`, `"horizontalOut"` or `"horizontalIn"`, like PowerPoint's Split options (lint `TRANSITION_UNKNOWN_DIRECTION`).
 - `direction`: `"left"`, `"right"`, `"up"`, `"down"`, etc. (for directional transitions)
 - `shape` (`wipe` only): `"edge"` (default, a straight edge moving in `direction`), `"circle"`, `"diamond"` or `"plus"` (growing from `center`, default the middle), or `"bars"` (blinds: `count` bars, default 8, 2..40, each revealed from its leading edge; `left`/`right` sweep vertical bars, `up`/`down` horizontal ones). Lint `TRANSITION_SHAPE_IGNORED`, `TRANSITION_COUNT_IGNORED`, `TRANSITION_COUNT_RANGE`.
 - `color`: hex/token (for `"fadeThroughColor"`)
-- `center`: `{"x":0.5,"y":0.5}` (for `"iris"` and the shaped `"wipe"`s)
+- `center`: `{"x":0.5,"y":0.5}` (for `"iris"`, `"scale"` and the shaped `"wipe"`s)
 - Reduced motion turns every transition except `none` and `fadeThroughColor` into a short dissolve.
 - `delayMs`, `durationMs`, `curve`, `phases` (`exit`, `move`, `enter`), `stagger`, `text` (`Map<String, TextMorphSpec>`)
 - `fadeUnmatched` (`magicMove` only, default `true`): `false` cuts objects without a partner instead of fading them, like Keynote's Fade Unmatched Objects turned off. Outgoing ones disappear as the transition starts and incoming ones appear once every matched object has finished moving. Lint `TRANSITION_FADE_UNMATCHED_IGNORED` on other types.

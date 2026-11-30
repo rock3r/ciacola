@@ -786,6 +786,9 @@ enum class TransitionType {
 
     /** The incoming slide opens from (`*Out`) or closes in to (`*In`) a centre seam. */
     @SerialName("split") Split,
+
+    /** Zoom: the incoming slide grows from (`in`) or the outgoing one shrinks into (`out`) `center`. */
+    @SerialName("scale") Scale,
 }
 
 /** Mask shape of a `wipe` transition. */

@@ -635,6 +635,8 @@ class KeynoteEffectsAndTransitionsTest {
             SlideTransitionV2.Split(vertical = false, outward = false),
             SlideTransitionV2.Wipe(EffectDirection8.LeftToRight, shape = MaskShape.Diamond),
             SlideTransitionV2.Wipe(EffectDirection8.LeftToRight, shape = MaskShape.Bars, count = 4),
+            SlideTransitionV2.Scale(outward = false),
+            SlideTransitionV2.Scale(outward = true),
         )
 
         // Verify sceneZIndex stacking contract for every transition.
@@ -642,7 +644,7 @@ class KeynoteEffectsAndTransitionsTest {
             val zFn = sceneZIndexForTransition(tr, fromSceneIndex = 0, toSceneIndex = 1)
             val zA = zFn(Storyboard.Index(0, 0))
             val zB = zFn(Storyboard.Index(1, 0))
-            if (tr is SlideTransitionV2.Reveal || (tr is SlideTransitionV2.Iris && tr.direction == IrisDirection.Out)) {
+            if (tr is SlideTransitionV2.Reveal || (tr is SlideTransitionV2.Iris && tr.direction == IrisDirection.Out) || (tr is SlideTransitionV2.Scale && tr.outward)) {
                 assertTrue(zA > zB, "Expected A above B for $tr (zA=$zA, zB=$zB)")
             } else {
                 assertTrue(zB > zA, "Expected B above A for $tr (zA=$zA, zB=$zB)")
@@ -819,6 +821,20 @@ class KeynoteEffectsAndTransitionsTest {
                         // Iris Out: A stacked ABOVE B shrinking into center circle; corners already B!
                         assertPixelClose(mid, w, 80, 50, colorA)
                         assertPixelClose(mid, w, 5, 5, colorB)
+                    }
+                }
+                is SlideTransitionV2.Scale -> {
+                    if (!tr.outward) {
+                        // B has grown to about 60% around the centre (still finishing its fade): centre is mostly B,
+                        // corners still A.
+                        val (r, _, b) = pixelRgb(mid, w, 80, 50)
+                        assertTrue(b > 150 && r < 100, "Scale in shows B at the centre mid-transition (r=$r, b=$b)")
+                        assertPixelClose(mid, w, 3, 3, colorA)
+                    } else {
+                        // A has shrunk into the centre over B: corners already B, centre still A.
+                        assertPixelClose(mid, w, 3, 3, colorB)
+                        val (r, _, _) = pixelRgb(mid, w, 80, 50)
+                        assertTrue(r > 100, "Scale out keeps A at the centre mid-transition (r=$r)")
                     }
                 }
                 is SlideTransitionV2.Split -> {
