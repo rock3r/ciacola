@@ -33,6 +33,8 @@ data class WorkspaceLayoutState(
     val timelineHeightDp: Float = 260f,
     val activeInspectorTab: String = "element",
     val presenterNotesFontSizeSp: Float = 20f,
+    /** Ids of the inspector sections the author collapsed. */
+    val collapsedInspectorSections: List<String> = emptyList(),
 )
 
 /**

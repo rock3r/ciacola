@@ -109,7 +109,6 @@ import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
 import dev.sebastiano.ciacola.studio.openRecoveryCopyIntoStore
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
-import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
 import dev.sebastiano.ciacola.studio.persistSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.pickCodeSchemeFile
 import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
@@ -391,9 +390,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             newKeyboardController = keyboardController,
         )
         it.isPresenterVisibleProvider = isPresenterVisibleProvider
-        it.onInspectorWidthPersisted = { widthDp ->
-            persistInspectorWidthDp(rootStoryboardDir, widthDp)
-        }
+        dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
         workspaceHolder = it
     }
     val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)

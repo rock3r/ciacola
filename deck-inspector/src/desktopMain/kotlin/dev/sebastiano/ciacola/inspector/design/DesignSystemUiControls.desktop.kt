@@ -58,6 +58,7 @@ import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberCiacolaPrimaryButtonStyle
+import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor as JewelLocalContentColor
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -547,11 +548,11 @@ internal fun FlatCollapsibleSection(
     testTag: String,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = true,
-    stateKey: Any = title,
     headerTrailing: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var expanded by remember(stateKey) { mutableStateOf(initiallyExpanded) }
+    // Kept by section id ([testTag]) in the host's shared state, so it survives tab switches.
+    var expanded by rememberInspectorSectionExpanded(testTag, initiallyExpanded)
     val colors = JewelTheme.globalColors
     Column(modifier = modifier.fillMaxWidth().testTag(testTag)) {
         Row(
