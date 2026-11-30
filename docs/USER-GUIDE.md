@@ -125,10 +125,10 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
-| Slides | Next build or slide | `→` / `↓` / `Page Down` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
-| Slides | Previous build or slide | `←` / `↑` / `Page Up` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
+| Slides | Next build or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
+| Slides | Previous build or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build or slide in Show and Present | `␣` | `Space` |
-| Slides | Next / previous slide while the timeline is open | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
+| Slides | Next / previous slide while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `↩` | `Enter` |
@@ -148,7 +148,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
 | Timeline | Play or pause | `␣` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
-| Timeline | Go to the start / end | `Home` / `End` | `Home` / `End` |
+| Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |
 | Timeline | Zoom in / out | `=` / `-` | `=` / `-` |
 | Timeline | Fit the timeline to the view | `0` | `0` |
 | Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |

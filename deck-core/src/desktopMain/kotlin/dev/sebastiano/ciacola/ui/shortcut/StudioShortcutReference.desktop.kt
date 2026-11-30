@@ -7,7 +7,6 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
-import org.jetbrains.jewel.foundation.shortcut.shortcutKeyLabel
 import org.jetbrains.skiko.hostOs
 
 /** One way to trigger a shortcut, rendered in macOS or Linux/Windows notation. */
@@ -47,24 +46,7 @@ data class ShortcutReferenceRow(val context: String, val title: String, val keys
  * Renders [stroke] the way [JewelKeyStroke.displayText] renders it on macOS ([isMac]) or on Linux and
  * Windows, so the user guide can show both notations from any host.
  */
-fun shortcutNotation(stroke: JewelKeyStroke, isMac: Boolean): String =
-    if (isMac) {
-        buildString {
-            if (stroke.ctrl) append("⌃")
-            if (stroke.alt) append("⌥")
-            if (stroke.shift) append("⇧")
-            if (stroke.meta) append("⌘")
-            append(macKeyGlyphs[stroke.key] ?: keyName(stroke.key))
-        }
-    } else {
-        buildString {
-            if (stroke.ctrl) append("Ctrl+")
-            if (stroke.alt) append("Alt+")
-            if (stroke.shift) append("Shift+")
-            if (stroke.meta) append("Meta+")
-            append(keyName(stroke.key))
-        }
-    }
+fun shortcutNotation(stroke: JewelKeyStroke, isMac: Boolean): String = stroke.displayText(isMac)
 
 /** [shortcutNotation] for a one- or two-stroke keymap binding. */
 fun shortcutNotation(sequence: JewelKeySequence, isMac: Boolean): String {
@@ -72,21 +54,6 @@ fun shortcutNotation(sequence: JewelKeySequence, isMac: Boolean): String {
     val second = sequence.second ?: return first
     return "$first, ${shortcutNotation(second, isMac)}"
 }
-
-private fun keyName(key: Key): String = shortcutKeyLabel(key)
-
-private val macKeyGlyphs = mapOf(
-    Key.Backspace to "⌫",
-    Key.Delete to "⌦",
-    Key.Enter to "↩",
-    Key.Escape to "⎋",
-    Key.Tab to "⇥",
-    Key.Spacebar to "␣",
-    Key.DirectionUp to "↑",
-    Key.DirectionDown to "↓",
-    Key.DirectionLeft to "←",
-    Key.DirectionRight to "→",
-)
 
 /**
  * Keys of the timeline's own handlers (`handleTimelineTransportKey`, the track filter's find chord),
