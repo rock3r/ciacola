@@ -35,6 +35,7 @@ import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
@@ -1568,11 +1569,12 @@ fun launchStudio(
                                 val committedOverviewSlides = remember(committedOverviewDoc) {
                                     committedOverviewDoc.slides.filterNot { it.skipped }
                                 }
-                                val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides)
+                                val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
                                 CompositionLocalProvider(
                                     LocalOverviewOpen provides overviewVisibility.isVisible,
                                     LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),
                                     LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
+                                    LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
                                     LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
                                 ) {
                                     Box(Modifier.fillMaxSize()) {

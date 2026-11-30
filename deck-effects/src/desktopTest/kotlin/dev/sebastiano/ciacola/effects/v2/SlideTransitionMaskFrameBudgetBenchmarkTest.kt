@@ -3,17 +3,21 @@ package dev.sebastiano.ciacola.effects.v2
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.FrameRecomposer
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
@@ -27,7 +31,7 @@ import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
 
 /**
- * Frame-time budget for the masked and scaled slide transitions (`split`, shaped `wipe`s, `scale`, `flip`, `cube`)
+ * Frame-time budget for the masked and scaled slide transitions (`split`, shaped `wipe`s, `scale`, `flip`, `cube`, and `zoom` over a hub with four thumbnails)
  * at 1920x1080: two full-stage slide layers composed every frame, one clipped or scaled.
  * Runs on the host's GPU backend against the 60 fps budget when a hardware GPU is present, and on
  * the CPU raster backend as a software reference.
@@ -47,6 +51,8 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
             "wipe bars 40" to SlideTransitionV2.Wipe(shape = MaskShape.Bars, count = 40),
             "wipe edge (baseline)" to SlideTransitionV2.Wipe(),
             "scale in" to SlideTransitionV2.Scale(outward = false),
+            "zoom in (4 thumbs)" to SlideTransitionV2.Zoom(rect = HUB_THUMBS[1]),
+            "zoom out (4 thumbs)" to SlideTransitionV2.Zoom(rect = HUB_THUMBS[2], outward = true),
             "flip" to SlideTransitionV2.Flip(),
             "cube" to SlideTransitionV2.Cube(),
             "cube vertical" to SlideTransitionV2.Cube(EffectDirection8.BottomToTop),
@@ -111,8 +117,30 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
             scene.setContent {
                 val p = (frameIdx.intValue + 1f) / (FRAMES + 1f)
                 val c = composeSlideTransition(transition, p, stage)
-                Box(Modifier.fillMaxSize().zIndex(c.slideA.zIndex).slideLayerTransform(c.slideA.layer).background(Color(0xFFD62828)))
-                Box(Modifier.fillMaxSize().zIndex(c.slideB.zIndex).slideLayerTransform(c.slideB.layer).background(Color(0xFF1D4ED8)))
+                // A zoom's hub carries four slide thumbnails, each its own scaled layer.
+                val hubSlot = if (transition is SlideTransitionV2.Zoom && transition.outward) SlideSlot.IncomingB else SlideSlot.OutgoingA
+                val thumbs = transition is SlideTransitionV2.Zoom
+                for (slot in listOf(SlideSlot.OutgoingA, SlideSlot.IncomingB)) {
+                    val comp = if (slot == SlideSlot.OutgoingA) c.slideA else c.slideB
+                    Box(
+                        Modifier.fillMaxSize().zIndex(comp.zIndex).slideLayerTransform(comp.layer)
+                            .background(if (slot == SlideSlot.OutgoingA) Color(0xFFD62828) else Color(0xFF1D4ED8)),
+                    ) {
+                        if (thumbs && slot == hubSlot) {
+                            for (r in HUB_THUMBS) {
+                                Box(
+                                    Modifier.requiredSize(1920.dp, 1080.dp).graphicsLayer {
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                        scaleX = r.width / 1920f
+                                        scaleY = r.width / 1920f
+                                        translationX = r.left
+                                        translationY = r.top
+                                    }.background(Color(0xFF14532D)),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             for (f in 0 until FRAMES) renderFrame(f)
             for (f in 0 until FRAMES) {
@@ -135,5 +163,13 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
 
     private companion object {
         const val FRAMES = 40
+
+        /** Four 480x270 zoom thumbnails on the hub. */
+        val HUB_THUMBS: List<androidx.compose.ui.geometry.Rect> = listOf(
+            androidx.compose.ui.geometry.Rect(160f, 160f, 640f, 430f),
+            androidx.compose.ui.geometry.Rect(1280f, 160f, 1760f, 430f),
+            androidx.compose.ui.geometry.Rect(160f, 650f, 640f, 920f),
+            androidx.compose.ui.geometry.Rect(1280f, 650f, 1760f, 920f),
+        )
     }
 }

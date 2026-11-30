@@ -21,6 +21,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
@@ -351,6 +352,16 @@ class PresenterController(
 
     fun resolvedCurrentNotes(): ResolvedSpeakerNotes =
         currentSpeakerNotes().resolve(animatic.storyboard, currentIndex)
+
+    /** "Zooms into <target>" / "Returns to <hub>" when the current slide leaves by a zoom transition. */
+    fun currentZoomLine(): String? {
+        val all = documentProvider?.invoke()?.slides ?: return null
+        val nonSkipped = all.filterNot { it.skipped }
+        val slide = nonSkipped.getOrNull(currentSceneIndex) ?: return null
+        // Play order from the slides that play; titles and reprised hubs from every slide (a hub can
+        // be skipped while its reprises play).
+        return ZoomNavigation.departureLine(slide, nonSkipped.getOrNull(currentSceneIndex + 1), all.associateBy { it.id })
+    }
 
     fun currentSlideTitle(): String =
         humanizePresenterSlideTitle(resolvedCurrentNotes().sceneTitle, currentSceneIndex)

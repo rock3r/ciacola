@@ -66,6 +66,7 @@ fun nodeTypeLabel(node: NodeSpec): String = when {
     node.column != null -> "Column"
     node.loupe != null -> "Loupe"
     node.particles != null -> "Particles"
+    node.zoom != null -> "Zoom"
     else -> "Element"
 }
 
@@ -148,6 +149,7 @@ fun transitionDisplayName(transition: TransitionSpec?, toSlideTitle: String? = n
         TransitionType.Scale -> "Scale"
         TransitionType.Flip -> "Flip"
         TransitionType.Cube -> "Cube"
+        TransitionType.Zoom -> "Zoom"
     }
     val dest = toSlideTitle?.trim()?.takeIf { it.isNotEmpty() }
     return if (dest != null) "$typeLabel → $dest" else typeLabel

@@ -35,6 +35,7 @@ import dev.sebastiano.ciacola.sim.BeatSimEvent
 import dev.sebastiano.ciacola.sim.ParticleSimulation
 import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SimClockMode
+import dev.sebastiano.ciacola.sim.SimSegment
 import dev.sebastiano.ciacola.sim.SimScript
 import dev.sebastiano.ciacola.sim.SimState
 import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
@@ -201,7 +202,9 @@ private fun ParticlesCanvas(
         }
     }
     val clock = ctx.clock
-    val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
+    // A reprise simulates as its hub rests on the last beat, including while it arrives.
+    val settledBeat = slide.settledFromBeat
+    val lastBeat = settledBeat ?: slide.beats.lastIndex.coerceAtLeast(0)
     val canvasModifier = if (payload.clip) modifier.clipToBounds() else modifier
     Canvas(canvasModifier) {
         // Read the frame clock up front so a mirror redraws as the stage advances.
@@ -210,7 +213,9 @@ private fun ParticlesCanvas(
         val shown = if (source != null) {
             source to source.simulation.stateAtMs(source.clock.simMs)
         } else {
-            val segment = SimulationSegments.of(clock, slide.id, lastBeat) ?: return@Canvas
+            val segment = SimulationSegments.of(clock, slide.id, lastBeat)
+                ?.let { if (settledBeat != null && it !is SimSegment.Leaving) SimSegment.Rest(settledBeat) else it }
+                ?: return@Canvas
             val nowMs = when {
                 exportFrame != null && exportFps != null && exportFps > 0 -> exportFrame * 1000.0 / exportFps
                 frameTick == 0L -> null

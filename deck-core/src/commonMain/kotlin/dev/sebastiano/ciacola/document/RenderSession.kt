@@ -52,9 +52,22 @@ class RenderSession private constructor(
     val isPlayheadControlled: Boolean
         get() = masterPlayheadMillis() != null
 
-    /** Current document rendered by this session (live for [RenderPurpose.Present], frozen otherwise). */
+    /**
+     * Current document rendered by this session (live for [RenderPurpose.Present], frozen
+     * otherwise), with reprise slides filled in from their hubs (see [ZoomNavigation]).
+     */
     val document: DeckDocument
-        get() = documentProvider()
+        get() {
+            val raw = documentProvider()
+            if (raw !== lastRawDocument) {
+                lastRawDocument = raw
+                lastRenderedDocument = ZoomNavigation.resolveReprises(raw)
+            }
+            return lastRenderedDocument ?: raw
+        }
+
+    private var lastRawDocument: DeckDocument? = null
+    private var lastRenderedDocument: DeckDocument? = null
 
     private val retainedStore = mutableMapOf<String, Any>()
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()

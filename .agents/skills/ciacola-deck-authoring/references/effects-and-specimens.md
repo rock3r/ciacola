@@ -25,6 +25,7 @@
 ## Cross-Slide Magic Move Tips
 
 - Slide transitions beyond `dissolve`: `push`, `slide` (cover), `reveal` (uncover), `split` (`direction` `verticalOut`|`verticalIn`|`horizontalOut`|`horizontalIn`), `scale` (zoom; `direction` `in`|`out`, optional `center`), `flip` and `cube` (3D; `direction` `left`|`right`|`up`|`down`), `iris`, `fadeThroughColor`, `magicMove`, and `wipe` with an optional `"shape"`: `circle`, `diamond`, `plus` (from `center`) or `bars` (blinds, `"count"`).
+- **Zoom navigation** (PowerPoint's Summary/Section Zoom, scripted): a hub slide holds `zoom` nodes (`"zoom": { "target": "<slide id>" }`, thumbnail of that slide, explicit `frame`), its transition is `{ "type": "zoom", "via": "<zoom node id>" }` into the target, the section's last slide zooms back out with `{ "type": "zoom", "direction": "out", "via": "<same node>" }` into a reprise slide (`"reprise": "<hub id>"`, no `nodes`, optional `overrides` by node id to dim visited thumbnails), which then zooms into the next section. Example: `docs/decks/zoom-navigation.deck.json`. In Studio, the zoom transition's **Return to hub** checkbox inserts or removes the reprise.
 - Keep matching `node.id` values across consecutive slides (`s01` -> `s02`) when `s01.transition.type == "magicMove"`.
 - For smooth cross-slide text morphs on a shared text node ID, attach `"morph": { "by": "word" }` on `text` or `transition.text["<nodeId>"]`.
 

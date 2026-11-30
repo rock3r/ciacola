@@ -469,6 +469,7 @@ object CrossSlideGeometry {
         val spec = transition ?: return SlideLayerOrder.BOverA
         return when (spec.type) {
             TransitionType.Reveal -> SlideLayerOrder.AOverB
+            TransitionType.Zoom -> if (spec.direction?.trim().equals("out", ignoreCase = true)) SlideLayerOrder.AOverB else SlideLayerOrder.BOverA
             TransitionType.Scale -> if (spec.direction?.trim().equals("out", ignoreCase = true)) SlideLayerOrder.AOverB else SlideLayerOrder.BOverA
             TransitionType.Iris -> {
                 val dir = spec.direction?.trim()

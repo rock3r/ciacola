@@ -1,0 +1,141 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ConnectorPayload
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticleEmitterSpec
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.RenderPurpose
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SimAction
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.Vec2
+import dev.sebastiano.ciacola.document.ZoomPayload
+import dev.sebastiano.ciacola.document.deckSpecimens
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** A reprise looks exactly like its hub resting on the hub's last beat. */
+class ZoomRepriseSettledTest {
+
+    private val trackSeen = CopyOnWriteArrayList<Pair<String, Float>>()
+
+    private val specimens = deckSpecimens {
+        specimen("probe") {
+            val grow = track("grow", beat = 1, durationMs = 300, curve = Curve.Linear)
+            content {
+                val t = grow()
+                trackSeen += slideId to t
+                Box(Modifier.fillMaxSize().background(lerp(Color(0xFF1D4ED8), Color(0xFF10B981), t)))
+            }
+        }
+    }
+
+    private fun box(id: String, x: Double, y: Double, color: String, builds: List<Build> = emptyList()) = NodeSpec(
+        id = id,
+        frame = FrameSpec(x, y, 60.0, 40.0),
+        shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid(color)),
+        builds = builds,
+    )
+
+    // A hub with three beats and as many kinds of beat-dependent state as fit on one slide.
+    private val hub = SlideSpec(
+        id = "hub",
+        background = Fill.Solid("#0B0D12"),
+        beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+        nodes = listOf(
+            NodeSpec(
+                id = "title",
+                frame = FrameSpec(20.0, 10.0, 400.0, 40.0),
+                text = TextPayload(RichTextValue.Plain("Agenda"), size = 24.0, color = "#FFFFFF"),
+                builds = listOf(
+                    Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("value", "Agenda, visited") }) }),
+                    Build.Change(beat = 2, set = buildJsonObject { put("text", buildJsonObject { put("color", "#FACC15") }) }),
+                ),
+            ),
+            box("gone", 20.0, 60.0, "#EF4444", listOf(Build.Exit(beat = 1, effect = "dissolve"))),
+            box("late", 100.0, 60.0, "#22C55E", listOf(Build.Enter(beat = 2, effect = "dissolve"))),
+            box("pulsed", 180.0, 60.0, "#A855F7", listOf(Build.Emphasis(beat = 1, effect = "pulse"))),
+            box("moved", 260.0, 60.0, "#F97316", listOf(Build.Change(beat = 2, set = buildJsonObject { put("frame", buildJsonObject { put("x", 340) }) }))),
+            box("a", 20.0, 280.0, "#64748B"),
+            box("b", 300.0, 300.0, "#64748B"),
+            NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b", stroke = StrokeSpec(color = "#E2E8F0", width = 4.0))),
+            NodeSpec(id = "spec", frame = FrameSpec(20.0, 120.0, 120.0, 80.0), specimen = SpecimenPayload(ref = "probe")),
+            NodeSpec(
+                id = "sparks",
+                frame = FrameSpec(160.0, 120.0, 200.0, 120.0),
+                particles = ParticlesPayload(seed = 7, emitters = listOf(ParticleEmitterSpec(id = "e", at = Vec2(100.0, 60.0), rate = 60.0))),
+                builds = listOf(Build.Sim(beat = 2, action = SimAction.Stop, target = "e")),
+            ),
+            NodeSpec(id = "toT", frame = FrameSpec(400.0, 120.0, 192.0, 108.0), zoom = ZoomPayload(target = "t")),
+        ),
+        transition = TransitionSpec(type = TransitionType.Zoom, via = "toT"),
+    )
+
+    private val doc = DeckDocument(
+        id = "zoom-reprise-settled",
+        stage = compactStage(640, 360),
+        slides = listOf(
+            hub,
+            SlideSpec(id = "t", background = Fill.Solid("#1E3A8A"), transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toT")),
+            SlideSpec(id = "hub-2", reprise = "hub"),
+        ),
+    )
+
+    private fun harness() = DocumentStageHarness(
+        doc,
+        initialConfig = DocumentRenderConfig(baseDensity = 1f, specimens = specimens, fontsDir = bundledFontsDirPath()),
+        purpose = RenderPurpose.Still,
+    )
+
+    @Test
+    fun `the reprise renders pixel for pixel like the hub at its last beat`() {
+        harness().use { h ->
+            val hubFrame = h.jumpAndSettle(Storyboard.Index(0, 2), settleFrames = 6)
+            val repriseFrame = h.jumpAndSettle(Storyboard.Index(2, 0), settleFrames = 6)
+            var differing = 0
+            for (i in 0 until hubFrame.width * hubFrame.height) {
+                val o = i * 4
+                val d = (0 until 3).maxOf { abs((hubFrame.rgba[o + it].toInt() and 0xFF) - (repriseFrame.rgba[o + it].toInt() and 0xFF)) }
+                if (d > 8) differing++
+            }
+            assertEquals(0, differing, "pixels differing between the hub at its last beat and its reprise")
+        }
+        // The specimen track that ran on beat 1 reads as finished on both.
+        assertTrue(trackSeen.filter { it.first == "hub-2" }.all { it.second == 1f } && trackSeen.any { it.first == "hub-2" }, "$trackSeen")
+    }
+
+    @Test
+    fun `a reprise arriving through a zoom out is already settled`() {
+        harness().use { h ->
+            trackSeen.clear()
+            h.seekSegment(h.crossFromStateIndex(1), 0.5f, rebuildScene = true)
+            val arriving = trackSeen.filter { it.first == "hub-2" }
+            assertTrue(arriving.isNotEmpty() && arriving.all { it.second == 1f }, "specimen tracks on the arriving reprise: $arriving")
+        }
+    }
+}

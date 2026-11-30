@@ -102,7 +102,7 @@ internal data class ActiveCrossSlideContext(
     val reducedMotion: Boolean,
 )
 
-private val LocalActiveCrossSlideContext =
+internal val LocalActiveCrossSlideContext =
     androidx.compose.runtime.compositionLocalOf<ActiveCrossSlideContext?> { null }
 
 /**
@@ -493,8 +493,10 @@ private fun DocumentStageHostDecorator(
                         slidePaletteSpec = slideA.palette?.let { doc.palettes[it] },
                     )
                 }
-                val tV2 = remember(tSpec, colorResolverA, activeThemeSpec?.motion) {
-                    tSpec.toSlideTransitionV2(colorResolverA, activeThemeSpec?.motion)
+                val tV2 = remember(tSpec, colorResolverA, activeThemeSpec?.motion, slideA, slideB) {
+                    // A zoom flies through the via node on the hub: this slide zooming in, the next zooming out.
+                    val zoomRect = if (tSpec.type == TransitionType.Zoom) zoomTransitionRect(tSpec, slideA, slideB, stageSize) else null
+                    tSpec.toSlideTransitionV2(colorResolverA, activeThemeSpec?.motion, zoomRect)
                 }
                 val plan = renderCache.transitionPlan(slideA.id, slideB.id)
                 val slideTrack = plan.tracks.firstOrNull { it.kind == TrackKind.TransitionSlide }

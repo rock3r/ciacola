@@ -28,6 +28,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopEasel
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.rememberAnimatic
@@ -452,7 +453,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
     val committedOverviewSlides = remember(committedOverviewDoc) { committedOverviewDoc.slides.filterNot { it.skipped } }
-    val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides)
+    val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
     // Isolated RenderSession #6 holder: Video Export (Video @ 60 fps).
     val videoExportSessionHolder = remember(activeDeck.id) { VideoExportSessionHolder() }
 
@@ -1063,6 +1064,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         LocalStageInspectionRegistry provides stageInspectionRegistry,
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,
         LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
+        LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
         LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {

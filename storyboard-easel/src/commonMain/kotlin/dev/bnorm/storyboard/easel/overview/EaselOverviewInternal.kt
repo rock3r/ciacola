@@ -516,11 +516,12 @@ private fun OverviewLazyColumn(
                 }
             )
 
+            val slideBadge = LocalOverviewSlideBadgeProvider.current?.invoke(column.index)?.trim()?.takeIf { it.isNotEmpty() }
             val stripBadge = if (column.items.size > 1) {
                 "${formatOverviewBadgeNumber(column.index)} · Build ${itemIndex + 1} of ${column.items.size}"
             } else {
                 formatOverviewBadgeNumber(column.index)
-            }
+            } + (slideBadge?.let { " · $it" } ?: "")
 
             Item(
                 size = itemSize,

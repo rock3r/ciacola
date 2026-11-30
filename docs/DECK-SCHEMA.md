@@ -94,14 +94,29 @@ Bundled families available in `deck/src/desktopMain/resources/fonts/`:
 | `beats` | `List<BeatSpec>` | `[{}]` | Beat 0 is `"Base"`; beat `1..n` are `"Build 1..n"`. |
 | `nodes` | `List<NodeSpec>` | `[]` | Top-level scene graph nodes (painted in order). |
 | `transition` | `TransitionSpec?` | `null` | Outgoing transition from this slide to the next non-skipped slide. |
+| `reprise` | `String?` | `null` | Id of a hub slide this slide shows again (see [Zoom navigation](#zoom-navigation)). |
+| `overrides` | `Map<String, Object>` | `{}` | Reprise only: JSON merge patches applied to the hub's nodes by id, e.g. `{ "toBasics": { "opacity": 0.4 } }` to dim a visited thumbnail. |
 
 `BeatSpec` fields: `notes: String?`, `phases: Phases?` (`exit`, `move`, `enter` each `Timing?`), `stagger: Stagger?`, `autoAdvanceMs: Int?`.
+
+### Zoom navigation
+
+PowerPoint's Summary and Section Zoom, with a scripted visiting order (design note: [`ZOOM-NAVIGATION.md`](ZOOM-NAVIGATION.md); example: [`docs/decks/zoom-navigation.deck.json`](decks/zoom-navigation.deck.json)):
+
+1. A **hub** slide holds `zoom` nodes, one per section (see the `zoom` payload below).
+2. The hub's transition is `{ "type": "zoom", "via": "toBasics" }`: the hub scales and moves so the zoom node's thumbnail grows to fill the stage while the section's first slide fades up inside it.
+3. The section's last slide returns with `{ "type": "zoom", "direction": "out", "via": "toBasics" }`: the slide shrinks back into the same thumbnail on the next slide.
+4. That next slide is a **reprise**: `{ "id": "hub-2", "reprise": "hub", "overrides": { ... }, "transition": { "type": "zoom", "via": "toAdvanced" } }`. It shows the hub exactly as it rests on the hub's last beat, with `overrides` merged on by node id, under its own id, title, notes and transition: enter, exit, emphasis and change builds are settled into the nodes (exited nodes stay gone), while specimen tracks, clip playback and particle simulations carry on as they stand at that beat. It arrives already settled, has a single beat, and takes its background and palette from the hub unless it sets its own.
+
+A section without a return simply has an ordinary transition into whatever follows. Going back plays every zoom in reverse. Reduced motion turns the zoom into the short dissolve, as does a `via` node without an explicit frame. Lint errors: `REPRISE_UNKNOWN`, `REPRISE_CHAIN` (a reprise of a reprise), `REPRISE_HAS_NODES` and `ZOOM_TARGET_UNKNOWN` (missing or skipped target). Warnings: `REPRISE_OVERRIDE_UNKNOWN` (an override for a node the hub doesn't have), `ZOOM_VIA_UNKNOWN` (`via` isn't a top-level zoom node with an explicit, non-empty frame on the hub side), `ZOOM_VIA_ROTATED` (the `via` node is rotated or mirrored where the zoom flies through it, which a rectangle can't follow), `ZOOM_VIA_HIDDEN` (the `via` node isn't on screen at the beat the hub is shown, including a node with an enter build on an ordinary hub that a zoom out arrives at before its entrance), `ZOOM_TARGET_MISMATCH` (the zoom-in's next slide isn't the node's target), `ZOOM_RETURN_MISSING` (an entered section never comes back to its hub; expected for a last section like an appendix) and `TRANSITION_UNKNOWN_DIRECTION` (only `in`, the default, and `out`).
+
+In Studio, the inspector's Zoom section edits a zoom node's Target, Shows (first or last beat) and Background. The Animate tab's zoom transition picks the node to fly **Through** and, on a zoom in, toggles **Return to hub after this section**, which inserts a `<hub>-return` reprise after the section and sets the section's last slide to zoom out through the same node (turning it off removes both). Both are undoable. Overview badges reprise cards "Return to <hub title>", and the Presenter notes header shows "Zooms into <target title>" or "Returns to <hub title>" for a slide that leaves by a zoom.
 
 ---
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, or `particles`).
+Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, or `zoom`).
 
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
@@ -217,6 +232,10 @@ Common layout/transform properties on `NodeSpec`:
      - The text node a `text` body splits is drawn by the physics system, so give it `"opacity": 0` and an explicit `frame` `x`/`y`. Fields move particles only, not bodies. Bodies never sleep: keep worlds to a few hundred bodies.
    - Lint: load errors `PARTICLES_BAD_RANGE` (a value outside its range), `PARTICLES_DUPLICATE_EMITTER`, `PARTICLES_MISSING_EMITTER_SOURCE` (`line` without `to`, `rect`/`ellipse` without `w`/`h`, `path` without `path`), `PARTICLES_BAD_PATH`, `PARTICLES_UNKNOWN_EMITTER_SHAPE`, `PARTICLES_UNKNOWN_LOOK`, `PARTICLES_MISSING_GLYPHS`, `PARTICLES_UNKNOWN_BLEND`, `PARTICLES_BAD_COLOR`, `PARTICLES_DUPLICATE_FIELD`, `PARTICLES_UNKNOWN_FIELD`, `PARTICLES_UNKNOWN_EMITTER` (in `affects`), `PARTICLES_MISSING_FIELD_SOURCE` (`path` without `path`, `goal` without `target` or `points`), `PARTICLES_UNKNOWN_GOAL` (a goal `target` that is not a text node on the slide), `PHYSICS_UNKNOWN_GROUND`, `PHYSICS_BAD_RANGE`, `PHYSICS_DUPLICATE_BODY`, `PHYSICS_UNKNOWN_SHAPE`, `PHYSICS_MISSING_SHAPE`, `PHYSICS_CONCAVE_POLYGON`, `PHYSICS_UNKNOWN_TEXT`, `PHYSICS_UNKNOWN_CONSTRAINT`, `PHYSICS_UNKNOWN_BODY`, `PHYSICS_MISSING_ANCHOR`; warnings `PARTICLES_GOAL_UNPLACED`, `PHYSICS_PATH_STATIC`, `PHYSICS_TEXT_UNPLACED`, `PHYSICS_TEXT_VISIBLE`, `PHYSICS_TEXT_TWICE`, `PHYSICS_HELD_STATIC`, `PHYSICS_CONSTRAINT_ON_TEXT` (constraints hold only a text body's first piece), `PHYSICS_THEN_COLOR_IGNORED`, `PARTICLES_FIELD_ATTRIBUTE_IGNORED` (an attribute the field's kind does not read), `PARTICLES_NO_EMITTERS` and `PARTICLES_CAP_EXCEEDED` (`maxParticles` over the 10,000 particle budget, or a burst larger than `maxParticles`).
 
+10. **`zoom` (`ZoomPayload`)**: a thumbnail of another slide, for [zoom navigation](#zoom-navigation). `{ "target": "basics-1", "beat": "last", "background": "hub", "border": { "color": "border", "width": 2 } }`
+    - `target` (required): the slide id to show. `beat`: `"first"` (default) or `"last"`, the target's settled beat. `background`: `"target"` (default, the target's own background) or `"hub"` (no background, so the thumbnail blends into the slide it sits on, like PowerPoint's Zoom Background). `border`: an optional `StrokeSpec` drawn around the frame.
+    - The target is laid out at stage size and scaled into the node's frame, keeping the stage's aspect and centred. It is a still: it never animates, registers no inspector hooks or review targets, and a zoom node inside a thumbnail draws only its frame. A zoom node used as a transition's `via` must be top level with an explicit `frame` (`x`, `y`, `w`, `h`).
+
 ---
 
 ## 4. Builds, Timing, Curves & Transitions
@@ -327,7 +346,8 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 
 ### `TransitionSpec` (`slide.transition`)
 
-- `type`: `"none"`, `"dissolve"` (default), `"magicMove"`, `"push"`, `"slide"`, `"reveal"`, `"wipe"`, `"iris"`, `"fadeThroughColor"`, `"split"`, `"scale"`, `"flip"`, `"cube"`
+- `type`: `"none"`, `"dissolve"` (default), `"magicMove"`, `"push"`, `"slide"`, `"reveal"`, `"wipe"`, `"iris"`, `"fadeThroughColor"`, `"split"`, `"scale"`, `"flip"`, `"cube"`, `"zoom"`
+  - `zoom`: flies into or out of a hub slide's `zoom` node named by `via`; `direction` `"in"` (default, from the hub into the node's target) or `"out"` (from a section's last slide back into the node on the next slide). See [Zoom navigation](#zoom-navigation).
   - `slide` is PowerPoint's Cover and Keynote's Move In (the incoming slide moves over the outgoing one); `reveal` is PowerPoint's Uncover (the outgoing slide moves off, uncovering the incoming one).
   - `scale` (zoom, like PowerPoint's Zoom transition): `direction` `"in"` (default) grows the incoming slide from small at `center` (default the middle) while it fades in over the outgoing one; `"out"` shrinks the outgoing slide into `center` while it fades out over the incoming one. Pairs well with `magicMove` for diagram zoom-ins (lint `TRANSITION_UNKNOWN_DIRECTION`).
   - `flip`: the outgoing slide turns over like a card until edge-on, then the incoming one turns in from the other side; `direction` `"left"` (default), `"right"`, `"up"` or `"down"` is the way the near edge travels. Neither slide's back is ever drawn.
@@ -335,6 +355,7 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
   - `split`: the incoming slide opens from a centre seam or closes in to it. `direction` `"verticalOut"` (default; a vertical seam opening left and right), `"verticalIn"`, `"horizontalOut"` or `"horizontalIn"`, like PowerPoint's Split options (lint `TRANSITION_UNKNOWN_DIRECTION`).
 - `direction`: `"left"`, `"right"`, `"up"`, `"down"`, etc. (for directional transitions)
 - `shape` (`wipe` only): `"edge"` (default, a straight edge moving in `direction`), `"circle"`, `"diamond"` or `"plus"` (growing from `center`, default the middle), or `"bars"` (blinds: `count` bars, default 8, 2..40, each revealed from its leading edge; `left`/`right` sweep vertical bars, `up`/`down` horizontal ones). Lint `TRANSITION_SHAPE_IGNORED`, `TRANSITION_COUNT_IGNORED`, `TRANSITION_COUNT_RANGE`.
+- `via` (`zoom` only): id of the zoom node to fly through, on this slide for a zoom in and on the next slide for a zoom out.
 - `color`: hex/token (for `"fadeThroughColor"`)
 - `center`: `{"x":0.5,"y":0.5}` (for `"iris"`, `"scale"` and the shaped `"wipe"`s)
 - Reduced motion turns every transition except `none` and `fadeThroughColor` into a short dissolve.

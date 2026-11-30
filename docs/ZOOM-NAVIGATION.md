@@ -1,7 +1,9 @@
 # Zoom navigation design note
 
-Status: proposal for [#72](https://github.com/rock3r/ciacola/issues/72), part of the Keynote and
-PowerPoint parity epic [#60](https://github.com/rock3r/ciacola/issues/60).
+Status: option B is implemented for [#72](https://github.com/rock3r/ciacola/issues/72), part of the
+Keynote and PowerPoint parity epic [#60](https://github.com/rock3r/ciacola/issues/60). The schema
+reference is [`DECK-SCHEMA.md`](DECK-SCHEMA.md#zoom-navigation); [As built](#as-built) lists where
+the implementation differs from this proposal.
 
 ## What PowerPoint does
 
@@ -150,3 +152,34 @@ transitions. It does the reverse when the option is turned off.
 4. The zoom transition (in, out and reversed) plus the frame-budget benchmark case.
 5. Studio: the zoom node inspector, transition `via` picker and the "Return to hub" toggle.
 6. A fixture deck: a hub with three sections, one without return.
+
+## As built
+
+- **Overrides** are JSON merge patches keyed by node id (`"overrides": { "toBasics": { "opacity":
+  0.4 } }`), the same shape as a `change` build's `set`. An override for a node the hub doesn't have
+  warns `REPRISE_OVERRIDE_UNKNOWN`.
+- **Reprises** render exactly like the hub resting on its last beat. Enter, exit, emphasis and
+  change builds are settled into the nodes (so nodes that exited stay gone); beat-dependent state
+  the nodes don't carry themselves (specimen tracks, clip playback and particle simulations) is
+  evaluated as resting on the hub's last beat, through a transient `settledFromBeat` on the
+  resolved slide, and a reprise is never treated as not yet entered, so it arrives settled. A
+  test renders a hub at its last beat and its reprise and compares them pixel for pixel.
+- **`via`** must name a top-level zoom node with an explicit frame, because the transition reads
+  the frame without laying the hub out. The flight follows the node as the hub is shown (its last
+  beat zooming in, its first zooming out), with its offset and scale applied; a rotated or mirrored
+  node can't be followed by a rectangle, so that zoom dissolves (`ZOOM_VIA_ROTATED`), as does one that
+  isn't on screen at that beat (`ZOOM_VIA_HIDDEN`). Unequal X/Y scales are followed axis by axis. A `via` that misses falls back to a dissolve and warns
+  `ZOOM_VIA_UNKNOWN`. `ZOOM_TARGET_MISMATCH` and `ZOOM_RETURN_MISSING` are warnings too: an
+  appendix that never returns is legitimate.
+- **The thumbnail** is the target laid out at stage size and scaled into the frame inside its own
+  graphics layer, so after the first frame it is one cached layer draw. It is not rasterised to an
+  image. The border is square; it doesn't follow a surface corner radius.
+- **The transition** maps the thumbnail rect to the stage. On the way in, the hub scales about the
+  top-left corner so the thumbnail fills the stage, and the incoming slide fills the growing rect
+  while it fades in over the first 40 % of the move. On the way out, the roles swap and the section
+  stacks above the hub. Frame-budget benchmark (four thumbnails, Radeon 780M, OpenGL): zoom in p95
+  0.83 ms and zoom out p95 0.84 ms, against 0.92 ms for the edge wipe.
+- **Overview and Presenter:** a reprise card is badged "Return to <hub title>" (under the caption
+  in Grid, after the slide number in Strip). The Presenter notes header shows "Zooms into <target
+  title>" or "Returns to <hub title>" on every beat of a slide that leaves by a zoom transition.
+  Titles fall back to slide ids.

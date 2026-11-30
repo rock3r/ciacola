@@ -126,6 +126,7 @@ internal fun prepareIssueReviewPayload(
         NodeKind.Connector -> "Connector"
         NodeKind.Loupe -> "Loupe"
         NodeKind.Particles -> "Particles"
+        NodeKind.Zoom -> "Zoom"
         null -> if (issue.nodeId == null) "Slide" else "Element"
     }
     val nodeLabel = node?.let { InspectorDisplayNames.nodeDisplayName(it) }

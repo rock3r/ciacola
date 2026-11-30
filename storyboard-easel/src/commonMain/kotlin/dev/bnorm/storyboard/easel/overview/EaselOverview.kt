@@ -32,6 +32,9 @@ import kotlinx.coroutines.launch
 /** Optional provider of human-readable slide titles for [EaselOverview] cards and `⌘K` Quick Jump. */
 val LocalOverviewSlideTitleProvider = compositionLocalOf<((Int) -> String?)?> { null }
 
+/** Optional provider of a short per-slide badge (e.g. "Return to Agenda") shown on Overview cards. */
+val LocalOverviewSlideBadgeProvider = compositionLocalOf<((Int) -> String?)?> { null }
+
 /**
  * Optional provider mapping `(sceneIndex, currentFrameIndex)` to the frame index rendered as a
  * slide's representative Grid Overview thumbnail (defaults to `currentFrameIndex`).

@@ -176,7 +176,7 @@ fun DocumentMotionStaggerInspector(
                 TransitionType.Flip,
                 TransitionType.Cube,
                 -> listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
-                TransitionType.Iris, TransitionType.Scale -> listOf("in" to "In", "out" to "Out")
+                TransitionType.Iris, TransitionType.Scale, TransitionType.Zoom -> listOf("in" to "In", "out" to "Out")
                 TransitionType.Split -> SPLIT_DIRECTION_OPTIONS
                 else -> emptyList()
             }
@@ -240,6 +240,9 @@ fun DocumentMotionStaggerInspector(
                     }
                     if (transition.type == TransitionType.Wipe) {
                         WipeShapeControls(controller, selection.fromSlideId, transition, focusRingColor)
+                    }
+                    if (transition.type == TransitionType.Zoom) {
+                        ZoomTransitionControls(controller, selection.fromSlideId, selection.toSlideId, transition, focusRingColor)
                     }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
                         val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
@@ -572,7 +575,7 @@ internal fun resolveTransitionDirection(type: TransitionType, rawDirection: Stri
             else -> "in" to "In"
         }
 
-        TransitionType.Scale -> if (normalized == "out") "out" to "Out" else "in" to "In"
+        TransitionType.Scale, TransitionType.Zoom -> if (normalized == "out") "out" to "Out" else "in" to "In"
 
         TransitionType.Split -> SPLIT_DIRECTION_OPTIONS.firstOrNull { it.first.lowercase() == normalized } ?: SPLIT_DIRECTION_OPTIONS.first()
 
