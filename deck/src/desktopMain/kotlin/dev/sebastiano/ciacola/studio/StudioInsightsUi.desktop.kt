@@ -181,6 +181,7 @@ internal fun HectorAppBarButton(
                 visualCritiqueAvailable = model.visualCritiqueAvailable,
                 onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
                 onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
+                trendSummary = model.insightsTrendSummary,
             )
         }
     }
@@ -213,6 +214,7 @@ fun HectorInsightsPopup(
     visualCritiqueAvailable: Boolean = false,
     onStartVisualCritique: () -> Unit = {},
     onCancelVisualCritique: () -> Unit = {},
+    trendSummary: String? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     var swallowEscapeKeyUp by remember { mutableStateOf(false) }
@@ -332,6 +334,20 @@ fun HectorInsightsPopup(
                 onCheckSlide = onCheckSlide,
                 modifier = Modifier.padding(horizontal = 10.dp),
             )
+
+            if (trendSummary != null && !isChecking) {
+                Text(
+                    text = trendSummary,
+                    style = JewelTheme.typography.small,
+                    color = insightsSecondaryTextColor(JewelTheme.isDark),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                        .testTag("ciacola-hector-trend"),
+                )
+            }
 
             Divider(
                 orientation = Orientation.Horizontal,

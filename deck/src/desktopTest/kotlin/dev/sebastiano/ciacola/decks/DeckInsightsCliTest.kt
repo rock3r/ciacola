@@ -711,6 +711,67 @@ class DeckInsightsCliTest {
         }
     }
 
+    @Test
+    fun `full-deck cli lint with insights records trend snapshots and reports the delta`() {
+        val tmp = Files.createTempDirectory("ciacola-cli-insights-trend-")
+        try {
+            fun deckJson(heading: String) = """
+                {
+                  "format": 1,
+                  "id": "insights-trend",
+                  "title": "Insights Trend",
+                  "defaultTheme": "dark",
+                  "themes": { "dark": { "preset": "stageDark" } },
+                  "slides": [
+                    {
+                      "id": "s1",
+                      "title": "Demo Slide",
+                      "nodes": [
+                        {
+                          "id": "h1",
+                          "frame": { "x": 120, "y": 120, "w": 900, "h": 110 },
+                          "text": { "value": "$heading", "color": "foreground", "size": 64 }
+                        }
+                      ]
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val deckFile = tmp.resolve("insights-trend.deck.json")
+            withTempHome(tmp.resolve("ciacola-home")) { paths ->
+                fun lint(vararg extra: String): kotlinx.serialization.json.JsonObject {
+                    val (exit, out) = captureStdout {
+                        DeckAgentCli.runCli(arrayOf("--lint", "--deck=${deckFile.toAbsolutePath()}", "--json", *extra))
+                    }
+                    assertEquals(0, exit, out)
+                    return Json.parseToJsonElement(out).jsonObject
+                }
+                fun trendOf(obj: kotlinx.serialization.json.JsonObject) =
+                    obj["trend"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.jsonObject
+
+                Files.writeString(deckFile, deckJson("\uD83D\uDE80 Ship cleanly"), StandardCharsets.UTF_8)
+                val first = lint("--insights=structure")
+                assertEquals(1, first["insightCount"]?.jsonPrimitive?.int)
+                assertEquals(null, trendOf(first), "The first check has nothing to compare against")
+
+                // Slide-scoped and Insights-off runs never touch the history.
+                lint("--insights=structure", "--slides=1")
+                lint("--insights=off")
+
+                Files.writeString(deckFile, deckJson("Ship cleanly"), StandardCharsets.UTF_8)
+                val trend = trendOf(lint("--insights=structure"))!!
+                assertEquals(1, trend["resolvedCount"]?.jsonPrimitive?.int)
+                assertEquals(0, trend["newCount"]?.jsonPrimitive?.int)
+                assertEquals(1, trend["changedSlideCount"]?.jsonPrimitive?.int)
+
+                val history = paths.dataDir.resolve("insights-history").resolve("insights-trend")
+                assertEquals(2, Files.list(history).use { it.count() }.toInt())
+            }
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
     private fun captureStdout(block: () -> Int): Pair<Int, String> {
         val original = System.out
         val buf = ByteArrayOutputStream()
