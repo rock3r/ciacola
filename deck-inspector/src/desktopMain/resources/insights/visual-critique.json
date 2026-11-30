@@ -18,7 +18,7 @@
       "id": "visual_hierarchy",
       "title": "Unclear reading order",
       "inputKind": "single_still",
-      "instructions": "Is it immediately clear what to read first, second and third on this slide?",
+      "instructions": "Is one line of text on this slide clearly bigger or bolder than everything else, so it obviously reads first?",
       "problemWhenTrue": false,
       "message": "The reading order on this slide isn't obvious. Make the most important line visibly dominant.",
       "overlapsLintCodes": [
@@ -55,7 +55,7 @@
       "id": "visual_talk_specificity",
       "title": "Generic slide",
       "inputKind": "still_with_brief",
-      "instructions": "Could this slide be dropped unchanged into almost any unrelated talk?",
+      "instructions": "Is this slide generic boilerplate, such as a thank-you, an agenda or a vague vision statement, rather than content about the talk described in the brief?",
       "problemWhenTrue": true,
       "message": "This slide could belong to any talk. Tie it to this talk's subject, audience or story.",
       "overlapsLintCodes": []
@@ -171,13 +171,14 @@
       ]
     },
     {
-      "id": "visual_hierarchy--inverted-hierarchy",
+      "id": "visual_hierarchy--competing-blocks",
       "checkId": "visual_hierarchy",
       "expected": "fail",
       "category": "fail",
       "slideIds": [
-        "inverted-hierarchy"
-      ]
+        "competing-blocks"
+      ],
+      "description": "Two equally weighted blocks: nothing reads first."
     },
     {
       "id": "visual_hierarchy--grid-clutter",
