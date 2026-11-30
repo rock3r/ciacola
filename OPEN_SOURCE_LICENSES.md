@@ -45,6 +45,13 @@ license.
 | **GitHub Primer Color Themes** | `github-*.scheme.json` (`:syntax-highlight`, via `shikijs/textmate-grammars-themes`) | Copyright (c) 2020 Primer; Copyright (c) 2021 Pine Wu; Copyright (c) 2023 Anthony Fu <https://github.com/antfu> | MIT | <https://github.com/primer/github-vscode-theme>, <https://github.com/shikijs/textmate-grammars-themes> |
 | **Ktor Client** | `io.ktor:ktor-client-{core,content-negotiation,js,okhttp}:3.5.2`, `io.ktor:ktor-serialization-kotlinx-json:3.5.2` (`:examples:interactive`, `:deck-core`) | JetBrains s.r.o. and Ktor contributors | Apache-2.0 | <https://github.com/ktorio/ktor> |
 | **OkHttp** | `com.squareup.okhttp3:okhttp` (via `ktor-client-okhttp`, `:examples:interactive`, `:deck-core`) | Square, Inc. | Apache-2.0 | <https://square.github.io/okhttp/> |
+| **Compose Charts** (vendored) | `third-party/compose-charts-core` and `third-party/compose-charts` (`:deck-effects`), upstream commit `0bbeeca5d0dbfce57440410d6c310eb5f54ef432`; see [its README](third-party/compose-charts/README.md) | Copyright 2026 Chris Sinco | Apache-2.0 | <https://github.com/c5inco/compose-charts> |
+| **D3** (Kotlin ports of parts of d3-array, d3-scale, d3-time-format, d3-shape, d3-hierarchy and d3-scale-chromatic, inside Compose Charts) | Vendored with Compose Charts; listed in its [NOTICE](third-party/compose-charts/NOTICE) | Copyright 2010-2023 Mike Bostock | ISC | <https://d3js.org> |
+
+> **Compose Charts design credit:** Compose Charts' architecture follows TanStack Charts
+> (<https://github.com/TanStack/charts>, MIT, Copyright (c) 2026-present Tanner Linsley). No TanStack
+> source is included; the credit and its MIT notice are kept in the vendored
+> [NOTICE](third-party/compose-charts/NOTICE).
 
 > **First-party `:syntax-highlight` lexer grammars:** Aside from the adapted `KotlinLexer.g4` / `UnicodeClasses.g4` (Apache-2.0), `XMLLexer.g4` (BSD-3-Clause), and UCD-generated `Unicode*Ident.g4` tables (Unicode-3.0) listed above, all remaining ANTLR4 lexer grammars and base lexers across `:syntax-highlight`'s 32 supported languages (JSON, HTML, CSS, JavaScript/TypeScript, Rust, Go, Python, TOML, Java, C/C++, GLSL/SkSL/AGSL, YAML, SQL, Shell, C#, PHP, Swift, Ruby, Dart, Groovy, PowerShell, Dockerfile, Diff/Patch, Markdown, Protobuf, and HCL/Terraform) are original first-party Ciacola sources licensed under Apache-2.0 with zero additional third-party runtime or build dependencies.
 
@@ -845,4 +852,24 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+```
+
+### ISC License
+
+```text
+ISC License
+
+Copyright 2010-2023 Mike Bostock
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
 ```

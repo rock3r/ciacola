@@ -41,6 +41,7 @@ internal object DeckJsonScanner {
             "seed", "maxParticles", "lifespanMs", "lifespanVariance", "gravity", "drag", "mass",
             "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters", "fields", "physics",
         ),
+        NodeKind.Chart to setOf("type", "categories", "series", "colors", "labelSize"),
     )
 
     fun isValidHexColor(value: String): Boolean = VALID_COLOR_REGEX.matches(value)

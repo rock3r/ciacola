@@ -433,6 +433,7 @@ internal fun RenderStaticOverlaySubtree(
             modifier = effectiveMod,
         )
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = ctx, modifier = effectiveMod)
+        NodeKind.Chart -> DocumentChartPayloadView(rawNode = node, payload = node.chart!!, ctx = ctx, modifier = effectiveMod)
         null -> Unit
     }
 }

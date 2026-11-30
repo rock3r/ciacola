@@ -1,0 +1,214 @@
+{
+  "format": 1,
+  "id": "charts",
+  "title": "Charts",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "themes": {
+    "dark": {
+      "preset": "stageDark"
+    }
+  },
+  "slides": [
+    {
+      "id": "revenue",
+      "title": "Revenue by quarter",
+      "beats": [
+        {},
+        {
+          "notes": "The chart grows in."
+        },
+        {
+          "notes": "The data updates: matched bars move."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "title",
+          "frame": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "text": {
+            "value": "Revenue by quarter",
+            "style": "title",
+            "size": 72,
+            "color": "foreground"
+          }
+        },
+        {
+          "id": "sales",
+          "frame": {
+            "x": 120,
+            "y": 240,
+            "w": 1680,
+            "h": 740
+          },
+          "chart": {
+            "type": "bar",
+            "categories": [
+              "Q1",
+              "Q2",
+              "Q3",
+              "Q4"
+            ],
+            "series": [
+              {
+                "name": "2025",
+                "values": [
+                  12,
+                  18,
+                  15,
+                  22
+                ]
+              },
+              {
+                "name": "2026",
+                "values": [
+                  14,
+                  21,
+                  19,
+                  27
+                ]
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "dissolve",
+              "durationMs": 900
+            },
+            {
+              "kind": "change",
+              "beat": 2,
+              "durationMs": 900,
+              "set": {
+                "chart": {
+                  "series": [
+                    {
+                      "name": "2025",
+                      "values": [
+                        12,
+                        18,
+                        15,
+                        22
+                      ]
+                    },
+                    {
+                      "name": "2026",
+                      "values": [
+                        16,
+                        24,
+                        23,
+                        31
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trend",
+      "title": "Trend and mix",
+      "nodes": [
+        {
+          "id": "title2",
+          "frame": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "text": {
+            "value": "Trend and mix",
+            "style": "title",
+            "size": 72,
+            "color": "foreground"
+          }
+        },
+        {
+          "id": "trendLine",
+          "frame": {
+            "x": 120,
+            "y": 240,
+            "w": 1000,
+            "h": 740
+          },
+          "chart": {
+            "type": "line",
+            "categories": [
+              "Jan",
+              "Feb",
+              "Mar",
+              "Apr",
+              "May",
+              "Jun"
+            ],
+            "series": [
+              {
+                "name": "Signups",
+                "values": [
+                  30,
+                  42,
+                  38,
+                  55,
+                  61,
+                  72
+                ]
+              },
+              {
+                "name": "Churn",
+                "values": [
+                  8,
+                  9,
+                  7,
+                  10,
+                  9,
+                  8
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "mix",
+          "frame": {
+            "x": 1200,
+            "y": 300,
+            "w": 600,
+            "h": 600
+          },
+          "chart": {
+            "type": "pie",
+            "categories": [
+              "Web",
+              "iOS",
+              "Android"
+            ],
+            "series": [
+              {
+                "name": "Share",
+                "values": [
+                  45,
+                  30,
+                  25
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

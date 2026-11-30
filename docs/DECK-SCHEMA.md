@@ -116,7 +116,7 @@ In Studio, the inspector's Zoom section edits a zoom node's Target, Shows (first
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, or `zoom`).
+Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, or `chart`).
 
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
@@ -235,6 +235,13 @@ Common layout/transform properties on `NodeSpec`:
 10. **`zoom` (`ZoomPayload`)**: a thumbnail of another slide, for [zoom navigation](#zoom-navigation). `{ "target": "basics-1", "beat": "last", "background": "hub", "border": { "color": "border", "width": 2 } }`
     - `target` (required): the slide id to show. `beat`: `"first"` (default) or `"last"`, the target's settled beat. `background`: `"target"` (default, the target's own background) or `"hub"` (no background, so the thumbnail blends into the slide it sits on, like PowerPoint's Zoom Background). `border`: an optional `StrokeSpec` drawn around the frame.
     - The target is laid out at stage size and scaled into the node's frame, keeping the stage's aspect and centred. It is a still: it never animates, registers no inspector hooks or review targets, and a zoom node inside a thumbnail draws only its frame. A zoom node used as a transition's `via` must be top level with an explicit `frame` (`x`, `y`, `w`, `h`).
+
+11. **`chart` (`ChartPayload`)**: a data chart, drawn with the vendored [Compose Charts](../third-party/compose-charts/README.md) library. `{ "type": "bar", "categories": ["Q1", "Q2"], "series": [{ "name": "2026", "values": [14, 21] }] }`
+    - `type`: `"bar"` (default, grouped), `"stackedBar"`, `"line"`, `"area"` or `"pie"`. `categories` label the x axis (or the pie's slices); each of `series` is `{ "name": ..., "values": [...] }`, one value per category. A pie draws its first series, one slice per category.
+    - `colors`: series colours (tokens or hex) in order; the default palette is the theme's `accent`, `secondary`, `positive`, `warning`, `danger` and `muted`. Text and guides use the theme `foreground`. `labelSize`: axis label size in slide units (default `24`).
+    - Animating: an `enter` build grows the axes in and then the marks, staggered left to right, with the build's progress, alongside its `effect`. A `change` build that sets `chart` tweens from the data before it to the data after it: values that keep their series and category move, new ones grow in and removed ones shrink out, and the axis re-scales with them. Both follow the deck clock, so scrubbing, stills, PDF and video export show the same frames; there is no hover or pointer focus. `set` is a merge patch, so a `change` replaces whole lists (`series`, `categories`): give the complete new list.
+    - Lint warnings: `CHART_EMPTY` (no series, or no categories for a bar, line or area chart), `CHART_SERIES_LENGTH` (a series with more or fewer values than categories), `CHART_PIE_SERIES` (a pie with more than one series) and `CHART_PIE_NEGATIVE` (negative pie values draw as empty slices), on the chart as authored and as each `change` build leaves it.
+    - A worked example (a bar chart that grows in and then updates, a line chart and a pie) lives in [`docs/decks/charts.deck.json`](decks/charts.deck.json).
 
 ---
 
