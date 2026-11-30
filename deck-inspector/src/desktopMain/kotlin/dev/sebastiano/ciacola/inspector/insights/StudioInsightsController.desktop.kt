@@ -61,6 +61,8 @@ class StudioInsightsController(
         { paths, resolver -> SystemOneInsightsEvaluator(appPaths = paths, credentialResolver = resolver) },
     private val logOpener: (Path) -> InsightsLogOpenResult = ::defaultOpenInsightsLogLocation,
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val trendStore: InsightsTrendStore = InsightsTrendStore(appPaths),
+    private val clockMillis: () -> Long = System::currentTimeMillis,
 ) : AutoCloseable {
 
     private var evaluatorHolder: SystemOneInsightsEvaluator? = null
@@ -104,6 +106,13 @@ class StudioInsightsController(
     val hasCopyInsightsError: Boolean
         get() = copyInsightsError != null && !isRunningCopyInsights
 
+    /**
+     * What changed since the previous comparable full-deck check of this deck, from its trend
+     * snapshot; `null` before a second check (or after switching decks).
+     */
+    var lastTrendDelta: InsightsTrendDelta? by mutableStateOf(null)
+        private set
+
     var cacheEntryCount: Int by mutableIntStateOf(runCatching { evaluator.verdictCache.entryCount() }.getOrDefault(0))
         private set
 
@@ -119,6 +128,7 @@ class StudioInsightsController(
     private var copyRunId: Long = 0L
     private var hasPausedCopyCheck: Boolean = false
     private var pausedCopyScope: PendingCopyRun? = null
+    private var trendRunId: Long = 0L
 
     private data class CredentialCacheKey(
         val provider: InsightsProviderKind,
@@ -163,6 +173,8 @@ class StudioInsightsController(
         if (lintController !== next) {
             cancelCopyCheck()
             copyInsightsError = null
+            trendRunId++
+            lastTrendDelta = null
             lintController = next
         }
         syncLintControllerStructuralFlag()
@@ -381,8 +393,9 @@ class StudioInsightsController(
             persistConfig(updated)
             syncLintControllerStructuralFlag()
         }
-        lintController.startFullDeckAudit(scope = scope, themeNames = themeNames)
-        if (level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
+        val auditJob = lintController.startFullDeckAudit(scope = scope, themeNames = themeNames)
+        val expectsCopy = level == InsightsLevel.All && hasConfiguredModelAndEndpoint()
+        if (expectsCopy) {
             startCopyCheck(
                 scope = scope,
                 spec = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
@@ -390,6 +403,38 @@ class StudioInsightsController(
         } else {
             copyInsightsError = null
             lintController.replaceCopyInsights(emptyList())
+        }
+        recordTrendWhenSettled(scope, auditJob, copyJob.takeIf { expectsCopy }, expectsCopy)
+    }
+
+    /**
+     * Records a trend snapshot once this full-deck check's audit (and copy check, at `All`) finish
+     * cleanly on an unchanged deck, then publishes the delta. Paused, cancelled, failed or
+     * superseded runs record nothing, so a partial result never reads as resolved findings.
+     */
+    private fun recordTrendWhenSettled(scope: CoroutineScope, auditJob: Job, copy: Job?, expectsCopy: Boolean) {
+        val runId = ++trendRunId
+        if (expectsCopy && copy == null) return
+        val runLevel = level
+        val controller = lintController
+        val (doc, revision) = controller.store.committedSnapshot()
+        scope.launch {
+            auditJob.join()
+            copy?.join()
+            val clean = runId == trendRunId && !closed && !isPaused && !controller.isPaused &&
+                !auditJob.isCancelled && copy?.isCancelled != true &&
+                lintController === controller && level == runLevel &&
+                controller.auditScope == LintAuditScope.Deck && controller.lastError == null &&
+                (!expectsCopy || copyInsightsError == null)
+            if (!clean) return@launch
+            val (liveDoc, liveRevision) = controller.store.committedSnapshot()
+            if (liveRevision != revision || liveDoc !== doc) return@launch
+            val snapshot = InsightsTrend.snapshot(doc, controller.issues, InsightsTrend.ORIGIN_STUDIO, runLevel, clockMillis())
+            val delta = withContext(backgroundDispatcher) {
+                runCatching { trendStore.record(snapshot) }
+                    .onFailure { evaluator.logger.warn("Insights trend snapshot not saved: ${it.message}") }
+            }
+            if (runId == trendRunId && !closed) delta.onSuccess { lastTrendDelta = it }
         }
     }
 

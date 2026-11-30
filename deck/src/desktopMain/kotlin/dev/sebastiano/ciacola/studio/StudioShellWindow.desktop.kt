@@ -46,6 +46,7 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.review.LocalAudiencePresenting
@@ -338,6 +339,9 @@ fun StudioAppBarHost(
         copyInsightsError = insights?.copyInsightsError,
         visualCritiqueState = insights?.visualCritique?.state ?: VisualCritiqueRunState.Idle,
         visualCritiqueAvailable = insights?.visualCritique?.canRun == true,
+        insightsTrendSummary = insights?.takeIf { it.level != InsightsLevel.Off }
+            ?.lastTrendDelta
+            ?.let(InsightsTrend::summary),
     )
     val actions = remember(
         workspace,

@@ -115,6 +115,8 @@ data class StudioAppBarModel(
     val copyInsightsError: String? = null,
     val visualCritiqueState: VisualCritiqueRunState = VisualCritiqueRunState.Idle,
     val visualCritiqueAvailable: Boolean = false,
+    /** Quiet "since last check" trend line for the Insights popup, or `null` when there is none. */
+    val insightsTrendSummary: String? = null,
 )
 
 /** Callbacks invoked by the App Bar controls. */

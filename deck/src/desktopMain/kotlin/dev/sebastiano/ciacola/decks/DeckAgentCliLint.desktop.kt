@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.document.slideDisplayTitle
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
+import dev.sebastiano.ciacola.inspector.insights.InsightsTrendStore
 import dev.sebastiano.ciacola.inspector.insights.SystemOneCalibrationException
 import dev.sebastiano.ciacola.inspector.insights.SystemOneException
 import dev.sebastiano.ciacola.inspector.insights.resolveInsightsConfig
@@ -266,6 +268,16 @@ internal object DeckAgentCliLint {
             LintFailThreshold.Warning -> errors > 0 || warnings > 0
             LintFailThreshold.Insight -> errors > 0 || warnings > 0 || insights > 0
         }
+        // Full-deck checks with Insights on feed the deck's trend history, like Studio's Check deck.
+        val trend = if (request.insightsLevel != InsightsLevel.Off && selectedIndices == null) {
+            runCatching {
+                InsightsTrendStore(CiacolaAppPaths.current()).record(
+                    InsightsTrend.snapshot(doc, allIssues, InsightsTrend.ORIGIN_CLI, request.insightsLevel),
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
         val nonSkippedSlides = doc.slides.filterNot { it.skipped }
         fun issueSlideNumber1Based(issue: DocumentLintIssue): Int {
             val nonSkippedIdx = nonSkippedSlides.indexOfFirst { it.id == issue.slideId }
@@ -302,6 +314,7 @@ internal object DeckAgentCliLint {
                         detail = issue.detail,
                     )
                 },
+                trend = trend,
             )
             println(DeckAgentCli.prettyJson.encodeToString(jsonReport))
         } else {
@@ -315,6 +328,9 @@ internal object DeckAgentCliLint {
                     "across ${report.stats.slidesAudited} slide(s) / ${report.stats.beatsAudited} beat(s) " +
                     "in ${"%.1f".format(Locale.US, report.stats.totalDurationMs)} ms",
             )
+            trend?.let {
+                println("Trend: ${InsightsTrend.summary(it)} (${it.changedSlideCount} slide(s) changed)")
+            }
             for (issue in allIssues) {
                 val sev = when (issue.severity) {
                     LintSeverity.Error -> "ERROR"

@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.inspector.insights.InsightsTrendDelta
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -153,6 +154,8 @@ internal data class LintCliJsonReport(
     val beatsAudited: Int,
     val totalDurationMs: Double,
     val issues: List<LintCliJsonIssue>,
+    /** Change since the previous comparable full-deck CLI check with Insights on, when there is one. */
+    val trend: InsightsTrendDelta? = null,
 )
 
 @Serializable
