@@ -131,6 +131,7 @@ internal fun DocumentMagicMoveOverlayLayer(
     val pairsById = matchedPairs.associateBy { it.nodeId }
     val matchedPairIds = pairsById.keys
     val toIdByFromId = matchedPairs.associate { it.fromNodeId to it.nodeId }
+    val renamedPairIds = toIdByFromId.filter { (from, to) -> from != to }
 
     fun buildOverlayCtx(
         targetSlide: SlideSpec,
@@ -168,6 +169,8 @@ internal fun DocumentMagicMoveOverlayLayer(
             renderCache.resolveNodeAfterBuild(targetSlide.id, rawNode, bIdx)
         },
         lookaheadStore = lookaheadStore,
+        // Outgoing connectors find a source node paired under another id by its travelling id.
+        connectorEndpointRemap = if (targetSlide.id == fromSlide.id) renamedPairIds else emptyMap(),
     )
 
     val overlayCtxA = buildOverlayCtx(
@@ -796,7 +799,7 @@ internal fun DocumentTravellingOverlayNode(
         }
         NodeKind.Connector -> {
             DocumentConnectorPayloadView(
-                payload = node.connector!!,
+                payload = ctx.connectorPayload(node.connector!!),
                 colorResolver = ctx.colorResolver,
                 density = density,
                 pathTrim = null,
