@@ -314,6 +314,9 @@ class MotionPath private constructor(val segments: List<Segment>) {
                         'Z' -> {
                             cur = start
                             out += Segment.Line(cur)
+                            // Z takes no arguments: a number after it without a new command is
+                            // malformed (and would otherwise repeat the close forever).
+                            cmd = ' '
                         }
                         else -> return null
                     }

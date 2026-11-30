@@ -145,4 +145,53 @@ class MotionPathTest {
     }
 
     private fun abs(v: Double) = kotlin.math.abs(v)
+
+    /** Runs [block] on its own thread and fails if it has not finished within [seconds]. */
+    private fun <T> withinSeconds(seconds: Long, block: () -> T): T {
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r).apply { isDaemon = true } }
+        try {
+            return pool.submit(java.util.concurrent.Callable(block)).get(seconds, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            throw AssertionError("did not finish within $seconds s", e)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `numbers after a close are malformed, not an endless close`() {
+        for (data in listOf("M 0 0 Z 1", "M 0 0 z 1 2", "M 0 0 L 10 10 Z 5 5 L 1 1", "M 0 0 Z Z 3", "m 0 0 l 5 5 z 7")) {
+            assertNull(withinSeconds(5) { MotionPath.parse(data) }, data)
+        }
+        // A close followed by a new command still parses.
+        assertNotNull(MotionPath.parse("M 0 0 L 10 0 Z M 5 5 L 6 6"))
+        assertNotNull(MotionPath.parse("M 0 0 L 10 0 Z"))
+    }
+
+    @Test
+    fun `validation reports a malformed aligned path instead of hanging`() {
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "bad-path",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "car",
+                            frame = FrameSpec(0.0, 0.0, 10.0, 10.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                            builds = listOf(Build.Change(beat = 1, set = buildJsonObject { }, path = "M 0 0 Z 1", alignToPath = true)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val codes = withinSeconds(5) { DeckDocumentCodec.validate(doc).map { it.code } }
+        assertTrue("INVALID_MOTION_PATH" in codes, "$codes")
+        // The path exists; it just does not parse, so "needs a path" would be misleading.
+        assertTrue("PATH_ALIGN_WITHOUT_PATH" !in codes, "$codes")
+        assertEquals(codes.sorted(), withinSeconds(5) { IncrementalDeckValidator().validate(doc).map { it.code }.sorted() })
+    }
 }

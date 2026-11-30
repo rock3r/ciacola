@@ -858,11 +858,12 @@ internal object DeckValidationHelpers {
             issues += lintWarning("PATH_ALIGN_OFFSET_IGNORED", "$address/alignOffset", "'alignOffset' only applies with 'alignToPath'.")
         }
         if (!build.alignToPath) return
-        val path = build.path?.let(MotionPath::parse)
-        if (path == null) {
+        if (build.path == null) {
             issues += lintWarning("PATH_ALIGN_WITHOUT_PATH", "$address/alignToPath", "'alignToPath' needs a motion 'path' to follow.")
             return
         }
+        // A path that does not parse is reported as INVALID_MOTION_PATH.
+        val path = MotionPath.parse(build.path) ?: return
         val aligned = PathAlignment.alignedEndDeg(path, fromDeg, build.alignOffset)
         if (kotlin.math.abs(aligned - toDeg) > 0.5) {
             val rounded = kotlin.math.round(aligned * 100.0) / 100.0

@@ -234,7 +234,8 @@ internal fun MotionPathStageHandles(controller: DocumentTimelineController) {
         }
 
         for (handle in path.handles()) {
-            key(handle.index) {
+            // Keyed on the build too, so switching builds never reuses another build's handle.
+            key(ref.slideId, ref.nodeId, ref.buildIndex, handle.index) {
                 PathHandle(
                     handle = handle,
                     center = toScreen(handle.point),
@@ -300,6 +301,10 @@ private fun PathHandle(
     val half = with(LocalDensity.current) { (sizeDp / 2).toPx() }
     var dragAt by remember { mutableStateOf<Offset?>(null) }
     val latestCenter by rememberUpdatedState(center)
+    // The gesture coroutine outlives recompositions: always call the current callbacks.
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDrag by rememberUpdatedState(onDrag)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
     val shape = if (handle.isAnchor) RoundedCornerShape(2.dp) else CircleShape
     Box(
         Modifier
@@ -317,21 +322,21 @@ private fun PathHandle(
                         detectDragGestures(
                             onDragStart = {
                                 dragAt = latestCenter
-                                onDragStart()
+                                latestOnDragStart()
                             },
                             onDragEnd = {
                                 dragAt = null
-                                onDragEnd()
+                                latestOnDragEnd()
                             },
                             onDragCancel = {
                                 dragAt = null
-                                onDragEnd()
+                                latestOnDragEnd()
                             },
                         ) { change, amount ->
                             change.consume()
                             val next = (dragAt ?: latestCenter) + amount
                             dragAt = next
-                            onDrag(next)
+                            latestOnDrag(next)
                         }
                     }
                 },
