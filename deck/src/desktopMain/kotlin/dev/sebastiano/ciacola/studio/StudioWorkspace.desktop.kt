@@ -653,6 +653,9 @@ class StudioWorkspaceController(
             elementController.swallowNextEnterKeyUp = false
             return true
         }
+        // The open Overview owns Esc (it closes the grid), ahead of hidden stage selections, sheets and gestures.
+        if (event.key == Key.Escape && (overview.isVisible || overviewOpen)) return false
+
         if (isTextEditingActive) return false
 
         // An entered "interactive": "keyboard" specimen keeps every key except Esc.

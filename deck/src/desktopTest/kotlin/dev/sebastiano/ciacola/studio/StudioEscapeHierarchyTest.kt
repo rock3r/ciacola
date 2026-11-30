@@ -129,6 +129,21 @@ class StudioEscapeHierarchyTest {
     }
 
     @Test
+    fun `with a selection, one Esc closes the overview before anything else`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle { workspace.elementController.selectNode("s1:eyebrow") }
+        waitForIdle()
+        onRoot().performKeyInput { withKeysDown(listOf(Key.CtrlLeft, Key.ShiftLeft)) { pressKey(Key.O) } }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(true, workspace.overview.isVisible)
+
+        press(Key.Escape)
+        assertEquals(false, workspace.overview.isVisible, "the first Esc closes the overview")
+        assertEquals(setOf("s1:eyebrow"), workspace.elementController.selectedNodeIds.toSet(), "the hidden selection survives")
+    }
+
+    @Test
     fun `in Present, Esc returns to Edit, and only fullscreen presenting opens the overview`() = runComposeUiTest {
         val workspace = showStudio()
         runOnIdle { workspace.switchMode(StudioMode.Present) }
