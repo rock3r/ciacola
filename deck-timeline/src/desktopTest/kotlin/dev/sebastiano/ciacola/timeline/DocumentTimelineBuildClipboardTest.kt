@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -98,9 +99,9 @@ class DocumentTimelineBuildClipboardTest {
         assertEquals(2, result.pasted)
         assertTrue(result.skipped.single().contains("keyboard"), "${result.skipped}")
         val builds = pasted.node("s0", "box").builds
-        // The box's own change stays; its old enter is replaced.
-        assertEquals(listOf("change", "enter", "emphasis"), builds.map { it::class.simpleName!!.lowercase() })
-        assertEquals(DeliveryBy.Whole, (builds[1] as Build.Enter).by)
+        // The box's own change stays; its old enter is replaced in place, ahead of the change.
+        assertEquals(listOf("enter", "change", "emphasis"), builds.map { it::class.simpleName!!.lowercase() })
+        assertEquals(DeliveryBy.Whole, (builds[0] as Build.Enter).by)
     }
 
     @Test
@@ -126,5 +127,69 @@ class DocumentTimelineBuildClipboardTest {
         // Pasting onto the source itself does nothing.
         controller.selectTracksForNode("s0", "title")
         assertNull(controller.pasteBuildsOntoInspectedNode())
+    }
+
+    private fun boxDoc(boxBuilds: List<Build>, other: List<Build> = emptyList()) = doc().let { d ->
+        d.copy(
+            slides = d.slides.map { slide ->
+                if (slide.id != "s0") {
+                    slide
+                } else {
+                    slide.copy(
+                        nodes = slide.nodes.map { n ->
+                            when (n.id) {
+                                "box" -> n.copy(builds = boxBuilds)
+                                "caption" -> n.copy(builds = other)
+                                else -> n
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private val zoomIn = CopiedBuilds("s0", "title", listOf(Build.Enter(beat = 1, effect = "zoom")))
+
+    @Test
+    fun `pasted builds keep the target's order on a shared beat`() {
+        val d = boxDoc(listOf(Build.Enter(beat = 1, effect = "dissolve"), Build.Change(beat = 1, set = buildJsonObject { put("rotation", 45) })))
+        val (pasted, _) = DocumentTimelineBuildClipboard.paste(d, "s0", "box", zoomIn)
+        val builds = pasted.node("s0", "box").builds
+        // Same-node builds on a beat play in list order: still enter, then change.
+        assertEquals(listOf("enter", "change"), builds.map { it::class.simpleName!!.lowercase() })
+        assertEquals("zoom", (builds[0] as Build.Enter).effect)
+    }
+
+    @Test
+    fun `builds waiting on a replaced build are re-pointed, not left dangling`() {
+        val d = boxDoc(
+            listOf(
+                Build.Enter(id = "in", beat = 1, effect = "dissolve"),
+                Build.Change(beat = 1, after = "box#in", set = buildJsonObject { put("rotation", 45) }),
+            ),
+            other = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "box#in")),
+        )
+        assertTrue(DeckDocumentCodec.validate(d).none { it.code == "DANGLING_AFTER_BUILD" })
+        val (pasted, _) = DocumentTimelineBuildClipboard.paste(d, "s0", "box", zoomIn)
+        val issues = DeckDocumentCodec.validate(pasted).filter { it.code == "DANGLING_AFTER_BUILD" }
+        assertTrue(issues.isEmpty(), "$issues")
+        assertTrue(pasted.slides.flatMap { it.nodes }.flatMap { it.builds }.none { it.after == "box#in" })
+    }
+
+    @Test
+    fun `a paste that leaves everything out still explains why`() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        controller.updatePresentedLocation("s0", 0, 0)
+        // Only the keyboard exit, which cannot play on a shape.
+        controller.copiedBuilds = CopiedBuilds("s0", "title", listOf(sourceBuilds[3]))
+        controller.selectTracksForNode("s0", "box")
+        val result = assertNotNull(controller.pasteBuildsOntoInspectedNode())
+        assertEquals(0, result.pasted)
+        assertTrue(result.skipped.single().contains("keyboard"), "${result.skipped}")
+        // The shortcut still counts as handled, and the box keeps its builds.
+        assertTrue(controller.handleShortcut(Key.V, isCommandDown = true, isShiftDown = true))
+        assertEquals(doc().node("s0", "box").builds, store.document.node("s0", "box").builds)
     }
 }

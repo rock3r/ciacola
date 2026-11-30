@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
@@ -76,10 +77,68 @@ internal object DocumentTimelineBuildClipboard {
             adapt(build, target, decl, lastBeat)
         }
         if (adapted.isEmpty()) return doc to BuildPasteResult(0, skipped)
-        val next = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
-            node.copy(builds = node.builds.filterNot { it is Build.Enter || it is Build.Exit || it is Build.Emphasis } + adapted)
+        // Remove the target's own effect builds the way deleting them does, so builds that waited
+        // on them (`after: "box#in"`, here or on other nodes) are re-pointed instead of dangling.
+        val original = target.builds
+        var next = doc
+        for (i in original.indices.reversed()) {
+            if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i)
+        }
+        next = DocumentTimelineMutationSupport.updateNodeOnSlide(next, slideId, nodeId) { node ->
+            node.copy(builds = mergeIntoSequence(original, node.builds, adapted))
         }
         return next to BuildPasteResult(adapted.size, skipped)
+    }
+
+    private fun isEffect(b: Build) = b is Build.Enter || b is Build.Exit || b is Build.Emphasis
+
+    /**
+     * [retained] (the target's other builds, in their [original] order) with [pasted] slotted in.
+     * Builds on one node and beat play in list order, so pasted builds take the places the target's
+     * effect builds held on their beat (extra ones follow the last of them). On a beat where the
+     * target had no effect build, a pasted enter goes before that beat's other builds and an exit or
+     * emphasis after them; on a beat with no builds at all, pasted builds go at the end.
+     */
+    private fun mergeIntoSequence(original: List<Build>, retained: List<Build>, pasted: List<Build>): List<Build> {
+        val pending = LinkedHashMap<Int, ArrayDeque<Build>>()
+        for (b in pasted) pending.getOrPut(b.beat) { ArrayDeque() } += b
+        val lastSlot = HashMap<Int, Int>()
+        val firstKept = HashMap<Int, Int>()
+        val lastKept = HashMap<Int, Int>()
+        for ((i, b) in original.withIndex()) {
+            if (isEffect(b)) {
+                lastSlot[b.beat] = i
+            } else {
+                firstKept.putIfAbsent(b.beat, i)
+                lastKept[b.beat] = i
+            }
+        }
+        val out = ArrayList<Build>(retained.size + pasted.size)
+        val kept = retained.iterator()
+        fun emit(beat: Int, which: (Build) -> Boolean = { true }) {
+            val queue = pending[beat] ?: return
+            val it = queue.iterator()
+            while (it.hasNext()) {
+                val b = it.next()
+                if (which(b)) {
+                    out += b
+                    it.remove()
+                }
+            }
+        }
+        for ((i, b) in original.withIndex()) {
+            val beat = b.beat
+            if (isEffect(b)) {
+                if (i == lastSlot[beat]) emit(beat) else pending[beat]?.removeFirstOrNull()?.let { out += it }
+            } else {
+                val noSlot = beat !in lastSlot
+                if (noSlot && i == firstKept[beat]) emit(beat) { it is Build.Enter }
+                out += kept.next()
+                if (noSlot && i == lastKept[beat]) emit(beat)
+            }
+        }
+        for (queue in pending.values) out += queue
+        return out
     }
 
     private fun adapt(build: Build, target: NodeSpec, decl: dev.sebastiano.ciacola.document.BuildEffectDeclaration?, lastBeat: Int): Build {
@@ -112,7 +171,11 @@ internal fun DocumentTimelineController.copyBuildsOfInspectedNode(): Boolean {
     return true
 }
 
-/** Pastes the copied builds onto the inspected node as one undoable edit; `null` when nothing pasted. */
+/**
+ * Pastes the copied builds onto the inspected node as one undoable edit. `null` when there is
+ * nothing to paste or no valid target; otherwise the result, including why builds were left out
+ * when none could be pasted.
+ */
 internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPasteResult? {
     val copied = copiedBuilds ?: return null
     val (slideId, nodeId) = inspectedNode() ?: return null
@@ -123,7 +186,7 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
         result = r
         next
     }
-    return result?.takeIf { it.pasted > 0 }
+    return result
 }
 
 /**
@@ -153,6 +216,8 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
                 val result = controller.pasteBuildsOntoInspectedNode()
                 report = when {
                     result == null -> "Nothing pasted."
+                    result.pasted == 0 && result.skipped.isNotEmpty() -> "Nothing pasted: ${result.skipped.joinToString("; ")}."
+                    result.pasted == 0 -> "Nothing pasted."
                     result.skipped.isEmpty() -> "Pasted ${result.pasted} builds."
                     else -> "Pasted ${result.pasted}; left out ${result.skipped.size}: ${result.skipped.joinToString("; ")}."
                 }
