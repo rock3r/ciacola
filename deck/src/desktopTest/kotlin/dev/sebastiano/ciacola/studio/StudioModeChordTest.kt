@@ -149,6 +149,61 @@ class StudioModeChordTest {
     }
 
     @Test
+    fun f1AndCtrlSlashOpenKeyboardShortcutsOnceEvenWithAMenuEcho() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        lateinit var workspace: StudioWorkspaceController
+        val stageFocus = FocusRequester()
+        setContent {
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(store = store, specimens = specimens),
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    keymap = StudioKeymap(isMac = false),
+                )
+            }
+            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+            }
+        }
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        val stage = onNodeWithTag("stage")
+
+        stage.performKeyInput { pressKey(Key.F1) }
+        waitForIdle()
+        assertEquals(true, workspace.shortcutsDialogOpen)
+
+        runOnIdle { workspace.shortcutsDialogOpen = false }
+        stage.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.Slash)
+        }
+        waitForIdle()
+        assertEquals(true, workspace.shortcutsDialogOpen)
+        // The Help menu's accelerator echo of that held press is dropped by the command gate.
+        runOnIdle { workspace.shortcutsDialogOpen = false }
+        var echoed = false
+        runOnIdle {
+            workspace.runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Menu) { echoed = true }
+        }
+        assertEquals(false, echoed)
+        stage.performKeyInput {
+            keyUp(Key.Slash)
+            keyUp(Key.CtrlLeft)
+        }
+        waitForIdle()
+        var clicked = false
+        runOnIdle {
+            workspace.runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Menu) { clicked = true }
+        }
+        assertEquals(true, clicked, "A real Help menu click after the key is released runs")
+    }
+
+    @Test
     fun menuBarAcceleratorsNeverHardWireMeta() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }
             .first { File(it, "settings.gradle.kts").isFile }

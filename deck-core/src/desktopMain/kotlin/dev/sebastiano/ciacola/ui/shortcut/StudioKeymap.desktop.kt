@@ -58,6 +58,8 @@ object StudioActions {
 
     val JumpToSlide: JewelAction = command("navigate.jumpToSlide", "Jump to Slide…", "Navigate")
 
+    val KeyboardShortcuts: JewelAction = command("help.keyboardShortcuts", "Keyboard Shortcuts…", "Help")
+
     /** `Switch to deck N` for the first nine decks, in deck-switcher order. */
     val SwitchToDeck: List<JewelAction> =
         (1..9).map { index -> command("navigate.deck.$index", "Switch to Deck $index", "Navigate") }
@@ -157,6 +159,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.PauseAmbientLoops),
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
+                define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
             ) + StudioActions.SwitchToDeck.mapIndexed { index, action ->
                 define(action, stroke(digits[index], primary = true, alt = true))
             }
