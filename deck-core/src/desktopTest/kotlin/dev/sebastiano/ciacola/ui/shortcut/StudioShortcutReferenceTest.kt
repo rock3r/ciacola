@@ -63,8 +63,8 @@ class StudioShortcutReferenceTest {
             }
         }
         val help = other.single { it.title == "Keyboard Shortcuts" }
-        assertEquals(listOf("F1", "Ctrl+Slash"), help.keys)
-        assertEquals(listOf("F1", "⌘Slash"), mac.single { it.title == "Keyboard Shortcuts" }.keys)
+        assertEquals(listOf("F1", "Ctrl+/"), help.keys)
+        assertEquals(listOf("F1", "⌘/"), mac.single { it.title == "Keyboard Shortcuts" }.keys)
     }
 
     @Test

@@ -124,11 +124,11 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Overview | `⇧⌘O` | `Ctrl+Shift+O` |
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
-| Help | Keyboard Shortcuts | `F1` / `⌘Slash` | `F1` / `Ctrl+Slash` |
-| Slides | Next build or slide | `→` / `↓` / `Page Down` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
-| Slides | Previous build or slide | `←` / `↑` / `Page Up` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
+| Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
+| Slides | Next build or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
+| Slides | Previous build or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build or slide in Show and Present | `␣` | `Space` |
-| Slides | Next / previous slide while the timeline is open | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
+| Slides | Next / previous slide while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `↩` | `Enter` |
@@ -148,8 +148,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
 | Timeline | Play or pause | `␣` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
-| Timeline | Go to the start / end | `Home` / `End` | `Home` / `End` |
-| Timeline | Zoom in / out | `Equals` / `Minus` | `Equals` / `Minus` |
+| Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |
+| Timeline | Zoom in / out | `=` / `-` | `=` / `-` |
 | Timeline | Fit the timeline to the view | `0` | `0` |
 | Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |
 | Timeline | Copy the inspected element's animations | `⇧⌘C` | `Ctrl+Shift+C` |
@@ -172,7 +172,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Presenter | Pause or resume the slide's animated images | `P` | `P` |
 | Presenter | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
 | Presenter | Jump to a slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
-| Presenter | Smaller / larger speaker notes | `⌘Minus` / `⌘Equals` | `Ctrl+Minus` / `Ctrl+Equals` |
+| Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+-` / `Ctrl+=` |
 | Presenter | Edit the speaker notes | `N` | `N` |
 | Presenter | Save / cancel the notes edit | `⌘↩` / `⎋` | `Ctrl+Enter` / `Escape` |
 | Review | Pin a comment at the selection | `C` / `⌘M` | `C` / `Ctrl+M` |
