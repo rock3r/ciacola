@@ -111,8 +111,11 @@ class TimelineUiTest {
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(width).height(64.dp)) {
-                    DocumentTimelineCollapsedBar(
+                    // The expanded tracks' bar: the collapsed one has no filter or scope (#185).
+                    DocumentTimelineTransportBar(
                         controller = controller,
+                        docSnapshot = controller.snapshot,
+                        canvasWidthPx = 0,
                         headerLeadingContent = { Text("Timeline  ·  Issues", modifier = Modifier.width(132.dp)) },
                         onToggleExpanded = {},
                     )

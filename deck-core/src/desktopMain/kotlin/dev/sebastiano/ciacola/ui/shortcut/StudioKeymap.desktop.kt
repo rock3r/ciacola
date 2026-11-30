@@ -45,7 +45,7 @@ object StudioActions {
     val EditMode: JewelAction = command("view.mode.edit", "Edit Mode", "View")
     val ReviewMode: JewelAction = command("view.mode.review", "Review Mode", "View")
     val PresentMode: JewelAction = command("view.mode.present", "Present Mode", "View")
-    val Timeline: JewelAction = toggle("view.timeline", "Timeline", "View")
+    val Timeline: JewelAction = toggle("view.timeline", "Timeline Tracks", "View")
     val DetachedTimeline: JewelAction = toggle("view.timeline.detached", "Detached Timeline", "View")
     val Inspector: JewelAction = toggle("view.inspector", "Inspector", "View")
     val DeckTheme: JewelAction = toggle("view.theme", "Deck Theme", "View")

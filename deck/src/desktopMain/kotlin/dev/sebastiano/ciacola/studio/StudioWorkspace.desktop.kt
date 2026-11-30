@@ -849,7 +849,7 @@ class StudioWorkspaceController(
         return false
     }
 
-    /** Labels such as `Timeline (F5)` for each open authoring tool, with keys from [keymap]. */
+    /** Labels such as `Timeline Tracks (F5)` for each open authoring tool, with keys from [keymap]. */
     fun openAuthoringToolLabels(reviewInspectOpen: Boolean): List<String> = buildList {
         if (isTimelineTracksOpen) add(StudioActions.Timeline)
         if (isDesignEditorVisible) add(StudioActions.DeckTheme)
