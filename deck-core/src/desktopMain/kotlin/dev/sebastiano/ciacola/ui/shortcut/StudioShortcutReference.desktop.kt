@@ -88,6 +88,23 @@ private val macKeyGlyphs = mapOf(
 )
 
 /**
+ * Keys of the timeline's own handlers (`handleTimelineTransportKey`, the track filter's find chord),
+ * shared by the shortcut reference and the transport bar's tooltips.
+ */
+object TimelineShortcuts {
+    val PlayPause: Array<ShortcutKeys> = arrayOf(ShortcutKeys.Stroke(Key.Spacebar), ShortcutKeys.Stroke(Key.K))
+    val PreviousBuildStep: ShortcutKeys = ShortcutKeys.Stroke(Key.J)
+    val NextBuildStep: ShortcutKeys = ShortcutKeys.Stroke(Key.L)
+    val ZoomIn: ShortcutKeys = ShortcutKeys.Stroke(Key.Equals)
+    val ZoomOut: ShortcutKeys = ShortcutKeys.Stroke(Key.Minus)
+    val Fit: ShortcutKeys = ShortcutKeys.Stroke(Key.Zero)
+    val FindTrack: ShortcutKeys = ShortcutKeys.Stroke(Key.F, primary = true)
+
+    /** Cancels a drag, leaves a loop, then clears the selection. */
+    val Escape: ShortcutKeys = ShortcutKeys.Stroke(Key.Escape)
+}
+
+/**
  * Every Studio shortcut, for the Keyboard Shortcuts dialog and the user guide: the [StudioKeymap]
  * actions grouped by category, followed by [StudioShortcutReference.localEntries].
  */
@@ -182,18 +199,18 @@ object StudioShortcutReference {
             // handleTimelineShortcut, TimelineKeyboardTraversal, TimelineCurveEditorUi.
             entry("Timeline", "Select the next / previous track", key(Key.DirectionDown), key(Key.DirectionUp)),
             // handleTimelineTransportKey (timeline focus, docked, detached or in a loop sub-composition).
-            entry("Timeline", "Play or pause", key(Key.Spacebar), key(Key.K)),
-            entry("Timeline", "Previous / next build step", key(Key.J), key(Key.L)),
+            entry("Timeline", "Play or pause", *TimelineShortcuts.PlayPause),
+            entry("Timeline", "Previous / next build step", TimelineShortcuts.PreviousBuildStep, TimelineShortcuts.NextBuildStep),
             entry("Timeline", "Go to the start / end", key(Key.MoveHome), key(Key.MoveEnd)),
-            entry("Timeline", "Zoom in / out", key(Key.Equals), key(Key.Minus)),
-            entry("Timeline", "Fit the timeline to the view", key(Key.Zero)),
+            entry("Timeline", "Zoom in / out", TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut),
+            entry("Timeline", "Fit the timeline to the view", TimelineShortcuts.Fit),
             entry("Timeline", "Delete the selected animation or build step", key(Key.Delete), key(Key.Backspace)),
             entry("Timeline", "Copy the inspected element's animations", key(Key.C, primary = true, shift = true)),
             entry("Timeline", "Paste animations onto the inspected element", key(Key.V, primary = true, shift = true)),
-            entry("Timeline", "Cancel a drag, leave a loop, then clear the selection", key(Key.Escape)),
+            entry("Timeline", "Cancel a drag, leave a loop, then clear the selection", TimelineShortcuts.Escape),
             entry("Timeline", "Move a curve handle (fine with Shift)", arrows),
             // Track filter (TimelineTransportBar.requestTrackFilterFocusOnFind and the filter's own Esc).
-            entry("Timeline", "Find a track (focus the track filter)", key(Key.F, primary = true)),
+            entry("Timeline", "Find a track (focus the track filter)", TimelineShortcuts.FindTrack),
             entry("Timeline", "Clear the track filter and leave it", key(Key.Escape)),
             // InspectorPropertyControls / TimelineCompactControls numeric fields.
             entry("Number fields", "Step the value", key(Key.DirectionUp), key(Key.DirectionDown)),

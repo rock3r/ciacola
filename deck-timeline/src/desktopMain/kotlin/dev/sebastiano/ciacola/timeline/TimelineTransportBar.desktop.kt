@@ -65,6 +65,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.TimelineShortcuts
+import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.ln
@@ -134,16 +140,16 @@ fun transportBarLayoutFor(width: Dp): TransportBarLayout = TransportBarLayout(
 private fun DocumentTransportIconButton(
     icon: IconKey,
     contentDescription: String,
-    tooltip: String,
+    shortcut: String?,
     testTag: String,
-    enabled: Boolean = true,
+    disabledReason: String? = null,
     onClick: () -> Unit,
 ) {
     val focusRingColor = rememberAccessibleFocusRingColor()
-    Tooltip(tooltip = { Text(tooltip) }) {
+    ShortcutTooltip(contentDescription, shortcut, detail = disabledReason) {
         IconButton(
             onClick = onClick,
-            enabled = enabled,
+            enabled = disabledReason == null,
             modifier = Modifier
                 .size(STUDIO_CONTROL_HEIGHT)
                 .studioActivatableFocus(focusRingColor)
@@ -269,28 +275,30 @@ internal fun DocumentTimelineTransportBar(
                     contentDescription = "Back to Slide Timeline",
                     onClick = { controller.exitLoopSubComp() },
                     modifier = Modifier.testTag("ciacola-timeline-exit-subcomp"),
-                    tooltip = { Text("Back to Slide Timeline (Esc)") },
+                    tooltip = { ShortcutTooltipContent("Back to Slide Timeline", shortcutText(TimelineShortcuts.Escape)) },
                 )
             } else {
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.General.ChevronLeft,
-                    contentDescription = "Previous beat",
-                    tooltip = "Previous beat",
+                    contentDescription = "Previous build step",
+                    shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
                     testTag = "ciacola-timeline-prev-beat",
+                    disabledReason = buildStepBlockedReason(controller, -1),
                 ) { controller.stepBeat(-1) }
             }
             DocumentTransportIconButton(
                 icon = if (controller.isPlaying) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
                 contentDescription = if (controller.isPlaying) "Pause" else "Play",
-                tooltip = if (controller.isPlaying) "Pause" else "Play",
+                shortcut = shortcutText(*TimelineShortcuts.PlayPause),
                 testTag = "ciacola-timeline-play",
             ) { controller.togglePlayback() }
             if (activeSubLoopId == null) {
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.General.ChevronRight,
-                    contentDescription = "Next beat",
-                    tooltip = "Next beat",
+                    contentDescription = "Next build step",
+                    shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
                     testTag = "ciacola-timeline-next-beat",
+                    disabledReason = buildStepBlockedReason(controller, +1),
                 ) { controller.stepBeat(+1) }
             }
 
@@ -305,8 +313,13 @@ internal fun DocumentTimelineTransportBar(
             )
 
             if (showInlineUndoRedo) {
-                CompactTextButton("Undo", { controller.performUndo() }, "ciacola-doc-timeline-undo", enabled = controller.store.canUndo)
-                CompactTextButton("Redo", { controller.performRedo() }, "ciacola-doc-timeline-redo", enabled = controller.store.canRedo)
+                val keymap = StudioKeymap.Default
+                ShortcutTooltip("Undo", keymap.shortcutText(StudioActions.Undo), detail = "Nothing to undo".takeUnless { controller.store.canUndo }) {
+                    CompactTextButton("Undo", { controller.performUndo() }, "ciacola-doc-timeline-undo", enabled = controller.store.canUndo)
+                }
+                ShortcutTooltip("Redo", keymap.shortcutText(StudioActions.Redo), detail = "Nothing to redo".takeUnless { controller.store.canRedo }) {
+                    CompactTextButton("Redo", { controller.performRedo() }, "ciacola-doc-timeline-redo", enabled = controller.store.canRedo)
+                }
             }
 
             if (activeSubLoopId != null) {
@@ -330,7 +343,15 @@ internal fun DocumentTimelineTransportBar(
 
             val showPlaybackTogglesInline = availableWidth >= TRANSPORT_BUTTONS_MIN_WIDTH && !narrowSearchActive
             if (showPlaybackTogglesInline) {
-                Tooltip(tooltip = { Text("Play & scrub this slide only (prevents moving past into the next slide)") }) {
+                val slideOnly = controller.playCurrentSlideOnly
+                ShortcutTooltip(
+                    description = if (slideOnly) {
+                        "Play & scrub across slides again"
+                    } else {
+                        "Play & scrub this slide only (prevents moving past into the next slide)"
+                    },
+                    shortcut = null,
+                ) {
                     CompactToggleChip(
                         label = "This slide",
                         selected = controller.playCurrentSlideOnly,
@@ -338,7 +359,14 @@ internal fun DocumentTimelineTransportBar(
                         tag = "ciacola-timeline-this-slide-only",
                     )
                 }
-                Tooltip(tooltip = { Text("Preview ambient loops live on stage while in Edit mode") }) {
+                ShortcutTooltip(
+                    description = if (controller.previewLoopsLive) {
+                        "Stop previewing ambient loops on stage"
+                    } else {
+                        "Preview ambient loops live on stage while in Edit mode"
+                    },
+                    shortcut = null,
+                ) {
                     CompactToggleChip(
                         label = "Loops",
                         selected = controller.previewLoopsLive,
@@ -368,7 +396,7 @@ internal fun DocumentTimelineTransportBar(
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.Actions.Search,
                     contentDescription = "Filter tracks",
-                    tooltip = "Filter tracks",
+                    shortcut = shortcutText(TimelineShortcuts.FindTrack),
                     testTag = "ciacola-doc-timeline-search-toggle",
                 ) { searchOpen = true }
             }
@@ -376,25 +404,29 @@ internal fun DocumentTimelineTransportBar(
             // ── Priority 2: scope + zoom ────────────────────────────────────────────────────────
             val isSlideScope = controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide
             if (!effectiveScopeInMenu) Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
-                CompactToggleChip(
-                    label = "Slide",
-                    selected = isSlideScope,
-                    onClick = {
-                        controller.viewport.markSurfaceActive(surface)
-                        controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
-                    },
-                    tag = "ciacola-timeline-filter-current",
-                )
+                ShortcutTooltip(if (isSlideScope) "Showing this slide's tracks" else "Show this slide's tracks", shortcut = null) {
+                    CompactToggleChip(
+                        label = "Slide",
+                        selected = isSlideScope,
+                        onClick = {
+                            controller.viewport.markSurfaceActive(surface)
+                            controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+                        },
+                        tag = "ciacola-timeline-filter-current",
+                    )
+                }
                 Spacer(Modifier.width(2.dp))
-                CompactToggleChip(
-                    label = "All",
-                    selected = !isSlideScope,
-                    onClick = {
-                        controller.viewport.markSurfaceActive(surface)
-                        controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
-                    },
-                    tag = "ciacola-timeline-filter-all",
-                )
+                ShortcutTooltip(if (isSlideScope) "Show every slide's tracks" else "Showing every slide's tracks", shortcut = null) {
+                    CompactToggleChip(
+                        label = "All",
+                        selected = !isSlideScope,
+                        onClick = {
+                            controller.viewport.markSurfaceActive(surface)
+                            controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
+                        },
+                        tag = "ciacola-timeline-filter-all",
+                    )
+                }
             }
             TransportZoomControls(
                 controller = controller,
@@ -417,8 +449,8 @@ private fun ExpandToggle(isExpanded: Boolean, onToggleExpanded: (() -> Unit)?) {
     if (onToggleExpanded == null) return
     DocumentTransportIconButton(
         icon = if (isExpanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronUp,
-        contentDescription = if (isExpanded) "Collapse timeline" else "Expand timeline",
-        tooltip = if (isExpanded) "Collapse timeline (F5)" else "Expand timeline tracks (F5)",
+        contentDescription = if (isExpanded) "Collapse timeline" else "Expand timeline tracks",
+        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
         testTag = "ciacola-timeline-expand-toggle",
         onClick = onToggleExpanded,
     )
@@ -456,39 +488,60 @@ private fun TransportSearchField(
         // Already focused: no focus-gain callback will come, so mark the request handled here.
         if (hadFocus) latestOnFocused()
     }
-    SearchTextField(
-        state = searchState,
-        placeholder = {
-            Text(
-                text = "Filter tracks",
-                style = studioCaptionStyle(),
-                color = studioSecondaryTextColor(JewelTheme.isDark),
-                maxLines = 1,
-            )
-        },
-        modifier = Modifier
-            .width(width)
-            .height(STUDIO_CONTROL_HEIGHT)
-            .focusRequester(focusRequester)
-            .onFocusChanged { st ->
-                if (!hadFocus && st.hasFocus) onFocused()
-                if (hadFocus && !st.hasFocus && searchState.textFieldState.text.isEmpty()) onBlurEmpty()
-                hadFocus = st.hasFocus
-            }
-            // Esc clears the query and leaves the field, instead of reaching the timeline's own
-            // Esc (which would clear the track selection).
-            .onPreviewKeyEvent { ev ->
-                if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-                if (ev.type == KeyEventType.KeyDown) {
-                    searchState.textFieldState.clearText()
-                    controller.trackSearchQuery = ""
-                    focusManager.clearFocus()
+    ShortcutTooltip("Filter tracks", shortcutText(TimelineShortcuts.FindTrack)) {
+        SearchTextField(
+            state = searchState,
+            placeholder = {
+                Text(
+                    text = "Filter tracks",
+                    style = studioCaptionStyle(),
+                    color = studioSecondaryTextColor(JewelTheme.isDark),
+                    maxLines = 1,
+                )
+            },
+            modifier = Modifier
+                .width(width)
+                .height(STUDIO_CONTROL_HEIGHT)
+                .focusRequester(focusRequester)
+                .onFocusChanged { st ->
+                    if (!hadFocus && st.hasFocus) onFocused()
+                    if (hadFocus && !st.hasFocus && searchState.textFieldState.text.isEmpty()) onBlurEmpty()
+                    hadFocus = st.hasFocus
                 }
-                true
-            }
-            .studioTextInputFocus()
-            .testTag("ciacola-doc-timeline-search"),
-    )
+                // Esc clears the query and leaves the field, instead of reaching the timeline's own
+                // Esc (which would clear the track selection).
+                .onPreviewKeyEvent { ev ->
+                    if (ev.key != Key.Escape) return@onPreviewKeyEvent false
+                    if (ev.type == KeyEventType.KeyDown) {
+                        searchState.textFieldState.clearText()
+                        controller.trackSearchQuery = ""
+                        focusManager.clearFocus()
+                    }
+                    true
+                }
+                .studioTextInputFocus()
+                .testTag("ciacola-doc-timeline-search"),
+        )
+    }
+}
+
+/**
+ * Why Previous ([delta] < 0) or Next build step cannot move from the playhead, or `null` when it can.
+ * Mirrors [DocumentTimelineController.stepBeat]: with "This slide" on, stepping stays on the slide.
+ */
+internal fun buildStepBlockedReason(controller: DocumentTimelineController, delta: Int): String? {
+    val slideOnly = controller.playCurrentSlideOnly
+    val all = controller.snapshot.snapshot.eventBeats
+    val beats = if (slideOnly) all.filter { it.sceneIndex == controller.currentPresentedSceneIndex } else all
+    if (beats.isEmpty()) return if (slideOnly) "This slide has no build steps" else "This deck has no build steps"
+    val playheadMs = controller.playheadMs
+    return when {
+        delta < 0 && playheadMs <= beats.first().timeMs + 2 ->
+            if (slideOnly) "Already at this slide's first build step" else "Already at the start of the deck"
+        delta > 0 && !slideOnly && playheadMs >= controller.snapshot.snapshot.totalDurationMs - 2 ->
+            "Already at the end of the deck"
+        else -> null
+    }
 }
 
 /** Asks the transport bar to reveal and focus its track filter (Ctrl/Cmd+F in the timeline). */
@@ -540,7 +593,9 @@ private fun TransportZoomControls(
         TransportZoomMode.Menu -> {
             var open by remember { mutableStateOf(false) }
             Box {
-                CompactTextButton("Zoom ▾", { open = !open }, "ciacola-doc-timeline-zoom-menu")
+                ShortcutTooltip("Zoom and view options", shortcut = null, enabled = !open) {
+                    CompactTextButton("Zoom ▾", { open = !open }, "ciacola-doc-timeline-zoom-menu")
+                }
                 if (open) {
                     PopupMenu(
                         onDismissRequest = {
@@ -551,9 +606,13 @@ private fun TransportZoomControls(
                         popupProperties = PopupProperties(focusable = true),
                         modifier = Modifier.testTag("ciacola-doc-timeline-zoom-popup"),
                     ) {
-                        selectableItem(selected = false, onClick = { open = false; zoomIn() }) { Text("Zoom in", style = studioLabelStyle()) }
-                        selectableItem(selected = false, onClick = { open = false; zoomOut() }) { Text("Zoom out", style = studioLabelStyle()) }
-                        selectableItem(selected = false, onClick = { open = false; fit() }) {
+                        selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.ZoomIn)), onClick = { open = false; zoomIn() }) {
+                            Text("Zoom in", style = studioLabelStyle())
+                        }
+                        selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.ZoomOut)), onClick = { open = false; zoomOut() }) {
+                            Text("Zoom out", style = studioLabelStyle())
+                        }
+                        selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.Fit)), onClick = { open = false; fit() }) {
                             Text(if (isSlideScope) "Fit slide" else "Fit deck", style = studioLabelStyle())
                         }
                         if (!isSlideScope) {
@@ -596,14 +655,22 @@ private fun TransportZoomControls(
             }
         }
         TransportZoomMode.Buttons, TransportZoomMode.Slider -> {
-            Tooltip(tooltip = { Text("Zoom out") }) { CompactTextButton("−", zoomOut, "ciacola-doc-timeline-zoom-out") }
-            if (mode == TransportZoomMode.Slider) {
-                ZoomSlider(controller, canvasWidthPx, surface, nowMs)
+            ShortcutTooltip("Zoom out", shortcutText(TimelineShortcuts.ZoomOut)) {
+                CompactTextButton("−", zoomOut, "ciacola-doc-timeline-zoom-out")
             }
-            Tooltip(tooltip = { Text("Zoom in") }) { CompactTextButton("+", zoomIn, "ciacola-doc-timeline-zoom-in") }
-            Tooltip(tooltip = { Text(fitTooltip) }) { CompactTextButton("Fit", fit, "ciacola-doc-timeline-fit-all") }
+            if (mode == TransportZoomMode.Slider) {
+                ShortcutTooltip("Zoom", shortcutText(TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut)) {
+                    ZoomSlider(controller, canvasWidthPx, surface, nowMs)
+                }
+            }
+            ShortcutTooltip("Zoom in", shortcutText(TimelineShortcuts.ZoomIn)) {
+                CompactTextButton("+", zoomIn, "ciacola-doc-timeline-zoom-in")
+            }
+            ShortcutTooltip(fitTooltip, shortcutText(TimelineShortcuts.Fit)) {
+                CompactTextButton("Fit", fit, "ciacola-doc-timeline-fit-all")
+            }
             if (mode == TransportZoomMode.Slider && isLargeDeck && !isSlideScope) {
-                Tooltip(tooltip = { Text("Zoom to the current slide's time span") }) {
+                ShortcutTooltip("Zoom to the current slide's time span", shortcut = null) {
                     CompactTextButton("Fit slide", fitSlide, "ciacola-doc-timeline-fit-slide")
                 }
             }
