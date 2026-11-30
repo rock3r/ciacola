@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** Magic Move's unmatched objects playing build effects instead of a fade. */
@@ -104,5 +105,42 @@ class MagicMoveUnmatchedEffectsTest {
             )
             assertEquals(playsInAndOut, MagicMoveUnmatchedEffects.isPlayable(id), "$id supports ${decl.supportedKinds}")
         }
+    }
+
+    @Test
+    fun `auto-sized objects use their measured size, else the stage, for size-dependent effects`() {
+        // An auto-sized label (no w/h) that only exists on the outgoing slide, flipping out.
+        val label = NodeSpec(
+            id = "label",
+            frame = FrameSpec(x = 200.0, y = 400.0),
+            text = dev.sebastiano.ciacola.document.TextPayload(dev.sebastiano.ciacola.document.RichTextValue.Plain("An auto-sized label")),
+        )
+        val t = magic.copy(unmatchedExit = "flip", unmatchedEnter = null)
+        val d = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "auto-sized",
+            slides = listOf(
+                SlideSpec(id = "a", beats = listOf(BeatSpec()), transition = t, nodes = listOf(box("shared", 100.0), label)),
+                SlideSpec(id = "b", beats = listOf(BeatSpec()), nodes = listOf(box("shared", 900.0))),
+            ),
+        )
+        val plan = SegmentPlanner.planTransition(d, "a", "b")
+        fun distance(measured: androidx.compose.ui.geometry.Size?): Float {
+            val e = MagicMoveUnmatchedEffects.evaluate(
+                transition = t,
+                plan = plan,
+                tMs = 500f,
+                nodesById = d.slides.flatMap { it.nodes }.associateBy { it.id }::get,
+                stageSize = Size(1920f, 1080f),
+                density = 1f,
+                reducedMotion = false,
+                colorResolver = DocumentColorResolver(themeSpec = null, baseTheme = resolveDeckTheme(d, null)),
+                measuredSizeOf = { id, exiting -> measured.takeIf { id == "label" && exiting } },
+            )
+            return assertNotNull(e.exits.getValue("label").perspective, "flip turns in 3D").distance
+        }
+        // The camera stays clear of the layer: 1.5x its largest side, measured or (unmeasured) the stage's.
+        assertTrue(distance(androidx.compose.ui.geometry.Size(800f, 120f)) >= 1200f, "measured 800 px wide")
+        assertTrue(distance(null) >= 1920f * 1.5f, "falls back to the stage size")
     }
 }

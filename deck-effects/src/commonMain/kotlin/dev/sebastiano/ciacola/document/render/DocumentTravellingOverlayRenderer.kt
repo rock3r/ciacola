@@ -235,6 +235,10 @@ internal fun DocumentMagicMoveOverlayLayer(
                             density = 1f,
                             reducedMotion = reducedMotion,
                             colorResolver = colorResolverB,
+                            measuredSizeOf = { id, exiting ->
+                                lookaheadStore?.get(if (exiting) fromSlide.id else toSlide.id, id)
+                                    ?.let { Size(it.widthPx.toFloat(), it.heightPx.toFloat()) }
+                            },
                         )
                     }
                     val defaultExitAlpha = 1f - (composition.magicMove?.overlayProgress ?: boundClock.progress())

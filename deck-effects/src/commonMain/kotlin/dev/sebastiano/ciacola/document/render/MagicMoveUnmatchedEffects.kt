@@ -42,6 +42,7 @@ internal class MagicMoveUnmatchedEffects(
             density: Float,
             reducedMotion: Boolean,
             colorResolver: DocumentColorResolver,
+            measuredSizeOf: (nodeId: String, exiting: Boolean) -> Size? = { _, _ -> null },
         ): MagicMoveUnmatchedEffects {
             if (reducedMotion || !transition.fadeUnmatched) return None
             val exitId = transition.unmatchedExit?.takeIf(::isPlayable)
@@ -57,8 +58,15 @@ internal class MagicMoveUnmatchedEffects(
                     else -> continue
                 }
                 if (effectId == null) continue
-                val frame = nodesById(track.nodeId)?.frame
-                val bounds = Rect(0f, 0f, (frame?.w ?: 0.0).toFloat().coerceAtLeast(1f), (frame?.h ?: 0.0).toFloat().coerceAtLeast(1f))
+                // Size-dependent effects (the 3D ones keep their camera clear of the layer) need the
+                // object's real size: as measured on its slide, else its frame, else the stage for an
+                // auto-sized dimension (the same conservative fallback as a node build's bounds).
+                val size = measuredSizeOf(track.nodeId, kind == EffectBuildKind.Exit)
+                    ?.takeIf { it.width >= 1f && it.height >= 1f }
+                    ?: nodesById(track.nodeId)?.frame.let { frame ->
+                        Size((frame?.w ?: stageSize.width.toDouble()).toFloat(), (frame?.h ?: stageSize.height.toDouble()).toFloat())
+                    }
+                val bounds = Rect(0f, 0f, size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
                 out[track.nodeId] = BuildEffects.evaluateLayer(
                     effectId = effectId,
                     kind = kind,
