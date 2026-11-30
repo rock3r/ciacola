@@ -224,6 +224,31 @@ class SlideStillCaptureTest {
     }
 
     @Test
+    fun concurrentCapturesOnOneDeckAreSerializedAndLeaveAConsistentCache() = runBlocking {
+        val store = tempStore()
+        val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxInFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val renderer = FakeRendererFactory(onRender = {
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+            Thread.sleep(5)
+            inFlight.decrementAndGet()
+        })
+        val first = SlideStillCaptureCoordinator(store, renderer)
+        val second = SlideStillCaptureCoordinator(store, FakeRendererFactory())
+        val a = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) { first.capture(sixSlides(), darkOnly) }
+        val b = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) {
+            second.capture(sixSlides(changedText = "Two, edited"), darkOnly)
+        }
+        a.await()
+        b.await()
+        assertEquals(1, maxInFlight.get())
+        val manifest = store.load()!!
+        assertTrue(manifest.entries.all { Files.isRegularFile(store.pngPath(it.png)) })
+        val pngs = Files.list(store.deckDir).use { s -> s.filter { it.fileName.toString().endsWith(".png") }.count() }
+        assertEquals(manifest.entries.size.toLong(), pngs)
+    }
+
+    @Test
     fun removedSlidesArePrunedFromManifestAndDisk() = runBlocking {
         val store = tempStore()
         val coordinator = SlideStillCaptureCoordinator(store, FakeRendererFactory())

@@ -14,7 +14,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Captures the slide stills a visual critique needs, rendering only slides whose content hash
@@ -45,6 +48,15 @@ class SlideStillCaptureCoordinator(
         document: DeckDocument,
         request: VisualCaptureRequest,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): VisualCaptureResult =
+        // A cancelled run can still be finishing its current still; serialize whole runs per deck
+        // directory so it can never overwrite the manifest or prune the PNGs of its replacement.
+        captureMutexFor(store).withLock { captureLocked(document, request, onProgress) }
+
+    private suspend fun captureLocked(
+        document: DeckDocument,
+        request: VisualCaptureRequest,
+        onProgress: (done: Int, total: Int) -> Unit,
     ): VisualCaptureResult {
         val targets = VisualCapturePlanner.computeContentHashes(document, request, specimens, assetFingerprints)
         val previous = store.load()
@@ -127,6 +139,13 @@ class SlideStillCaptureCoordinator(
             capturedCount = done,
             reusedCount = plan.reused.size,
         )
+    }
+
+    private companion object {
+        private val captureMutexes = ConcurrentHashMap<java.nio.file.Path, Mutex>()
+
+        fun captureMutexFor(store: VisualCaptureStore): Mutex =
+            captureMutexes.computeIfAbsent(store.deckDir.toAbsolutePath().normalize()) { Mutex() }
     }
 }
 
