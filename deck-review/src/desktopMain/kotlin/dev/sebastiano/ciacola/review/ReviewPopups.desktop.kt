@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
@@ -259,179 +260,186 @@ internal fun AnchoredCommentComposerPopup(
                         popupSizePx = Size(sz.width.toFloat(), sz.height.toFloat())
                     }
                 }
-                .testTag("ciacola-review-composer-popup")
-                .onPreviewKeyEvent(::handleComposerKeyEvent),
+                .testTag("ciacola-review-composer-popup"),
+            // Through the popup, not a modifier on its content: once the popup's native window has the
+            // keyboard, Jewel hands each key to these callbacks and then swallows Esc before the
+            // content sees it.
+            onPreviewKeyEvent = ::handleComposerKeyEvent,
         ) {
-            val globalColors = JewelTheme.globalColors
-            val statusPalette = rememberReviewStatusPalette()
+            // The popup's native window must take the keyboard too, or the focused note field shows a
+            // caret while typing still goes to the Studio window.
+            FocusPopupWindowOnOpen(onFirstFocus = { runCatching { noteFocusRequester.requestFocus() } }) {
+                val globalColors = JewelTheme.globalColors
+                val statusPalette = rememberReviewStatusPalette()
 
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ComposerPopupHeader(
-                    sceneNumber = pending.sceneIndex + 1,
-                    frameNumber = pending.frameIndex + 1,
-                    sceneTitle = pending.sceneTitle,
-                    targetKind = pending.target.kind,
-                    accentColor = statusPalette.inspectAccent,
-                    onClose = { onDismiss(false) },
-                )
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ComposerPopupHeader(
+                        sceneNumber = pending.sceneIndex + 1,
+                        frameNumber = pending.frameIndex + 1,
+                        sceneTitle = pending.sceneTitle,
+                        targetKind = pending.target.kind,
+                        accentColor = statusPalette.inspectAccent,
+                        onClose = { onDismiss(false) },
+                    )
 
-                val quotePreview = pending.target.clickedToken.ifBlank {
-                    pending.target.textSnippet.ifBlank { pending.target.label }
-                }
-                if (quotePreview.isNotBlank()) {
-                    QuotedTargetPreview(quotePreview)
-                }
-
-                if (draftRestored && noteState.text.isNotBlank()) {
-                    val hintLabel = if (
-                        restoredFromTarget != null &&
-                        restoredFromTarget.label.isNotBlank() &&
-                        restoredFromTarget.label != pending.target.label
-                    ) {
-                        "Draft restored · from ${restoredFromTarget.label}"
-                    } else {
-                        "Draft restored"
+                    val quotePreview = pending.target.clickedToken.ifBlank {
+                        pending.target.textSnippet.ifBlank { pending.target.label }
                     }
+                    if (quotePreview.isNotBlank()) {
+                        QuotedTargetPreview(quotePreview)
+                    }
+
+                    if (draftRestored && noteState.text.isNotBlank()) {
+                        val hintLabel = if (
+                            restoredFromTarget != null &&
+                            restoredFromTarget.label.isNotBlank() &&
+                            restoredFromTarget.label != pending.target.label
+                        ) {
+                            "Draft restored · from ${restoredFromTarget.label}"
+                        } else {
+                            "Draft restored"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = hintLabel,
+                                style = JewelTheme.typography.small,
+                                color = globalColors.text.info,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                                    .testTag("ciacola-review-draft-restored-hint"),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    onClearDraft()
+                                    runCatching { noteFocusRequester.requestFocus() }
+                                },
+                                modifier = Modifier.testTag("ciacola-review-clear-draft-button"),
+                            ) {
+                                Text("Clear", style = JewelTheme.typography.small)
+                            }
+                        }
+                    }
+
+                    TextArea(
+                        state = noteState,
+                        outline = if (validationError != null && noteState.text.isBlank()) Outline.Error else Outline.None,
+                        placeholder = {
+                            Text(
+                                text = if (pushAvailable) {
+                                    "Describe what to change (${primaryShortcutText(Key.Enter)} sends)…"
+                                } else {
+                                    "Describe what to change (${primaryShortcutText(Key.Enter)} queues)…"
+                                },
+                                style = JewelTheme.typography.regular,
+                            )
+                        },
+                        lineLimits = TextFieldLineLimits.MultiLine(
+                            minHeightInLines = 3,
+                            maxHeightInLines = 6,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onPlaced {
+                                if (!initialFocusDone && !noteFocused) {
+                                    runCatching { noteFocusRequester.requestFocus() }
+                                }
+                            }
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    noteFocused = true
+                                    initialFocusDone = true
+                                }
+                            }
+                            .focusRequester(noteFocusRequester)
+                            .trackAuthoringTextInputFocus()
+                            .testTag("ciacola-review-note-input"),
+                    )
+
+                    if (validationError != null) {
+                        Text(
+                            text = validationError.orEmpty(),
+                            style = JewelTheme.typography.small,
+                            color = globalColors.text.error,
+                        )
+                    }
+
+                    // Only worth asking for when something could push with it. With no push command
+                    // the composer only queues, and the field is a question with no purpose.
+                    if (store.effectiveConversationId().isBlank() && store.agentPushAvailable()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextField(
+                                state = convIdState,
+                                outline = if (validationError != null && noteState.text.isNotBlank()) Outline.Error else Outline.None,
+                                placeholder = { Text("Target Agent Conversation ID") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(convIdFocusRequester)
+                                    .trackAuthoringTextInputFocus()
+                                    .testTag("ciacola-review-conv-id-input"),
+                            )
+                            InfoText("Saved to .storyboard/review-config.json for live agentapi push.")
+                        }
+                    }
+
+                    Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+
+                    val hasNote = noteState.text.isNotBlank()
+                    // One action row: copy the agent prompt on the left, Queue / Send on the right
+                    // (the header's close button and Esc cancel the comment).
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("ciacola-review-composer-actions"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = hintLabel,
-                            style = JewelTheme.typography.small,
-                            color = globalColors.text.info,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
-                                .testTag("ciacola-review-draft-restored-hint"),
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                onClearDraft()
-                                runCatching { noteFocusRequester.requestFocus() }
+                        CopyPromptForAgentButton(
+                            enabled = hasNote && !submitting,
+                            testTag = "ciacola-review-composer-copy-prompt",
+                            label = "Copy prompt",
+                            onCopy = {
+                                val draft = buildCommentDraft(noteState.text.toString().trim())
+                                store.copyPromptToClipboard(listOf(draft))
                             },
-                            modifier = Modifier.testTag("ciacola-review-clear-draft-button"),
-                        ) {
-                            Text("Clear", style = JewelTheme.typography.small)
-                        }
-                    }
-                }
-
-                TextArea(
-                    state = noteState,
-                    outline = if (validationError != null && noteState.text.isBlank()) Outline.Error else Outline.None,
-                    placeholder = {
-                        Text(
-                            text = if (pushAvailable) {
-                                "Describe what to change (${primaryShortcutText(Key.Enter)} sends)…"
-                            } else {
-                                "Describe what to change (${primaryShortcutText(Key.Enter)} queues)…"
-                            },
-                            style = JewelTheme.typography.regular,
                         )
-                    },
-                    lineLimits = TextFieldLineLimits.MultiLine(
-                        minHeightInLines = 3,
-                        maxHeightInLines = 6,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onPlaced {
-                            if (!initialFocusDone && !noteFocused) {
-                                runCatching { noteFocusRequester.requestFocus() }
-                            }
-                        }
-                        .onFocusChanged { state ->
-                            if (state.isFocused) {
-                                noteFocused = true
-                                initialFocusDone = true
-                            }
-                        }
-                        .focusRequester(noteFocusRequester)
-                        .trackAuthoringTextInputFocus()
-                        .testTag("ciacola-review-note-input"),
-                )
-
-                if (validationError != null) {
-                    Text(
-                        text = validationError.orEmpty(),
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.error,
-                    )
-                }
-
-                // Only worth asking for when something could push with it. With no push command
-                // the composer only queues, and the field is a question with no purpose.
-                if (store.effectiveConversationId().isBlank() && store.agentPushAvailable()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextField(
-                            state = convIdState,
-                            outline = if (validationError != null && noteState.text.isNotBlank()) Outline.Error else Outline.None,
-                            placeholder = { Text("Target Agent Conversation ID") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(convIdFocusRequester)
-                                .trackAuthoringTextInputFocus()
-                                .testTag("ciacola-review-conv-id-input"),
-                        )
-                        InfoText("Saved to .storyboard/review-config.json for live agentapi push.")
-                    }
-                }
-
-                Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-
-                val hasNote = noteState.text.isNotBlank()
-                // One action row: copy the agent prompt on the left, Queue / Send on the right
-                // (the header's close button and Esc cancel the comment).
-                Row(
-                    modifier = Modifier.fillMaxWidth().testTag("ciacola-review-composer-actions"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CopyPromptForAgentButton(
-                        enabled = hasNote && !submitting,
-                        testTag = "ciacola-review-composer-copy-prompt",
-                        label = "Copy prompt",
-                        onCopy = {
-                            val draft = buildCommentDraft(noteState.text.toString().trim())
-                            store.copyPromptToClipboard(listOf(draft))
-                        },
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (pushAvailable) {
-                            OutlinedButton(
-                                enabled = hasNote && !submitting,
-                                onClick = { submit(dispatchImmediate = false) },
-                                modifier = Modifier.testTag("ciacola-review-queue-button"),
-                            ) {
-                                Text("Queue")
-                            }
-                            CiacolaPrimaryButton(
-                                text = "Send",
-                                enabled = hasNote && !submitting,
-                                onClick = { submit(dispatchImmediate = true) },
-                                modifier = Modifier.testTag("ciacola-review-send-button"),
-                            )
-                        } else {
-                            // Nothing to push to, so Send would be Queue with a different word on
-                            // it and a notice afterwards explaining why it was not a send.
-                            Tooltip(
-                                tooltip = {
-                                    Text("An agent on :deck:reviewWait picks this up within seconds")
-                                },
-                            ) {
-                                CiacolaPrimaryButton(
-                                    text = "Queue for agent",
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (pushAvailable) {
+                                OutlinedButton(
                                     enabled = hasNote && !submitting,
                                     onClick = { submit(dispatchImmediate = false) },
                                     modifier = Modifier.testTag("ciacola-review-queue-button"),
+                                ) {
+                                    Text("Queue")
+                                }
+                                CiacolaPrimaryButton(
+                                    text = "Send",
+                                    enabled = hasNote && !submitting,
+                                    onClick = { submit(dispatchImmediate = true) },
+                                    modifier = Modifier.testTag("ciacola-review-send-button"),
                                 )
+                            } else {
+                                // Nothing to push to, so Send would be Queue with a different word on
+                                // it and a notice afterwards explaining why it was not a send.
+                                Tooltip(
+                                    tooltip = {
+                                        Text("An agent on :deck:reviewWait picks this up within seconds")
+                                    },
+                                ) {
+                                    CiacolaPrimaryButton(
+                                        text = "Queue for agent",
+                                        enabled = hasNote && !submitting,
+                                        onClick = { submit(dispatchImmediate = false) },
+                                        modifier = Modifier.testTag("ciacola-review-queue-button"),
+                                    )
+                                }
                             }
                         }
                     }

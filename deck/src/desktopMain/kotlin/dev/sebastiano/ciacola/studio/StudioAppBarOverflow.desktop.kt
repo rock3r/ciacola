@@ -268,7 +268,7 @@ internal fun MenuScope.hiddenSlotItems(
             )
             AppBarSlot.Timeline -> item(
                 slot,
-                if (model.timelineOpen) "Hide Timeline" else "Show Timeline",
+                if (model.timelineOpen) "Collapse Timeline Tracks" else "Expand Timeline Tracks",
                 shortcut = keymap.shortcutText(StudioActions.Timeline),
                 onClick = actions.onToggleTimeline,
             )

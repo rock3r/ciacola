@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -67,8 +68,9 @@ fun CiacolaJewelWindow(
         state = state,
         visible = visible,
         title = title,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalInCiacolaJewelWindow provides true) { content() }
+    }
 }
 
 /**
