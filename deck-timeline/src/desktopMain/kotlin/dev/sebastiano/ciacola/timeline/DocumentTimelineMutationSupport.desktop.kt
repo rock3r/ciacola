@@ -35,6 +35,8 @@ internal fun handleTimelineShortcut(
     textInputHasFocus: Boolean,
 ): Boolean {
     if (!isCommandDown && key == Key.Escape) {
+        // A focused text field (e.g. the track filter) handles its own Esc first.
+        if (textInputHasFocus) return false
         if (controller.cancelActiveGesture()) return true
         if (controller.activeSubCompLoopId != null) {
             controller.exitLoopSubComp()

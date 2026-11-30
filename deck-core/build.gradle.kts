@@ -27,6 +27,8 @@ kotlin {
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
             implementation(compose.uiTest)
+            // The vendored Jewel shortcut tests use the JUnit4 compose rule.
+            implementation(compose.desktop.uiTestJUnit4)
         }
     }
 }

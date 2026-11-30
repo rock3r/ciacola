@@ -70,6 +70,8 @@ import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +80,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.PopupMenu
@@ -647,27 +650,16 @@ class DeckMenuWindow(
         }
     }
 
+    @OptIn(ExperimentalJewelApi::class)
     @Composable
     override fun MenuScope.Menu() {
         val current = activeDeckProvider()
         val menuEntries = entriesProvider?.invoke() ?: entries
         menuEntries.forEachIndexed { index, entry ->
-            val digitKey = when (index) {
-                0 -> Key.One
-                1 -> Key.Two
-                2 -> Key.Three
-                3 -> Key.Four
-                4 -> Key.Five
-                5 -> Key.Six
-                6 -> Key.Seven
-                7 -> Key.Eight
-                8 -> Key.Nine
-                else -> null
-            }
             RadioButtonItem(
                 text = entry.title,
                 selected = current.id == entry.id,
-                shortcut = digitKey?.let { KeyShortcut(it, meta = true, alt = true) },
+                shortcut = StudioActions.SwitchToDeck.getOrNull(index)?.let(StudioKeymap.Default::keyShortcut),
                 onClick = { onSelectDeck(entry) },
             )
         }

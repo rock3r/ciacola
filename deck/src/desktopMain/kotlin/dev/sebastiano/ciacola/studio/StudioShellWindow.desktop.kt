@@ -29,7 +29,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -92,22 +91,8 @@ class StudioShellWindow(
 
     @Composable
     override fun MenuScope.Menu() {
+        // Modes, Deck Theme and Issues live in the View menu (StudioMenus) with keymap accelerators.
         val ws = workspace
-        for (mode in StudioMode.entries) {
-            RadioButtonItem(
-                text = "${mode.label} Mode",
-                selected = ws.mode == mode,
-                shortcut = when (mode) {
-                    StudioMode.Edit -> KeyShortcut(Key.E, meta = true, shift = true)
-                    StudioMode.Review -> KeyShortcut(Key.R, meta = true, shift = true)
-                    StudioMode.Present -> KeyShortcut(Key.P, meta = true, shift = true)
-                },
-                onClick = { ws.switchMode(mode) },
-            )
-        }
-        Separator()
-        CheckboxItem(text = "Deck Theme (F7)", checked = ws.themeSheetOpen) { ws.toggleDesignSystemEditor() }
-        CheckboxItem(text = "Issues (F8)", checked = ws.issuesDockOpen) { ws.toggleDeckLinter() }
         CheckboxItem(text = "Insights Settings…", checked = ws.insightsSettingsOpen) {
             if (ws.insightsSettingsOpen) ws.closeInsightsSettings() else ws.openInsightsSettings()
         }
@@ -286,6 +271,34 @@ fun studioShellBackground(chromeVisible: Boolean, panelBackground: Color): Color
 
 private val PRESENT_REVEAL_ZONE_HEIGHT = 6.dp
 private const val PRESENT_REVEAL_HIDE_DELAY_MS = 600L
+
+/** [StudioAppBarHost] fed from the same [StudioMenuActions] as the File, Edit and View menus. */
+@Composable
+fun StudioAppBarHost(
+    workspace: StudioWorkspaceController,
+    breadcrumb: String,
+    presenterOpen: Boolean,
+    onTogglePresenter: () -> Unit,
+    commands: StudioMenuActions,
+    insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+    deckSwitcher: @Composable () -> Unit,
+) {
+    StudioAppBarHost(
+        workspace = workspace,
+        breadcrumb = breadcrumb,
+        presenterOpen = presenterOpen,
+        onTogglePresenter = onTogglePresenter,
+        reducedMotion = commands.reducedMotion,
+        ambientLoopsPaused = commands.ambientLoopsPaused,
+        isExporting = commands.isExporting,
+        onExportPdf = commands.onExportPdf,
+        onExportVideo = commands.onExportVideo,
+        onToggleReducedMotion = commands.onToggleReducedMotion,
+        onToggleAmbientLoopsPaused = commands.onToggleAmbientLoopsPaused,
+        insightsScope = insightsScope,
+        deckSwitcher = deckSwitcher,
+    )
+}
 
 /** Binds [StudioAppBar] to the live [StudioWorkspaceController] state. */
 @Composable
