@@ -65,7 +65,7 @@ class SlideStillCaptureTest {
     private class FakeRendererFactory(
         private val onRender: (count: Int) -> Unit = {},
     ) : SlideStillRendererFactory {
-        val rendered = ArrayList<Triple<String, Int, Int>>()
+        val rendered: MutableList<Triple<String, Int, Int>> = java.util.Collections.synchronizedList(ArrayList())
 
         override fun open(document: DeckDocument, themeName: String, width: Int, height: Int) =
             object : SlideStillRenderSession {
@@ -236,7 +236,8 @@ class SlideStillCaptureTest {
             inFlight.decrementAndGet()
         })
         val first = SlideStillCaptureCoordinator(store, renderer)
-        val second = SlideStillCaptureCoordinator(store, FakeRendererFactory())
+        // Same instrumented renderer for both, so any overlap between the two runs is counted.
+        val second = SlideStillCaptureCoordinator(store, renderer)
         val a = async(Dispatchers.Default) { first.capture(sixSlides(), darkOnly) }
         val b = async(Dispatchers.Default) {
             second.capture(sixSlides(changedText = "Two, edited"), darkOnly)
