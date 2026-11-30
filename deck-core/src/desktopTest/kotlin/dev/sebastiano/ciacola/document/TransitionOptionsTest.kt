@@ -1,0 +1,46 @@
+package dev.sebastiano.ciacola.document
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** `split` directions and the `wipe` `shape` / `count` options: JSON and lint. */
+class TransitionOptionsTest {
+
+    private fun deck(t: TransitionSpec) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "transitions",
+        slides = listOf(
+            SlideSpec(id = "a", beats = listOf(BeatSpec()), transition = t),
+            SlideSpec(id = "b", beats = listOf(BeatSpec())),
+        ),
+    )
+
+    private fun codes(t: TransitionSpec) = DeckDocumentCodec.validate(deck(t)).map { it.code }
+
+    @Test
+    fun `new options round-trip canonically`() {
+        for (t in listOf(
+            TransitionSpec(type = TransitionType.Split, direction = "horizontalIn"),
+            TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 6, direction = "down"),
+            TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Diamond, center = Vec2(0.25, 0.75)),
+        )) {
+            val printed = CanonicalJson.print(deck(t))
+            val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed))
+            assertEquals(t, decoded.document.slides.first().transition)
+            assertEquals(printed, CanonicalJson.print(decoded.document))
+        }
+        assertTrue("\"type\": \"split\"" in CanonicalJson.print(deck(TransitionSpec(type = TransitionType.Split))))
+    }
+
+    @Test
+    fun `lint flags directions, shapes and counts that do not apply`() {
+        assertTrue(codes(TransitionSpec(type = TransitionType.Split, direction = "verticalIn")).none { it.startsWith("TRANSITION_") })
+        assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Split, direction = "left")))
+        assertTrue("TRANSITION_SHAPE_IGNORED" in codes(TransitionSpec(type = TransitionType.Dissolve, shape = WipeShape.Circle)))
+        assertTrue("TRANSITION_COUNT_IGNORED" in codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Circle, count = 4)))
+        assertTrue("TRANSITION_COUNT_RANGE" in codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 1)))
+        assertTrue(codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 12)).none { it.startsWith("TRANSITION_") })
+    }
+}

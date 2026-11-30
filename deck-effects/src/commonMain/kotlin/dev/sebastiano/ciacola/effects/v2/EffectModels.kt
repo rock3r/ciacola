@@ -170,6 +170,9 @@ enum class ArrowHeadStyle {
  * Clip geometry carried by a [LayerState] or [SlideLayerComposition].
  */
 @Immutable
+/** Shapes of [EffectClip.Mask]. */
+enum class MaskShape { Circle, Diamond, Plus, Bars, Split }
+
 sealed interface EffectClip {
     data object None : EffectClip
 
@@ -203,6 +206,25 @@ sealed interface EffectClip {
      * scale and rotation), grown by the given padding in px. Content that moves outside its rest
      * box disappears, as if emerging from behind the edge of its line.
      */
+    /**
+     * Shaped reveal mask over the layer's bounds; [fraction] `0f` hides everything, `1f` shows it all.
+     * - [MaskShape.Circle], [MaskShape.Diamond] and [MaskShape.Plus] grow from normalized [center].
+     * - [MaskShape.Bars] splits the bounds into [count] bars ([vertical] bars sweep along x), each
+     *   revealed from its leading edge (its trailing edge when [reverse]).
+     * - [MaskShape.Split] is a band around the centre line ([vertical] for a vertical seam).
+     * - [keepInside] `false` inverts the mask, keeping what lies outside the shape.
+     */
+    @Immutable
+    data class Mask(
+        val shape: MaskShape,
+        val fraction: Float,
+        val center: Offset = Offset(0.5f, 0.5f),
+        val vertical: Boolean = true,
+        val reverse: Boolean = false,
+        val count: Int = 8,
+        val keepInside: Boolean = true,
+    ) : EffectClip
+
     @Immutable
     data class RestBounds(
         val padLeft: Float,

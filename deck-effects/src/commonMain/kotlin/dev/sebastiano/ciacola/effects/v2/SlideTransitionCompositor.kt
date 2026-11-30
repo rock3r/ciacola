@@ -56,12 +56,32 @@ sealed interface SlideTransitionV2 {
         override val canonicalName: String = "reveal"
     }
 
+    /**
+     * `B` revealed over `A` by a moving edge ([shape] `null`), a shape growing from [center]
+     * (circle, diamond, plus) or [count] bars sweeping in [direction] (blinds).
+     */
     @Immutable
     data class Wipe(
         val direction: EffectDirection8 = EffectDirection8.LeftToRight,
         val curve: CurveV2 = CurveV2.Preset(KeynoteCurves.EASE_IN_OUT),
+        val shape: MaskShape? = null,
+        val center: Offset = Offset(0.5f, 0.5f),
+        val count: Int = 8,
     ) : SlideTransitionV2 {
         override val canonicalName: String = "wipe"
+    }
+
+    /**
+     * `B` opens from a centre seam ([outward]) or closes in from both edges to it; [vertical] seams
+     * open left and right, horizontal ones up and down.
+     */
+    @Immutable
+    data class Split(
+        val vertical: Boolean = true,
+        val outward: Boolean = true,
+        val curve: CurveV2 = CurveV2.Preset(KeynoteCurves.EASE_IN_OUT),
+    ) : SlideTransitionV2 {
+        override val canonicalName: String = "split"
     }
 
     @Immutable
@@ -312,10 +332,7 @@ fun composeSlideTransition(
                     layer = when {
                         p <= 0f -> LayerState.Hidden
                         p >= 1f -> LayerState.Identity
-                        else -> LayerState(
-                            alpha = 1f,
-                            clip = EffectClip.Wipe(direction = transition.direction, revealFraction = e, isExit = false),
-                        )
+                        else -> LayerState(alpha = 1f, clip = wipeClip(transition, e))
                     },
                 ),
             )
@@ -371,6 +388,38 @@ fun composeSlideTransition(
                     ),
                 )
             }
+        }
+
+        is SlideTransitionV2.Split -> {
+            val e = transition.curve.sample(p).coerceIn(0f, 1f)
+            SlideTransitionComposition(
+                canonicalProgress = p,
+                slideA = SlideLayerComposition(
+                    slot = SlideSlot.OutgoingA,
+                    zIndex = 0f,
+                    visible = p < 1f,
+                    layer = if (p < 1f) LayerState.Identity else LayerState.Hidden,
+                ),
+                slideB = SlideLayerComposition(
+                    slot = SlideSlot.IncomingB,
+                    zIndex = 1f,
+                    visible = p > 0f,
+                    layer = when {
+                        p <= 0f -> LayerState.Hidden
+                        p >= 1f -> LayerState.Identity
+                        // Closing in keeps B outside a shrinking band of A around the seam.
+                        else -> LayerState(
+                            alpha = 1f,
+                            clip = EffectClip.Mask(
+                                shape = MaskShape.Split,
+                                fraction = if (transition.outward) e else 1f - e,
+                                vertical = transition.vertical,
+                                keepInside = transition.outward,
+                            ),
+                        )
+                    },
+                ),
+            )
         }
 
         is SlideTransitionV2.FadeThroughColor -> {
@@ -444,6 +493,19 @@ fun composeSlideTransition(
     }
 }
 
+private fun wipeClip(transition: SlideTransitionV2.Wipe, e: Float): EffectClip {
+    val shape = transition.shape ?: return EffectClip.Wipe(direction = transition.direction, revealFraction = e, isExit = false)
+    val signs = transition.direction.axisSigns()
+    return EffectClip.Mask(
+        shape = shape,
+        fraction = e,
+        center = transition.center,
+        vertical = signs.x != 0f,
+        reverse = if (signs.x != 0f) signs.x < 0f else signs.y < 0f,
+        count = transition.count,
+    )
+}
+
 private fun composeDissolve(p: Float, curve: CurveV2): SlideTransitionComposition {
     val e = curve.sample(p).coerceIn(0f, 1f)
     return SlideTransitionComposition(
@@ -504,6 +566,11 @@ fun Modifier.slideLayerTransform(layer: LayerState): Modifier {
         is EffectClip.Iris -> transformed.drawWithContent {
             val path = LayerEffects.buildIrisClipPath(size, clip)
             clipPath(path) {
+                this@drawWithContent.drawContent()
+            }
+        }
+        is EffectClip.Mask -> transformed.drawWithContent {
+            clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
                 this@drawWithContent.drawContent()
             }
         }

@@ -194,7 +194,7 @@ internal class IncrementalDeckValidator {
             )
         }
         // Pairing spans neighbouring slides, so it runs on the whole deck rather than per cached slide.
-        MagicMovePairingValidation.validate(document, issues)
+        TransitionValidation.validate(document, issues)
 
         return issues
     }

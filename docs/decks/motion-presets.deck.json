@@ -499,6 +499,89 @@
           "text": { "value": "arrives after", "font": "Inter", "size": 72, "lineHeight": 90, "weight": 500, "align": "left" }
         }
       ]
+    },
+    {
+      "id": "mask-1",
+      "title": "Split out",
+      "background": "#1D4ED8",
+      "transition": { "type": "split", "direction": "verticalOut", "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next mask transition." }],
+      "nodes": [
+        {
+          "id": "mask-1:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "split out", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "mask-2",
+      "title": "Split in",
+      "background": "#B91C1C",
+      "transition": { "type": "split", "direction": "horizontalIn", "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next mask transition." }],
+      "nodes": [
+        {
+          "id": "mask-2:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "split in", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "mask-3",
+      "title": "Diamond",
+      "background": "#047857",
+      "transition": { "type": "wipe", "shape": "diamond", "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next mask transition." }],
+      "nodes": [
+        {
+          "id": "mask-3:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "diamond", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "mask-4",
+      "title": "Bars",
+      "background": "#7C3AED",
+      "transition": { "type": "wipe", "shape": "bars", "count": 6, "direction": "right", "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next mask transition." }],
+      "nodes": [
+        {
+          "id": "mask-4:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "bars", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "mask-5",
+      "title": "Plus",
+      "background": "#B45309",
+      "transition": { "type": "wipe", "shape": "plus", "center": { "x": 0.3, "y": 0.4 }, "durationMs": 900 },
+      "beats": [{ "notes": "Leaves by the next mask transition." }],
+      "nodes": [
+        {
+          "id": "mask-5:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "plus", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
+    },
+    {
+      "id": "mask-6",
+      "title": "Circle",
+      "background": "#0F172A",
+      "beats": [{ "notes": "Leaves by the next mask transition." }],
+      "nodes": [
+        {
+          "id": "mask-6:title",
+          "frame": { "x": 160, "y": 420, "w": 1600, "h": 240 },
+          "text": { "value": "circle", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center" }
+        }
+      ]
     }
   ]
 }
