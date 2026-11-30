@@ -355,9 +355,12 @@ class PresenterController(
 
     /** "Zooms into <target>" / "Returns to <hub>" when the current slide leaves by a zoom transition. */
     fun currentZoomLine(): String? {
-        val nonSkipped = documentProvider?.invoke()?.slides?.filterNot { it.skipped } ?: return null
+        val all = documentProvider?.invoke()?.slides ?: return null
+        val nonSkipped = all.filterNot { it.skipped }
         val slide = nonSkipped.getOrNull(currentSceneIndex) ?: return null
-        return ZoomNavigation.departureLine(slide, nonSkipped.getOrNull(currentSceneIndex + 1), nonSkipped.associateBy { it.id })
+        // Play order from the slides that play; titles and reprised hubs from every slide (a hub can
+        // be skipped while its reprises play).
+        return ZoomNavigation.departureLine(slide, nonSkipped.getOrNull(currentSceneIndex + 1), all.associateBy { it.id })
     }
 
     fun currentSlideTitle(): String =

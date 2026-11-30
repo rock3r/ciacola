@@ -90,4 +90,31 @@ class DocumentTimelineZoomNavigationTest {
         store.undo()
         assertEquals("toA", store.document.slides.first().transition?.via)
     }
+
+    @Test
+    fun `the zoom-out goes on the section's last playing slide, skipping skipped ones`() {
+        val d = deck().let { d -> d.copy(slides = d.slides.map { if (it.id == "a2") it.copy(skipped = true) else it }) }
+        val on = ZoomNavigationEdits.setReturnToHub(d, "hub", on = true)
+        assertEquals(listOf("hub", "a1", "a2", "hub-return", "b"), on.slides.map { it.id }, "the reprise still follows the whole section")
+        assertEquals(TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toA"), on.slides.first { it.id == "a1" }.transition)
+        assertNull(on.slides.first { it.id == "a2" }.transition, "a skipped slide never carries the zoom-out")
+        assertTrue(ZoomNavigationEdits.returnsToHub(on, "hub"))
+        val codes = DeckDocumentCodec.validate(on).map { it.code }
+        assertTrue(codes.none { it.startsWith("ZOOM_") || it.startsWith("REPRISE_") }, "$codes")
+        // Turning it off clears the zoom-out where it was put.
+        val off = ZoomNavigationEdits.setReturnToHub(on, "hub", on = false)
+        assertNull(off.slides.first { it.id == "a1" }.transition)
+        assertEquals(d.slides.map { it.id }, off.slides.map { it.id })
+    }
+
+    @Test
+    fun `a fully skipped section cannot return, and a skipped reprise is turned back on`() {
+        val allSkipped = deck().let { d -> d.copy(slides = d.slides.map { if (it.id == "a1" || it.id == "a2") it.copy(skipped = true) else it }) }
+        assertEquals(allSkipped, ZoomNavigationEdits.setReturnToHub(allSkipped, "hub", on = true))
+        val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
+        val repriseSkipped = on.copy(slides = on.slides.map { if (it.id == "hub-return") it.copy(skipped = true) else it })
+        assertFalse(ZoomNavigationEdits.returnsToHub(repriseSkipped, "hub"))
+        val back = ZoomNavigationEdits.setReturnToHub(repriseSkipped, "hub", on = true)
+        assertEquals(on.slides, back.slides, "the skipped reprise plays again rather than being doubled")
+    }
 }

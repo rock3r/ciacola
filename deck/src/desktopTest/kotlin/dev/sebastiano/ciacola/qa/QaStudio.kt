@@ -1569,7 +1569,7 @@ fun launchStudio(
                                 val committedOverviewSlides = remember(committedOverviewDoc) {
                                     committedOverviewDoc.slides.filterNot { it.skipped }
                                 }
-                                val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides)
+                                val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
                                 CompositionLocalProvider(
                                     LocalOverviewOpen provides overviewVisibility.isVisible,
                                     LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),

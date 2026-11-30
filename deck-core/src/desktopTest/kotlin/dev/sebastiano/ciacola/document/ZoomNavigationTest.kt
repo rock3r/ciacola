@@ -129,4 +129,13 @@ class ZoomNavigationTest {
         assertEquals("Zooms into advanced", ZoomNavigation.departureLine(byId.getValue("hub-2"), next("hub-2"), byId))
         assertEquals(null, ZoomNavigation.departureLine(byId.getValue("advanced"), null, byId))
     }
+
+    @Test
+    fun `a rotated via node warns that the zoom dissolves`() {
+        val d = hubDeck().let { d ->
+            d.copy(slides = d.slides.map { s -> if (s.id == "hub") s.copy(nodes = s.nodes.map { if (it.id == "toBasics") it.copy(rotation = 10.0) else it }) else s })
+        }
+        assertTrue("ZOOM_VIA_ROTATED" in DeckDocumentCodec.validate(d).map { it.code })
+        assertTrue("ZOOM_VIA_ROTATED" !in DeckDocumentCodec.validate(hubDeck()).map { it.code })
+    }
 }

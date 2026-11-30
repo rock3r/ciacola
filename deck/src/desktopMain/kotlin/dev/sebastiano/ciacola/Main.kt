@@ -452,7 +452,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
     val committedOverviewSlides = remember(committedOverviewDoc) { committedOverviewDoc.slides.filterNot { it.skipped } }
-    val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides)
+    val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
     // Isolated RenderSession #6 holder: Video Export (Video @ 60 fps).
     val videoExportSessionHolder = remember(activeDeck.id) { VideoExportSessionHolder() }
 

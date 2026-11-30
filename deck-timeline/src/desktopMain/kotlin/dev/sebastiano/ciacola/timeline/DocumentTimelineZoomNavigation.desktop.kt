@@ -56,16 +56,19 @@ internal object ZoomNavigationEdits {
         return node.id to (start..end)
     }
 
-    /** True when the section [fromSlideId] zooms into is followed by a return to its hub. */
+    /** True when the section [fromSlideId] zooms into is followed by a (playing) return to its hub. */
     fun returnsToHub(doc: DeckDocument, fromSlideId: String): Boolean {
         val (_, range) = section(doc, fromSlideId) ?: return false
         val hubId = hubIdOf(doc.slides.first { it.id == fromSlideId })
-        return doc.slides.getOrNull(range.last + 1)?.reprise == hubId
+        val after = doc.slides.getOrNull(range.last + 1)
+        return after?.reprise == hubId && !after.skipped
     }
 
     /**
      * Turns "Return to hub after this section" on (a hub reprise after the section, which the
-     * section's last slide zooms out into through the same node) or off (removes both).
+     * section's last playing slide zooms out into through the same node) or off (removes both).
+     * Skipped slides keep their place in the document but never carry the zoom-out, and a section
+     * whose slides are all skipped never plays, so it cannot return.
      */
     fun setReturnToHub(doc: DeckDocument, fromSlideId: String, on: Boolean): DeckDocument {
         val (via, range) = section(doc, fromSlideId) ?: return doc
@@ -73,20 +76,29 @@ internal object ZoomNavigationEdits {
         val hubId = hubIdOf(from)
         val slides = doc.slides.toMutableList()
         val after = slides.getOrNull(range.last + 1)
-        val last = slides[range.last]
+        val hasReprise = after?.reprise == hubId
         if (on) {
-            if (after?.reprise == hubId) return doc
-            val ids = slides.mapTo(HashSet()) { it.id }
-            var id = "$hubId-return"
-            var n = 2
-            while (id in ids) id = "$hubId-return-${n++}"
-            val hubTitle = doc.slides.firstOrNull { it.id == hubId }?.title
-            slides.add(range.last + 1, SlideSpec(id = id, title = hubTitle?.let { "$it (return)" }, reprise = hubId))
-            slides[range.last] = last.copy(transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = via))
+            val lastPlaying = range.lastOrNull { !slides[it].skipped } ?: return doc
+            val zoomOut = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = via)
+            if (hasReprise && !after!!.skipped && slides[lastPlaying].transition == zoomOut) return doc
+            if (hasReprise) {
+                // A skipped reprise is turned back on rather than doubled.
+                if (after!!.skipped) slides[range.last + 1] = after.copy(skipped = false)
+            } else {
+                val ids = slides.mapTo(HashSet()) { it.id }
+                var id = "$hubId-return"
+                var n = 2
+                while (id in ids) id = "$hubId-return-${n++}"
+                val hubTitle = doc.slides.firstOrNull { it.id == hubId }?.title
+                slides.add(range.last + 1, SlideSpec(id = id, title = hubTitle?.let { "$it (return)" }, reprise = hubId))
+            }
+            slides[lastPlaying] = slides[lastPlaying].copy(transition = zoomOut)
         } else {
-            if (after?.reprise != hubId) return doc
+            if (!hasReprise) return doc
             slides.removeAt(range.last + 1)
-            if (isZoomOut(last.transition)) slides[range.last] = last.copy(transition = null)
+            for (i in range) {
+                if (isZoomOut(slides[i].transition)) slides[i] = slides[i].copy(transition = null)
+            }
         }
         return doc.copy(slides = slides)
     }

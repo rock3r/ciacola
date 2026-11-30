@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.render.zoomContentRectOnStage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The zoom navigation transition: hub and section transforms, reversal and determinism. */
@@ -106,5 +107,29 @@ class ZoomTransitionTest {
         // Zooming out into the hub, it arrives at its first beat, before the change.
         val zOut = zIn.copy(direction = "out")
         assertEquals(100f, assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zOut, t, hub, stage)).left, 1e-3f)
+    }
+
+    @Test
+    fun `the zoom rect follows the node's offset and scale, and gives up on rotation`() {
+        fun node(offset: dev.sebastiano.ciacola.document.Vec2? = null, scale: Double? = null, rotation: Double = 0.0) =
+            dev.sebastiano.ciacola.document.NodeSpec(
+                id = "toT",
+                frame = dev.sebastiano.ciacola.document.FrameSpec(100.0, 100.0, 480.0, 270.0),
+                offset = offset,
+                scale = scale?.let { dev.sebastiano.ciacola.document.ScaleValue.Uniform(it) },
+                rotation = rotation,
+                zoom = dev.sebastiano.ciacola.document.ZoomPayload(target = "t"),
+            )
+        val stage = Size(1920f, 1080f)
+        val moved = assertNotNull(dev.sebastiano.ciacola.document.render.zoomContentRectShown(node(offset = dev.sebastiano.ciacola.document.Vec2(100.0, -20.0)), stage))
+        assertEquals(200f, moved.left, 1e-3f)
+        assertEquals(80f, moved.top, 1e-3f)
+        // Scaled about its centre (340, 235) by 2: 960 x 540, centred there.
+        val scaled = assertNotNull(dev.sebastiano.ciacola.document.render.zoomContentRectShown(node(scale = 2.0), stage))
+        assertEquals(960f, scaled.width, 1e-3f)
+        assertEquals(340f - 480f, scaled.left, 1e-3f)
+        assertEquals(235f - 270f, scaled.top, 1e-3f)
+        assertNull(dev.sebastiano.ciacola.document.render.zoomContentRectShown(node(rotation = 15.0), stage))
+        assertNull(dev.sebastiano.ciacola.document.render.zoomContentRectShown(node(scale = -1.0), stage))
     }
 }

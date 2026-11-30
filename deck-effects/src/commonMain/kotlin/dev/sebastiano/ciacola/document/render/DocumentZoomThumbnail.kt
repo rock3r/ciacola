@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.LocalRenderSession
+import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -78,7 +81,31 @@ fun zoomTransitionRect(transition: TransitionSpec, from: SlideSpec, to: SlideSpe
     val hub = if (out) to else from
     val node = ZoomNavigation.zoomNode(hub, transition.via) ?: return null
     val beat = if (out) 0 else hub.beats.lastIndex.coerceAtLeast(0)
-    return zoomContentRectOnStage(JsonMergePatch.resolveNodeAtBeat(node, beat), stageSize)
+    return zoomContentRectShown(JsonMergePatch.resolveNodeAtBeat(node, beat), stageSize)
+}
+
+/**
+ * [zoomContentRectOnStage] with the node's own transform applied the way the stage draws it:
+ * scaled about its `origin` (default the centre), then moved by its `offset`. `null` when the node
+ * is rotated or mirrored, which a rectangle cannot follow (the zoom then dissolves; lint warns).
+ */
+fun zoomContentRectShown(node: NodeSpec, stageSize: Size): Rect? {
+    val rect = zoomContentRectOnStage(node, stageSize) ?: return null
+    val f = node.frame ?: return null
+    if (node.rotation % 360.0 != 0.0) return null
+    val sx = (node.scale?.scaleX ?: 1.0).toFloat()
+    val sy = (node.scale?.scaleY ?: 1.0).toFloat()
+    if (!(sx > 0f) || !(sy > 0f)) return null
+    val pivotX = ((f.x ?: 0.0) + (node.origin?.x ?: 0.5) * (f.w ?: 0.0)).toFloat()
+    val pivotY = ((f.y ?: 0.0) + (node.origin?.y ?: 0.5) * (f.h ?: 0.0)).toFloat()
+    val dx = (node.offset?.x ?: 0.0).toFloat()
+    val dy = (node.offset?.y ?: 0.0).toFloat()
+    return Rect(
+        left = pivotX + (rect.left - pivotX) * sx + dx,
+        top = pivotY + (rect.top - pivotY) * sy + dy,
+        right = pivotX + (rect.right - pivotX) * sx + dx,
+        bottom = pivotY + (rect.bottom - pivotY) * sy + dy,
+    )
 }
 
 /**
@@ -86,8 +113,9 @@ fun zoomTransitionRect(transition: TransitionSpec, from: SlideSpec, to: SlideSpe
  * node's frame (stage aspect, centred) and kept in its own graphics layer, so after the first frame
  * it costs one cached layer draw. The target draws with its own palette and background, and keeps
  * to itself: connectors bind through a thumbnail-local anchor registry (so neither the hub's nor the
- * thumbnail's connectors reach across), and it registers no inspection or review targets, takes no
- * live specimen slot and steps no live simulation. A zoom node inside a thumbnail draws only its frame.
+ * thumbnail's connectors reach across), and it renders in a still session of its own, so it takes
+ * no live specimen slot, steps no live simulation, registers no loops and samples no live clock.
+ * It registers no inspection or review targets. A zoom node inside a thumbnail draws only its frame.
  */
 @Composable
 internal fun DocumentZoomPayloadView(
@@ -117,10 +145,15 @@ internal fun DocumentZoomPayloadView(
     val palette = remember(target.palette, doc.palettes, resolver) { resolveSlidePalette(target, doc, resolver) }
     val solidBg = remember(target.background, resolver) { resolveEffectiveSolidBackground(target, resolver) }
     val anchors = remember(target.id) { StageAnchorRegistry() }
+    // A still session of its own: specimens sample the canonical still frame and register no loops,
+    // particles keep their own canonical simulation, clips stay on their poster frame.
+    val stillSession = remember(doc) { RenderSession.forStill(documentSnapshot = doc) }
+    val stillClock = remember(target.id, beat) { DeckClock(DocSegment.Rest(target.id, beat), 0f, 0f) }
     val targetCtx = ctx.copy(
         slide = target,
         beatIndex = beat,
-        clock = DeckClock(DocSegment.Rest(target.id, beat), 0f, 0f),
+        clock = stillClock,
+        session = stillSession,
         segmentPlan = SegmentPlan.Empty,
         heldLoop = null,
         frameTransition = null,
@@ -128,7 +161,6 @@ internal fun DocumentZoomPayloadView(
         slidePalette = palette,
         effectiveSolidBg = solidBg,
         isAnimatedMount = false,
-        isThumbnail = true,
         isGhostSubtree = false,
         isHiddenSubtree = false,
         // The hub's live specimen chains, loupe and container context do not belong to the target.
@@ -157,6 +189,8 @@ internal fun DocumentZoomPayloadView(
                 LocalStageAnchorRegistry provides anchors,
                 LocalOverlayStageAnchorRegistry provides null,
                 LocalMovableSpecimenSlotPool provides null,
+                LocalRenderSession provides stillSession,
+                LocalDeckClock provides stillClock,
                 LocalReviewStageBridge provides null,
                 LocalWarpSegmentObserver provides null,
                 LocalWarpTimingObserver provides null,

@@ -80,6 +80,16 @@ internal object ZoomNavigationValidation {
                 )
                 continue
             }
+            // The flight follows the node as the hub is shown (last beat zooming in, first zooming
+            // out); a rectangle cannot follow a rotated or mirrored node.
+            val shown = JsonMergePatch.resolveNodeAtBeat(via, if (outward) 0 else hub.beats.lastIndex.coerceAtLeast(0))
+            if (shown.rotation % 360.0 != 0.0 || (shown.scale?.scaleX ?: 1.0) <= 0.0 || (shown.scale?.scaleY ?: 1.0) <= 0.0) {
+                issues += lintWarning(
+                    "ZOOM_VIA_ROTATED",
+                    "$addr/via",
+                    "'${via.id}' is rotated or mirrored where the zoom flies through it; it dissolves instead.",
+                )
+            }
             if (!outward) {
                 zoomedHubs += document.slides.firstOrNull { it.id == slide.id }?.reprise ?: slide.id
                 if (next != null && next.id != via.zoom!!.target) {

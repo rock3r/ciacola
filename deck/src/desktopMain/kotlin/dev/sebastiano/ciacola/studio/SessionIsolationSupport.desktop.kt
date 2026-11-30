@@ -60,14 +60,18 @@ internal fun representativeOverviewBeatIndex(slide: SlideSpec): Int {
 }
 
 /**
- * Precomputes one representative frame index per slide in [nonSkippedSlides] so Grid Overview
- * thumbnail rendering reads cached beat indices without scanning merge patches per frame.
+ * "Return to <hub title>" for each reprise in [nonSkippedSlides]; the hub's title comes from
+ * [allSlides], since a hub can be skipped while its reprises play.
  */
-internal fun buildOverviewSlideBadges(nonSkippedSlides: List<SlideSpec>): List<String?> {
-    val byId = nonSkippedSlides.associateBy { it.id }
+internal fun buildOverviewSlideBadges(nonSkippedSlides: List<SlideSpec>, allSlides: List<SlideSpec> = nonSkippedSlides): List<String?> {
+    val byId = allSlides.associateBy { it.id }
     return nonSkippedSlides.map { ZoomNavigation.repriseBadge(it, byId) }
 }
 
+/**
+ * Precomputes one representative frame index per slide in [nonSkippedSlides] so Grid Overview
+ * thumbnail rendering reads cached beat indices without scanning merge patches per frame.
+ */
 internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<SlideSpec>): List<Int> =
     nonSkippedSlides.map(::representativeOverviewBeatIndex)
 
@@ -80,10 +84,10 @@ internal class OverviewSlideProviders(
 )
 
 @Composable
-internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>): OverviewSlideProviders {
+internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, allSlides: List<SlideSpec> = nonSkippedSlides): OverviewSlideProviders {
     val titles = remember(nonSkippedSlides) { nonSkippedSlides.map { it.title?.takeIf { t -> t.isNotBlank() } } }
     val repBeats = remember(nonSkippedSlides) { buildRepresentativeOverviewBeatIndices(nonSkippedSlides) }
-    val badges = remember(nonSkippedSlides) { buildOverviewSlideBadges(nonSkippedSlides) }
+    val badges = remember(nonSkippedSlides, allSlides) { buildOverviewSlideBadges(nonSkippedSlides, allSlides) }
     return remember(titles, repBeats, badges) {
         OverviewSlideProviders(
             titleProvider = { idx -> titles.getOrNull(idx) },
