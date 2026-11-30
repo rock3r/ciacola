@@ -2,6 +2,7 @@ package dev.bnorm.storyboard.easel
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.window.*
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
@@ -58,6 +59,9 @@ fun ApplicationScope.DesktopEasel(
     videoExportStoryboardProvider: (() -> Storyboard)? = null,
     holdDurationForState: ((Storyboard.Index) -> Duration)? = null,
     onRegisterExportActions: ((DesktopExportActions) -> Unit)? = null,
+    /** Application menus placed ahead of the Easel menu (e.g. File, Edit, View). */
+    leadingMenus: @Composable MenuBarScope.() -> Unit = {},
+    fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
     windowHost: @Composable (
         onCloseRequest: () -> Unit,
         state: WindowState,
@@ -111,7 +115,8 @@ fun ApplicationScope.DesktopEasel(
     @Composable
     fun FrameWindowScope.Toolbar() {
         MenuBar {
-            DesktopMenu(animatic.storyboard, storyWindowState, storyWindow, overviewVisibility)
+            leadingMenus()
+            DesktopMenu(animatic.storyboard, storyWindowState, storyWindow, overviewVisibility, fullscreenShortcut)
             ExportMenu(
                 coordinator = exportCoordinator,
                 pdfExporter = pdfExporter,

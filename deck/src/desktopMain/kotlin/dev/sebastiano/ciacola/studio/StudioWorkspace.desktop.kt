@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
@@ -28,6 +30,11 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -111,7 +118,12 @@ class StudioWorkspaceController(
     keyboardController: DocumentKeyboardCaptureController? = null,
     var isTextInputActiveProvider: () -> Boolean = { false },
     initialInspectorWidthDp: Float = DEFAULT_STUDIO_INSPECTOR_WIDTH_DP,
+    /** Studio command bindings shared by the menu bar and [handleStudioPreviewKey]. */
+    val keymap: StudioKeymap = StudioKeymap.Default,
 ) {
+    /** Runs a command once when both a menu accelerator and [handleStudioPreviewKey] see one key press. */
+    val commandGate: StudioCommandGate = StudioCommandGate()
+
     var store: DeckDocumentStore by mutableStateOf(store)
     var timelineController: DocumentTimelineController by mutableStateOf(timelineController)
     var elementController: DocumentElementInspectorController by mutableStateOf(elementController)
@@ -614,12 +626,7 @@ class StudioWorkspaceController(
             elementController.swallowNextEnterKeyUp = false
             return true
         }
-        if (isTextInputActiveProvider() ||
-            elementController.textInputHasFocus ||
-            elementController.inlineEditingNodeId != null
-        ) {
-            return false
-        }
+        if (isTextEditingActive) return false
 
         // An entered "interactive": "keyboard" specimen keeps every key except Esc.
         val kb = keyboardController
@@ -644,6 +651,16 @@ class StudioWorkspaceController(
             themeSheetOpen = false
             insightsSettingsOpen = false
             swallowNextEscapeKeyUp = true
+            return true
+        }
+
+        // Mode chords (primary+Shift+E/R/P) work from anywhere in the window, including stage focus.
+        val keymapAction = keymap.actionFor(event)
+        val modeIndex = StudioActions.Modes.indexOfFirst { it.id == keymapAction }
+        if (modeIndex >= 0) {
+            runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
+                switchMode(StudioMode.entries[modeIndex])
+            }
             return true
         }
 
@@ -717,11 +734,15 @@ class StudioWorkspaceController(
         if (event.type == KeyEventType.KeyDown && !event.isAltPressed) {
             val primaryMod = event.isMetaPressed || event.isCtrlPressed
             if (primaryMod && event.key == Key.Z) {
-                if (event.isShiftPressed) redo() else undo()
+                if (event.isShiftPressed) {
+                    runCommand(StudioActions.Redo, StudioCommandGate.Origin.Keyboard) { redo() }
+                } else {
+                    runCommand(StudioActions.Undo, StudioCommandGate.Origin.Keyboard) { undo() }
+                }
                 return true
             }
             if (event.isCtrlPressed && !event.isMetaPressed && !event.isShiftPressed && event.key == Key.Y) {
-                redo()
+                runCommand(StudioActions.Redo, StudioCommandGate.Origin.Keyboard) { redo() }
                 return true
             }
         }
@@ -729,51 +750,70 @@ class StudioWorkspaceController(
         return false
     }
 
+    /**
+     * Runs [action] through [commandGate], so a menu-bar accelerator and this window's preview key
+     * handler seeing the same key press run it once.
+     */
+    fun runCommand(action: JewelAction, origin: StudioCommandGate.Origin, block: () -> Unit): Boolean =
+        commandGate.run(action.id, origin, block)
+
+    /** Whether a text field or inline stage text edit holds the keyboard (document undo must yield). */
+    val isTextEditingActive: Boolean
+        get() = isTextInputActiveProvider() ||
+            elementController.textInputHasFocus ||
+            elementController.inlineEditingNodeId != null
+
     private fun handleFunctionKey(key: Key): Boolean {
+        val keyboard = StudioCommandGate.Origin.Keyboard
         when (key) {
             Key.F2 -> {
                 val toggle = onTogglePresenter ?: return false
-                toggle()
+                runCommand(StudioActions.PresenterView, keyboard, toggle)
                 return true
             }
 
             Key.F3 -> {
                 val toggle = onToggleReviewInspect ?: return false
-                toggle()
+                runCommand(StudioActions.ReviewInspect, keyboard, toggle)
                 return true
             }
 
             Key.F5 -> {
-                toggleStudioTimeline()
+                runCommand(StudioActions.Timeline, keyboard, ::toggleStudioTimeline)
                 return true
             }
 
             Key.F6 -> {
-                val custom = onToggleDetachedTimeline
-                if (custom != null) {
-                    custom()
-                } else {
-                    timelineWindow?.let { tw ->
-                        val next = !tw.detachedWindowVisible
-                        if (next) tw.dockedInStoryWindow = false
-                        tw.detachedWindowVisible = next
-                    }
-                }
-                syncModeWithOpenTools()
+                runCommand(StudioActions.DetachedTimeline, keyboard, ::toggleDetachedTimeline)
                 return true
             }
 
             Key.F7 -> {
-                toggleDesignSystemEditor()
+                runCommand(StudioActions.DeckTheme, keyboard, ::toggleDesignSystemEditor)
                 return true
             }
 
             Key.F8 -> {
-                toggleDeckLinter()
+                runCommand(StudioActions.Issues, keyboard, ::toggleDeckLinter)
                 return true
             }
         }
         return false
+    }
+
+    /** Shows or hides the detached timeline window (`F6`). */
+    fun toggleDetachedTimeline() {
+        val custom = onToggleDetachedTimeline
+        if (custom != null) {
+            custom()
+        } else {
+            timelineWindow?.let { tw ->
+                val next = !tw.detachedWindowVisible
+                if (next) tw.dockedInStoryWindow = false
+                tw.detachedWindowVisible = next
+            }
+        }
+        syncModeWithOpenTools()
     }
 
     private fun handleDeckSwitchChord(event: KeyEvent): Boolean {

@@ -29,7 +29,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -92,22 +91,8 @@ class StudioShellWindow(
 
     @Composable
     override fun MenuScope.Menu() {
+        // Modes, Deck Theme and Issues live in the View menu (StudioMenus) with keymap accelerators.
         val ws = workspace
-        for (mode in StudioMode.entries) {
-            RadioButtonItem(
-                text = "${mode.label} Mode",
-                selected = ws.mode == mode,
-                shortcut = when (mode) {
-                    StudioMode.Edit -> KeyShortcut(Key.E, meta = true, shift = true)
-                    StudioMode.Review -> KeyShortcut(Key.R, meta = true, shift = true)
-                    StudioMode.Present -> KeyShortcut(Key.P, meta = true, shift = true)
-                },
-                onClick = { ws.switchMode(mode) },
-            )
-        }
-        Separator()
-        CheckboxItem(text = "Deck Theme (F7)", checked = ws.themeSheetOpen) { ws.toggleDesignSystemEditor() }
-        CheckboxItem(text = "Issues (F8)", checked = ws.issuesDockOpen) { ws.toggleDeckLinter() }
         CheckboxItem(text = "Insights Settings…", checked = ws.insightsSettingsOpen) {
             if (ws.insightsSettingsOpen) ws.closeInsightsSettings() else ws.openInsightsSettings()
         }

@@ -1,0 +1,100 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.window.MenuBarScope
+import androidx.compose.ui.window.MenuScope
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+
+/** App-level commands the File and View menus need beyond [StudioWorkspaceController]. */
+class StudioMenuActions(
+    val onOpenDeck: () -> Unit,
+    val onExportPdf: () -> Unit,
+    val onExportVideo: () -> Unit,
+    val isExporting: Boolean,
+    val reducedMotion: Boolean,
+    val onToggleReducedMotion: () -> Unit,
+    val ambientLoopsPaused: Boolean,
+    val onToggleAmbientLoopsPaused: () -> Unit,
+)
+
+/**
+ * Studio's File, Edit and View menus. Labels and accelerators come from
+ * [StudioWorkspaceController.keymap], so every accelerator uses the host OS's primary modifier.
+ */
+@Composable
+fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: StudioMenuActions) {
+    Menu("File") {
+        CommandItem(workspace, StudioActions.OpenDeck, onClick = actions.onOpenDeck)
+        Separator()
+        CommandItem(workspace, StudioActions.ExportPdf, enabled = !actions.isExporting, onClick = actions.onExportPdf)
+        CommandItem(workspace, StudioActions.ExportVideo, enabled = !actions.isExporting, onClick = actions.onExportVideo)
+    }
+    Menu("Edit") {
+        // Document undo/redo yields to a focused text field, which owns its own undo stack.
+        CommandItem(workspace, StudioActions.Undo, enabled = workspace.store.canUndo) {
+            if (!workspace.isTextEditingActive) workspace.undo()
+        }
+        CommandItem(workspace, StudioActions.Redo, enabled = workspace.store.canRedo) {
+            if (!workspace.isTextEditingActive) workspace.redo()
+        }
+    }
+    Menu("View") {
+        StudioMode.entries.forEachIndexed { index, mode ->
+            val action = StudioActions.Modes[index]
+            RadioButtonItem(
+                text = action.title,
+                selected = workspace.mode == mode,
+                shortcut = workspace.keymap.keyShortcut(action),
+                onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu) { workspace.switchMode(mode) } },
+            )
+        }
+        Separator()
+        ToggleItem(workspace, StudioActions.Timeline, workspace.isTimelineTracksOpen, workspace::toggleStudioTimeline)
+        ToggleItem(workspace, StudioActions.Inspector, workspace.isInspectorVisible, workspace::toggleInspector)
+        ToggleItem(workspace, StudioActions.DeckTheme, workspace.themeSheetOpen, workspace::toggleDesignSystemEditor)
+        ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, workspace::toggleDeckLinter)
+        Separator()
+        ToggleItem(workspace, StudioActions.ReducedMotion, actions.reducedMotion, actions.onToggleReducedMotion)
+        ToggleItem(
+            workspace,
+            StudioActions.PauseAmbientLoops,
+            actions.ambientLoopsPaused,
+            actions.onToggleAmbientLoopsPaused,
+        )
+    }
+}
+
+@Composable
+private fun MenuScope.CommandItem(
+    workspace: StudioWorkspaceController,
+    action: JewelAction,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Item(
+        text = action.title,
+        enabled = enabled,
+        shortcut = workspace.keymap.keyShortcut(action),
+        onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onClick) },
+    )
+}
+
+@Composable
+private fun MenuScope.ToggleItem(
+    workspace: StudioWorkspaceController,
+    action: JewelAction,
+    checked: Boolean,
+    onToggle: () -> Unit,
+) {
+    CheckboxItem(
+        text = action.title,
+        checked = checked,
+        shortcut = workspace.keymap.keyShortcut(action),
+        onCheckedChange = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onToggle) },
+    )
+}

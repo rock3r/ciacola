@@ -121,7 +121,10 @@ import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
+import dev.sebastiano.ciacola.studio.StudioMenuActions
+import dev.sebastiano.ciacola.studio.StudioMenus
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
@@ -203,7 +206,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     }
 }
 
-@OptIn(DelicateHotReloadApi::class)
+@OptIn(DelicateHotReloadApi::class, ExperimentalJewelApi::class)
 @Composable
 private fun ApplicationScope.CiacolaStudioApplication(
     launch: StudioLaunch,
@@ -1082,6 +1085,26 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         videoExportStoryboardProvider = videoExportStoryboardProvider,
                         holdDurationForState = videoHoldDurationForState,
                         onRegisterExportActions = { exportActionsHolder = it },
+                        leadingMenus = {
+                            StudioMenus(
+                                workspace = studioWorkspace,
+                                actions = StudioMenuActions(
+                                    onOpenDeck = ::requestOpenDeckFile,
+                                    onExportPdf = { exportActionsHolder?.exportPdf?.invoke() },
+                                    onExportVideo = { exportActionsHolder?.exportVideo?.invoke() },
+                                    isExporting = exportActionsHolder?.isExporting?.invoke() == true,
+                                    reducedMotion = effectiveReducedMotion,
+                                    onToggleReducedMotion = {
+                                        onSelectMotionMode(
+                                            if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced,
+                                        )
+                                    },
+                                    ambientLoopsPaused = ambientLoopsPaused,
+                                    onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
+                                ),
+                            )
+                        },
+                        fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
                         windowHost = { onClose, state, title, content ->
                             androidx.compose.runtime.SideEffect { windowMinimizedHolder[0] = state.isMinimized }
                             CiacolaJewelWindow(

@@ -1,0 +1,105 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class StudioModeChordTest {
+    @Test
+    fun ctrlShiftModeChordsSwitchModesWithStageFocusOnLinuxKeymap() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        lateinit var workspace: StudioWorkspaceController
+        val stageFocus = FocusRequester()
+
+        setContent {
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(store = store, specimens = specimens),
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    keymap = StudioKeymap(isMac = false),
+                )
+            }
+            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+            }
+        }
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        val stage = onNodeWithTag("stage")
+
+        // Super (Meta) must not act as the primary modifier on Linux.
+        stage.performKeyInput { chord(Key.MetaLeft, Key.R) }
+        waitForIdle()
+        assertEquals(StudioMode.Edit, workspace.mode)
+
+        stage.performKeyInput { chord(Key.CtrlLeft, Key.R) }
+        waitForIdle()
+        assertEquals(StudioMode.Review, workspace.mode)
+
+        stage.performKeyInput { chord(Key.CtrlLeft, Key.P) }
+        waitForIdle()
+        assertEquals(StudioMode.Present, workspace.mode)
+
+        stage.performKeyInput { chord(Key.CtrlLeft, Key.E) }
+        waitForIdle()
+        assertEquals(StudioMode.Edit, workspace.mode)
+
+        // The View menu's accelerator echo of that same key press must not run the command again.
+        var echoed = false
+        runOnIdle {
+            workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { echoed = true }
+        }
+        assertEquals(false, echoed)
+    }
+
+    @Test
+    fun menuBarAcceleratorsNeverHardWireMeta() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").isFile }
+        val offenders = root.walkTopDown()
+            .onEnter { it.name != "build" && it.name != ".gradle" && !it.name.startsWith(".") }
+            .filter { it.isFile && it.extension == "kt" && "/src/" in it.path && "Test" !in it.path }
+            .filter { file -> Regex("""KeyShortcut\([^)]*meta = true""").containsMatchIn(file.readText()) }
+            .map { it.relativeTo(root).path }
+            .toList()
+        assertTrue(offenders.isEmpty(), "Build menu accelerators from StudioKeymap instead: $offenders")
+    }
+
+    private fun KeyInjectionScope.chord(modifier: Key, key: Key) {
+        withKeysDown(listOf(modifier, Key.ShiftLeft)) { pressKey(key) }
+    }
+}
