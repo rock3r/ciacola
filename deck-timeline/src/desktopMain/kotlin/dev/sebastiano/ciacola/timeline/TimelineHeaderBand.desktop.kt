@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -72,13 +73,16 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 internal val HEADER_BAND_HEIGHT = 22.dp
 private val SCRUBBER_HEIGHT = 5.dp
 private val BEAT_TICK_HIT_WIDTH = 10.dp
-private val ADD_BEAT_SIZE = 16.dp
+/** The Add Beat button: the same size as the Add Transition squircle beside it. */
+private val ADD_BEAT_SIZE = 18.dp
 internal val TRANSITION_MIN_HIT_WIDTH = 12.dp
 internal val TRANSITION_PILL_GAP = 2.dp
 private val TRANSITION_ADD_SQUIRCLE_SIZE = 18.dp
@@ -247,7 +251,7 @@ internal fun TimelineHeaderBand(
             return (pillRight - pillLeft) / 2f + pillGapPx
         }
 
-        fun slideVisualSpan(slide: HeaderBandEntry.Slide): SlideHeaderVisualSpan {
+        fun slideVisualSpan(slide: HeaderBandEntry.Slide, settledRightSeam: Boolean = false): SlideHeaderVisualSpan {
             val inTr = transitionsByToScene[slide.sceneIndex]
             val outTr = transitionsByFromScene[slide.sceneIndex]
             // Neighboring slide clips meet cleanly at each transition midpoint (Premiere Pro style),
@@ -263,7 +267,13 @@ internal fun TimelineHeaderBand(
                 baseLeftX = baseLeftX,
                 baseRightX = baseRightX,
                 leftSeamPop = if (leftActive) 0f else emptyPopProgress(inTr?.key),
-                rightSeamPop = if (rightActive) 0f else emptyPopProgress(outTr?.key),
+                rightSeamPop = when {
+                    rightActive -> 0f
+                    // As if the empty seam had popped: the Add Beat button sits there whether or not
+                    // the pointer is over the seam, so moving between the two never moves it.
+                    settledRightSeam && outTr != null -> 1f
+                    else -> emptyPopProgress(outTr?.key)
+                },
                 halfGapPx = halfSqueezePx,
                 leftNeighborTitleBumpPx = leftTitleBumpPx,
                 leftFixedReservePx = activePillHalfReservePx(inTr),
@@ -277,7 +287,7 @@ internal fun TimelineHeaderBand(
         val activeSlide = slides.firstOrNull { it.sceneIndex == activeScene }
         val activeBtnPx = with(density) { ADD_BEAT_SIZE.toPx() }
         val activeAddButtonLeft = if (activeSlide != null && !hasSelectedTransition && !controller.store.isReadOnly && controller.activeSubCompLoopId == null) {
-            val activeSpan = slideVisualSpan(activeSlide)
+            val activeSpan = slideVisualSpan(activeSlide, settledRightSeam = true)
             addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, activeBtnPx, minSlackPx = 8f * density.density)
         } else {
             null
@@ -770,23 +780,14 @@ internal fun TimelineHeaderBand(
             Tooltip(
                 tooltip = { Text("Add a build to ${activeSlide.title}") },
                 modifier = Modifier
-                    .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) }
-                    .width(ADD_BEAT_SIZE)
-                    .height(ADD_BEAT_SIZE),
+                    .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(accent.copy(alpha = 0.16f))
-                        .border(1.dp, accent, RoundedCornerShape(4.dp))
-                        .clickable { controller.insertBeat(activeSlide.slideId, activeSlide.beatCount) }
-                        .semantics { contentDescription = "Add beat to ${activeSlide.title}" }
-                        .testTag("ciacola-doc-timeline-insert-beat"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("+", style = studioCaptionStyle().copy(fontWeight = FontWeight.SemiBold), color = colors.text.normal)
-                }
+                IconActionButton(
+                    key = AllIconsKeys.General.Add,
+                    contentDescription = "Add beat to ${activeSlide.title}",
+                    onClick = { controller.insertBeat(activeSlide.slideId, activeSlide.beatCount) },
+                    modifier = Modifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
+                )
             }
         }
 
