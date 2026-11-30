@@ -141,6 +141,7 @@ internal fun StudioShell(
     issuesDock: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    StudioShortcutsDialog(workspace)
     val overviewOpen = LocalOverviewOpen.current
     val fullscreen = LocalPresentingFullscreen.current
     SideEffect {

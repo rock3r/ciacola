@@ -109,6 +109,14 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
             actions.onToggleAmbientLoopsPaused,
         )
     }
+    Menu("Help") {
+        CommandItem(
+            workspace,
+            StudioActions.KeyboardShortcuts,
+            withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen,
+            onClick = { workspace.shortcutsDialogOpen = true },
+        )
+    }
 }
 
 @Composable

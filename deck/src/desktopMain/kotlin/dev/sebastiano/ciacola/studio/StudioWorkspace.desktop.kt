@@ -146,6 +146,9 @@ class StudioWorkspaceController(
     var insightsSettingsOpen: Boolean by mutableStateOf(false)
     var issuesDockOpen: Boolean by mutableStateOf(false)
 
+    /** Whether the Keyboard Shortcuts reference dialog (Help ▸ Keyboard Shortcuts…, `F1`) is open. */
+    var shortcutsDialogOpen: Boolean by mutableStateOf(false)
+
     /** Studio shell width measured by the App Bar shell (`NaN` until first layout). */
     var shellWidthDp: Float by mutableFloatStateOf(Float.NaN)
 
@@ -666,6 +669,10 @@ class StudioWorkspaceController(
             runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
                 switchMode(StudioMode.entries[modeIndex])
             }
+            return true
+        }
+        if (keymapAction == StudioActions.KeyboardShortcuts.id) {
+            runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Keyboard) { shortcutsDialogOpen = true }
             return true
         }
 

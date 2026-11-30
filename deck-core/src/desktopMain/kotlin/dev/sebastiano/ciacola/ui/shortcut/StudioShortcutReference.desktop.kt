@@ -1,0 +1,244 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.ui.shortcut
+
+import androidx.compose.ui.input.key.Key
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.skiko.hostOs
+
+/** One way to trigger a shortcut, rendered in macOS or Linux/Windows notation. */
+sealed interface ShortcutKeys {
+    fun text(isMac: Boolean): String
+
+    /**
+     * A key stroke. [primary] is Cmd on macOS and Ctrl elsewhere, matching the handlers that accept
+     * "the platform's primary modifier"; [ctrl] is a literal Control key on every OS.
+     */
+    data class Stroke(
+        val key: Key,
+        val primary: Boolean = false,
+        val shift: Boolean = false,
+        val alt: Boolean = false,
+        val ctrl: Boolean = false,
+    ) : ShortcutKeys {
+        fun toJewelKeyStroke(isMac: Boolean): JewelKeyStroke =
+            JewelKeyStroke(key = key, ctrl = ctrl || (primary && !isMac), meta = primary && isMac, shift = shift, alt = alt)
+
+        override fun text(isMac: Boolean): String = shortcutNotation(toJewelKeyStroke(isMac), isMac)
+    }
+
+    /** Keys that are not a single stroke, such as "Arrow keys" or "hold ⌃". */
+    data class Label(val mac: String, val other: String = mac) : ShortcutKeys {
+        override fun text(isMac: Boolean): String = if (isMac) mac else other
+    }
+}
+
+/** A shortcut handled locally by a Studio surface rather than through [StudioKeymap]. */
+data class ShortcutReferenceEntry(val context: String, val title: String, val keys: List<ShortcutKeys>)
+
+/** One row of the shortcut reference: where it works, what it does, and its keys in one notation. */
+data class ShortcutReferenceRow(val context: String, val title: String, val keys: List<String>)
+
+/**
+ * Renders [stroke] the way [JewelKeyStroke.displayText] renders it on macOS ([isMac]) or on Linux and
+ * Windows, so the user guide can show both notations from any host.
+ */
+fun shortcutNotation(stroke: JewelKeyStroke, isMac: Boolean): String =
+    if (isMac) {
+        buildString {
+            if (stroke.ctrl) append("⌃")
+            if (stroke.alt) append("⌥")
+            if (stroke.shift) append("⇧")
+            if (stroke.meta) append("⌘")
+            append(macKeyGlyphs[stroke.key] ?: keyName(stroke.key))
+        }
+    } else {
+        buildString {
+            if (stroke.ctrl) append("Ctrl+")
+            if (stroke.alt) append("Alt+")
+            if (stroke.shift) append("Shift+")
+            if (stroke.meta) append("Meta+")
+            append(keyName(stroke.key))
+        }
+    }
+
+/** [shortcutNotation] for a one- or two-stroke keymap binding. */
+fun shortcutNotation(sequence: JewelKeySequence, isMac: Boolean): String {
+    val first = shortcutNotation(sequence.first, isMac)
+    val second = sequence.second ?: return first
+    return "$first, ${shortcutNotation(second, isMac)}"
+}
+
+private fun keyName(key: Key): String = key.toString().removePrefix("Key: ")
+
+private val macKeyGlyphs = mapOf(
+    Key.Backspace to "⌫",
+    Key.Delete to "⌦",
+    Key.Enter to "↩",
+    Key.Escape to "⎋",
+    Key.Tab to "⇥",
+    Key.Spacebar to "␣",
+    Key.DirectionUp to "↑",
+    Key.DirectionDown to "↓",
+    Key.DirectionLeft to "←",
+    Key.DirectionRight to "→",
+)
+
+/**
+ * Every Studio shortcut, for the Keyboard Shortcuts dialog and the user guide: the [StudioKeymap]
+ * actions grouped by category, followed by [StudioShortcutReference.localEntries].
+ */
+object StudioShortcutReference {
+    /** Keymap categories in display order; anything else follows alphabetically. */
+    private val categoryOrder = listOf("File", "Edit", "View", "Navigate", "Help")
+
+    fun rows(isMac: Boolean = hostOs.isMacOS, keymap: StudioKeymap = StudioKeymap(isMac)): List<ShortcutReferenceRow> {
+        // Declaration order within a category (the registry itself is unordered); bindings from the keymap.
+        val declared = StudioKeymap.defaultDefinitions(isMac).map { it.action }
+        val actionRows = declared
+            .map { it to keymap.keymap.shortcutsFor(it.id) }
+            .filter { (_, sequences) -> sequences.isNotEmpty() }
+            .sortedWith(
+                compareBy(
+                    { (action, _) -> categoryOrder.indexOf(action.category).let { index -> if (index < 0) Int.MAX_VALUE else index } },
+                    { (action, _) -> action.category.orEmpty() },
+                ),
+            )
+            .let { actions -> collapseDeckSwitching(actions, isMac) }
+        val localRows = localEntries.map { entry ->
+            ShortcutReferenceRow(entry.context, entry.title, entry.keys.map { it.text(isMac) })
+        }
+        return actionRows + localRows
+    }
+
+    /** Folds the nine "Switch to Deck N" actions into one row. */
+    private fun collapseDeckSwitching(
+        actions: List<Pair<JewelAction, List<JewelKeySequence>>>,
+        isMac: Boolean,
+    ): List<ShortcutReferenceRow> {
+        val deckIds = StudioActions.SwitchToDeck.map { it.id }.toSet()
+        val rows = mutableListOf<ShortcutReferenceRow>()
+        var deckRowAdded = false
+        for ((action, sequences) in actions) {
+            if (action.id in deckIds) {
+                if (deckRowAdded) continue
+                deckRowAdded = true
+                val first = shortcutNotation(actions.first { it.first.id == StudioActions.SwitchToDeck.first().id }.second.first(), isMac)
+                val last = shortcutNotation(actions.first { it.first.id == StudioActions.SwitchToDeck.last().id }.second.first(), isMac)
+                rows += ShortcutReferenceRow(action.category.orEmpty(), "Switch to deck 1–9", listOf("$first … $last"))
+                continue
+            }
+            rows += ShortcutReferenceRow(
+                context = action.category.orEmpty(),
+                title = action.title.removeSuffix("…"),
+                keys = sequences.map { shortcutNotation(it, isMac) },
+            )
+        }
+        return rows
+    }
+
+    /**
+     * Keys handled locally by a surface (stage, timeline, presenter, review…) rather than the keymap.
+     * Each entry mirrors a real key handler; keep them in sync when a handler changes.
+     */
+    val localEntries: List<ShortcutReferenceEntry> = run {
+        fun key(key: Key, primary: Boolean = false, shift: Boolean = false, alt: Boolean = false) =
+            ShortcutKeys.Stroke(key, primary = primary, shift = shift, alt = alt)
+        fun entry(context: String, title: String, vararg keys: ShortcutKeys) =
+            ShortcutReferenceEntry(context, title, keys.toList())
+        val next = arrayOf(key(Key.DirectionRight), key(Key.DirectionDown), key(Key.PageDown), key(Key.Spacebar), key(Key.Enter))
+        val previous = arrayOf(key(Key.DirectionLeft), key(Key.DirectionUp), key(Key.PageUp), key(Key.Backspace))
+        val arrows = ShortcutKeys.Label("Arrow keys")
+        listOf(
+            // StoryNavigation / DeckSwitcherSupport.showModeNavigationCapture / DocumentKeyboardPolicy.
+            entry("Slides", "Next build or slide", *next),
+            entry("Slides", "Previous build or slide", *previous),
+            entry("Slides", "Next / previous slide while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
+            // EaselOverview / EaselOverviewInternal.
+            entry("Overview", "Open or close the overview", key(Key.Escape)),
+            entry("Overview", "Move between slides and builds", arrows),
+            entry("Overview", "Go to the selected slide", key(Key.Enter)),
+            entry("Overview", "Quick jump (decks over 12 slides)", key(Key.K, primary = true)),
+            // StudioWorkspace.handleStudioPreviewKey + DocumentElementInspectorKeys (Design tab, stage focused).
+            entry("Stage editing", "Nudge the selection by 1", arrows),
+            entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),
+            entry("Stage editing", "Nudge the selection by 25", ShortcutKeys.Label("⌥⇧ Arrow", "Alt+Shift+Arrow")),
+            entry("Stage editing", "Select everything on the slide", key(Key.A, primary = true)),
+            entry("Stage editing", "Edit the selected text", key(Key.Enter)),
+            entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
+            // DocumentInlineTextEditorPopover.
+            entry("Inline text editor", "Save the edit", key(Key.Enter), key(Key.Enter, primary = true)),
+            entry("Inline text editor", "New line", key(Key.Enter, shift = true)),
+            entry("Inline text editor", "Cancel the edit", key(Key.Escape)),
+            // DocumentKeyboardPolicy (interactive keyboard specimens).
+            entry("Interactive specimens", "Give the keyboard to the focused specimen", key(Key.Enter)),
+            entry("Interactive specimens", "Take the keyboard back", key(Key.Escape)),
+            // handleTimelineShortcut, TimelineKeyboardTraversal, TimelineCurveEditorUi.
+            entry("Timeline", "Select the next / previous track", key(Key.DirectionDown), key(Key.DirectionUp)),
+            entry("Timeline", "Copy the inspected element's animations", key(Key.C, primary = true, shift = true)),
+            entry("Timeline", "Paste animations onto the inspected element", key(Key.V, primary = true, shift = true)),
+            entry("Timeline", "Cancel a drag, leave a loop, then clear the selection", key(Key.Escape)),
+            entry("Timeline", "Move a curve handle (fine with Shift)", arrows),
+            // InspectorPropertyControls / TimelineCompactControls numeric fields.
+            entry("Number fields", "Step the value", key(Key.DirectionUp), key(Key.DirectionDown)),
+            entry("Number fields", "Step by 10", key(Key.DirectionUp, shift = true), key(Key.DirectionDown, shift = true)),
+            entry("Number fields", "Revert and leave the field", key(Key.Escape)),
+            // Presenter story-window handler (show mode: no authoring tools open).
+            entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.W)),
+            entry("Show", "Restart the slide's animated images", key(Key.R)),
+            entry("Show", "Pause or resume the slide's animated images", key(Key.P)),
+            entry("Show", "Jump to a slide", key(Key.G, primary = true), key(Key.K, primary = true)),
+            // Presenter dashboard handlers and the speaker notes pane.
+            entry("Presenter", "Start or pause the timer", key(Key.T)),
+            entry("Presenter", "Reset the timer", key(Key.R)),
+            entry("Presenter", "Restart the slide's animated images", key(Key.R, shift = true)),
+            entry("Presenter", "Pause or resume the slide's animated images", key(Key.P)),
+            entry("Presenter", "Blackout / whiteout curtain", key(Key.B), key(Key.W)),
+            entry("Presenter", "Jump to a slide", key(Key.G, primary = true), key(Key.K, primary = true)),
+            entry("Presenter", "Smaller / larger speaker notes", key(Key.Minus, primary = true), key(Key.Equals, primary = true)),
+            entry("Presenter", "Edit the speaker notes", key(Key.N)),
+            entry("Presenter", "Save / cancel the notes edit", key(Key.Enter, primary = true), key(Key.Escape)),
+            // Studio review pinning, the review stage layer, review popups and the Review window menu.
+            entry("Review", "Pin a comment at the selection", key(Key.C), key(Key.M, primary = true)),
+            entry("Review", "Inspect while held", ShortcutKeys.Label("hold ⌃", "hold Ctrl")),
+            entry("Review", "Pin a comment at a point", ShortcutKeys.Label("⌃-Click", "Ctrl+Click")),
+            entry("Review", "Send the comment / queue it", key(Key.Enter, primary = true), key(Key.Enter, primary = true, shift = true)),
+            entry("Review", "Show the review panel", key(Key.F4)),
+        )
+    }
+
+    /** Rows whose context, title or key text contains [query] (case-insensitive); all rows when blank. */
+    fun filter(rows: List<ShortcutReferenceRow>, query: String): List<ShortcutReferenceRow> {
+        val q = query.trim()
+        if (q.isEmpty()) return rows
+        return rows.filter { row ->
+            row.title.contains(q, ignoreCase = true) ||
+                row.context.contains(q, ignoreCase = true) ||
+                row.keys.any { it.contains(q, ignoreCase = true) }
+        }
+    }
+
+    /**
+     * The user guide's shortcut table: macOS notation first, the Linux/Windows form alongside, grouped by
+     * context in the dialog's order.
+     */
+    fun markdownTable(): String {
+        val mac = rows(isMac = true)
+        val other = rows(isMac = false)
+        require(mac.size == other.size)
+        return buildString {
+            appendLine("| Context | Action | macOS | Linux / Windows |")
+            appendLine("|---|---|---|---|")
+            for ((m, o) in mac.zip(other)) {
+                append("| ").append(m.context)
+                append(" | ").append(m.title.replace("|", "\\|"))
+                append(" | ").append(m.keys.joinToString(" / ") { "`$it`" })
+                append(" | ").append(o.keys.joinToString(" / ") { "`$it`" })
+                appendLine(" |")
+            }
+        }
+    }
+}

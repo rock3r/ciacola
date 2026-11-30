@@ -49,7 +49,8 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
   - **`T`**: start or pause the talk timer (`R` resets it)
   - **`⌘-` / `⌘=`** (`Ctrl+-` / `Ctrl+=`): zoom speaker notes text size
-  - **`⌘G`** / `Ctrl+G` (or `G` outside text fields): quick-jump to slide `1..N`
+  - **`⌘G`** or **`⌘K`** (`Ctrl+G` / `Ctrl+K`): quick-jump to slide `1..N`
+  - **`N`**: edit the speaker notes (`⌘↩` / `Ctrl+Enter` saves, `Esc` cancels)
   - **Present on Display** menu / toolbar: route the audience stage to a secondary display
 - **Stage curtains (`B` / `W`):** toggle a solid blackout or whiteout screen over the audience stage (`Esc`, repeating `B`/`W`, clicking the stage, or advancing clears the curtain).
 
@@ -61,14 +62,14 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ### Direct Stage & Selection Inspector (`Design | Animate`)
 - Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves inline edits, `Esc` cancels or pops selection).
-- Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge with `Arrow` (`1 dp`) / `Shift+Arrow` (`10 dp`). Delete selected elements with `⌘⌫`.
+- Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge the selection with the arrow keys while the stage has focus: `Arrow` moves `1` stage unit, `⇧Arrow` or `⌥Arrow` (`Shift`/`Alt`) `10`, and `⌥⇧Arrow` (`Alt+Shift`) `25`. `⌘A` (`Ctrl+A`) selects everything on the slide.
 - **`Design` tab:** edit placement, alignment, styling, text payload properties, code language/fit, and custom parameters for live specimens.
 - **`Animate` tab:** inspect and sculpt enter, exit, emphasis, and `change` builds, curves, stagger, and intra-text morph settings.
 - **Particles:** selecting a `particles` element shows `Design ▸ Particles`: seed (with `Reseed`), particle budget, lifespan, gravity, drag, pre-roll and the still point, then one emitter and one field at a time (pick them from the dropdowns) and the physics ground, solver iterations and particle collisions. These settings belong to the whole slide, so they edit the base element even on a later beat; drive a beat with `sim` builds instead. The stage re-simulates from the start after each edit, deterministically for the seed.
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). At a build beat the sliders author that beat's `change` patch. In `Animate`, a `change` build on that element shows `Axis targets`, and `axisWave` / `axisRise` builds show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
 ### Timeline & Issues Dock (`F5` / `F6` / `F8`) & Insights
-- **`Timeline` (`F5`):** opens the bottom Timeline track editor (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**.
+- **`Timeline` (`F5`):** opens the bottom Timeline track editor (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
 - **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, WCAG contrast across dark and light themes, and enabled Insights. Filter by **`All`**, **`Errors`**, **`Warnings`**, or **`Insights`**; toggle **`Suppressed`** to view or restore muted findings. Clicking a row jumps to the slide, beat, and element, while hovering/selecting a row reveals **`Fix`** (when available) and **`⋯`** (also via right-click) with **`Send to Review`** (click to queue directly with a slide screenshot, or `Alt`/`Option`-click to pre-fill the anchored composer) and **`Suppress…`** (saves element, slide, or whole-deck suppressions to `<deckId>.insights-ignores.json`; also restorable in Insights settings).
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
 - **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, suppressed rules, and logs under `CiacolaAppPaths.configDir/insights.json`.
@@ -85,7 +86,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Pasted builds keep their beats (clamped to the slide's beats) and drop their ids, `after` links and manual stagger offsets. On an element of a different kind, text delivery falls back to the whole element and effects that cannot play there (such as `keyboard` on a shape) are left out; the inspector reports what was skipped. `change` builds are never copied, because they describe the source element's own content.
 
 ### Undo / Redo & Live File Sync
-- **`⌘Z` / `⇧⌘Z`** (`Ctrl+Z` / `Ctrl+Y`): unified undo/redo across stage edits, Timeline changes, and Deck Theme changes (yields automatically while typing in a text input).
+- **`⌘Z` / `⇧⌘Z`** (`Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`): unified undo/redo across stage edits, Timeline changes, and Deck Theme changes (yields automatically while typing in a text input).
 - When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. External format versions or classpath-only resources open read-only.
 
 ---
@@ -93,37 +94,79 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ## 4. Reviewing Slides
 
 - Enter review inspect mode with **`F3`** or by holding **`Ctrl`**, then **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
-- Open the companion Review feed window with **`F4`** to triage comments, copy structured prompts, or dispatch them via `agentapi`.
+- In `Review` mode, press **`C`** or **`⌘M`** (`Ctrl+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
+- Open the companion Review feed window with **`F4`** (its menu shortcut) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 
 ---
 
 ## 5. Keyboard Shortcuts
 
-| Shortcut | Context | Action |
-|---|---|---|
-| `→` `↓` `PgDn` `Space` `Enter` | Navigation | Next beat / slide (yields to interactive keyboard specimens & text fields) |
-| `←` `↑` `PgUp` `Backspace` | Navigation | Previous beat / slide |
-| `Esc` | Global | Dismiss popup/curtain, exit inline edit/selection/Review Inspect, close Studio panels, or toggle Overview |
-| `B` / `W` | Show / Presenter | Toggle Blackout / Whiteout stage curtain |
-| `⌘K` / `Ctrl+K` | Overview | Quick-jump filter across slides |
-| `⌘G` / `Ctrl+G` | Presenter | Jump to slide `1..N` |
-| `T` / `R` | Presenter | Start/pause talk timer / reset timer |
-| `R` | Show | Restart the animated images on the current slide (same beat) |
-| `P` | Show | Pause / resume the animated images on the current slide |
-| `P` / `⇧R` | Presenter | Pause / resume / restart the animated images on the current slide (`R` there still resets the timer) |
-| `⌘-` / `⌘=` (`Ctrl+-` / `Ctrl+=`) | Presenter | Decrease / increase speaker notes font size |
-| `⌥⌘P` / `Ctrl+Alt+P` | Window | Toggle Easel fullscreen |
-| `⌥⌘1`..`⌥⌘9` / `Ctrl+Alt+1`..`Ctrl+Alt+9` | Global | Switch catalog deck |
-| `⇧⌘E` / `⇧⌘R` / `⇧⌘P` (`Ctrl+Shift+E` / `R` / `P`) | Studio | Switch to `Edit` / `Review` / `Present` mode |
-| `F2` | Global | Toggle Presenter window |
-| `F3` / hold `Ctrl` | Global | Toggle / hold Review Inspect mode |
-| `F4` | Global | Toggle Review window |
-| `F5` / `F6` | Studio | Toggle docked Timeline / detached Timeline window |
-| `F7` / `F8` | Studio | Toggle Deck Theme sheet / Issues dock |
-| `Arrow` / `Shift+Arrow` | Stage Edit | Nudge selected element (`1 dp` / `10 dp`) |
-| `⌘⌫` | Stage Edit | Delete selected element |
-| `⌘Z` / `⇧⌘Z` | Studio | Unified Undo / Redo (`Ctrl+Z` / `Ctrl+Y` outside macOS) |
-| `⇧⌘C` / `⇧⌘V` | Timeline | Copy the inspected element's builds / paste them onto the inspected element (`Ctrl+Shift+C` / `Ctrl+Shift+V` outside macOS) |
+Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts…**, for a searchable list of every shortcut in your OS's notation. Studio shortcuts yield to a focused text field and to a captured interactive specimen. The table below is generated from the same registry as that dialog.
+
+<!-- shortcuts:begin (generated from StudioShortcutReference; see ShortcutDocsTest) -->
+| Context | Action | macOS | Linux / Windows |
+|---|---|---|---|
+| File | Open .deck.json | `⌘O` | `Ctrl+O` |
+| Edit | Undo | `⌘Z` | `Ctrl+Z` |
+| Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
+| View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
+| View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
+| View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
+| View | Presenter View | `F2` | `F2` |
+| View | Review Inspect | `F3` | `F3` |
+| View | Timeline | `F5` | `F5` |
+| View | Detached Timeline | `F6` | `F6` |
+| View | Deck Theme | `F7` | `F7` |
+| View | Issues | `F8` | `F8` |
+| View | Fullscreen | `⌥⌘P` | `Ctrl+Alt+P` |
+| Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
+| Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
+| Help | Keyboard Shortcuts | `F1` / `⌘Slash` | `F1` / `Ctrl+Slash` |
+| Slides | Next build or slide | `→` / `↓` / `Page Down` / `␣` / `↩` | `Right` / `Down` / `Page Down` / `Space` / `Enter` |
+| Slides | Previous build or slide | `←` / `↑` / `Page Up` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
+| Slides | Next / previous slide while the timeline is open | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
+| Overview | Open or close the overview | `⎋` | `Escape` |
+| Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
+| Overview | Go to the selected slide | `↩` | `Enter` |
+| Overview | Quick jump (decks over 12 slides) | `⌘K` | `Ctrl+K` |
+| Stage editing | Nudge the selection by 1 | `Arrow keys` | `Arrow keys` |
+| Stage editing | Nudge the selection by 10 | `⇧ Arrow, ⌥ Arrow` | `Shift+Arrow, Alt+Arrow` |
+| Stage editing | Nudge the selection by 25 | `⌥⇧ Arrow` | `Alt+Shift+Arrow` |
+| Stage editing | Select everything on the slide | `⌘A` | `Ctrl+A` |
+| Stage editing | Edit the selected text | `↩` | `Enter` |
+| Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
+| Inline text editor | Save the edit | `↩` / `⌘↩` | `Enter` / `Ctrl+Enter` |
+| Inline text editor | New line | `⇧↩` | `Shift+Enter` |
+| Inline text editor | Cancel the edit | `⎋` | `Escape` |
+| Interactive specimens | Give the keyboard to the focused specimen | `↩` | `Enter` |
+| Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
+| Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
+| Timeline | Copy the inspected element's animations | `⇧⌘C` | `Ctrl+Shift+C` |
+| Timeline | Paste animations onto the inspected element | `⇧⌘V` | `Ctrl+Shift+V` |
+| Timeline | Cancel a drag, leave a loop, then clear the selection | `⎋` | `Escape` |
+| Timeline | Move a curve handle (fine with Shift) | `Arrow keys` | `Arrow keys` |
+| Number fields | Step the value | `↑` / `↓` | `Up` / `Down` |
+| Number fields | Step by 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
+| Number fields | Revert and leave the field | `⎋` | `Escape` |
+| Show | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
+| Show | Restart the slide's animated images | `R` | `R` |
+| Show | Pause or resume the slide's animated images | `P` | `P` |
+| Show | Jump to a slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
+| Presenter | Start or pause the timer | `T` | `T` |
+| Presenter | Reset the timer | `R` | `R` |
+| Presenter | Restart the slide's animated images | `⇧R` | `Shift+R` |
+| Presenter | Pause or resume the slide's animated images | `P` | `P` |
+| Presenter | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
+| Presenter | Jump to a slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
+| Presenter | Smaller / larger speaker notes | `⌘Minus` / `⌘Equals` | `Ctrl+Minus` / `Ctrl+Equals` |
+| Presenter | Edit the speaker notes | `N` | `N` |
+| Presenter | Save / cancel the notes edit | `⌘↩` / `⎋` | `Ctrl+Enter` / `Escape` |
+| Review | Pin a comment at the selection | `C` / `⌘M` | `C` / `Ctrl+M` |
+| Review | Inspect while held | `hold ⌃` | `hold Ctrl` |
+| Review | Pin a comment at a point | `⌃-Click` | `Ctrl+Click` |
+| Review | Send the comment / queue it | `⌘↩` / `⇧⌘↩` | `Ctrl+Enter` / `Ctrl+Shift+Enter` |
+| Review | Show the review panel | `F4` | `F4` |
+<!-- shortcuts:end -->
 
 ---
 
