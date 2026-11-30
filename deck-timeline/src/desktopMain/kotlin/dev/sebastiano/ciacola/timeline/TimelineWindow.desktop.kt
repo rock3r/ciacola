@@ -151,14 +151,22 @@ class DocumentTimelineWindow(
         timelineExpanded = !timelineExpanded
     }
 
-    /**
-     * Docks the timeline back in the main window, expanded, and closes the detached window: what `F6`,
-     * the menu and the detached window's Dock button do when the timeline is detached.
-     */
+    /** Docks the timeline back in the main window, expanded, and closes the detached window. */
     fun dockInMainWindow() {
         detachedWindowVisible = false
         dockedInStoryWindow = true
         timelineExpanded = true
+    }
+
+    /**
+     * The host's dock command (Studio also brings the Timeline tab forward); `null` docks with
+     * [dockInMainWindow] alone. `F6`, the menu and the detached window's Dock button all use it.
+     */
+    var onDockInMainWindow: (() -> Unit)? = null
+
+    /** Docks the timeline back in the main window through the host's command when there is one. */
+    fun requestDockInMainWindow() {
+        onDockInMainWindow?.invoke() ?: dockInMainWindow()
     }
 
     private fun updateSplitFraction(value: Float) {
@@ -453,7 +461,7 @@ class DocumentTimelineWindow(
                 dockedInStoryWindow = false
                 visible = true
             } else {
-                dockInMainWindow()
+                requestDockInMainWindow()
             }
         }
         val extraMenu = extraMenuContent
@@ -517,7 +525,7 @@ class DocumentTimelineWindow(
                         surface = TimelineSurface.Detached,
                         showInlineInspector = hoistedPane == null,
                         leadingToolbarContent = leadingToolbarContent,
-                        trailingToolbarContent = { DockInMainWindowButton(::dockInMainWindow) },
+                        trailingToolbarContent = { DockInMainWindowButton(::requestDockInMainWindow) },
                     )
                 }
             }

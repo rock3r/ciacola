@@ -132,7 +132,15 @@ class StudioWorkspaceController(
     var insightsController: StudioInsightsController? by mutableStateOf(null)
     var syncController: DocumentSyncController? by mutableStateOf(syncController)
     var keyboardController: DocumentKeyboardCaptureController? by mutableStateOf(keyboardController)
-    var timelineWindow: DocumentTimelineWindow? by mutableStateOf(null)
+    private var timelineWindowState: DocumentTimelineWindow? by mutableStateOf(null)
+
+    /** The Story window's timeline host; its Dock button and menu dock through [dockTimelineInMainWindow]. */
+    var timelineWindow: DocumentTimelineWindow?
+        get() = timelineWindowState
+        set(value) {
+            value?.onDockInMainWindow = ::dockTimelineInMainWindow
+            timelineWindowState = value
+        }
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
 
     var activeTab: StudioInspectorTab by mutableStateOf(StudioInspectorTab.Design)
@@ -827,13 +835,21 @@ class StudioWorkspaceController(
         } else {
             timelineWindow?.let { tw ->
                 if (tw.detachedWindowVisible) {
-                    tw.dockInMainWindow()
+                    dockTimelineInMainWindow()
                 } else {
                     tw.dockedInStoryWindow = false
                     tw.detachedWindowVisible = true
                 }
             }
         }
+        syncModeWithOpenTools()
+    }
+
+    /** Docks the detached timeline back in the main window with the Timeline tab (not Issues) showing. */
+    fun dockTimelineInMainWindow() {
+        val tw = timelineWindow ?: return
+        issuesDockOpen = false
+        tw.dockInMainWindow()
         syncModeWithOpenTools()
     }
 
