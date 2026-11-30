@@ -15,6 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
@@ -456,5 +461,88 @@ class TimelineUiTest {
         val expand660 = onNodeWithTag("ciacola-timeline-expand-toggle", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(zoom660.right <= root660.right && expand660.right <= root660.right)
+    }
+
+    @Test
+    fun clickingInsideAFocusedTimelineTextFieldKeepsItFocusedAndItsText() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
+                    // Compact width: the search field is opened from its toggle and closes when it blurs.
+                    Box(Modifier.size(640.dp, 360.dp)) {
+                        DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-timeline-search-toggle", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        search.performClick()
+        waitForIdle()
+        search.assertIsFocused()
+        search.performTextInput("amb")
+        waitForIdle()
+
+        // A second press inside the field (to move the caret) must not pull focus to the panel.
+        search.performClick()
+        waitForIdle()
+        search.assertIsFocused()
+        assertEquals("amb", search.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
+    }
+
+    @Test
+    fun downDoesNotWalkMasterTracksWhileALoopSubCompositionIsOpen() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s002", sceneIndex = 0, beatIndex = 0)
+        val loopId = controller.snapshot.trackRefsByTrackId.keys.first { it.startsWith("doc:loop:") }.removePrefix("doc:loop:")
+        controller.enterLoopSubComp(loopId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
+                    Box(Modifier.size(1_200.dp, 360.dp)) {
+                        DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val before = controller.selection
+        val panel = onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true)
+        panel.requestFocus()
+        waitForIdle()
+        panel.performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        assertEquals(before, controller.selection, "Down must not select master tracks hidden behind the loop sub-composition")
+    }
+
+    @Test
+    fun upOnAFocusedBezierHandleNudgesItInsteadOfSelectingAnotherTrack() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
+                    Box(Modifier.size(1_400.dp, 900.dp)) {
+                        DocumentTimelineStudioPanel(controller = controller, showInlineInspector = true)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val selectionBefore = controller.selection
+        val handle = onNodeWithTag("ciacola-bezier-handle-p1", useUnmergedTree = true)
+        fun handleY() = handle.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)!!
+            .substringAfter("Y ").toDouble()
+        val yBefore = handleY()
+        handle.requestFocus()
+        waitForIdle()
+        handle.performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals(selectionBefore, controller.selection, "Up on a curve handle must not walk the track rows")
+        assertTrue(handleY() > yBefore, "Up on a curve handle nudges it up (was $yBefore, now ${handleY()})")
     }
 }

@@ -316,6 +316,11 @@ internal fun wireReviewAndWorkspaceCallbacks(
     restoreStageFocus: () -> Unit,
 ) {
     reviewStageCoordinator.isExternalTextInputActiveProvider = isAnyTextInputActive
+    // A stage press takes keyboard focus back (e.g. from the timeline) unless a text input or an
+    // entered interactive specimen owns the keyboard.
+    reviewStageCoordinator.claimFocusOnPressProvider = {
+        studioWorkspace.isStudioOpen && !isAnyTextInputActive() && studioWorkspace.keyboardController?.isCaptured != true
+    }
     reviewStageCoordinator.isAudiencePresentingProvider = isAudiencePresentingProvider
     reviewStageCoordinator.fallbackNodeIdResolver = { stagePoint, dragRect ->
         stageInspectionRegistry.nodes.values

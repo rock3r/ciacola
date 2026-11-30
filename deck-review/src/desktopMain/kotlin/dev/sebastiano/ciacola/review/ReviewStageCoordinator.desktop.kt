@@ -50,6 +50,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -243,6 +245,13 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
     /** Guard preventing keyboard comment pinning while a text input elsewhere owns focus. */
     var isExternalTextInputActiveProvider: () -> Boolean = { false }
+
+    /**
+     * When it answers `true`, a press on the stage takes keyboard focus back to the stage (for
+     * example from the timeline), so arrow nudges and stage shortcuts follow the pointer. Hosts
+     * answer `false` while a stage-hosted editor (inline text edit) must keep its own focus.
+     */
+    var claimFocusOnPressProvider: () -> Boolean = { false }
 
     private var audiencePresentingProviderState: () -> Boolean by mutableStateOf({ false })
 
@@ -614,6 +623,15 @@ private fun ReviewStageLayer(
                     }
                 }
                 false
+            }
+            .pointerInput(coordinator) {
+                // Initial pass, nothing consumed: children still receive the press.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!coordinator.stageHasFocus && coordinator.claimFocusOnPressProvider()) {
+                        runCatching { coordinator.stageFocusRequester.requestFocus() }
+                    }
+                }
             }
             .let { base ->
                 if (isInspectActive) base.pointerHoverIcon(PointerIcon.Crosshair) else base
