@@ -8,15 +8,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
-import java.awt.Window
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.beans.PropertyChangeListener
 import javax.swing.RootPaneContainer
+import javax.swing.SwingUtilities
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.LocalComponent
 
 /**
  * Gives the keyboard to the native window of a focusable popup as it opens, so typing reaches a text
@@ -27,7 +30,7 @@ import javax.swing.RootPaneContainer
  * owner window keeps the keyboard. Compose focus inside the popup still moves, so a focused field
  * draws a caret while every key goes to the owner window until the user clicks the popup.
  *
- * Jewel also hands the popup its owner's composition locals, including the owner's `WindowInfo`: once
+ * Jewel hands the popup its owner's composition locals, including the owner's `WindowInfo`: once
  * the popup window has the keyboard, text fields inside it would think their window is unfocused and
  * hide the caret. [content] gets a `WindowInfo` whose window focus follows the popup window instead.
  *
@@ -35,18 +38,23 @@ import javax.swing.RootPaneContainer
  * first gains focus, to put Compose focus where typing should land. With Compose's own in-window
  * popups there is no popup window and this only shows [content].
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalJewelApi::class)
 @Composable
 fun FocusPopupWindowOnOpen(onFirstFocus: () -> Unit, content: @Composable () -> Unit) {
     // Jewel hands the popup its owner's composition locals, so these belong to the window the popup
-    // opens from.
+    // opens from. LocalComponent is the exception: Jewel's native popup renderer sets it to the popup's
+    // own panel. Outside a CiacolaJewelWindow (headless UI tests) nothing provides it and reading it
+    // throws.
     val ownerWindow = LocalAwtWindow.current
     val ownerWindowInfo = LocalWindowInfo.current
+    val popupPanel = if (LocalInCiacolaJewelWindow.current) LocalComponent.current else null
     val currentOnFirstFocus by rememberUpdatedState(onFirstFocus)
     val popupWindowInfo = remember(ownerWindowInfo) { PopupWindowInfo(ownerWindowInfo) }
 
-    DisposableEffect(ownerWindow, popupWindowInfo) {
-        val popupWindow = ownerWindow?.let(::newestFocusablePopupWindow) ?: return@DisposableEffect onDispose {}
+    DisposableEffect(popupPanel, ownerWindow, popupWindowInfo) {
+        val popupWindow = popupPanel?.let(SwingUtilities::getWindowAncestor)
+            ?.takeIf { it !== ownerWindow }
+            ?: return@DisposableEffect onDispose {}
 
         fun focusIfAllowed() {
             if (popupWindow.isShowing && popupWindow.focusableWindowState && !popupWindow.isFocused) {
@@ -97,13 +105,9 @@ private class PopupWindowInfo(private val ownerWindowInfo: WindowInfo) : WindowI
 }
 
 /**
- * The native window of the focusable popup that [ownerWindow] opened last, or null when it shows none.
- *
- * Jewel shows a popup's window before composing the popup's content, so from inside that content the
- * window is already showing, and it is the newest one. Jewel marks the window focusable only for
- * focusable popups, which keeps tooltips and other non-focusable popups out.
+ * True inside a [CiacolaJewelWindow], and so inside the popups it opens, which get their owner's
+ * composition locals: there Jewel provides `LocalComponent`.
  */
-internal fun newestFocusablePopupWindow(ownerWindow: Window): Window? =
-    ownerWindow.ownedWindows.lastOrNull { it.isShowing && it.isFocusable }
+internal val LocalInCiacolaJewelWindow = staticCompositionLocalOf { false }
 
 private const val FOCUSABLE_WINDOW_STATE = "focusableWindowState"
