@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -191,5 +192,38 @@ class DocumentTimelineBuildClipboardTest {
         // The shortcut still counts as handled, and the box keeps its builds.
         assertTrue(controller.handleShortcut(Key.V, isCommandDown = true, isShiftDown = true))
         assertEquals(doc().node("s0", "box").builds, store.document.node("s0", "box").builds)
+    }
+
+    @Test
+    fun `pasted builds keep their copy order around a beat's other builds`() {
+        // enter, exit, enter on beats 1/2/3, pasted onto a two-beat slide: all clamp to beat 1,
+        // where the target already changes. Same-beat builds play in list order, so the copy order
+        // decides whether the node ends shown.
+        val copied = CopiedBuilds(
+            "s0",
+            "title",
+            listOf(
+                Build.Enter(beat = 1, effect = "dissolve"),
+                Build.Exit(beat = 2, effect = "dissolve"),
+                Build.Enter(beat = 3, effect = "dissolve"),
+            ),
+        )
+        val d = doc().let { base ->
+            base.copy(
+                slides = base.slides.map { slide ->
+                    if (slide.id != "s1") {
+                        slide
+                    } else {
+                        slide.copy(nodes = slide.nodes.map { it.copy(builds = listOf(Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.8) }))) })
+                    }
+                },
+            )
+        }
+        val (pasted, result) = DocumentTimelineBuildClipboard.paste(d, "s1", "late", copied)
+        assertEquals(3, result.pasted)
+        val late = pasted.node("s1", "late")
+        assertEquals(listOf("enter", "exit", "enter", "change"), late.builds.map { it::class.simpleName!!.lowercase() })
+        assertTrue(late.builds.all { it.beat == 1 })
+        assertTrue(JsonMergePatch.isNodePresentAtBeat(late, 1), "enter, exit, enter leaves the node shown")
     }
 }

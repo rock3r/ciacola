@@ -93,11 +93,13 @@ internal object DocumentTimelineBuildClipboard {
     private fun isEffect(b: Build) = b is Build.Enter || b is Build.Exit || b is Build.Emphasis
 
     /**
-     * [retained] (the target's other builds, in their [original] order) with [pasted] slotted in.
-     * Builds on one node and beat play in list order, so pasted builds take the places the target's
-     * effect builds held on their beat (extra ones follow the last of them). On a beat where the
-     * target had no effect build, a pasted enter goes before that beat's other builds and an exit or
-     * emphasis after them; on a beat with no builds at all, pasted builds go at the end.
+     * [retained] (the target's other builds, in their [original] order) with [pasted] slotted in,
+     * never reordering either. Builds on one node and beat play in list order, so pasted builds take
+     * the places the target's effect builds held on their beat (extra ones follow the last of them).
+     * On a beat where the target had no effect build, that beat's pasted builds go in as one block,
+     * in copy order: before the beat's other builds when the block starts with an enter (the node
+     * appears before they change it), after them otherwise. On a beat with no builds at all, pasted
+     * builds go at the end.
      */
     private fun mergeIntoSequence(original: List<Build>, retained: List<Build>, pasted: List<Build>): List<Build> {
         val pending = LinkedHashMap<Int, ArrayDeque<Build>>()
@@ -115,16 +117,9 @@ internal object DocumentTimelineBuildClipboard {
         }
         val out = ArrayList<Build>(retained.size + pasted.size)
         val kept = retained.iterator()
-        fun emit(beat: Int, which: (Build) -> Boolean = { true }) {
-            val queue = pending[beat] ?: return
-            val it = queue.iterator()
-            while (it.hasNext()) {
-                val b = it.next()
-                if (which(b)) {
-                    out += b
-                    it.remove()
-                }
-            }
+        fun emit(beat: Int) {
+            val queue = pending.remove(beat) ?: return
+            out += queue
         }
         for ((i, b) in original.withIndex()) {
             val beat = b.beat
@@ -132,7 +127,7 @@ internal object DocumentTimelineBuildClipboard {
                 if (i == lastSlot[beat]) emit(beat) else pending[beat]?.removeFirstOrNull()?.let { out += it }
             } else {
                 val noSlot = beat !in lastSlot
-                if (noSlot && i == firstKept[beat]) emit(beat) { it is Build.Enter }
+                if (noSlot && i == firstKept[beat] && pending[beat]?.firstOrNull() is Build.Enter) emit(beat)
                 out += kept.next()
                 if (noSlot && i == lastKept[beat]) emit(beat)
             }
