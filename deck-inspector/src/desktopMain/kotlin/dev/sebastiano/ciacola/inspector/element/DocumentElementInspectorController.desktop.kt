@@ -139,7 +139,8 @@ class DocumentElementInspectorController(
     private var gestureStartDocument: DeckDocument? = null
     /** Remap notices of the open live text edit (published on commit), or `null` when none is open. */
     private var liveTextEdit: List<ManualDelayRemapNotice>? by mutableStateOf(null)
-    val isLiveTextEditOpen: Boolean get() = liveTextEdit != null
+    /** Reads the revision so a reload or external change that drops the transaction recomposes readers. */
+    val isLiveTextEditOpen: Boolean get() = store.revision.let { liveTextEdit != null && activeTx?.isActive == true }
 
     val hasActiveTransaction: Boolean
         get() = activeTx?.isActive == true || store.hasOpenTransaction
@@ -323,6 +324,8 @@ class DocumentElementInspectorController(
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
         if (useActiveGesture) {
+            // A transaction the store dropped (reload, external change) no longer holds a live text edit.
+            if (activeTx?.isActive == false) activeTx = null.also { liveTextEdit = null }
             val tx = activeTx ?: run {
                 if (beginGesture(label)) activeTx else null
             }
@@ -331,6 +334,7 @@ class DocumentElementInspectorController(
                 return true
             }
         }
+        commitLiveTextEdit() // A one-off edit (delete, paste) would be rejected inside the open text edit.
         return store.edit(label, transform)
     }
 

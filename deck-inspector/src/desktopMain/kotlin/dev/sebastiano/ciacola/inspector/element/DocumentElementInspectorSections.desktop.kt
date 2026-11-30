@@ -130,11 +130,6 @@ internal fun DocumentTextSection(
     val beat = controller.activeBeat
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(controller.store.document)
 
-    LaunchedEffect(node.id, beat, currentText, mixedText) {
-        if (!isFocused && textFieldState.text.toString() != currentText) {
-            textFieldState.setTextAndPlaceCursorAtEnd(currentText)
-        }
-    }
     // Typing edits live: the first change opens one gesture, each later one replaces its text, and
     // blur or Ctrl/Cmd+Enter commits it while Esc cancels it. The text at focus is what Esc restores.
     // The controller also commits it when the selection, slide or beat changes, or another gesture
@@ -151,14 +146,16 @@ internal fun DocumentTextSection(
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }.collect { applyLatestLiveEdit() }
     }
-    // Once the edit closes (here or by the controller) or the selection moves to another node while
-    // the field keeps focus, restart from the document's text, which an undo may have changed.
-    val latestText by rememberUpdatedState(currentText)
-    LaunchedEffect(node.id, controller.isLiveTextEditOpen) {
-        if (controller.isLiveTextEditOpen || textAtFocus == null) return@LaunchedEffect
-        textAtFocus = latestText
-        if (textFieldState.text.toString() != latestText) textFieldState.setTextAndPlaceCursorAtEnd(latestText)
+    // The one invariant: unless its own live edit is open, the field mirrors the document, focused
+    // or not (undo, redo, stage edits, reloads, a new selection), and that text is what Esc restores.
+    LaunchedEffect(node.id, beat, currentText, mixedText, controller.isLiveTextEditOpen) {
+        if (controller.isLiveTextEditOpen) return@LaunchedEffect
+        if (textFieldState.text.toString() != currentText) textFieldState.setTextAndPlaceCursorAtEnd(currentText)
+        if (isFocused) textAtFocus = currentText
     }
+    // A deck that turns read-only cannot take the edit, so drop it rather than leave it pending.
+    val readOnly = controller.store.isReadOnly
+    LaunchedEffect(readOnly) { if (readOnly) controller.cancelLiveTextEdit() }
     fun commitLiveEdit() {
         // Catch up on a keystroke the collector has not applied yet, then commit.
         applyLiveEdit()
@@ -193,7 +190,7 @@ internal fun DocumentTextSection(
         TextArea(
             state = textFieldState,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
-            readOnly = mixedText,
+            readOnly = mixedText || readOnly,
             placeholder = if (mixedText) {
                 { Text("Mixed", style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-text-mixed")) }
             } else {

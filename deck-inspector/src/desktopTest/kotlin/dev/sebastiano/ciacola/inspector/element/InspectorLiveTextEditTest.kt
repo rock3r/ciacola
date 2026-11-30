@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.graphics.toAwtImage
@@ -202,6 +204,35 @@ class InspectorLiveTextEditHandoverTest {
         runOnIdle { c.performRedo() }
         waitForIdle()
         assertEquals("Hello stage world XY", store.textOf("a"))
+        onNodeWithTag(field, useUnmergedTree = true).assertTextEquals("Hello stage world XY")
+        // Typing after the redo builds on the restored text, not on stale field copy.
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput("Z")
+        waitForIdle()
+        assertEquals("Hello stage world XYZ", store.textOf("a"))
+    }
+
+    @Test
+    fun `a one-off edit mid-edit commits the text edit first and is not rejected`() = runComposeUiTest {
+        val (store, c) = typeIntoA()
+        val ok = runOnIdle { c.applyMutation("Rename deck", useActiveGesture = false) { it.copy(title = "Renamed") } }
+        assertTrue(ok, "a delete, paste or other one-off edit still applies")
+        assertEquals("Renamed", store.document.title)
+        assertEquals("Hello stage world XY", store.textOf("a"))
+        assertFalse(store.hasOpenTransaction)
+    }
+
+    @Test
+    fun `a deck turning read-only mid-edit drops the edit and locks the field`() = runComposeUiTest {
+        val (store, _) = typeIntoA()
+        runOnIdle { store.markReadOnlyNewerFormat(foundVersion = 99, supportedVersion = 1, message = "Newer format") }
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction)
+        assertEquals("Hello stage world", store.textOf("a"))
+        onNodeWithTag(field, useUnmergedTree = true).assertTextEquals("Hello stage world")
+        assertEquals(
+            false,
+            onNodeWithTag(field, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.IsEditable),
+        )
     }
 }
 
@@ -287,6 +318,51 @@ class InspectorLiveTextEditSelectionTest {
         assertFalse(store.hasOpenTransaction, "and its edit commits")
         assertEquals("Hello stage world XY", store.textOf("a"))
         assertEquals("Second copy!", store.textOf("a2"))
+    }
+
+    @Test
+    fun `an outside edit to the text shows in the focused, idle field`() = runComposeUiTest {
+        val store = storeWithSecondText("Second copy")
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        show(c)
+        onNodeWithTag(field, useUnmergedTree = true).requestFocus()
+        runOnIdle {
+            store.edit("Edit on stage") { doc ->
+                val s = doc.slides.first()
+                doc.copy(slides = listOf(s.copy(nodes = s.nodes.map { n ->
+                    if (n.id == "a") n.copy(text = n.text!!.copy(value = dev.sebastiano.ciacola.document.RichTextValue.Plain("From the stage"))) else n
+                })))
+            }
+        }
+        waitForIdle()
+        onNodeWithTag(field, useUnmergedTree = true).assertTextEquals("From the stage")
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput("!")
+        waitForIdle()
+        assertEquals("From the stage!", store.textOf("a"))
+    }
+
+    @Test
+    fun `Esc after a selection hand-over reverts only the new node's edit`() = runComposeUiTest {
+        val store = storeWithSecondText("Second copy")
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        show(c)
+        onNodeWithTag(field, useUnmergedTree = true).requestFocus()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput(" XY")
+        waitForIdle()
+        runOnIdle { c.selectNode("a2") }
+        waitForIdle()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput("!")
+        waitForIdle()
+        onNodeWithTag(field, useUnmergedTree = true).performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertEquals("Second copy", store.textOf("a2"))
+        onNodeWithTag(field, useUnmergedTree = true).assertTextEquals("Second copy")
+        assertEquals("Hello stage world XY", store.textOf("a"), "the first node's committed edit stays")
+        assertEquals("a2", c.selectedNodeId)
     }
 
     @Test
