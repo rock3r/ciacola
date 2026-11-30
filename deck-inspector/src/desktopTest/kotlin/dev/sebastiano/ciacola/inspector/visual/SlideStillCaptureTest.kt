@@ -16,7 +16,9 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -235,8 +237,8 @@ class SlideStillCaptureTest {
         })
         val first = SlideStillCaptureCoordinator(store, renderer)
         val second = SlideStillCaptureCoordinator(store, FakeRendererFactory())
-        val a = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) { first.capture(sixSlides(), darkOnly) }
-        val b = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.Default) {
+        val a = async(Dispatchers.Default) { first.capture(sixSlides(), darkOnly) }
+        val b = async(Dispatchers.Default) {
             second.capture(sixSlides(changedText = "Two, edited"), darkOnly)
         }
         a.await()
