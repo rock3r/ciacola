@@ -11,7 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -162,6 +168,9 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build 1 of 3")
         onNodeWithTag("ciacola-presenter-scene-title").assertTextContains("Beats", substring = true)
         onNodeWithTag("ciacola-presenter-stage-status").assertTextContains("Ready")
+        // The visible label is the only name a screen reader gets; a description too would read "Ready" twice.
+        onNodeWithTag("ciacola-presenter-stage-status")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         onNodeWithTag("ciacola-presenter-wall-clock").assertTextContains("14:30")
         onNodeWithTag("ciacola-presenter-target-duration").assertTextContains("35:00")
         onNodeWithTag("ciacola-presenter-pace-pill").assertTextContains("On pace", substring = true)
@@ -249,6 +258,33 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
         assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
         onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build 2 of 3")
+    }
+
+    @Test
+    fun stageStatusStaysOneLineAtA640dpBarAndCollapsesToTheDot() = runComposeUiTest {
+        val storyboard = Storyboard.build(title = "Narrow") {
+            scene(frameCount = 1) {}
+        }
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { storyboard })
+            val controller = remember(animatic) {
+                PresenterController(
+                    initialAnimatic = animatic,
+                    speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                )
+            }
+            Box(Modifier.size(640.dp, 480.dp)) {
+                CiacolaJewelTheme(isDark = true) {
+                    PresenterDashboard(controller = controller)
+                }
+            }
+        }
+        waitForIdle()
+        val status = onNodeWithTag("ciacola-presenter-stage-status")
+        status.assertContentDescriptionEquals("Ready")
+        val height = status.getBoundsInRoot().let { it.bottom - it.top }
+        assertTrue(height < 20.dp, "The status must stay one line high at 640dp, was $height")
+        assertEquals(0, onAllNodesWithText("Ready").fetchSemanticsNodes().size, "Only the dot shows below 720dp")
     }
 
     @Test
