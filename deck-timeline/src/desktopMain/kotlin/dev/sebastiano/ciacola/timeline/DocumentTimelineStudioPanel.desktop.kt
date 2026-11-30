@@ -35,6 +35,7 @@ import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -184,6 +185,7 @@ fun DocumentTimelineStudioPanel(
 
     val openLoopRef = controller.activeSubCompLoopRef()
     val panelFocusRequester = remember { FocusRequester() }
+    var childHoldsFocus by remember { mutableStateOf(false) }
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
     val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
@@ -196,19 +198,25 @@ fun DocumentTimelineStudioPanel(
                 overrideDescendants = activeDragCursor != null,
             )
             .onPreviewKeyEvent { ev ->
-                handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus) ||
+                // Up/Down walk the master rows only; a loop sub-composition shows a single row.
+                (openLoopRef == null &&
+                    handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus)) ||
                     controller.handleKeyEvent(ev, focusState.textInputHasFocus)
             }
             // A press anywhere in the timeline moves keyboard focus here (off the stage), so keys
             // typed after clicking a bar act on the timeline instead of nudging the stage element.
-            // Initial pass and no consumption: rows, bars and fields still get the press, and a
-            // text field that requests focus for itself wins.
+            // Initial pass and no consumption: rows, bars and fields still get the press. While a
+            // timeline text field holds focus the press is left alone, so clicking to move its caret
+            // never blurs it (blur commits or reverts the edit).
             .pointerInput(panelFocusRequester) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    runCatching { panelFocusRequester.requestFocus() }
+                    if (!(childHoldsFocus && focusState.textInputHasFocus)) {
+                        runCatching { panelFocusRequester.requestFocus() }
+                    }
                 }
             }
+            .onFocusChanged { childHoldsFocus = it.hasFocus && !it.isFocused }
             .focusRequester(panelFocusRequester)
             .focusable()
             .testTag("ciacola-doc-timeline-panel"),
