@@ -49,6 +49,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -69,9 +70,9 @@ import org.jetbrains.jewel.ui.typography
 
 /** Plain-language instruction for leaving a review comment (Review mode needs no modifier). */
 internal fun reviewCommentHint(reviewModeActive: Boolean): String = if (reviewModeActive) {
-    "Click any element or press C / ⌘M to comment."
+    "Click any element or press C / ${primaryShortcutText(Key.M)} to comment."
 } else {
-    "Switch to Review mode (F3), then click any element or press C / ⌘M to comment."
+    "Switch to Review mode (F3), then click any element or press C / ${primaryShortcutText(Key.M)} to comment."
 }
 
 @OptIn(ExperimentalFoundationApi::class)

@@ -47,6 +47,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -203,8 +204,9 @@ internal fun PresenterTopControlBar(
                 ) {
                     val showTooltips = !controller.jumpDialogOpen && !displayPopupOpen
                     PresenterToolbarButton(
-                        label = if (wideBar) "Jump (⌘K)" else "Jump",
-                        tooltip = "Jump to slide by number or title (⌘K / ⌘G)",
+                        label = if (wideBar) "Jump (${primaryShortcutText(Key.K)})" else "Jump",
+                        tooltip = "Jump to slide by number or title " +
+                            "(${primaryShortcutText(Key.K)} / ${primaryShortcutText(Key.G)})",
                         showTooltip = showTooltips,
                         testTag = "ciacola-presenter-jump-button",
                         onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },

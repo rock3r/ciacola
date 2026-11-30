@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import kotlinx.coroutines.CoroutineScope
@@ -87,7 +88,10 @@ enum class StudioInspectorTab(
  */
 enum class StudioMode(val label: String, val tooltip: String) {
     Edit(label = "Edit", tooltip = "Edit slides with the timeline and inspector"),
-    Review(label = "Review", tooltip = "Click the stage or press C / ⌘M to leave review comments"),
+    Review(
+        label = "Review",
+        tooltip = "Click the stage or press C / ${primaryShortcutText(Key.M)} to leave review comments",
+    ),
     Present(label = "Present", tooltip = "Clean show mode for live presenting (Esc returns to Edit)"),
 }
 
@@ -132,7 +136,15 @@ class StudioWorkspaceController(
     var insightsController: StudioInsightsController? by mutableStateOf(null)
     var syncController: DocumentSyncController? by mutableStateOf(syncController)
     var keyboardController: DocumentKeyboardCaptureController? by mutableStateOf(keyboardController)
-    var timelineWindow: DocumentTimelineWindow? by mutableStateOf(null)
+    private var timelineWindowState: DocumentTimelineWindow? by mutableStateOf(null)
+
+    /** The Story window's timeline host; its Dock button and menu dock through [dockTimelineInMainWindow]. */
+    var timelineWindow: DocumentTimelineWindow?
+        get() = timelineWindowState
+        set(value) {
+            value?.onDockInMainWindow = ::dockTimelineInMainWindow
+            timelineWindowState = value
+        }
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
 
     var activeTab: StudioInspectorTab by mutableStateOf(StudioInspectorTab.Design)
@@ -583,7 +595,7 @@ class StudioWorkspaceController(
         if (!store.canUndo) return false
         store.undo()
         timelineController.refreshSnapshot()
-        showShortcutToast("⌘Z Undo")
+        showShortcutToast("${keymap.shortcutText(StudioActions.Undo)} Undo")
         return true
     }
 
@@ -592,7 +604,7 @@ class StudioWorkspaceController(
         if (!store.canRedo) return false
         store.redo()
         timelineController.refreshSnapshot()
-        showShortcutToast("⇧⌘Z Redo")
+        showShortcutToast("${keymap.shortcutText(StudioActions.Redo)} Redo")
         return true
     }
 
@@ -819,18 +831,29 @@ class StudioWorkspaceController(
         if (reviewInspectOpen) add(StudioActions.ReviewInspect)
     }.map { action -> keymap.shortcutText(action)?.let { "${action.title} ($it)" } ?: action.title }
 
-    /** Shows or hides the detached timeline window (`F6`). */
+    /** Detaches the timeline into its own window, or docks it back in the main window (`F6`). */
     fun toggleDetachedTimeline() {
         val custom = onToggleDetachedTimeline
         if (custom != null) {
             custom()
         } else {
             timelineWindow?.let { tw ->
-                val next = !tw.detachedWindowVisible
-                if (next) tw.dockedInStoryWindow = false
-                tw.detachedWindowVisible = next
+                if (tw.detachedWindowVisible) {
+                    dockTimelineInMainWindow()
+                } else {
+                    tw.dockedInStoryWindow = false
+                    tw.detachedWindowVisible = true
+                }
             }
         }
+        syncModeWithOpenTools()
+    }
+
+    /** Docks the detached timeline back in the main window with the Timeline tab (not Issues) showing. */
+    fun dockTimelineInMainWindow() {
+        val tw = timelineWindow ?: return
+        issuesDockOpen = false
+        tw.dockInMainWindow()
         syncModeWithOpenTools()
     }
 

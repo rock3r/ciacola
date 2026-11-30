@@ -101,6 +101,8 @@ fun DocumentTimelineStudioPanel(
     onToggleExpanded: (() -> Unit)? = null,
     /** Opens Go to Slide when the playhead readout is clicked; `null` leaves the readout inert. */
     onGoToSlide: (() -> Unit)? = null,
+    /** Controls at the end of the toolbar (the detached window's Dock button). */
+    trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
     // Observe store revision & document mutations so Timeline recomposes incrementally.
     val revision = controller.store.revision
@@ -236,6 +238,7 @@ fun DocumentTimelineStudioPanel(
             isExpanded = true,
             onToggleExpanded = onToggleExpanded,
             onGoToSlide = onGoToSlide,
+            trailingToolbarContent = trailingToolbarContent,
             filterFocusRequest = filterFocusRequest,
         )
 

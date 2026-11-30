@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -328,9 +329,9 @@ internal fun AnchoredCommentComposerPopup(
                     placeholder = {
                         Text(
                             text = if (pushAvailable) {
-                                "Describe what to change (⌘↵ sends)…"
+                                "Describe what to change (${primaryShortcutText(Key.Enter)} sends)…"
                             } else {
-                                "Describe what to change (⌘↵ queues)…"
+                                "Describe what to change (${primaryShortcutText(Key.Enter)} queues)…"
                             },
                             style = JewelTheme.typography.regular,
                         )
