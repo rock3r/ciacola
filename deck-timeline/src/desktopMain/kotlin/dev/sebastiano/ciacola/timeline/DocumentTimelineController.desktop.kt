@@ -303,9 +303,8 @@ class DocumentTimelineController(
         val beat = if (slideId == currentPresentedSlideId) currentPresentedBeatIndex else 0
         val primary = DocumentTimelineSelectionSupport.trackIdsForNode(snapshot, slideId, nodeId, beat).firstOrNull()
         if (primary == null) {
-            // The newly selected node has no track or loop of its own: drop whatever the previous
-            // node had selected (a build track *or* an ambient loop) so the Animate inspector and
-            // the stage loop outline follow the selection instead of editing an unselected node.
+            // No track or loop of its own: drop the previous node's track *or* loop selection so the
+            // Animate inspector and stage loop outline never keep editing an unselected node.
             clearNodeScopedSelection()
             return
         }
