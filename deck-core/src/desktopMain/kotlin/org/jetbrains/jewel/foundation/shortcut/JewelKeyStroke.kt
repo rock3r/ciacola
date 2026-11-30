@@ -79,6 +79,11 @@ public data class JewelKeyStroke(
             Key.DirectionDown -> "↓" // ↓
             Key.DirectionLeft -> "←" // ←
             Key.DirectionRight -> "→" // →
+            // Ciacola vendoring: the macOS glyphs for the paging keys, which AWT printed only once its toolkit loaded.
+            Key.PageUp -> "⇞"
+            Key.PageDown -> "⇟"
+            Key.MoveHome -> "↖"
+            Key.MoveEnd -> "↘"
             else -> shortcutKeyLabel(key)
         }
 
@@ -162,8 +167,34 @@ private val punctuationKeyLabels =
         Key.RightBracket to "]",
     )
 
-/** The label for [key] alone, without modifiers: a symbol for punctuation, the key name for everything else. */
-internal fun shortcutKeyLabel(key: Key): String = punctuationKeyLabels[key] ?: key.toString().removePrefix("Key: ")
+// Ciacola vendoring: named keys use AWT's own English names on every host. Once the toolkit loads on macOS, AWT prints
+// these as glyphs (⏎, ⎋, ␣, ↑), which leaked into the Windows/Linux notation rendered on a Mac.
+private val namedKeyLabels =
+    mapOf(
+        Key.Enter to "Enter",
+        Key.NumPadEnter to "Enter",
+        Key.Escape to "Escape",
+        Key.Spacebar to "Space",
+        Key.Tab to "Tab",
+        Key.Backspace to "Backspace",
+        Key.Delete to "Delete",
+        Key.Insert to "Insert",
+        Key.DirectionUp to "Up",
+        Key.DirectionDown to "Down",
+        Key.DirectionLeft to "Left",
+        Key.DirectionRight to "Right",
+        Key.PageUp to "Page Up",
+        Key.PageDown to "Page Down",
+        Key.MoveHome to "Home",
+        Key.MoveEnd to "End",
+    )
+
+/**
+ * The label for [key] alone, without modifiers: a symbol for punctuation, a fixed English name for the named keys, and
+ * the key name for letters, digits and function keys.
+ */
+internal fun shortcutKeyLabel(key: Key): String =
+    punctuationKeyLabels[key] ?: namedKeyLabels[key] ?: key.toString().removePrefix("Key: ")
 
 /** A one- or two-stroke shortcut, deliberately matching IJPL `KeyboardShortcut`'s arity. */
 @ApiStatus.Experimental

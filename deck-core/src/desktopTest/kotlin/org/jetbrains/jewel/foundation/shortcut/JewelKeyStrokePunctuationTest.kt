@@ -1,5 +1,5 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
-// Ciacola vendoring: new test for the punctuation labels in JewelKeyStroke.displayText.
+// Ciacola vendoring: new test for the punctuation and named-key labels in JewelKeyStroke.displayText.
 package org.jetbrains.jewel.foundation.shortcut
 
 import androidx.compose.ui.input.key.Key
@@ -7,9 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Punctuation keys print their symbol on macOS and on Windows/Linux, whether or not the AWT toolkit has loaded yet.
- * Before the fix they printed AWT's key text, so `Ctrl+/` came out as `Ctrl+Slash` in a process that had not touched
- * the toolkit.
+ * Punctuation and named keys print a fixed label on macOS and on Windows/Linux, whether or not the AWT toolkit has
+ * loaded yet. Before the fix they printed AWT's key text, so `Ctrl+/` came out as `Ctrl+Slash` before the toolkit loaded,
+ * and on a Mac the Windows/Linux notation showed `⏎` and `⎋` after it loaded.
  */
 internal class JewelKeyStrokePunctuationTest {
     private val symbols =
@@ -52,6 +52,40 @@ internal class JewelKeyStrokePunctuationTest {
         assertEquals("Ctrl+A", JewelKeyStroke(Key.A, ctrl = true).displayText(isMac = false))
         assertEquals("⌘A", JewelKeyStroke(Key.A, meta = true).displayText(isMac = true))
         assertEquals("⌘⌫", JewelKeyStroke(Key.Backspace, meta = true).displayText(isMac = true))
+    }
+
+    @Test
+    fun `named keys print fixed names off macOS and glyphs on macOS`() {
+        val expected =
+            listOf(
+                Triple(Key.Enter, "Enter", "↩"),
+                Triple(Key.Escape, "Escape", "⎋"),
+                Triple(Key.Spacebar, "Space", "␣"),
+                Triple(Key.Tab, "Tab", "⇥"),
+                Triple(Key.Backspace, "Backspace", "⌫"),
+                Triple(Key.Delete, "Delete", "⌦"),
+                Triple(Key.DirectionUp, "Up", "↑"),
+                Triple(Key.DirectionDown, "Down", "↓"),
+                Triple(Key.DirectionLeft, "Left", "←"),
+                Triple(Key.DirectionRight, "Right", "→"),
+                Triple(Key.PageUp, "Page Up", "⇞"),
+                Triple(Key.PageDown, "Page Down", "⇟"),
+                Triple(Key.MoveHome, "Home", "↖"),
+                Triple(Key.MoveEnd, "End", "↘"),
+            )
+        for ((key, other, mac) in expected) {
+            assertEquals("Ctrl+$other", JewelKeyStroke(key, ctrl = true).displayText(isMac = false))
+            assertEquals("⌘$mac", JewelKeyStroke(key, meta = true).displayText(isMac = true))
+        }
+    }
+
+    @Test
+    fun `labels do not change once the AWT toolkit loads`() {
+        val before = JewelKeyStroke(Key.Slash, ctrl = true).displayText(isMac = false)
+        java.awt.Toolkit.getDefaultToolkit()
+        assertEquals(before, JewelKeyStroke(Key.Slash, ctrl = true).displayText(isMac = false))
+        assertEquals("Ctrl+Enter", JewelKeyStroke(Key.Enter, ctrl = true).displayText(isMac = false))
+        assertEquals("Escape", JewelKeyStroke(Key.Escape).displayText(isMac = false))
     }
 
     @Test
