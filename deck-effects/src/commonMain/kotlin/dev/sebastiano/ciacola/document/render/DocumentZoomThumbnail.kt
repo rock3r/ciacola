@@ -22,13 +22,19 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.ZoomBackground
 import dev.sebastiano.ciacola.document.ZoomBeat
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.ZoomPayload
+import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
+import dev.sebastiano.ciacola.effects.StageAnchorRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
 import kotlin.math.min
@@ -62,10 +68,26 @@ fun zoomContentRectOnStage(node: NodeSpec, stageSize: Size): Rect? {
 }
 
 /**
+ * The stage rect a zoom [transition] from [from] to [to] flies through: the hub's `via` node as the
+ * hub is shown at that moment. Zooming in, the hub is the slide leaving, shown at its last beat;
+ * zooming out, the hub is the slide arriving, shown at its first. A change build that moves or
+ * resizes the node is applied, so the flight lines up with the thumbnail on screen.
+ */
+fun zoomTransitionRect(transition: TransitionSpec, from: SlideSpec, to: SlideSpec, stageSize: Size): Rect? {
+    val out = transition.direction?.trim().equals("out", ignoreCase = true)
+    val hub = if (out) to else from
+    val node = ZoomNavigation.zoomNode(hub, transition.via) ?: return null
+    val beat = if (out) 0 else hub.beats.lastIndex.coerceAtLeast(0)
+    return zoomContentRectOnStage(JsonMergePatch.resolveNodeAtBeat(node, beat), stageSize)
+}
+
+/**
  * Draws a `zoom` node: the target slide as it rests on its first or last beat, scaled into the
  * node's frame (stage aspect, centred) and kept in its own graphics layer, so after the first frame
- * it costs one cached layer draw. The thumbnail never registers stage hooks, anchors or review
- * targets, and a zoom node inside a thumbnail draws only its frame.
+ * it costs one cached layer draw. The target draws with its own palette and background, and keeps
+ * to itself: connectors bind through a thumbnail-local anchor registry (so neither the hub's nor the
+ * thumbnail's connectors reach across), and it registers no inspection or review targets, takes no
+ * live specimen slot and steps no live simulation. A zoom node inside a thumbnail draws only its frame.
  */
 @Composable
 internal fun DocumentZoomPayloadView(
@@ -88,7 +110,13 @@ internal fun DocumentZoomPayloadView(
     }
     val beat = if (payload.beat == ZoomBeat.Last) target.beats.lastIndex.coerceAtLeast(0) else 0
     val stage = ctx.stageSize
-    val palette = remember(target.palette, doc.palettes, ctx.colorResolver) { resolveSlidePalette(target, doc, ctx.colorResolver) }
+    // Semantic colours resolve through the target's palette, not the hub's.
+    val resolver = remember(ctx.colorResolver, target.palette, doc.palettes) {
+        ctx.colorResolver.copy(slidePaletteSpec = target.palette?.let { doc.palettes[it] })
+    }
+    val palette = remember(target.palette, doc.palettes, resolver) { resolveSlidePalette(target, doc, resolver) }
+    val solidBg = remember(target.background, resolver) { resolveEffectiveSolidBackground(target, resolver) }
+    val anchors = remember(target.id) { StageAnchorRegistry() }
     val targetCtx = ctx.copy(
         slide = target,
         beatIndex = beat,
@@ -96,13 +124,27 @@ internal fun DocumentZoomPayloadView(
         segmentPlan = SegmentPlan.Empty,
         heldLoop = null,
         frameTransition = null,
+        colorResolver = resolver,
         slidePalette = palette,
+        effectiveSolidBg = solidBg,
         isAnimatedMount = false,
+        isThumbnail = true,
+        isGhostSubtree = false,
+        isHiddenSubtree = false,
+        // The hub's live specimen chains, loupe and container context do not belong to the target.
+        movableSpecimenSlotKeys = emptyMap(),
+        loupeDecorationScope = null,
+        loupeTargetId = null,
+        parentNodeId = null,
+        parentContentPadLeftPx = 0.0,
+        parentContentPadTopPx = 0.0,
+        parentContentCoordsHolder = null,
+        connectorEndpointRemap = emptyMap(),
         suppressedNodeIds = emptySet(),
         unmatchedAlphaByNodeId = emptyMap(),
         incomingTransition = null,
-        resolveNodeAtBeat = dev.sebastiano.ciacola.document.JsonMergePatch::resolveNodeAtBeat,
-        resolveNodeAfterBuild = dev.sebastiano.ciacola.document.JsonMergePatch::resolveNodeAfterBuild,
+        resolveNodeAtBeat = JsonMergePatch::resolveNodeAtBeat,
+        resolveNodeAfterBuild = JsonMergePatch::resolveNodeAfterBuild,
         lookaheadStore = null,
     )
     Layout(
@@ -112,7 +154,9 @@ internal fun DocumentZoomPayloadView(
                 LocalInsideZoomThumbnail provides true,
                 LocalIsGhostSubtree provides true,
                 LocalStageInspectionRegistry provides null,
-                LocalStageAnchorRegistry provides null,
+                LocalStageAnchorRegistry provides anchors,
+                LocalOverlayStageAnchorRegistry provides null,
+                LocalMovableSpecimenSlotPool provides null,
                 LocalReviewStageBridge provides null,
                 LocalWarpSegmentObserver provides null,
                 LocalWarpTimingObserver provides null,
@@ -123,8 +167,8 @@ internal fun DocumentZoomPayloadView(
                     if (payload.background == ZoomBackground.Target) {
                         DocumentFillBackgroundBox(
                             fill = target.background,
-                            fallbackColor = ctx.colorResolver.resolve("canvas", ctx.theme.colors.background),
-                            colorResolver = ctx.colorResolver,
+                            fallbackColor = resolver.resolve("canvas", ctx.theme.colors.background),
+                            colorResolver = resolver,
                             deckId = doc.id,
                             assetsRootDir = ctx.config.assetsRootDir,
                             modifier = Modifier.fillMaxSize(),

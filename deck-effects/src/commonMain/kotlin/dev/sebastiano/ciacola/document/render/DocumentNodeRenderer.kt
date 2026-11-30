@@ -121,6 +121,8 @@ internal data class DocumentNodeRenderContext(
      * source node paired under a different id (a `match` key) travels as its destination id.
      */
     val connectorEndpointRemap: Map<String, String> = emptyMap(),
+    /** Inside a zoom node's still thumbnail of another slide: keeps its own simulation and clips. */
+    val isThumbnail: Boolean = false,
 )
 
 /** [payload] with endpoints renamed through [DocumentNodeRenderContext.connectorEndpointRemap]. */

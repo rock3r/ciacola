@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.render.zoomContentRect
 import dev.sebastiano.ciacola.document.render.zoomContentRectOnStage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** The zoom navigation transition: hub and section transforms, reversal and determinism. */
@@ -75,5 +76,35 @@ class ZoomTransitionTest {
         assertEquals(60f, wide.left, 0.01f)
         val node = NodeSpec(id = "z", frame = FrameSpec(100.0, 200.0, 480.0, 270.0), zoom = ZoomPayload(target = "t"))
         assertEquals(Rect(100f, 200f, 580f, 470f), zoomContentRectOnStage(node, stage))
+    }
+
+    @Test
+    fun `the zoom rect follows the via node as the hub is shown`() {
+        val node = dev.sebastiano.ciacola.document.NodeSpec(
+            id = "toT",
+            frame = dev.sebastiano.ciacola.document.FrameSpec(100.0, 100.0, 480.0, 270.0),
+            zoom = dev.sebastiano.ciacola.document.ZoomPayload(target = "t"),
+            builds = listOf(
+                dev.sebastiano.ciacola.document.Build.Change(
+                    beat = 1,
+                    set = kotlinx.serialization.json.buildJsonObject {
+                        put("frame", kotlinx.serialization.json.buildJsonObject { put("x", kotlinx.serialization.json.JsonPrimitive(900)) })
+                    },
+                ),
+            ),
+        )
+        val hub = dev.sebastiano.ciacola.document.SlideSpec(
+            id = "hub",
+            beats = listOf(dev.sebastiano.ciacola.document.BeatSpec(), dev.sebastiano.ciacola.document.BeatSpec()),
+            nodes = listOf(node),
+        )
+        val t = dev.sebastiano.ciacola.document.SlideSpec(id = "t")
+        val stage = Size(1920f, 1080f)
+        // Zooming in, the hub leaves at its last beat, where the change has moved the node.
+        val zIn = dev.sebastiano.ciacola.document.TransitionSpec(type = dev.sebastiano.ciacola.document.TransitionType.Zoom, via = "toT")
+        assertEquals(900f, assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zIn, hub, t, stage)).left, 1e-3f)
+        // Zooming out into the hub, it arrives at its first beat, before the change.
+        val zOut = zIn.copy(direction = "out")
+        assertEquals(100f, assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(zOut, t, hub, stage)).left, 1e-3f)
     }
 }

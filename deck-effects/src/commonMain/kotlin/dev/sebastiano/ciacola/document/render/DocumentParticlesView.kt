@@ -154,7 +154,8 @@ private fun ParticlesCanvas(
     val slide = ctx.slide
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
-    val retainKey = particleRuntimeKey(slide.id, rawNode.id)
+    // A zoom thumbnail of the slide keeps its own (still) simulation, never stepping the live one.
+    val retainKey = particleRuntimeKey(slide.id, rawNode.id).let { if (ctx.isThumbnail) "zoom-thumbnail:$it" else it }
     // Goal fields and text and node bodies follow their nodes, so an edit to one, or a move of one or
     // of this system (or of a container of either), rebuilds the simulation.
     val goalTexts = (payload.fields.mapNotNull { it.target } + payload.physics?.bodies.orEmpty().mapNotNull { it.text ?: it.node })
@@ -166,7 +167,7 @@ private fun ParticlesCanvas(
     }
     val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts, goalOrigins)
     // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
-    val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }
+    val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree && !ctx.isThumbnail }
     val fontFamilyResolver = LocalFontFamilyResolver.current
     val runtime = remember(session, retainKey, configKey, rawNode.builds) {
         val textTargets = { field: ParticleFieldSpec -> particleTextTargets(field, rawNode, ctx, fontFamilyResolver) }
