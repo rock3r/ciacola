@@ -312,8 +312,16 @@ private fun HexField(
     val latestOnCommit by rememberUpdatedState(onCommit)
     var invalid by remember(tag) { mutableStateOf(false) }
     var focused by remember(tag) { mutableStateOf(false) }
+    // The text last synced from or committed to the document. While the field shows exactly that
+    // (no uncommitted draft), outside changes such as a reset are mirrored even while focused, so a
+    // later blur can never write a stale value back.
+    var syncedText by remember(tag) { mutableStateOf(value) }
     LaunchedEffect(value, focused) {
-        if (!focused && tfState.text.toString() != value) tfState.setTextAndPlaceCursorAtEnd(value)
+        val text = tfState.text.toString()
+        if (!focused || text == syncedText) {
+            if (text != value) tfState.setTextAndPlaceCursorAtEnd(value)
+            syncedText = value
+        }
     }
     // Any edit clears a previous error until the next commit attempt.
     LaunchedEffect(tfState) {
@@ -322,12 +330,14 @@ private fun HexField(
 
     fun revert() {
         tfState.setTextAndPlaceCursorAtEnd(latestValue)
+        syncedText = latestValue
         invalid = false
     }
 
     fun tryCommit(): Boolean {
         val raw = tfState.text.toString().trim()
         if (raw.isEmpty() && allowEmpty) {
+            syncedText = tfState.text.toString()
             if (latestValue.isNotEmpty()) latestOnCommit("")
             return true
         }
@@ -337,6 +347,7 @@ private fun HexField(
             return false
         }
         if (tfState.text.toString() != normalized) tfState.setTextAndPlaceCursorAtEnd(normalized)
+        syncedText = normalized
         invalid = false
         if (normalized != latestValue) latestOnCommit(normalized)
         return true

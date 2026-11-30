@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -129,5 +131,39 @@ class ThemeInspectorFlatTest {
         waitForIdle()
         field.assertTextContains("#00FF88")
         assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+    }
+
+    @Test
+    fun resettingACommittedColourWhileItsFieldIsFocusedSurvivesTheBlur() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentThemeInspectorController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true)
+        fun fieldText() = field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        val defaultText = fieldText()
+        val defaultAccent = store.document.themes.getValue("dark").colors["accent"]
+
+        field.performClick()
+        field.performTextReplacement("00ff88")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("#00FF88", store.document.themes.getValue("dark").colors["accent"])
+        field.assertIsFocused()
+
+        // The row's modified-dot reset runs while the field keeps focus.
+        runOnIdle { controller.resetThemeColor("accent") }
+        waitForIdle()
+        assertEquals(defaultAccent, store.document.themes.getValue("dark").colors["accent"])
+
+        // Blurring the field afterwards must not write the old override back.
+        onNodeWithTag("ciacola-doc-theme-color-secondary", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(defaultAccent, store.document.themes.getValue("dark").colors["accent"], "The reset must survive the blur")
+        assertEquals(defaultText, fieldText())
     }
 }
