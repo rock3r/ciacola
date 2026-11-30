@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -84,6 +83,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -134,7 +134,7 @@ internal fun DocumentTrackRowItem(
         null -> row.trackId
     }
 
-    ContextMenuArea(
+    CiacolaContextMenuArea(
         items = {
             buildList {
                 if (ref is DocumentTimelineTrackRef.SlideBuildTrack && !controller.store.isReadOnly) {

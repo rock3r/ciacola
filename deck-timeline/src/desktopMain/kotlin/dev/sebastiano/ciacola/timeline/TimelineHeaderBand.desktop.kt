@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -67,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -617,7 +617,7 @@ internal fun TimelineHeaderBand(
                     overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             Box(Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)) {
-            ContextMenuArea(
+            CiacolaContextMenuArea(
                 items = {
                     if (canDelete) {
                         listOf(ContextMenuItem("Delete Beat") { controller.deleteBeat(info.slideId, info.beatIndex) })
