@@ -1311,7 +1311,7 @@ fun launchStudio(
                 isInspectOpenProvider = { reviewStageCoordinator.inspectModeEnabled },
                 openAuthoringToolsProvider = {
                     buildList {
-                        if (studioWorkspace.isTimelineTracksOpen) add("Timeline (F5)")
+                        if (studioWorkspace.isTimelineTracksOpen) add("Timeline Tracks (F5)")
                         if (studioWorkspace.isDesignEditorVisible) add("Deck Theme (F7)")
                         if (studioWorkspace.isLinterVisible) add("Issues (F8)")
                         if (reviewStageCoordinator.inspectModeEnabled) add("Review Inspect (F3)")

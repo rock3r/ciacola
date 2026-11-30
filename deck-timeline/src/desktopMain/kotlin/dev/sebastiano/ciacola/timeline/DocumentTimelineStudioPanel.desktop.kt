@@ -665,7 +665,8 @@ fun DocumentTimelineCollapsedBar(
             controller = controller,
             surface = surface,
             modifier = Modifier
-                .padding(start = 6.dp, end = 6.dp, bottom = 4.dp)
+                // Clear of the window's bottom edge (and its rounded corners) so the ruler ticks show.
+                .padding(start = 6.dp, end = 6.dp, bottom = 8.dp)
                 .onSizeChanged { bandWidthPx = it.width },
             handleScrollEvents = true,
             showPlayheadCap = true,

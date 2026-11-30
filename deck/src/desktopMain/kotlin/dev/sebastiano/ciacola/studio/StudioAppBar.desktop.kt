@@ -341,8 +341,9 @@ fun StudioAppBar(
                 )
                 AppBarButton(
                     icon = AllIconsKeys.General.Layout,
-                    label = if (compact) null else "Timeline",
-                    tooltip = if (model.timelineOpen) "Hide timeline" else "Show timeline",
+                    // F5 expands and collapses the tracks; the collapsed bar stays on screen either way.
+                    label = if (compact) null else "Tracks",
+                    tooltip = if (model.timelineOpen) "Collapse timeline tracks" else "Expand timeline tracks",
                     shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
                     toggled = model.timelineOpen,
                     testTag = "ciacola-app-bar-timeline",
