@@ -149,13 +149,14 @@ object StudioShortcutReference {
             ShortcutKeys.Stroke(key, primary = primary, shift = shift, alt = alt)
         fun entry(context: String, title: String, vararg keys: ShortcutKeys) =
             ShortcutReferenceEntry(context, title, keys.toList())
-        val next = arrayOf(key(Key.DirectionRight), key(Key.DirectionDown), key(Key.PageDown), key(Key.Spacebar), key(Key.Enter))
+        val next = arrayOf(key(Key.DirectionRight), key(Key.DirectionDown), key(Key.PageDown), key(Key.Enter))
         val previous = arrayOf(key(Key.DirectionLeft), key(Key.DirectionUp), key(Key.PageUp), key(Key.Backspace))
         val arrows = ShortcutKeys.Label("Arrow keys")
         listOf(
             // StoryNavigation / DeckSwitcherSupport.showModeNavigationCapture / DocumentKeyboardPolicy.
             entry("Slides", "Next build or slide", *next),
             entry("Slides", "Previous build or slide", *previous),
+            entry("Slides", "Next build or slide in Show and Present", key(Key.Spacebar)),
             entry("Slides", "Next / previous slide while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
             // EaselOverview / EaselOverviewInternal.
             entry("Overview", "Open or close the overview", key(Key.Escape)),
@@ -169,6 +170,8 @@ object StudioShortcutReference {
             entry("Stage editing", "Select everything on the slide", key(Key.A, primary = true)),
             entry("Stage editing", "Edit the selected text", key(Key.Enter)),
             entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
+            // StudioWorkspace.handleStudioPreviewKey: Edit-mode Space on the stage.
+            entry("Stage editing", "Play or pause the timeline (Edit mode)", key(Key.Spacebar)),
             // DocumentInlineTextEditorPopover.
             entry("Inline text editor", "Save the edit", key(Key.Enter), key(Key.Enter, primary = true)),
             entry("Inline text editor", "New line", key(Key.Enter, shift = true)),
@@ -178,6 +181,13 @@ object StudioShortcutReference {
             entry("Interactive specimens", "Take the keyboard back", key(Key.Escape)),
             // handleTimelineShortcut, TimelineKeyboardTraversal, TimelineCurveEditorUi.
             entry("Timeline", "Select the next / previous track", key(Key.DirectionDown), key(Key.DirectionUp)),
+            // handleTimelineTransportKey (timeline focus, docked, detached or in a loop sub-composition).
+            entry("Timeline", "Play or pause", key(Key.Spacebar), key(Key.K)),
+            entry("Timeline", "Previous / next build step", key(Key.J), key(Key.L)),
+            entry("Timeline", "Go to the start / end", key(Key.MoveHome), key(Key.MoveEnd)),
+            entry("Timeline", "Zoom in / out", key(Key.Equals), key(Key.Minus)),
+            entry("Timeline", "Fit the timeline to the view", key(Key.Zero)),
+            entry("Timeline", "Delete the selected animation or build step", key(Key.Delete), key(Key.Backspace)),
             entry("Timeline", "Copy the inspected element's animations", key(Key.C, primary = true, shift = true)),
             entry("Timeline", "Paste animations onto the inspected element", key(Key.V, primary = true, shift = true)),
             entry("Timeline", "Cancel a drag, leave a loop, then clear the selection", key(Key.Escape)),

@@ -61,6 +61,7 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
 The Studio shell organizes deck editing around three modes in the centered App Bar selector (**`Edit` | `Review` | `Present`**) plus standalone/overlay tools:
 
 ### Direct Stage & Selection Inspector (`Design | Animate`)
+- In `Edit` mode, **`Space`** on the stage plays or pauses the Timeline instead of advancing the slide (`Show` and `Present` keep `Space` for the next build step).
 - Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves inline edits, `Esc` cancels or pops selection).
 - Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge the selection with the arrow keys while the stage has focus: `Arrow` moves `1` stage unit, `⇧Arrow` or `⌥Arrow` (`Shift`/`Alt`) `10`, and `⌥⇧Arrow` (`Alt+Shift`) `25`. `⌘A` (`Ctrl+A`) selects everything on the slide.
 - **`Design` tab:** edit placement, alignment, styling, text payload properties, code language/fit, and custom parameters for live specimens.
@@ -69,7 +70,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). At a build beat the sliders author that beat's `change` patch. In `Animate`, a `change` build on that element shows `Axis targets`, and `axisWave` / `axisRise` builds show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
 ### Timeline & Issues Dock (`F5` / `F6` / `F8`) & Insights
-- **`Timeline` (`F5`):** opens the bottom Timeline track editor (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
+- **`Timeline` (`F5`):** opens the bottom Timeline track editor (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused (docked, detached, or inside a loop), **`Space`** or **`K`** plays and pauses, **`J`** / **`L`** step to the previous / next build step, **`Home`** / **`End`** go to the start / end, **`=`** / **`-`** zoom and **`0`** fits the view, **`Delete`** / **`Backspace`** delete the selected animation or build step, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
 - **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, WCAG contrast across dark and light themes, and enabled Insights. Filter by **`All`**, **`Errors`**, **`Warnings`**, or **`Insights`**; toggle **`Suppressed`** to view or restore muted findings. Clicking a row jumps to the slide, beat, and element, while hovering/selecting a row reveals **`Fix`** (when available) and **`⋯`** (also via right-click) with **`Send to Review`** (click to queue directly with a slide screenshot, or `Alt`/`Option`-click to pre-fill the anchored composer) and **`Suppress…`** (saves element, slide, or whole-deck suppressions to `<deckId>.insights-ignores.json`; also restorable in Insights settings).
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
 - **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, suppressed rules, and logs under `CiacolaAppPaths.configDir/insights.json`.
@@ -122,8 +123,9 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘Slash` | `F1` / `Ctrl+Slash` |
-| Slides | Next build or slide | `→` / `↓` / `Page Down` / `␣` / `↩` | `Right` / `Down` / `Page Down` / `Space` / `Enter` |
+| Slides | Next build or slide | `→` / `↓` / `Page Down` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
 | Slides | Previous build or slide | `←` / `↑` / `Page Up` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
+| Slides | Next build or slide in Show and Present | `␣` | `Space` |
 | Slides | Next / previous slide while the timeline is open | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
 | Overview | Open or close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
@@ -135,12 +137,19 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Select everything on the slide | `⌘A` | `Ctrl+A` |
 | Stage editing | Edit the selected text | `↩` | `Enter` |
 | Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
+| Stage editing | Play or pause the timeline (Edit mode) | `␣` | `Space` |
 | Inline text editor | Save the edit | `↩` / `⌘↩` | `Enter` / `Ctrl+Enter` |
 | Inline text editor | New line | `⇧↩` | `Shift+Enter` |
 | Inline text editor | Cancel the edit | `⎋` | `Escape` |
 | Interactive specimens | Give the keyboard to the focused specimen | `↩` | `Enter` |
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
+| Timeline | Play or pause | `␣` / `K` | `Space` / `K` |
+| Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
+| Timeline | Go to the start / end | `Home` / `End` | `Home` / `End` |
+| Timeline | Zoom in / out | `Equals` / `Minus` | `Equals` / `Minus` |
+| Timeline | Fit the timeline to the view | `0` | `0` |
+| Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |
 | Timeline | Copy the inspected element's animations | `⇧⌘C` | `Ctrl+Shift+C` |
 | Timeline | Paste animations onto the inspected element | `⇧⌘V` | `Ctrl+Shift+V` |
 | Timeline | Cancel a drag, leave a loop, then clear the selection | `⎋` | `Escape` |

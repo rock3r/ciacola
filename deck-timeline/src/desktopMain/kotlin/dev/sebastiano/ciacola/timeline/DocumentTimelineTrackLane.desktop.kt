@@ -170,6 +170,7 @@ internal fun DocumentTrackRowItem(
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
+            .onPreviewKeyEvent { ev -> handleTrackRowSpace(controller, ev, textInputHasFocus = false) }
             .then(
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
                     // A loop row selects on click and opens its own timeline on double-click.

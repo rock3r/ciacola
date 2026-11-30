@@ -10,6 +10,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
@@ -201,6 +205,53 @@ class StudioModeChordTest {
             workspace.runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Menu) { clicked = true }
         }
         assertEquals(true, clicked, "A real Help menu click after the key is released runs")
+    }
+
+    @Test
+    fun spaceOnTheStageNoLongerAdvancesInEditButStillDoesInPresent() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        lateinit var workspace: StudioWorkspaceController
+        val stageFocus = FocusRequester()
+        var advances = 0
+        setContent {
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(store = store, specimens = specimens),
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    keymap = StudioKeymap(isMac = false),
+                ).apply { isStageFocusedProvider = { true } }
+            }
+            // The bubble handler stands in for the stage's slide navigation, which advances on Space.
+            Box(
+                Modifier.size(800.dp, 500.dp)
+                    .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }
+                    .onKeyEvent { ev ->
+                        if (ev.key == Key.Spacebar && ev.type == KeyEventType.KeyDown) advances++
+                        false
+                    },
+            ) {
+                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+            }
+        }
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        val stage = onNodeWithTag("stage")
+
+        assertEquals(StudioMode.Edit, workspace.mode)
+        stage.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertEquals(0, advances, "Space in Edit mode must not advance the slide")
+
+        runOnIdle { workspace.switchMode(StudioMode.Present) }
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        stage.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertEquals(1, advances, "Space in Present mode still advances")
     }
 
     @Test

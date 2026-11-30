@@ -207,8 +207,27 @@ fun DocumentTimelineStudioPanel(
             // Up/Down walk the master rows only after focused children (curve handles, fields) had
             // their turn, and never in a loop sub-composition, which shows a single row.
             .onKeyEvent { ev ->
-                openLoopRef == null &&
-                    handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus)
+                (
+                    openLoopRef == null &&
+                        handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus)
+                    ) ||
+                    handleTimelineTransportKey(
+                        controller = controller,
+                        event = ev,
+                        textInputHasFocus = focusState.textInputHasFocus,
+                        zoomIn = {
+                            controller.viewport.markSurfaceActive(surface)
+                            controller.viewport.zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface)
+                        },
+                        zoomOut = {
+                            controller.viewport.markSurfaceActive(surface)
+                            controller.viewport.zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface)
+                        },
+                        fit = {
+                            controller.viewport.markSurfaceActive(surface)
+                            controller.fitCurrentScope(surface)
+                        },
+                    )
             }
             // A press anywhere in the timeline moves keyboard focus here (off the stage), so keys
             // typed after clicking a bar act on the timeline instead of nudging the stage element.
