@@ -182,6 +182,9 @@ object StudioShortcutReference {
             entry("Timeline", "Paste animations onto the inspected element", key(Key.V, primary = true, shift = true)),
             entry("Timeline", "Cancel a drag, leave a loop, then clear the selection", key(Key.Escape)),
             entry("Timeline", "Move a curve handle (fine with Shift)", arrows),
+            // Track filter (TimelineTransportBar.requestTrackFilterFocusOnFind and the filter's own Esc).
+            entry("Timeline", "Find a track (focus the track filter)", key(Key.F, primary = true)),
+            entry("Timeline", "Clear the track filter and leave it", key(Key.Escape)),
             // InspectorPropertyControls / TimelineCompactControls numeric fields.
             entry("Number fields", "Step the value", key(Key.DirectionUp), key(Key.DirectionDown)),
             entry("Number fields", "Step by 10", key(Key.DirectionUp, shift = true), key(Key.DirectionDown, shift = true)),

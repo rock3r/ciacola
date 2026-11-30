@@ -145,6 +145,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Timeline | Paste animations onto the inspected element | `⇧⌘V` | `Ctrl+Shift+V` |
 | Timeline | Cancel a drag, leave a loop, then clear the selection | `⎋` | `Escape` |
 | Timeline | Move a curve handle (fine with Shift) | `Arrow keys` | `Arrow keys` |
+| Timeline | Find a track (focus the track filter) | `⌘F` | `Ctrl+F` |
+| Timeline | Clear the track filter and leave it | `⎋` | `Escape` |
 | Number fields | Step the value | `↑` / `↓` | `Up` / `Down` |
 | Number fields | Step by 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
 | Number fields | Revert and leave the field | `⎋` | `Escape` |
