@@ -46,6 +46,10 @@ internal fun handleTimelineShortcut(
         }
         return false
     }
+    // Animation Painter: Cmd/Ctrl+Shift+C copies the inspected node's builds, +V pastes them.
+    if (!textInputHasFocus && isCommandDown && isShiftDown && (key == Key.C || key == Key.V)) {
+        return if (key == Key.C) controller.copyBuildsOfInspectedNode() else controller.pasteBuildsOntoInspectedNode() != null
+    }
     if (!textInputHasFocus && isCommandDown && key == Key.Z) {
         if (isShiftDown) controller.performRedo() else controller.performUndo()
         return true

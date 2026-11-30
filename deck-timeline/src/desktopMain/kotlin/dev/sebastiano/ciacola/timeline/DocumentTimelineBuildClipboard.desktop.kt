@@ -1,0 +1,240 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PieceDelivery
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Text
+
+/** Effect builds copied from [sourceNodeId] on [sourceSlideId], ready to paste onto other nodes. */
+@Immutable
+data class CopiedBuilds(val sourceSlideId: String, val sourceNodeId: String, val builds: List<Build>)
+
+/** What a paste did: how many builds landed, and why the others were left out. */
+@Immutable
+data class BuildPasteResult(val pasted: Int, val skipped: List<String>)
+
+/**
+ * Animation Painter for Studio: copies a node's enter, exit and emphasis builds (effect, args,
+ * channels, delivery, stagger, timing, repeat) and pastes them onto another node, keeping their
+ * beats. Pasting replaces the target's own enter, exit and emphasis builds and keeps its `change`,
+ * `playback` and `sim` builds, which describe that node's own content.
+ *
+ * Pasted builds lose their `id` and `after` (they named the source's builds), keep their beat
+ * (clamped to the target slide's beats), drop manual stagger offsets (they named the source's
+ * pieces), fall back to `by: whole` when the target cannot split into that unit, and are left out
+ * when their effect does not support the target's kind (for example `keyboard` on a shape) or when
+ * an exit or emphasis would land on the first beat, which only plays enters (a single-beat slide).
+ */
+internal object DocumentTimelineBuildClipboard {
+
+    /** The copyable builds of [node]. */
+    fun copy(slideId: String, node: NodeSpec): CopiedBuilds? {
+        val effectBuilds = node.builds.filter { it is Build.Enter || it is Build.Exit || it is Build.Emphasis }
+        if (effectBuilds.isEmpty()) return null
+        return CopiedBuilds(slideId, node.id, effectBuilds)
+    }
+
+    fun paste(
+        doc: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        copied: CopiedBuilds,
+        effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
+    ): Pair<DeckDocument, BuildPasteResult> {
+        val slide = doc.slides.firstOrNull { it.id == slideId } ?: return doc to BuildPasteResult(0, emptyList())
+        val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
+        val target = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId) ?: return doc to BuildPasteResult(0, emptyList())
+        val skipped = ArrayList<String>()
+        val adapted = copied.builds.mapNotNull { build ->
+            val effectId = when (build) {
+                is Build.Enter -> build.effect
+                is Build.Exit -> build.effect
+                is Build.Emphasis -> build.effect
+                else -> return@mapNotNull null
+            }
+            val decl = effects.find(effectId)
+            val kind = target.kind
+            if (decl != null && kind != null && kind !in decl.supportedNodeKinds) {
+                skipped += "'$effectId' does not play on ${kind.name.lowercase()} nodes"
+                return@mapNotNull null
+            }
+            // The first beat only plays enters (the slide's entrance): an exit or emphasis there would
+            // sit in the deck without ever playing, and an exit would still hide the node.
+            if (build !is Build.Enter && build.beat.coerceIn(0, lastBeat) == 0) {
+                val what = if (build is Build.Exit) "exit" else "emphasis"
+                skipped += if (build.beat > 0) {
+                    "'$effectId' $what needs a beat after the first, which the target slide does not have"
+                } else {
+                    "'$effectId' $what on the first beat never plays"
+                }
+                return@mapNotNull null
+            }
+            adapt(build, target, decl, lastBeat)
+        }
+        if (adapted.isEmpty()) return doc to BuildPasteResult(0, skipped)
+        // Remove the target's own effect builds the way deleting them does, so builds that waited
+        // on them (`after: "box#in"`, here or on other nodes) are re-pointed instead of dangling.
+        val original = target.builds
+        var next = doc
+        for (i in original.indices.reversed()) {
+            if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i)
+        }
+        next = DocumentTimelineMutationSupport.updateNodeOnSlide(next, slideId, nodeId) { node ->
+            node.copy(builds = mergeIntoSequence(original, node.builds, adapted))
+        }
+        return next to BuildPasteResult(adapted.size, skipped)
+    }
+
+    private fun isEffect(b: Build) = b is Build.Enter || b is Build.Exit || b is Build.Emphasis
+
+    /**
+     * [retained] (the target's other builds, in their [original] order) with [pasted] slotted in,
+     * never reordering either. Builds on one node and beat play in list order, so pasted builds take
+     * the places the target's effect builds held on their beat (extra ones follow the last of them).
+     * On a beat where the target had no effect build, that beat's pasted builds go in as one block,
+     * in copy order: before the beat's other builds when the block starts with an enter (the node
+     * appears before they change it), after them otherwise. On a beat with no builds at all, pasted
+     * builds go at the end.
+     */
+    private fun mergeIntoSequence(original: List<Build>, retained: List<Build>, pasted: List<Build>): List<Build> {
+        val pending = LinkedHashMap<Int, ArrayDeque<Build>>()
+        for (b in pasted) pending.getOrPut(b.beat) { ArrayDeque() } += b
+        val lastSlot = HashMap<Int, Int>()
+        val firstKept = HashMap<Int, Int>()
+        val lastKept = HashMap<Int, Int>()
+        for ((i, b) in original.withIndex()) {
+            if (isEffect(b)) {
+                lastSlot[b.beat] = i
+            } else {
+                firstKept.putIfAbsent(b.beat, i)
+                lastKept[b.beat] = i
+            }
+        }
+        val out = ArrayList<Build>(retained.size + pasted.size)
+        val kept = retained.iterator()
+        fun emit(beat: Int) {
+            val queue = pending.remove(beat) ?: return
+            out += queue
+        }
+        for ((i, b) in original.withIndex()) {
+            val beat = b.beat
+            if (isEffect(b)) {
+                if (i == lastSlot[beat]) emit(beat) else pending[beat]?.removeFirstOrNull()?.let { out += it }
+            } else {
+                val noSlot = beat !in lastSlot
+                if (noSlot && i == firstKept[beat] && pending[beat]?.firstOrNull() is Build.Enter) emit(beat)
+                out += kept.next()
+                if (noSlot && i == lastKept[beat]) emit(beat)
+            }
+        }
+        for (queue in pending.values) out += queue
+        return out
+    }
+
+    private fun adapt(build: Build, target: NodeSpec, decl: dev.sebastiano.ciacola.document.BuildEffectDeclaration?, lastBeat: Int): Build {
+        fun by(requested: DeliveryBy): DeliveryBy =
+            if (requested == DeliveryBy.Whole || PieceDelivery.deliversPieces(decl, requested, target)) requested else DeliveryBy.Whole
+        val beat = { b: Int -> b.coerceIn(0, lastBeat) }
+        return when (build) {
+            is Build.Enter -> build.copy(id = null, after = null, beat = beat(build.beat), by = by(build.by), stagger = build.stagger?.copy(manual = emptyMap()))
+            is Build.Exit -> build.copy(id = null, after = null, beat = beat(build.beat), by = by(build.by), stagger = build.stagger?.copy(manual = emptyMap()))
+            is Build.Emphasis -> build.copy(id = null, after = null, beat = beat(build.beat), by = by(build.by), stagger = build.stagger?.copy(manual = emptyMap()))
+            else -> build
+        }
+    }
+}
+
+/** The node the Animate inspector shows: the selected track's node, else the stage-selected one. */
+internal fun DocumentTimelineController.inspectedNode(): Pair<String, String>? {
+    val ref = selectedTrackRef()
+    if (ref is DocumentTimelineTrackRef.SlideBuildTrack) return ref.slideId to ref.nodeId
+    val slideId = currentPresentedSlideId ?: return null
+    val nodeId = highlightedNodeId ?: return null
+    return slideId to nodeId
+}
+
+/** Copies the inspected node's builds; `false` when it has none. */
+internal fun DocumentTimelineController.copyBuildsOfInspectedNode(): Boolean {
+    val (slideId, nodeId) = inspectedNode() ?: return false
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return false
+    copiedBuilds = DocumentTimelineBuildClipboard.copy(slideId, node) ?: return false
+    return true
+}
+
+/**
+ * Pastes the copied builds onto the inspected node as one undoable edit. `null` when there is
+ * nothing to paste or no valid target; otherwise the result, including why builds were left out
+ * when none could be pasted.
+ */
+internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPasteResult? {
+    val copied = copiedBuilds ?: return null
+    val (slideId, nodeId) = inspectedNode() ?: return null
+    if (store.isReadOnly || (slideId == copied.sourceSlideId && nodeId == copied.sourceNodeId)) return null
+    var result: BuildPasteResult? = null
+    applyDocumentMutation("Paste builds", useActiveGesture = false) { doc ->
+        val (next, r) = DocumentTimelineBuildClipboard.paste(doc, slideId, nodeId, copied)
+        result = r
+        next
+    }
+    return result
+}
+
+/**
+ * "Copy builds" / "Paste builds" row of the Animate inspector (Cmd/Ctrl+Shift+C and +V), with a
+ * one-line report of the last paste.
+ */
+@Composable
+internal fun BuildClipboardRow(controller: DocumentTimelineController) {
+    var report by remember { mutableStateOf<String?>(null) }
+    val copied = controller.copiedBuilds
+    val inspected = controller.inspectedNode()
+    val canPaste = copied != null && inspected != null && !controller.store.isReadOnly &&
+        inspected != (copied.sourceSlideId to copied.sourceNodeId)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompactTextButton(
+            label = "Copy builds",
+            onClick = { report = if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} builds." else "Nothing to copy." },
+            tag = "ciacola-builds-copy",
+        )
+        CompactTextButton(
+            label = "Paste builds",
+            onClick = {
+                val result = controller.pasteBuildsOntoInspectedNode()
+                report = when {
+                    result == null -> "Nothing pasted."
+                    result.pasted == 0 && result.skipped.isNotEmpty() -> "Nothing pasted: ${result.skipped.joinToString("; ")}."
+                    result.pasted == 0 -> "Nothing pasted."
+                    result.skipped.isEmpty() -> "Pasted ${result.pasted} builds."
+                    else -> "Pasted ${result.pasted}; left out ${result.skipped.size}: ${result.skipped.joinToString("; ")}."
+                }
+            },
+            tag = "ciacola-builds-paste",
+            enabled = canPaste,
+        )
+    }
+    val caption = report ?: copied?.let { "Holding ${it.builds.size} builds from ${TimelineDisplayNames.humanizeId(it.sourceNodeId)} (Ctrl/Cmd+Shift+V pastes, replacing enter, exit and emphasis builds)." }
+    if (caption != null) {
+        Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
+    }
+}
