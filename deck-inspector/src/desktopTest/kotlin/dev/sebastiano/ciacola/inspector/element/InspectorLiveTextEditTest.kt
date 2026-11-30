@@ -233,3 +233,82 @@ class InspectorTextSectionShots {
         }
     }
 }
+
+/** The Text area keeps editing whatever is selected, even when the selection changes under it. */
+@OptIn(ExperimentalTestApi::class)
+class InspectorLiveTextEditSelectionTest {
+
+    private val field = "ciacola-doc-text-value-input"
+
+    private fun DeckDocumentStore.textOf(id: String) =
+        document.slides.first().nodes.first { it.id == id }.text?.value?.plainText
+
+    /** Adds `a2`, a second text node whose copy is [copy]. */
+    private fun storeWithSecondText(copy: String): DeckDocumentStore {
+        val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
+        store.edit("Add second text") { doc ->
+            val s = doc.slides.first()
+            val a = s.nodes.first { it.id == "a" }
+            val a2 = a.copy(id = "a2", text = a.text!!.copy(value = dev.sebastiano.ciacola.document.RichTextValue.Plain(copy)))
+            doc.copy(slides = listOf(s.copy(nodes = s.nodes + a2)))
+        }
+        return store
+    }
+
+    private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 1_400.dp)) {
+                    DocumentElementInspectorUi(controller = c, onCopyText = { true })
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    @Test
+    fun `typing after a Layers selection change edits the newly selected node`() = runComposeUiTest {
+        val store = storeWithSecondText("Second copy")
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        show(c)
+        onNodeWithTag(field, useUnmergedTree = true).requestFocus()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput(" XY")
+        waitForIdle()
+        // Layers selects without moving focus out of the field.
+        runOnIdle { c.selectNode("a2") }
+        waitForIdle()
+        onNodeWithTag(field, useUnmergedTree = true).assertTextEquals("Second copy")
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput("!")
+        waitForIdle()
+        assertEquals("Second copy!", store.textOf("a2"), "the new node edits live")
+        runOnIdle { c.selectNode("b") }
+        assertFalse(store.hasOpenTransaction, "and its edit commits")
+        assertEquals("Hello stage world XY", store.textOf("a"))
+        assertEquals("Second copy!", store.textOf("a2"))
+    }
+
+    @Test
+    fun `a multi-selection with identical copy stays editable and edits every node`() = runComposeUiTest {
+        val store = storeWithSecondText("Hello stage world")
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNodes(setOf("a", "a2"), primaryId = "a")
+        show(c)
+        onNodeWithTag(field, useUnmergedTree = true).requestFocus()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput(" X")
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-text-mixed", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput("Y")
+        waitForIdle()
+        assertEquals("Hello stage world XY", store.textOf("a"))
+        assertEquals("Hello stage world XY", store.textOf("a2"))
+        onNodeWithTag(field, useUnmergedTree = true).performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction)
+        runOnIdle { store.undo() }
+        assertEquals("Hello stage world", store.textOf("a"), "one undo step for both nodes")
+        assertEquals("Hello stage world", store.textOf("a2"))
+    }
+}

@@ -119,11 +119,14 @@ internal fun DocumentTextSection(
 ) {
     val textPayload = node.text ?: return
     val textTargets = targets.filter { it.resolved.text != null }
-    // Multi-selection with differing copy: show a read-only `Mixed` placeholder.
-    val mixedText = isMixedText(textTargets.map { it.resolved.text?.value?.plainText })
+    // Not keyed on the node: a Layers click changes the selection without moving focus out of the field.
+    var isFocused by remember { mutableStateOf(false) }
+    // Multi-selection with differing copy: show a read-only `Mixed` placeholder. A live edit types
+    // into every selected text node, so it never turns its own selection mixed mid-edit.
+    val mixedText = !(isFocused && controller.isLiveTextEditOpen) &&
+        isMixedText(textTargets.map { it.resolved.text?.value?.plainText })
     val currentText = if (mixedText) "" else textPayload.value.plainText
     val textFieldState = rememberTextFieldState(initialText = currentText)
-    var isFocused by remember(node.id) { mutableStateOf(false) }
     val beat = controller.activeBeat
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(controller.store.document)
 
@@ -136,18 +139,20 @@ internal fun DocumentTextSection(
     // blur or Ctrl/Cmd+Enter commits it while Esc cancels it. The text at focus is what Esc restores.
     // The controller also commits it when the selection, slide or beat changes, or another gesture
     // or undo starts, so it always lands on the node it was typed into.
-    var textAtFocus by remember(node.id) { mutableStateOf<String?>(null) }
+    var textAtFocus by remember { mutableStateOf<String?>(null) }
     fun applyLiveEdit() {
         val original = textAtFocus ?: return
         val typed = textFieldState.text.toString()
         if (mixedText || (!controller.isLiveTextEditOpen && typed == original)) return
-        controller.applyWholeTextReplacement(typed, nodeId = node.id, live = true)
+        controller.applyWholeTextReplacement(typed, live = true, nodeIds = textTargets.map { it.id })
     }
-    LaunchedEffect(node.id, mixedText) {
-        snapshotFlow { textFieldState.text.toString() }.collect { applyLiveEdit() }
+    // The collector outlives recompositions, so it calls the latest closure (current targets).
+    val applyLatestLiveEdit by rememberUpdatedState({ applyLiveEdit() })
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }.collect { applyLatestLiveEdit() }
     }
-    // Once the edit closes (here or by the controller), restart from the document's text, which an
-    // undo may have changed under the focused field.
+    // Once the edit closes (here or by the controller) or the selection moves to another node while
+    // the field keeps focus, restart from the document's text, which an undo may have changed.
     val latestText by rememberUpdatedState(currentText)
     LaunchedEffect(node.id, controller.isLiveTextEditOpen) {
         if (controller.isLiveTextEditOpen || textAtFocus == null) return@LaunchedEffect

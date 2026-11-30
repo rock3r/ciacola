@@ -634,56 +634,51 @@ class DocumentElementInspectorController(
         return setTextProperty("morph", el)
     }
 
-    fun applyWholeTextReplacement(newText: String, nodeId: String? = selectedNodeId, live: Boolean = false): Boolean =
-        applyTextEdits(nodeId, live = live) { doc, slideId, id, beat ->
+    fun applyWholeTextReplacement(
+        newText: String,
+        nodeId: String? = selectedNodeId,
+        live: Boolean = false,
+        nodeIds: List<String> = listOfNotNull(nodeId),
+    ): Boolean =
+        applyTextEdits(nodeIds, live = live) { doc, slideId, id, beat ->
             DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat, newText)
         }
 
     fun applyTextRangeEdit(edit: TextRangeEdit, nodeId: String? = selectedNodeId): Boolean =
-        applyTextEdits(nodeId) { doc, slideId, id, beat ->
+        applyTextEdits(listOfNotNull(nodeId)) { doc, slideId, id, beat ->
             DeckStructureEdits.applyTextRangeEdit(doc, slideId, id, beat, edit)
         }
 
-    /** Runs text edits in ONE `store.edit` (a [live] one in the open gesture, from its start document). */
+    /** Runs text edits on [nodeIds] in ONE `store.edit` (a [live] one in the open gesture, from its start document). */
     private fun applyTextEdits(
-        nodeId: String?,
+        nodeIds: List<String>,
         targetSlideId: String? = null,
         targetBeat: Int? = null,
         live: Boolean = false,
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
-        val id = nodeId ?: return false
+        if (nodeIds.isEmpty()) return false
         val slideId = targetSlideId ?: activeSlide()?.id ?: return false
         val beat = targetBeat ?: activeBeat
         var capturedNotices: List<ManualDelayRemapNotice> = emptyList()
         val allBuilds = editAllBuilds && beat > 0
         val ok = applyMutation("Edit text", useActiveGesture = live) { current ->
-            val doc = if (live) activeGestureStartDocument() ?: current else current
-            val slide = doc.slides.firstOrNull { it.id == slideId } ?: return@applyMutation current
+            val start = if (live) activeGestureStartDocument() ?: current else current
+            val slide = start.slides.firstOrNull { it.id == slideId } ?: return@applyMutation current
             if (beat !in slide.beats.indices) return@applyMutation current
-            val (updated, notices) = edit(doc, slideId, id, beat)
-            if (allBuilds) {
-                // Apply the resulting text across every beat first, then remap every build's
+            capturedNotices = emptyList()
+            nodeIds.fold(start) { doc, id ->
+                val (updated, notices) = edit(doc, slideId, id, beat)
+                // All builds: apply the resulting text across every beat, then remap every build's
                 // manual fragment delays once against each build's actual before/after text.
-                val finalText = resolvedNodeText(updated, slideId, id, beat)
-                if (finalText == null) {
-                    capturedNotices = notices
-                    updated
+                val finalText = if (allBuilds) resolvedNodeText(updated, slideId, id, beat) else null
+                val (next, nextNotices) = if (finalText == null) {
+                    updated to notices
                 } else {
-                    val (allUpdated, allNotices) = DeckStructureEdits.applyWholeTextReplacement(
-                        document = doc,
-                        slideId = slideId,
-                        nodeId = id,
-                        beat = 0,
-                        newText = finalText,
-                        allBeats = true,
-                    )
-                    capturedNotices = allNotices
-                    allUpdated
+                    DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat = 0, newText = finalText, allBeats = true)
                 }
-            } else {
-                capturedNotices = notices
-                updated
+                capturedNotices = capturedNotices + nextNotices
+                next
             }
         }
         if (ok && live) liveTextEdit = capturedNotices
@@ -1052,7 +1047,7 @@ class DocumentElementInspectorController(
         startSlideId: String?,
         startBeat: Int,
         editsToApply: List<TextRangeEdit>,
-    ): Boolean = applyTextEdits(id, targetSlideId = startSlideId, targetBeat = startBeat) { doc, slideId, nodeId, beat ->
+    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat) { doc, slideId, nodeId, beat ->
         applyInlineRangeEditsToDocument(
             doc = doc, slideId = slideId, nodeId = nodeId, beat = beat,
             oldText = oldText, finalText = finalText,
