@@ -235,7 +235,9 @@ internal fun DocumentTimelineTransportBar(
         var handledFocusRequest by remember(filterFocusRequest) { mutableIntStateOf(focusRequestCount) }
         val focusPending = focusRequestCount > handledFocusRequest
         LaunchedEffect(focusPending) { if (focusPending) searchOpen = true }
-        val searchActive = layout.inlineFilterField || searchOpen || controller.trackSearchQuery.isNotEmpty()
+        // Collapsed, no track rows are shown, so the filter and the Slide | All scope that act on them go too.
+        val showTrackControls = isExpanded
+        val searchActive = showTrackControls && (layout.inlineFilterField || searchOpen || controller.trackSearchQuery.isNotEmpty())
         val narrowSearchActive = searchActive && !layout.inlineFilterField && availableWidth < 680.dp
         val effectiveZoomMode = if (narrowSearchActive) TransportZoomMode.Menu else layout.zoomMode
         val effectiveScopeInMenu = layout.scopeInMenu ||
@@ -379,7 +381,9 @@ internal fun DocumentTimelineTransportBar(
             Spacer(Modifier.weight(1f))
 
             // ── Priority 3: filter (inline field when wide, search icon otherwise) ──────────────
-            if (searchActive) {
+            if (!showTrackControls) {
+                // Nothing to filter.
+            } else if (searchActive) {
                 TransportSearchField(
                     controller = controller,
                     width = when {
@@ -403,7 +407,7 @@ internal fun DocumentTimelineTransportBar(
 
             // ── Priority 2: scope + zoom ────────────────────────────────────────────────────────
             val isSlideScope = controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide
-            if (!effectiveScopeInMenu) Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showTrackControls && !effectiveScopeInMenu) Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
                 ShortcutTooltip(if (isSlideScope) "Showing this slide's tracks" else "Show this slide's tracks", shortcut = null) {
                     CompactToggleChip(
                         label = "Slide",
@@ -435,7 +439,7 @@ internal fun DocumentTimelineTransportBar(
                 surface = surface,
                 nowMs = nowMs,
                 docSnapshot = docSnapshot,
-                scopeInMenu = effectiveScopeInMenu,
+                scopeInMenu = showTrackControls && effectiveScopeInMenu,
                 playbackTogglesInMenu = !showPlaybackTogglesInline,
             )
             ExpandToggle(isExpanded, onToggleExpanded)

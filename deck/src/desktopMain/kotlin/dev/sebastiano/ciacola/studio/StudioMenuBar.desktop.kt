@@ -93,6 +93,7 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
             workspace::toggleDesignSystemEditor,
         )
         ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, withShortcut, workspace::toggleDeckLinter)
+        ToggleItem(workspace, StudioActions.Overview, workspace.overviewOpen, withShortcut, workspace::toggleOverview)
         Separator()
         ToggleItem(
             workspace,

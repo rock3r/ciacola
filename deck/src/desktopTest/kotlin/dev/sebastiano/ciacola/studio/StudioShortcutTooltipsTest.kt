@@ -69,12 +69,12 @@ class StudioShortcutTooltipsTest {
         waitForIdle()
 
         val closed = tooltipText("ciacola-app-bar-timeline")
-        assertEquals("Show timeline", closed["description"])
+        assertEquals("Expand timeline tracks", closed["description"])
         assertEquals("F5", closed["shortcut"])
 
         timelineOpen = true
         waitForIdle()
-        assertEquals("Hide timeline", tooltipText("ciacola-app-bar-timeline")["description"])
+        assertEquals("Collapse timeline tracks", tooltipText("ciacola-app-bar-timeline")["description"])
 
         val undo = tooltipText("ciacola-app-bar-undo")
         assertEquals("Undo", undo["description"])

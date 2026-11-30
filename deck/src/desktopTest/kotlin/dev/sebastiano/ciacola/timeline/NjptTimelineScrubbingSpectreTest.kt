@@ -682,7 +682,8 @@ class NjptTimelineScrubbingSpectreTest {
             with(studio) {
                 settle()
                 val segments = automator.waitForNode(tag = "ciacola-timeline-header-segments", timeout = 5.seconds)
-                automator.click(automator.waitForNode(tag = "ciacola-timeline-filter-all", timeout = 5.seconds))
+                // The collapsed bar has no scope control (#185); frame the whole deck directly.
+                onUi { controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) }
                 settle()
 
                 val bounds = checkNotNull(segments.boundsOnScreen)

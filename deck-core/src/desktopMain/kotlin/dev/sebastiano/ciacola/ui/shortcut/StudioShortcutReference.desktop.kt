@@ -176,7 +176,7 @@ object StudioShortcutReference {
             entry("Slides", "Next build or slide in Show and Present", key(Key.Spacebar)),
             entry("Slides", "Next / previous slide while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
             // EaselOverview / EaselOverviewInternal.
-            entry("Overview", "Open or close the overview", key(Key.Escape)),
+            entry("Overview", "Close the overview", key(Key.Escape)),
             entry("Overview", "Move between slides and builds", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
             entry("Overview", "Quick jump (decks over 12 slides)", key(Key.K, primary = true)),
@@ -218,6 +218,8 @@ object StudioShortcutReference {
             entry("Number fields", "Revert and leave the field", key(Key.Escape)),
             // Presenter story-window handler (show mode: no authoring tools open).
             entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.W)),
+            // StudioWorkspaceController.handleUnhandledEscape (after curtains and dialogs).
+            entry("Show", "Return to Edit mode from Present", key(Key.Escape)),
             entry("Show", "Restart the slide's animated images", key(Key.R)),
             entry("Show", "Pause or resume the slide's animated images", key(Key.P)),
             entry("Show", "Jump to a slide", key(Key.G, primary = true), key(Key.K, primary = true)),

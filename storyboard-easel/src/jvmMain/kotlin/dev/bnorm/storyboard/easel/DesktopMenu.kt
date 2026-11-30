@@ -36,8 +36,10 @@ internal fun MenuBarScope.DesktopMenu(
     Menu("Easel") {
         if (overview != null) {
             // No accelerator: Esc is handled by the stage itself, and a menu accelerator would
-            // fire on key press in addition to the stage's key-release toggle.
-            CheckboxItem("Overview (Esc)", checked = overview.isVisible) { overview.isVisible = it }
+            // fire on key press in addition to the stage's key-release toggle. An app that redefines
+            // Esc (onUnhandledEscape) offers its own way in, so the label then names no key.
+            val label = if (overview.onUnhandledEscape == null) "Overview (Esc)" else "Overview"
+            CheckboxItem(label, checked = overview.isVisible) { overview.isVisible = it }
         }
         if (windowState != null && window != null) {
             Item("Fullscreen", shortcut = fullscreenShortcut) {
