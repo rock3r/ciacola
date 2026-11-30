@@ -179,6 +179,7 @@ fun DocumentTimelineStudioPanel(
     }
 
     val openLoopRef = controller.activeSubCompLoopRef()
+    val filterFocusRequest = remember { TrackFilterFocusRequest() }
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
     val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
@@ -191,6 +192,7 @@ fun DocumentTimelineStudioPanel(
                 overrideDescendants = activeDragCursor != null,
             )
             .onPreviewKeyEvent { ev -> controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
+            .onPreviewKeyEvent { ev -> requestTrackFilterFocusOnFind(ev, filterFocusRequest) }
             .testTag("ciacola-doc-timeline-panel"),
     ) {
         DocumentTimelineTransportBar(
@@ -202,6 +204,7 @@ fun DocumentTimelineStudioPanel(
             headerLeadingContent = headerLeadingContent,
             isExpanded = true,
             onToggleExpanded = onToggleExpanded,
+            filterFocusRequest = filterFocusRequest,
         )
 
         if (openLoopRef != null) {

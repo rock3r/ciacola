@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,8 +30,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,10 +60,11 @@ import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.PopupMenu
+import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
@@ -141,6 +156,7 @@ internal fun DocumentTimelineTransportBar(
     isExpanded: Boolean = true,
     onToggleExpanded: (() -> Unit)? = null,
     showInlineUndoRedo: Boolean = false,
+    filterFocusRequest: TrackFilterFocusRequest? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     val activeSubLoopId = controller.activeSubCompLoopId
@@ -180,6 +196,11 @@ internal fun DocumentTimelineTransportBar(
         val availableWidth = maxWidth - leadingWidth - if (showDeckToolbar) TRANSPORT_DECK_TOOLBAR_BUDGET else 0.dp
         val layout = transportBarLayoutFor(availableWidth)
         var searchOpen by remember(surface) { mutableStateOf(false) }
+        // Ctrl/Cmd+F reveals the filter (opening the collapsed search icon) and focuses it once.
+        val focusRequestCount = filterFocusRequest?.count ?: 0
+        var handledFocusRequest by remember(filterFocusRequest) { mutableIntStateOf(focusRequestCount) }
+        val focusPending = focusRequestCount > handledFocusRequest
+        LaunchedEffect(focusPending) { if (focusPending) searchOpen = true }
         val searchActive = layout.inlineFilterField || searchOpen || controller.trackSearchQuery.isNotEmpty()
         val narrowSearchActive = searchActive && !layout.inlineFilterField && availableWidth < 680.dp
         val effectiveZoomMode = if (narrowSearchActive) TransportZoomMode.Menu else layout.zoomMode
@@ -312,7 +333,8 @@ internal fun DocumentTimelineTransportBar(
                         narrowSearchActive || effectiveZoomMode == TransportZoomMode.Menu -> 84.dp
                         else -> 112.dp
                     },
-                    autoFocus = !layout.inlineFilterField && searchOpen,
+                    autoFocus = (!layout.inlineFilterField && searchOpen) || focusPending,
+                    onFocused = { handledFocusRequest = focusRequestCount },
                     onBlurEmpty = { if (!layout.inlineFilterField) searchOpen = false },
                 )
             } else {
@@ -379,22 +401,25 @@ private fun TransportSearchField(
     controller: DocumentTimelineController,
     width: Dp,
     autoFocus: Boolean,
+    onFocused: () -> Unit,
     onBlurEmpty: () -> Unit,
 ) {
-    val searchState = rememberTextFieldState(initialText = controller.trackSearchQuery)
+    val searchState = rememberSearchTextFieldState(rememberTextFieldState(initialText = controller.trackSearchQuery))
+    val text = searchState.textFieldState.text
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     var hadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(searchState.text.toString()) {
-        val next = searchState.text.toString()
+    LaunchedEffect(text.toString()) {
+        val next = text.toString()
         if (controller.trackSearchQuery != next) controller.trackSearchQuery = next
     }
     LaunchedEffect(controller.trackSearchQuery) {
-        if (searchState.text.toString() != controller.trackSearchQuery) {
-            searchState.setTextAndPlaceCursorAtEnd(controller.trackSearchQuery)
+        if (searchState.textFieldState.text.toString() != controller.trackSearchQuery) {
+            searchState.textFieldState.setTextAndPlaceCursorAtEnd(controller.trackSearchQuery)
         }
     }
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focusRequester.requestFocus() } }
-    TextField(
+    SearchTextField(
         state = searchState,
         placeholder = {
             Text(
@@ -409,12 +434,35 @@ private fun TransportSearchField(
             .height(STUDIO_CONTROL_HEIGHT)
             .focusRequester(focusRequester)
             .onFocusChanged { st ->
-                if (hadFocus && !st.hasFocus && searchState.text.isEmpty()) onBlurEmpty()
+                if (!hadFocus && st.hasFocus) onFocused()
+                if (hadFocus && !st.hasFocus && searchState.textFieldState.text.isEmpty()) onBlurEmpty()
                 hadFocus = st.hasFocus
+            }
+            // Esc clears the query and leaves the field, instead of reaching the timeline's own
+            // Esc (which would clear the track selection).
+            .onPreviewKeyEvent { ev ->
+                if (ev.key != Key.Escape) return@onPreviewKeyEvent false
+                if (ev.type == KeyEventType.KeyDown) {
+                    searchState.textFieldState.clearText()
+                    controller.trackSearchQuery = ""
+                    focusManager.clearFocus()
+                }
+                true
             }
             .studioTextInputFocus()
             .testTag("ciacola-doc-timeline-search"),
     )
+}
+
+/** Asks the transport bar to reveal and focus its track filter (Ctrl/Cmd+F in the timeline). */
+@Stable
+internal class TrackFilterFocusRequest {
+    var count by mutableIntStateOf(0)
+        private set
+
+    fun request() {
+        count++
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -569,4 +617,12 @@ private fun ZoomSlider(
             }
             .testTag("ciacola-timeline-zoom-slider"),
     )
+}
+
+/** Ctrl/Cmd+F (no Alt or Shift) anywhere in the timeline focuses the track filter. */
+internal fun requestTrackFilterFocusOnFind(event: KeyEvent, request: TrackFilterFocusRequest): Boolean {
+    if (event.key != Key.F || event.isAltPressed || event.isShiftPressed) return false
+    if (!event.isCtrlPressed && !event.isMetaPressed) return false
+    if (event.type == KeyEventType.KeyDown) request.request()
+    return true
 }

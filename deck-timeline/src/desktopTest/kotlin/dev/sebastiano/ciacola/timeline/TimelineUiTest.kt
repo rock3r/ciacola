@@ -15,6 +15,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
@@ -456,5 +465,80 @@ class TimelineUiTest {
         val expand660 = onNodeWithTag("ciacola-timeline-expand-toggle", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(zoom660.right <= root660.right && expand660.right <= root660.right)
+    }
+
+    private fun ComposeUiTest.setTimelinePanel(controller: DocumentTimelineController, width: Dp) {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
+                    Box(Modifier.size(width, 360.dp)) {
+                        DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.searchText(): String? =
+        onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true).fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.EditableText)?.text
+
+    @Test
+    fun escInTheTrackFilterClearsItAndLeavesTheFieldWithoutTouchingTheSelection() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s002", sceneIndex = 0, beatIndex = 0)
+        controller.selectTracksForNode("s002", "wave")
+        setTimelinePanel(controller, 1_200.dp)
+        val selection = controller.selection
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        search.performClick()
+        waitForIdle()
+        search.performTextInput("ti x")
+        waitForIdle()
+        assertEquals("ti x", controller.trackSearchQuery)
+
+        search.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertEquals("", controller.trackSearchQuery)
+        assertEquals("", searchText())
+        search.assertIsNotFocused()
+        assertEquals(selection, controller.selection, "Esc in the filter must not reach the timeline's own Esc")
+    }
+
+    @Test
+    fun ctrlFInTheTimelineOpensAndFocusesTheCollapsedTrackFilter() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        setTimelinePanel(controller, 640.dp)
+        assertTrue(boundsOf("ciacola-doc-timeline-search").isEmpty(), "Filter starts collapsed to its icon at 640dp")
+        // Any focused control inside the timeline panel.
+        val play = onNodeWithTag("ciacola-timeline-play", useUnmergedTree = true)
+        play.requestFocus()
+        waitForIdle()
+        play.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.F)
+            keyUp(Key.CtrlLeft)
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true).assertIsFocused()
+    }
+
+    @Test
+    fun clearButtonEmptiesTheTrackFilter() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        setTimelinePanel(controller, 1_200.dp)
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        search.performClick()
+        search.performTextInput("amb")
+        waitForIdle()
+        assertEquals("amb", controller.trackSearchQuery)
+        onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("ciacola-doc-timeline-search")), useUnmergedTree = true)
+            .fetchSemanticsNodes().also { assertTrue(it.isNotEmpty(), "The filter shows a clear button once it has text") }
+        onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("ciacola-doc-timeline-search")), useUnmergedTree = true)[0]
+            .performClick()
+        waitForIdle()
+        assertEquals("", controller.trackSearchQuery)
+        assertEquals("", searchText())
     }
 }
