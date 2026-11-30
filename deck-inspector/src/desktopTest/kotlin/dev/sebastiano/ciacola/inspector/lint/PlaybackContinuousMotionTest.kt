@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.ImagePayload
@@ -143,5 +144,22 @@ class PlaybackContinuousMotionTest {
         val incoming = DocumentDeckPlaybackInsights.activeLocationForSegment(cross, 0.75f, lastBeat)
         assertEquals("b", incoming?.slideId)
         assertEquals(0, incoming?.beatIndex)
+    }
+
+    @Test
+    fun animatedClipPayloadsIncludeClipsSwappedInByChangeBuilds() {
+        val toClip = buildJsonObject { put("image", buildJsonObject { put("src", JsonPrimitive("later.gif")) }) }
+        val slide = SlideSpec(
+            id = "s",
+            beats = beats,
+            nodes = listOf(
+                clip(),
+                NodeSpec(id = "photo", image = ImagePayload(src = "photo.png")),
+                NodeSpec(id = "swap", image = ImagePayload(src = "still.png"), builds = listOf(Build.Change(beat = 1, set = toClip))),
+            ),
+        )
+        val sources = DocumentDeckPlaybackInsights.animatedClipPayloads(DeckDocument(id = "d", slides = listOf(slide)))
+            .map { it.src }.toSet()
+        assertEquals(setOf("loop.webp", "later.gif"), sources)
     }
 }

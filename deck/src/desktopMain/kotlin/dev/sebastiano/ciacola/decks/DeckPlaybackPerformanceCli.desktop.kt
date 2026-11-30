@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.document.render.preloadDocumentClip
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckPlaybackInsights
@@ -121,6 +122,11 @@ internal object DeckPlaybackPerformanceCli {
         // count as stills.
         val playableClip = DocumentDeckPlaybackInsights.playableClipProbe(document.id, assetsRootDir, session)
         val lastBeatOf = DocumentDeckPlaybackInsights.lastBeatIn(preparedDoc)
+        // A Present mount decodes clip frames in the background and shows a still until they are
+        // ready, which could outlast a sampling window. Decode them all up front instead.
+        for (clip in DocumentDeckPlaybackInsights.animatedClipPayloads(preparedDoc)) {
+            preloadDocumentClip(document.id, clip.src, assetsRootDir, clip.maxPixels)
+        }
         val fontsDir = when (source) {
             is DeckSource.File -> source.file.toAbsolutePath().normalize().parent?.toString()
             is DeckSource.Resource -> decksDir?.toString()

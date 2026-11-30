@@ -265,6 +265,23 @@ object DocumentDeckPlaybackInsights {
                 session?.retainedOrNull<ClipPlayhead>(clipRetainKey(slideId, nodeId, image))?.isIdle != true
         }
 
+    /**
+     * Every GIF/WebP payload [document] draws at any beat (after `change` builds), so a headless
+     * profiler can decode them before it measures playback.
+     */
+    fun animatedClipPayloads(document: DeckDocument): Set<ImagePayload> {
+        val out = LinkedHashSet<ImagePayload>()
+        for (slide in document.slides) {
+            if (slide.skipped) continue
+            for (beat in 0..slide.beats.lastIndex.coerceAtLeast(0)) {
+                visitNodes(JsonMergePatch.resolveSlideNodesAtBeat(slide, beat)) { node ->
+                    node.image?.takeIf { it.isAnimatedAsset() }?.let(out::add)
+                }
+            }
+        }
+        return out
+    }
+
     /** Final beat index of [slideId] in [document], for [activeLocationForSegment]. */
     fun lastBeatIn(document: DeckDocument): (String) -> Int = { slideId ->
         document.slides.firstOrNull { it.id == slideId }?.beats?.lastIndex ?: 0

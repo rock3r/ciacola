@@ -34,6 +34,14 @@ fun isPlayableDocumentClip(deckId: String, src: String, assetsRootDir: String?):
     DocumentAssetLoader.probeAnimation(deckId, src, assetsRootDir) != null
 
 /**
+ * Decodes and caches [src]'s frames synchronously, so a later clip mount finds them ready instead of
+ * showing a still while it decodes in the background. Slow: call it off the UI thread.
+ */
+fun preloadDocumentClip(deckId: String, src: String, assetsRootDir: String?, maxPixels: Long?) {
+    DocumentAssetLoader.loadAnimation(deckId, src, assetsRootDir, maxPixels)
+}
+
+/**
  * Loads and caches raster (PNG/JPG/WebP) and vector (`.svg`) image assets for `<deckId>.assets/`
  * from an explicit [assetsRootDir], `-Dciacola.decks.dir`, or JVM classpath resources, plus the
  * decoded frames of animated GIF/WebP assets.
