@@ -1,0 +1,162 @@
+package dev.sebastiano.ciacola.inspector.visual
+
+import androidx.compose.material.MaterialTheme
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import dev.bnorm.storyboard.ContentDecorator
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.DeckTextRendererProvider
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.ImageInfo
+
+/** Opens a render session for one deck snapshot in one theme at one size. */
+fun interface SlideStillRendererFactory {
+    fun open(document: DeckDocument, themeName: String, width: Int, height: Int): SlideStillRenderSession
+}
+
+/** Renders resting slide beats of one deck snapshot to PNG bytes. */
+interface SlideStillRenderSession : AutoCloseable {
+    /** Renders `Storyboard.Index(sceneIndex, beatIndex)` at rest and returns PNG bytes. */
+    fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray
+}
+
+/**
+ * In-process still renderer backed by an offscreen [ImageComposeScene], mirroring
+ * `:deck:renderSlides`: a still [RenderSession], reduced motion, Preview mode, `jumpTo` each beat
+ * and settle before reading pixels. No Gradle or subprocess is involved.
+ */
+class ComposeSlideStillRendererFactory(
+    private val specimens: DeckSpecimenRegistry,
+    private val assetsRootDir: String?,
+    private val fontsDir: String?,
+) : SlideStillRendererFactory {
+    override fun open(document: DeckDocument, themeName: String, width: Int, height: Int): SlideStillRenderSession =
+        ComposeSlideStillRenderSession(document, themeName, width, height, specimens, assetsRootDir, fontsDir)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private class ComposeSlideStillRenderSession(
+    document: DeckDocument,
+    themeName: String,
+    private val width: Int,
+    private val height: Int,
+    specimens: DeckSpecimenRegistry,
+    assetsRootDir: String?,
+    fontsDir: String?,
+) : SlideStillRenderSession {
+    private val storyboard: Storyboard
+    private val scene: ImageComposeScene
+    private val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
+    private val bitmap = Bitmap().apply { allocPixels(info) }
+    private var animatic: Animatic? = null
+    private var scope: CoroutineScope? = null
+    private var tick = 0L
+
+    init {
+        val hostTheme = resolveDeckTheme(document, themeName)
+        val materialColors = hostTheme.toMaterialColors()
+        val materialTypography = hostTheme.toMaterialTypography()
+        val isDark = !hostTheme.isLight
+        val stageDecorator = ContentDecorator { inner ->
+            DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
+                CiacolaJewelTheme(isDark = isDark) {
+                    MaterialTheme(colors = materialColors, typography = materialTypography) {
+                        inner()
+                    }
+                }
+            }
+        }
+        val config = DocumentRenderConfig(
+            themeName = themeName,
+            specimens = specimens,
+            reducedMotion = true,
+            assetsRootDir = assetsRootDir,
+            fontsDir = fontsDir,
+            isEditMode = false,
+            keyboardController = null,
+            stageDecorator = stageDecorator,
+        )
+        storyboard = buildDocumentStoryboard(session = RenderSession.forStill(documentSnapshot = document), config = config)
+        val initialIndex = storyboard.indices.firstOrNull() ?: Storyboard.Index(0, 0)
+        scene = ImageComposeScene(
+            width = width,
+            height = height,
+            density = storyboard.format.density,
+            coroutineContext = Dispatchers.Unconfined,
+        ) {
+            scope = rememberCoroutineScope()
+            val active = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
+            animatic = active
+            Easel(active, mode = SceneMode.Preview)
+        }
+        settle()
+    }
+
+    private fun nextNanos(): Long = (tick++) * FRAME_NANOS
+
+    private fun settle() {
+        scene.render(nextNanos()).close()
+        var passes = 0
+        while (scene.hasInvalidations() && passes < SETTLE_PASSES) {
+            scene.render(nextNanos()).close()
+            passes++
+        }
+    }
+
+    override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray {
+        val active = checkNotNull(animatic) { "Still scene did not compose" }
+        val launchScope = checkNotNull(scope) { "Still scene did not compose" }
+        val target = Storyboard.Index(sceneIndex, beatIndex)
+        if (active.currentIndex != target) {
+            val job = launchScope.launch { active.jumpTo(target) }
+            var pump = 0
+            while (!job.isCompleted && pump++ < MAX_JUMP_PUMPS) {
+                scene.render(nextNanos()).close()
+            }
+            check(job.isCompleted) { "Timed out jumping to $target after $pump frames" }
+        }
+        settle()
+        scene.render(nextNanos()).close()
+        val image = scene.render(nextNanos())
+        try {
+            check(image.readPixels(bitmap, 0, 0)) { "Failed to read pixels for $target" }
+            val rgba = bitmap.readPixels(info, width * 4, 0, 0) ?: error("Failed to extract pixels for $target")
+            return SkiaImage.makeRaster(info, rgba, width * 4).use { raster ->
+                raster.encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("Failed to encode PNG for $target")
+            }
+        } finally {
+            image.close()
+        }
+    }
+
+    override fun close() {
+        bitmap.close()
+        scene.close()
+    }
+
+    private companion object {
+        const val FRAME_NANOS = 16_000_000L
+        const val SETTLE_PASSES = 3
+        const val MAX_JUMP_PUMPS = 200
+    }
+}
