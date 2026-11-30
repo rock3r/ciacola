@@ -197,11 +197,12 @@ fun DocumentTimelineStudioPanel(
                 icon = activeDragCursor ?: PointerIcon.Default,
                 overrideDescendants = activeDragCursor != null,
             )
-            .onPreviewKeyEvent { ev ->
-                // Up/Down walk the master rows only; a loop sub-composition shows a single row.
-                (openLoopRef == null &&
-                    handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus)) ||
-                    controller.handleKeyEvent(ev, focusState.textInputHasFocus)
+            .onPreviewKeyEvent { ev -> controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
+            // Up/Down walk the master rows only after focused children (curve handles, fields) had
+            // their turn, and never in a loop sub-composition, which shows a single row.
+            .onKeyEvent { ev ->
+                openLoopRef == null &&
+                    handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus)
             }
             // A press anywhere in the timeline moves keyboard focus here (off the stage), so keys
             // typed after clicking a bar act on the timeline instead of nudging the stage element.

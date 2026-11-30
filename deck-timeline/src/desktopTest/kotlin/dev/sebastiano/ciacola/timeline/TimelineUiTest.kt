@@ -517,4 +517,32 @@ class TimelineUiTest {
         waitForIdle()
         assertEquals(before, controller.selection, "Down must not select master tracks hidden behind the loop sub-composition")
     }
+
+    @Test
+    fun upOnAFocusedBezierHandleNudgesItInsteadOfSelectingAnotherTrack() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
+                    Box(Modifier.size(1_400.dp, 900.dp)) {
+                        DocumentTimelineStudioPanel(controller = controller, showInlineInspector = true)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val selectionBefore = controller.selection
+        val handle = onNodeWithTag("ciacola-bezier-handle-p1", useUnmergedTree = true)
+        fun handleY() = handle.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)!!
+            .substringAfter("Y ").toDouble()
+        val yBefore = handleY()
+        handle.requestFocus()
+        waitForIdle()
+        handle.performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals(selectionBefore, controller.selection, "Up on a curve handle must not walk the track rows")
+        assertTrue(handleY() > yBefore, "Up on a curve handle nudges it up (was $yBefore, now ${handleY()})")
+    }
 }
