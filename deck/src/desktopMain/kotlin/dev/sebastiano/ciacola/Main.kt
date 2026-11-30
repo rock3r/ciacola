@@ -984,6 +984,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onToggleReducedMotion = { onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced) },
         ambientLoopsPaused = ambientLoopsPaused,
         onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
+        onOpenQuickJump = { presenterWindowHolder?.controller?.openJumpDialog() },
     )
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,

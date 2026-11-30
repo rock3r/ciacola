@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -84,11 +85,11 @@ import org.jetbrains.jewel.ui.typography
 /** Height of the single full-width Studio application bar. */
 val StudioAppBarHeight: Dp = 36.dp
 
-/** Below this bar width the right-hand buttons collapse to icon-only so Hector + · ⓘ never clip Presenter. */
-private val CompactAppBarWidth: Dp = 1320.dp
-
-/** Below this bar width secondary controls move into the overflow (`⋯`) menu so core actions never clip. */
+/** Below this bar width the bar tightens its spacing and mode segments (which actions show is measured). */
 private val NarrowAppBarWidth: Dp = 840.dp
+
+/** Space kept on each side of the `Edit | Review | Present` switch. */
+internal val ModeSwitchGap: Dp = 12.dp
 
 /** Minimum bar width that keeps the breadcrumb beside the deck switcher. */
 private val BreadcrumbMinWidth: Dp = 760.dp
@@ -156,6 +157,8 @@ class StudioAppBarActions(
     val styleGuideActions: StyleGuidePickerActions? = null,
     /** Opens the Overview grid; `null` hides the App Bar's Overview button. */
     val onToggleOverview: (() -> Unit)? = null,
+    /** Opens Quick Jump from the breadcrumb; `null` leaves the breadcrumb as plain text. */
+    val onOpenQuickJump: (() -> Unit)? = null,
 )
 
 /**
@@ -204,10 +207,11 @@ fun formatIssuesBadge(
 
 /**
  * Single 36dp full-width Studio application bar:
- * - **Left:** deck switcher + plain-language breadcrumb.
- * - **Center:** `Edit | Review | Present` segmented mode control (truly centered).
- * - **Right:** Undo / Redo, save state, Theme (`F7`), Issues badge (`F8`), Timeline (`F5`),
- *   Presenter View (`F2`).
+ * - **Left:** deck switcher, Overview button and the breadcrumb (a Quick Jump button).
+ * - **Center:** `Edit | Review | Present` segmented mode control (truly centered, 12dp clear each side).
+ * - **Right:** save state, Undo / Redo, Theme (`F7`), Hector, Issues badge (`F8`), Timeline (`F5`),
+ *   Presenter View (`F2`), the inspector toggle and a pinned `⋯`. [AppBarOverflowRow] measures them:
+ *   labels go first, then actions move into `⋯` in [AppBarSlot.collapseRank] order, so nothing clips.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -227,9 +231,9 @@ fun StudioAppBar(
             .background(studioChromeBackground())
             .testTag("ciacola-studio-app-bar"),
     ) {
-        val compact = maxWidth < CompactAppBarWidth
         val narrow = maxWidth < NarrowAppBarWidth
         val showBreadcrumb = maxWidth >= BreadcrumbMinWidth
+        val overflowState = remember { AppBarOverflowState() }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -258,115 +262,37 @@ fun StudioAppBar(
                 }
                 if (showBreadcrumb) {
                     Divider(Orientation.Vertical, Modifier.height(16.dp))
-                    Text(
+                    AppBarBreadcrumb(
                         text = model.breadcrumb,
-                        style = JewelTheme.typography.regular,
-                        color = globalColors.text.info,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).testTag("ciacola-app-bar-breadcrumb"),
+                        onOpenQuickJump = actions.onOpenQuickJump,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
             }
 
+            // A fixed 12dp on each side keeps the breadcrumb and the right-hand actions clear of the switch.
             StudioModeSegmentedControl(
                 mode = model.mode,
                 onSelectMode = actions.onSelectMode,
                 segmentWidth = if (narrow) 54.dp else 64.dp,
-                modifier = Modifier.padding(horizontal = if (narrow) 4.dp else 12.dp),
+                modifier = Modifier.padding(horizontal = ModeSwitchGap),
             )
 
-            Row(
+            AppBarOverflowRow(
+                state = overflowState,
+                slots = AppBarSlot.entries,
+                spacing = if (narrow) 2.dp else 4.dp,
+                hasLabel = { it == AppBarSlot.Theme || it == AppBarSlot.Timeline || it == AppBarSlot.Presenter },
                 modifier = Modifier.weight(1f).testTag("ciacola-app-bar-right"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 4.dp, Alignment.End),
-            ) {
-                if (!narrow) {
-                    // Save state sits left of Undo/Redo so its width changes never shift the buttons.
-                    SaveStateIndicator(model.saveState)
-                    AppBarButton(
-                        icon = AllIconsKeys.Actions.Undo,
-                        label = null,
-                        tooltip = "Undo",
-                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Undo),
-                        disabledReason = undoDisabledReason(model, "undo"),
-                        enabled = model.canUndo,
-                        testTag = "ciacola-app-bar-undo",
-                        onRestoreStageFocus = actions.onRestoreStageFocus,
-                        onClick = actions.onUndo,
+                slotContent = { slot, labelled -> AppBarSlotContent(slot, model, actions, labelled, narrow) },
+                overflow = {
+                    AppBarOverflowMenuButton(
+                        model = model,
+                        actions = actions,
+                        hidden = overflowState.hidden,
                     )
-                    AppBarButton(
-                        icon = AllIconsKeys.Actions.Redo,
-                        label = null,
-                        tooltip = "Redo",
-                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Redo),
-                        disabledReason = undoDisabledReason(model, "redo"),
-                        enabled = model.canRedo,
-                        testTag = "ciacola-app-bar-redo",
-                        onRestoreStageFocus = actions.onRestoreStageFocus,
-                        onClick = actions.onRedo,
-                    )
-                    AppBarDivider()
-                    AppBarButton(
-                        icon = AllIconsKeys.Actions.Colors,
-                        label = if (compact) null else "Theme",
-                        tooltip = if (model.themeOpen) "Hide deck theme" else "Show deck theme",
-                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.DeckTheme),
-                        toggled = model.themeOpen,
-                        showTooltip = !model.themeOpen,
-                        testTag = "ciacola-app-bar-theme",
-                        onRestoreStageFocus = actions.onRestoreStageFocus,
-                        onClick = actions.onToggleTheme,
-                    )
-                }
-                HectorAppBarButton(
-                    model = model,
-                    actions = actions,
-                    onRestoreStageFocus = actions.onRestoreStageFocus,
-                )
-                IssuesBadgeButton(
-                    errorCount = model.errorCount,
-                    warningCount = model.warningCount,
-                    insightCount = if (model.issuesAudited && model.insightsLevel != InsightsLevel.Off) {
-                        model.insightCount
-                    } else {
-                        null
-                    },
-                    audited = model.issuesAudited,
-                    copyInsightsError = if (model.insightsLevel == InsightsLevel.All) model.copyInsightsError else null,
-                    toggled = model.issuesOpen,
-                    compact = narrow,
-                    onRestoreStageFocus = actions.onRestoreStageFocus,
-                    onClick = actions.onToggleIssues,
-                )
-                AppBarButton(
-                    icon = AllIconsKeys.General.Layout,
-                    label = if (compact) null else "Timeline",
-                    tooltip = if (model.timelineOpen) "Hide timeline" else "Show timeline",
-                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
-                    toggled = model.timelineOpen,
-                    testTag = "ciacola-app-bar-timeline",
-                    onRestoreStageFocus = actions.onRestoreStageFocus,
-                    onClick = actions.onToggleTimeline,
-                )
-                AppBarButton(
-                    icon = AllIconsKeys.Actions.Preview,
-                    label = if (compact) null else "Presenter",
-                    tooltip = if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
-                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.PresenterView),
-                    toggled = model.presenterOpen,
-                    testTag = "ciacola-app-bar-presenter",
-                    onRestoreStageFocus = actions.onRestoreStageFocus,
-                    // Opening: leave the button before the Presenter OS window takes over.
-                    restoreFocusBeforeClick = !model.presenterOpen,
-                    onClick = actions.onTogglePresenter,
-                )
-                AppBarOverflowMenuButton(
-                    model = model,
-                    actions = actions,
-                    narrow = narrow,
-                )
-            }
+                },
+            )
         }
         Divider(
             Orientation.Horizontal,
@@ -375,11 +301,113 @@ fun StudioAppBar(
     }
 }
 
+/** One right-hand App Bar action; `⋯` lists the same actions when [AppBarOverflowRow] has no room for them. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppBarSlotContent(
+    slot: AppBarSlot,
+    model: StudioAppBarModel,
+    actions: StudioAppBarActions,
+    labelled: Boolean,
+    narrow: Boolean,
+) {
+    val keymap = StudioKeymap.Default
+    when (slot) {
+        // Save state sits left of Undo/Redo so its width changes never shift the buttons.
+        AppBarSlot.SaveState -> SaveStateIndicator(model.saveState)
+        AppBarSlot.Undo -> AppBarButton(
+            icon = AllIconsKeys.Actions.Undo,
+            label = null,
+            tooltip = "Undo",
+            shortcut = keymap.shortcutText(StudioActions.Undo),
+            disabledReason = undoDisabledReason(model, "undo"),
+            enabled = model.canUndo,
+            testTag = "ciacola-app-bar-undo",
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+            onClick = actions.onUndo,
+        )
+        AppBarSlot.Redo -> {
+            AppBarButton(
+                icon = AllIconsKeys.Actions.Redo,
+                label = null,
+                tooltip = "Redo",
+                shortcut = keymap.shortcutText(StudioActions.Redo),
+                disabledReason = undoDisabledReason(model, "redo"),
+                enabled = model.canRedo,
+                testTag = "ciacola-app-bar-redo",
+                onRestoreStageFocus = actions.onRestoreStageFocus,
+                onClick = actions.onRedo,
+            )
+            AppBarDivider()
+        }
+        AppBarSlot.Theme -> AppBarButton(
+            icon = AllIconsKeys.Actions.Colors,
+            label = if (labelled) "Theme" else null,
+            tooltip = if (model.themeOpen) "Hide deck theme" else "Show deck theme",
+            shortcut = keymap.shortcutText(StudioActions.DeckTheme),
+            toggled = model.themeOpen,
+            showTooltip = !model.themeOpen,
+            testTag = "ciacola-app-bar-theme",
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+            onClick = actions.onToggleTheme,
+        )
+        AppBarSlot.Hector -> HectorAppBarButton(
+            model = model,
+            actions = actions,
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+        )
+        AppBarSlot.Issues -> IssuesBadgeButton(
+            errorCount = model.errorCount,
+            warningCount = model.warningCount,
+            insightCount = if (model.issuesAudited && model.insightsLevel != InsightsLevel.Off) model.insightCount else null,
+            audited = model.issuesAudited,
+            copyInsightsError = if (model.insightsLevel == InsightsLevel.All) model.copyInsightsError else null,
+            toggled = model.issuesOpen,
+            compact = narrow,
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+            onClick = actions.onToggleIssues,
+        )
+        AppBarSlot.Timeline -> AppBarButton(
+            icon = AllIconsKeys.General.Layout,
+            label = if (labelled) "Timeline" else null,
+            tooltip = if (model.timelineOpen) "Hide timeline" else "Show timeline",
+            shortcut = keymap.shortcutText(StudioActions.Timeline),
+            toggled = model.timelineOpen,
+            testTag = "ciacola-app-bar-timeline",
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+            onClick = actions.onToggleTimeline,
+        )
+        AppBarSlot.Presenter -> AppBarButton(
+            icon = AllIconsKeys.Actions.Preview,
+            label = if (labelled) "Presenter" else null,
+            tooltip = if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
+            shortcut = keymap.shortcutText(StudioActions.PresenterView),
+            toggled = model.presenterOpen,
+            testTag = "ciacola-app-bar-presenter",
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+            // Opening: leave the button before the Presenter OS window takes over.
+            restoreFocusBeforeClick = !model.presenterOpen,
+            onClick = actions.onTogglePresenter,
+        )
+        AppBarSlot.Inspector -> {
+            val description = if (model.inspectorVisible) "Hide inspector" else "Show inspector"
+            ToggleableIconActionButton(
+                key = AllIconsKeys.Actions.Properties,
+                contentDescription = description,
+                value = model.inspectorVisible,
+                onValueChange = { actions.onToggleInspector() },
+                modifier = Modifier.testTag("ciacola-app-bar-inspector"),
+                tooltip = { ShortcutTooltipContent(description, keymap.shortcutText(StudioActions.Inspector)) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun AppBarOverflowMenuButton(
     model: StudioAppBarModel,
     actions: StudioAppBarActions,
-    narrow: Boolean,
+    hidden: Set<AppBarSlot>,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val globalColors = JewelTheme.globalColors
@@ -407,52 +435,7 @@ private fun AppBarOverflowMenuButton(
                     .widthIn(min = 210.dp, max = 280.dp)
                     .testTag("ciacola-app-bar-overflow-menu"),
             ) {
-                if (narrow) {
-                    selectableItem(
-                        selected = false,
-                        enabled = false,
-                        onClick = {},
-                    ) {
-                        Text(
-                            text = "Status: ${model.saveState.label}",
-                            style = JewelTheme.typography.small,
-                            color = globalColors.text.info,
-                        )
-                    }
-                    selectableItem(
-                        selected = false,
-                        enabled = model.canUndo,
-                        keybinding = StudioKeymap.Default.shortcutText(StudioActions.Undo)?.let { setOf(it) },
-                        onClick = {
-                            expanded = false
-                            actions.onUndo()
-                        },
-                    ) { Text("Undo", style = JewelTheme.typography.regular) }
-                    selectableItem(
-                        selected = false,
-                        enabled = model.canRedo,
-                        keybinding = StudioKeymap.Default.shortcutText(StudioActions.Redo)?.let { setOf(it) },
-                        onClick = {
-                            expanded = false
-                            actions.onRedo()
-                        },
-                    ) { Text("Redo", style = JewelTheme.typography.regular) }
-                    selectableItem(
-                        selected = model.themeOpen,
-                        keybinding = StudioKeymap.Default.shortcutText(StudioActions.DeckTheme)?.let { setOf(it) },
-                        onClick = {
-                            expanded = false
-                            actions.onToggleTheme()
-                        },
-                    ) {
-                        Text(
-                            text = "Deck Theme…",
-                            style = JewelTheme.typography.regular,
-                            modifier = Modifier.testTag("ciacola-overflow-theme"),
-                        )
-                    }
-                    separator()
-                }
+                hiddenSlotItems(hidden, model, actions, onDone = { expanded = false })
                 selectableItem(
                     selected = model.inspectorVisible,
                     onClick = {
@@ -690,7 +673,7 @@ internal fun AppBarButton(
 }
 
 /** Why Undo or Redo ([verb]) is disabled: a read-only deck has no history, otherwise there is nothing to step. */
-private fun undoDisabledReason(model: StudioAppBarModel, verb: String): String =
+internal fun undoDisabledReason(model: StudioAppBarModel, verb: String): String =
     if (model.saveState == StudioSaveState.ReadOnly) "This deck is read-only" else "Nothing to $verb"
 
 @Composable

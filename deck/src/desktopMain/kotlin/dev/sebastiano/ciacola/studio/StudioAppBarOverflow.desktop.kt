@@ -1,0 +1,282 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.ActionButton
+import org.jetbrains.jewel.ui.component.MenuScope
+import org.jetbrains.jewel.ui.component.separator
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.typography
+
+/**
+ * The App Bar's right-hand actions, in display order. When the bar runs out of room they move into
+ * `⋯` in [collapseRank] order (0 first), so Presenter and the inspector toggle are the last to go.
+ */
+internal enum class AppBarSlot(val collapseRank: Int) {
+    SaveState(0),
+    Undo(3),
+    Redo(2),
+    Theme(1),
+    Hector(4),
+    Issues(6),
+    Timeline(5),
+    Presenter(8),
+    Inspector(7),
+}
+
+/** What the last layout pass chose: which labelled slots went icon-only, and which slots moved into `⋯`. */
+@Stable
+internal class AppBarOverflowState {
+    var unlabelled: Set<AppBarSlot> by mutableStateOf(emptySet())
+        internal set
+    var hidden: Set<AppBarSlot> by mutableStateOf(emptySet())
+        internal set
+}
+
+/**
+ * Lays out [slots] right-aligned with `⋯` ([overflow]) pinned at the end. Slots that [hasLabel] are
+ * composed in both forms. Each pass measures everything once, then, while the row does not fit, drops
+ * labels one slot at a time and after that leaves whole slots unplaced, both lowest
+ * [AppBarSlot.collapseRank] first. Nothing clips and nothing is subcomposed; [state] records the choice
+ * for the `⋯` menu and for semantics.
+ */
+@Composable
+internal fun AppBarOverflowRow(
+    state: AppBarOverflowState,
+    slots: List<AppBarSlot>,
+    spacing: Dp,
+    hasLabel: (AppBarSlot) -> Boolean,
+    modifier: Modifier = Modifier,
+    slotContent: @Composable (slot: AppBarSlot, labelled: Boolean) -> Unit,
+    overflow: @Composable () -> Unit,
+) {
+    val collapseOrder = remember(slots) { slots.indices.sortedBy { slots[it].collapseRank } }
+    val labelledSlots = remember(slots) { slots.map(hasLabel) }
+
+    @Composable
+    fun SlotForm(slot: AppBarSlot, labelled: Boolean, visible: Boolean) {
+        // An unplaced form keeps its semantics (at the row's origin), so hide it from accessibility
+        // explicitly; `⋯` lists the slot instead.
+        Row(
+            modifier = if (visible) Modifier else Modifier.clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            slotContent(slot, labelled)
+        }
+    }
+
+    Layout(
+        content = {
+            slots.forEachIndexed { index, slot ->
+                key(slot) {
+                    val shown = slot !in state.hidden
+                    val labelled = slot !in state.unlabelled
+                    if (labelledSlots[index]) {
+                        SlotForm(slot, labelled = true, visible = shown && labelled)
+                        SlotForm(slot, labelled = false, visible = shown && !labelled)
+                    } else {
+                        SlotForm(slot, labelled = false, visible = shown)
+                    }
+                }
+            }
+            overflow()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = spacing.roundToPx()
+        var next = 0
+        val full = ArrayList<Placeable>(slots.size)
+        val iconOnly = ArrayList<Placeable>(slots.size)
+        for (index in slots.indices) {
+            val first = measurables[next++].measure(loose)
+            full += first
+            iconOnly += if (labelledSlots[index]) measurables[next++].measure(loose) else first
+        }
+        val more = measurables[next].measure(loose)
+        fun usedWidth(items: List<Placeable>, shown: BooleanArray): Int =
+            items.indices.sumOf { if (shown[it]) items[it].width + gap else 0 } + more.width
+
+        val shown = BooleanArray(slots.size) { full[it].width > 0 }
+        val items = full.toMutableList()
+        for (index in collapseOrder) {
+            if (usedWidth(items, shown) <= constraints.maxWidth) break
+            if (labelledSlots[index]) items[index] = iconOnly[index]
+        }
+        for (index in collapseOrder) {
+            if (usedWidth(items, shown) <= constraints.maxWidth) break
+            shown[index] = false
+        }
+        val hidden = slots.filterIndexed { index, _ -> !shown[index] && full[index].width > 0 }.toSet()
+        val unlabelled = slots.filterIndexed { index, _ -> labelledSlots[index] && items[index] === iconOnly[index] }.toSet()
+        if (state.unlabelled != unlabelled) state.unlabelled = unlabelled
+        if (state.hidden != hidden) state.hidden = hidden
+
+        val used = usedWidth(items, shown)
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else used
+        val height = maxOf(more.height, items.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            var x = width - used
+            items.forEachIndexed { index, placeable ->
+                if (!shown[index]) return@forEachIndexed
+                placeable.placeRelative(x, (height - placeable.height) / 2)
+                x += placeable.width + gap
+            }
+            more.placeRelative(x, (height - more.height) / 2)
+        }
+    }
+}
+
+/** [breadcrumb] without its trailing ` · Build N of M` segment, the first part to go when space runs out. */
+internal fun breadcrumbWithoutBuild(breadcrumb: String): String =
+    breadcrumb.replace(Regex(""" · Build \d+ of \d+$"""), "")
+
+/**
+ * The App Bar breadcrumb: a Jewel [ActionButton] that opens Quick Jump when [onOpenQuickJump] is set.
+ * When the full text does not fit it drops the build segment first, then ellipsizes.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val short = remember(text) { breadcrumbWithoutBuild(text) }
+    if (onOpenQuickJump == null) {
+        BreadcrumbText(text, short, modifier.testTag("ciacola-app-bar-breadcrumb"))
+        return
+    }
+    ActionButton(
+        onClick = onOpenQuickJump,
+        tooltip = { ShortcutTooltipContent("Jump to slide…", shortcut = null) },
+        modifier = modifier.testTag("ciacola-app-bar-breadcrumb"),
+    ) {
+        BreadcrumbText(text, short)
+    }
+}
+
+/** Shows [full] when it fits on one line, otherwise [short] ellipsized; only the chosen text is measured and placed. */
+@Composable
+private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Modifier) {
+    val style = JewelTheme.typography.regular
+    val color = JewelTheme.globalColors.text.info
+    Layout(
+        content = {
+            Text(full, style = style, color = color, maxLines = 1, softWrap = false)
+            Text(short, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val fullPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+        val chosen = if (fullPlaceable.width <= constraints.maxWidth) {
+            fullPlaceable
+        } else {
+            measurables[1].measure(constraints.copy(minWidth = 0))
+        }
+        layout(chosen.width, chosen.height) { chosen.placeRelative(0, 0) }
+    }
+}
+
+/**
+ * `⋯` entries for the right-hand actions [AppBarOverflowRow] had no room for, in bar order, followed by
+ * a separator. [onDone] closes the menu before an entry runs.
+ */
+internal fun MenuScope.hiddenSlotItems(
+    hidden: Set<AppBarSlot>,
+    model: StudioAppBarModel,
+    actions: StudioAppBarActions,
+    onDone: () -> Unit,
+) {
+    if (hidden.isEmpty()) return
+    val keymap = StudioKeymap.Default
+    fun item(
+        slot: AppBarSlot,
+        title: String,
+        selected: Boolean = false,
+        enabled: Boolean = true,
+        shortcut: String? = null,
+        onClick: () -> Unit,
+    ) = selectableItem(
+        selected = selected,
+        enabled = enabled,
+        keybinding = shortcut?.let { setOf(it) },
+        onClick = {
+            onDone()
+            onClick()
+        },
+    ) {
+        Text(title, style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-${slot.name.lowercase()}"))
+    }
+    for (slot in AppBarSlot.entries) {
+        if (slot !in hidden) continue
+        when (slot) {
+            AppBarSlot.SaveState -> selectableItem(selected = false, enabled = false, onClick = {}) {
+                Text(
+                    text = "Status: ${model.saveState.label}",
+                    style = JewelTheme.typography.small,
+                    color = JewelTheme.globalColors.text.info,
+                    modifier = Modifier.testTag("ciacola-overflow-savestate"),
+                )
+            }
+            AppBarSlot.Undo -> item(slot, "Undo", enabled = model.canUndo, shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
+            AppBarSlot.Redo -> item(slot, "Redo", enabled = model.canRedo, shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)
+            AppBarSlot.Theme -> item(
+                slot,
+                "Deck Theme…",
+                selected = model.themeOpen,
+                shortcut = keymap.shortcutText(StudioActions.DeckTheme),
+                onClick = actions.onToggleTheme,
+            )
+            AppBarSlot.Hector -> {
+                item(slot, "Check Deck Insights", enabled = actions.onCheckDeckInsights != null && model.insightsLevel != InsightsLevel.Off) {
+                    actions.onCheckDeckInsights?.invoke()
+                }
+                selectableItem(selected = false, enabled = actions.onOpenInsightsSettings != null, onClick = {
+                    onDone()
+                    actions.onOpenInsightsSettings?.invoke()
+                }) { Text("Insights Settings…", style = JewelTheme.typography.regular) }
+            }
+            AppBarSlot.Issues -> item(
+                slot,
+                if (model.issuesOpen) "Hide Issues" else "Show Issues",
+                shortcut = keymap.shortcutText(StudioActions.Issues),
+                onClick = actions.onToggleIssues,
+            )
+            AppBarSlot.Timeline -> item(
+                slot,
+                if (model.timelineOpen) "Hide Timeline" else "Show Timeline",
+                shortcut = keymap.shortcutText(StudioActions.Timeline),
+                onClick = actions.onToggleTimeline,
+            )
+            AppBarSlot.Presenter -> item(
+                slot,
+                if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
+                shortcut = keymap.shortcutText(StudioActions.PresenterView),
+                onClick = actions.onTogglePresenter,
+            )
+            // The inspector entry below the separator is always present, so the slot adds nothing here.
+            AppBarSlot.Inspector -> Unit
+        }
+    }
+    separator()
+}

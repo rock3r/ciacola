@@ -20,6 +20,8 @@ class StudioMenuActions(
     val onToggleReducedMotion: () -> Unit,
     val ambientLoopsPaused: Boolean,
     val onToggleAmbientLoopsPaused: () -> Unit,
+    /** Opens Quick Jump (the App Bar breadcrumb's action); `null` leaves the breadcrumb as plain text. */
+    val onOpenQuickJump: (() -> Unit)? = null,
 )
 
 /**
