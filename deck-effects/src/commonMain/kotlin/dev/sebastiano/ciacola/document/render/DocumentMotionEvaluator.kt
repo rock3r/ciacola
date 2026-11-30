@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
@@ -384,6 +385,7 @@ object DocumentMotionEvaluator {
                         )
                     }
                     is Build.Exit -> {
+                        if (exitSupersededByLaterEnter(rawNode, bIdx, buildPlan, buildClock.t)) continue
                         val track = findTrackPlan(buildPlan, rawNode.id, TrackKind.Exit, build.id, bIdx)
                         applyBuildEffect(
                             rawNode = rawNode,
@@ -823,23 +825,14 @@ object DocumentMotionEvaluator {
      * `AtStart` before beat 0's entrance).
      */
     internal fun isHiddenAtBeat(builds: List<Build>, beat: Int): Boolean {
-        val enterBeats = builds.filterIsInstance<Build.Enter>().map { it.beat }.sorted()
-        val exitBeats = builds.filterIsInstance<Build.Exit>().map { it.beat }.sorted()
-        if (enterBeats.isEmpty() && exitBeats.isEmpty()) return false
-
-        val firstEnter = enterBeats.firstOrNull()
-        val lastEnterAtOrBefore = enterBeats.lastOrNull { it <= beat }
-        val lastExitAtOrBefore = exitBeats.lastOrNull { it <= beat }
-
-        // If node has an Enter build, it starts hidden until its first Enter beat.
+        val shows = builds.withIndex().filter { it.value is Build.Enter || it.value is Build.Exit }
+        if (shows.isEmpty()) return false
+        // A node with an Enter build starts hidden until its first Enter beat.
+        val firstEnter = shows.filter { it.value is Build.Enter }.minOfOrNull { it.value.beat }
         if (firstEnter != null && beat < firstEnter) return true
-        // If an Exit happened at or before `beat` and no later Enter re-entered it, it is hidden.
-        if (lastExitAtOrBefore != null) {
-            if (lastEnterAtOrBefore == null || lastExitAtOrBefore >= lastEnterAtOrBefore) {
-                return true
-            }
-        }
-        return false
+        // The last Enter or Exit at or before `beat` decides; on one beat they run in list order.
+        val last = shows.filter { it.value.beat <= beat }.maxWithOrNull(compareBy({ it.value.beat }, { it.index }))
+        return last?.value is Build.Exit
     }
 
     private fun applyBuildEffect(
@@ -901,6 +894,9 @@ object DocumentMotionEvaluator {
             )
             return
         }
+
+        // Chart pieces (`by: series` and the other chart units) are drawn by the chart itself.
+        if (resolvedNode.chart != null && ChartDelivery.isChartUnit(by) && track.pieces != null) return
 
         // Container child-by-child staggered delivery (`by: child`)
         if (by == DeliveryBy.Child && rawNode.children.isNotEmpty() && track.pieces != null) {

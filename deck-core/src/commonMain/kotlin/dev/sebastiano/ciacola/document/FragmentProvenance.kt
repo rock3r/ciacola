@@ -355,7 +355,7 @@ object FragmentProvenance {
         DeliveryBy.Paragraph -> MorphBy.Paragraph
         DeliveryBy.Word -> MorphBy.Word
         DeliveryBy.Character -> MorphBy.Character
-        DeliveryBy.Whole, DeliveryBy.Child -> null
+        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> null
     }
 
     /**

@@ -239,8 +239,8 @@ Common layout/transform properties on `NodeSpec`:
 11. **`chart` (`ChartPayload`)**: a data chart, drawn with the vendored [Compose Charts](../third-party/compose-charts/README.md) library. `{ "type": "bar", "categories": ["Q1", "Q2"], "series": [{ "name": "2026", "values": [14, 21] }] }`
     - `type`: `"bar"` (default, grouped), `"stackedBar"`, `"line"`, `"area"` or `"pie"`. `categories` label the x axis (or the pie's slices); each of `series` is `{ "name": ..., "values": [...] }`, one value per category. A pie draws its first series, one slice per category.
     - `colors`: series colours (tokens or hex) in order; the default palette is the theme's `accent`, `secondary`, `positive`, `warning`, `danger` and `muted`. Text and guides use the theme `foreground`. `labelSize`: axis label size in slide units (default `24`).
-    - Animating: an `enter` build grows the axes in and then the marks, staggered left to right, with the build's progress, alongside its `effect`. A `change` build that sets `chart` tweens from the data before it to the data after it: values that keep their series and category move, new ones grow in and removed ones shrink out, and the axis re-scales with them. Both follow the deck clock, so scrubbing, stills, PDF and video export show the same frames; there is no hover or pointer focus. `set` is a merge patch, so a `change` replaces whole lists (`series`, `categories`): give the complete new list.
-    - Lint warnings: `CHART_EMPTY` (no series, or no categories for a bar, line or area chart), `CHART_SERIES_LENGTH` (a series with more or fewer values than categories), `CHART_PIE_SERIES` (a pie with more than one series) `CHART_PIE_NEGATIVE` (negative pie values draw as empty slices) and `CHART_VALUE_NOT_FINITE` (a value too large to represent, such as `1e999`, draws as a gap), on the chart as authored and as each `change` build leaves it.
+    - Animating: an `enter` build grows the axes in and then the marks, staggered left to right, with the build's progress, alongside its `effect`. A `change` build that sets `chart` tweens from the data before it to the data after it: values that keep their series and category move, new ones grow in and removed ones shrink out, and the axis re-scales with them. With a chart `by` unit (§5.0) an `enter` or `exit` delivers the axes and then series, categories or values one after another, optionally one per beat. Both follow the deck clock, so scrubbing, stills, PDF and video export show the same frames; there is no hover or pointer focus. `set` is a merge patch, so a `change` replaces whole lists (`series`, `categories`): give the complete new list.
+    - Lint warnings: `CHART_EMPTY` (no series, or no categories for a bar, line or area chart), `CHART_SERIES_LENGTH` (a series with more or fewer values than categories), `CHART_PIE_SERIES` (a pie with more than one series), `CHART_PIE_NEGATIVE` (negative pie values draw as empty slices) and `CHART_VALUE_NOT_FINITE` (a value too large to represent, such as `1e999`, draws as a gap), on the chart as authored and as each `change` build leaves it.
     - A worked example (a bar chart that grows in and then updates, a line chart and a pie) lives in [`docs/decks/charts.deck.json`](decks/charts.deck.json).
 
 ---
@@ -250,8 +250,8 @@ Common layout/transform properties on `NodeSpec`:
 ### `Build` (`builds` array on `NodeSpec`)
 
 Discriminated by `"kind"`:
-- `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`), `stagger`, `after`, `delayMs`, `durationMs`, `curve`.
-- `"exit"`: hides/exits the node at `beat` (same timing/effect fields as `"enter"`).
+- `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`, or for charts `"series"|"set"|"elementInSeries"|"elementInSet"`, see §5.0), `stagger`, `perBeat` (charts: one piece per beat), `after`, `delayMs`, `durationMs`, `curve`.
+- `"exit"`: hides/exits the node at `beat` (same timing/effect fields as `"enter"`). A node's builds on one beat run in list order, each after the one before it, so an `exit` followed by an `enter` on the same beat hides the node and brings it back (and an `enter` followed by an `exit` leaves it hidden).
 - `"emphasis"`: in-place emphasis at `beat` (e.g. `"jiggle"`), with the same fields as `"enter"` plus:
   - `repeat`: a whole number of iterations (default `1`), or `"loop"` to keep playing while the beat is held. With `by` delivery each piece repeats on its own after its stagger offset, so the track lasts its stagger span plus every iteration. Lint: `BUILD_REPEAT_INVALID` (below 1); any other value fails to load.
   - `autoReverse` (default `false`): each iteration plays forward, then the same pass mirrored back, so an iteration lasts twice `durationMs` and the build ends where it started.
@@ -423,6 +423,19 @@ other combination plays on the whole node with the build's own duration, and lin
 | `keyboard` (`text` only) | Types by character | Whole node: text has no children | Yes | Lint error: `keyboard` is text only |
 | Content effects: `trace`, `sparkle`, `shimmer` (and loupe `emerge`, `melt`) | Yes | Yes | Whole node: a shader effect paints the node, not glyph pieces | Whole node |
 | `lineDraw` (`shape`, `connector`) | Yes | Whole node: traces one path | Whole node | Whole node |
+
+Charts take four more units, `series`, `set`, `elementInSeries` and `elementInSet` (Keynote's By
+Series, By Set, By Element in Series and By Element in Set; PowerPoint's By Series, By Category, By
+Element in Series and By Element in Category). Each delivers the chart's axes first, then its series,
+categories or single values, each piece after the one before unless a `stagger` spreads them; the
+pieces grow in (bars rise, wedges open), or fade with `dissolve` and pop with `appear`. They apply to
+`enter` and `exit` builds with layer effects; a line or area chart splits by series only and a pie
+by wedge (lint `CHART_BY_COARSENED`), and anything else plays on the whole node
+(`BUILD_BY_UNSUPPORTED`). On an `enter`, `"perBeat": true` gives each piece its own beat from the
+build's `beat` on, like Keynote's one click per piece; lint `BUILD_PER_BEAT_BEATS` warns when the
+slide runs out of beats (the rest arrive on its last beat) and `BUILD_PER_BEAT_UNSUPPORTED` when the
+build has no chart unit. The semantics, sources and order rules are in
+[Chart delivery](CHART-DELIVERY.md).
 
 Silent coarsening at render time (no lint, because it depends on the fonts at hand):
 

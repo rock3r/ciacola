@@ -13,6 +13,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import dev.c5inco.charts.core.ChartScene
 import dev.c5inco.charts.core.ChartSpec
+import dev.c5inco.charts.core.Node
 import dev.c5inco.charts.core.SceneMotion
 import dev.c5inco.charts.core.SceneTween
 
@@ -28,7 +29,8 @@ import dev.c5inco.charts.core.SceneTween
  *
  * Scenes compile in place, in the composition that has the size, so the first frame already has
  * them; [progress] is read only while drawing, so stepping it redraws without recomposing. There is
- * no input, focus, tooltip or haptic: the chart is a picture.
+ * no input, focus, tooltip or haptic: the chart is a picture. When [visible] is given, only the
+ * guides, marks and labels it accepts are drawn (a chart part-way through a piece-by-piece build).
  */
 @Composable
 public fun ChartFrame(
@@ -37,6 +39,7 @@ public fun ChartFrame(
     modifier: Modifier = Modifier,
     from: ChartSpec? = null,
     style: ChartStyle = ChartStyle.clean(),
+    visible: ((Node) -> Boolean)? = null,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -59,7 +62,19 @@ public fun ChartFrame(
                 .fillMaxSize()
                 .graphicsLayer()
                 .drawBehind {
-                    val scene = tween?.at(progress().coerceIn(0f, 1f)) ?: to ?: return@drawBehind
+                    val full = tween?.at(progress().coerceIn(0f, 1f)) ?: to ?: return@drawBehind
+                    val scene = if (visible == null) {
+                        full
+                    } else {
+                        val marks = full.marks.filter(visible)
+                        full.copy(
+                            guides = full.guides.filter(visible),
+                            marks = marks,
+                            labels = full.labels.filter(visible),
+                            // Leaving marks lead the list; keep the count of those still drawn.
+                            leavingMarks = full.marks.take(full.leavingMarks).count(visible),
+                        )
+                    }
                     with(painter) { paint(scene, style, { null }, texts) }
                 },
         )

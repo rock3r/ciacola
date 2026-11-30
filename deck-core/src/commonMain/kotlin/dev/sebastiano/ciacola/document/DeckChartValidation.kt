@@ -10,6 +10,15 @@ package dev.sebastiano.ciacola.document
  * - `CHART_PIE_SERIES`: a pie with more than one series draws only the first.
  * - `CHART_PIE_NEGATIVE`: negative pie values draw as empty slices.
  * - `CHART_VALUE_NOT_FINITE`: a value too large to represent (such as `1e999`) is drawn as a gap.
+ * - `CHART_BY_COARSENED`: a chart `by` unit the chart type cannot split as asked, and the unit it
+ *   falls back to ([ChartDelivery.effectiveUnit]).
+ *
+ * And for `perBeat` enter builds ([validatePerBeat]):
+ *
+ * - `BUILD_PER_BEAT_UNSUPPORTED`: `perBeat` without a chart unit that splits the node; the build
+ *   plays on its own beat.
+ * - `BUILD_PER_BEAT_BEATS`: the slide ends before the last piece's beat; the remaining pieces
+ *   arrive on the last beat.
  */
 internal object DeckChartValidation {
 
@@ -21,7 +30,60 @@ internal object DeckChartValidation {
             val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull()?.chart ?: continue
             if (after != chart) check(after, "$address/builds[$index]/set/chart", issues)
         }
+        for ((index, build) in node.builds.withIndex()) {
+            val by = when (build) {
+                is Build.Enter -> build.by
+                is Build.Exit -> build.by
+                else -> continue
+            }
+            if (!ChartDelivery.isChartUnit(by)) continue
+            // The chart type when the build starts, after any change before it.
+            val type = ChartDelivery.nodeAtBuild(node, index)?.chart?.type ?: continue
+            val unit = ChartDelivery.effectiveUnit(type, by)
+            if (unit != by && unit != DeliveryBy.Whole) {
+                issues += warning(
+                    "CHART_BY_COARSENED",
+                    "$address/builds[$index]/by",
+                    "A ${type.name.lowercase()} chart cannot deliver '${by.wire()}'; it delivers by '${unit.wire()}'.",
+                )
+            }
+        }
     }
+
+    fun validatePerBeat(
+        node: NodeSpec,
+        buildIndex: Int,
+        build: Build.Enter,
+        lastBeat: Int,
+        effects: BuildEffectRegistry,
+        address: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        if (!build.perBeat) return
+        // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
+        val resolved = ChartDelivery.nodeAtBuild(node, buildIndex) ?: return
+        val chart = resolved.chart
+        if (chart == null || !ChartDelivery.isChartUnit(build.by) || !PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) {
+            issues += warning(
+                "BUILD_PER_BEAT_UNSUPPORTED",
+                "$address/perBeat",
+                "'perBeat' steps through a chart's pieces with a chart 'by' unit; this build plays on beat ${build.beat}.",
+            )
+            return
+        }
+        val pieces = ChartDelivery.dataPieces(chart, build.by).size
+        val missing = build.beat + pieces - 1 - lastBeat
+        if (missing > 0) {
+            issues += warning(
+                "BUILD_PER_BEAT_BEATS",
+                "$address/perBeat",
+                "The chart has $pieces pieces from beat ${build.beat}, so the slide needs $missing more " +
+                    "${if (missing == 1) "beat" else "beats"}; the remaining pieces arrive on its last beat.",
+            )
+        }
+    }
+
+    private fun DeliveryBy.wire(): String = name.replaceFirstChar { it.lowercase() }
 
     private fun check(chart: ChartPayload, address: String, issues: MutableList<DocumentIssue>) {
         val pie = chart.type == ChartType.Pie
@@ -40,7 +102,7 @@ internal object DeckChartValidation {
                     "Series '${s.name}' has ${s.values.size} values for ${chart.categories.size} categories; missing values leave gaps and extra ones are ignored.",
                 )
             }
-            if (s.values.any { !it.isFinite() }) {
+            if (s.values.any { it.isInfinite() }) {
                 issues += warning("CHART_VALUE_NOT_FINITE", "$address/series[$i]", "Series '${s.name}' has a value too large to plot; it is drawn as a gap.")
             }
             if (pie && s.values.any { it < 0.0 }) {

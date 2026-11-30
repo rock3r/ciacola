@@ -43,7 +43,8 @@ object SegmentPlanner {
             val node = entry.node
             var prevTaskOnSameNode: Int? = null
             for ((bIdx, build) in node.builds.withIndex()) {
-                if (build.beat != beat) continue
+                val step = perBeatStep(node, bIdx, build, beat, slide.beats.lastIndex, effects)
+                if (build.beat != beat && step == null) continue
                 // Clip playback builds drive the image's own playhead, not segment tracks.
                 if (build is Build.Playback || build is Build.Sim) continue
                 // Beat 0 only runs Enter builds as the Entrance segment.
@@ -64,6 +65,7 @@ object SegmentPlanner {
                     phase = phase,
                     prevSameNodeTask = prevTaskOnSameNode,
                     sortKey = geomKey,
+                    step = step,
                 )
                 taskIdByNodeAndBuildIdx[node.id to bIdx] = taskIndex
                 lastTaskIdxByNode[node.id] = taskIndex
@@ -431,7 +433,25 @@ object SegmentPlanner {
         val phase: SlotPhase,
         val prevSameNodeTask: Int?,
         val sortKey: DocumentSortKey,
+        /** For a `perBeat` chart build, the data pieces (after `reverse`) this beat delivers. */
+        val step: IntRange? = null,
     )
+
+    /**
+     * The data pieces a `perBeat` chart enter [build] delivers on [beat] (see
+     * [ChartDelivery.stepPieces]), or `null` when the build does not step or has nothing here.
+     */
+    private fun perBeatStep(node: NodeSpec, buildIndex: Int, build: Build, beat: Int, lastBeat: Int, effects: BuildEffectRegistry): IntRange? {
+        if (build !is Build.Enter || !build.perBeat || !ChartDelivery.isChartUnit(build.by) || beat < build.beat) return null
+        if (ChartDelivery.deliveryEnded(node, buildIndex, beat)) return null
+        // The delivery order is the chart's when the build starts; a chart patch that does not decode
+        // (a load error) leaves the build on its own beat.
+        val resolved = ChartDelivery.nodeAtBuild(node, buildIndex) ?: return null
+        val chart = resolved.chart ?: return null
+        if (!PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) return null
+        val count = ChartDelivery.dataPieces(chart, build.by).size
+        return ChartDelivery.stepPieces(build.beat, beat, lastBeat, count).takeIf { !it.isEmpty() }
+    }
 
     private fun buildTrackPlan(
         task: BuildTask,
@@ -495,7 +515,9 @@ object SegmentPlanner {
                 val spanMs = durationMs * (repeat?.passes ?: 1)
 
                 // A unit the effect or node cannot split plays on the whole node (lint: BUILD_BY_UNSUPPORTED).
-                if (!PieceDelivery.deliversPieces(effectDecl, by, node)) {
+                // Chart pieces are those of the chart when the build starts, after earlier changes.
+                val chartNode = if (ChartDelivery.isChartUnit(by)) ChartDelivery.nodeAtBuild(node, task.buildIndex) else null
+                if (!PieceDelivery.deliversPieces(effectDecl, by, chartNode ?: node, isEmphasis = build is Build.Emphasis)) {
                     TrackPlan(
                         nodeId = node.id,
                         buildId = build.id,
@@ -511,11 +533,14 @@ object SegmentPlanner {
                         repeat = repeat,
                     )
                 } else {
-                    val resolvedNode = JsonMergePatch.resolveNodeAtBeat(
+                    val resolvedNode = chartNode ?: JsonMergePatch.resolveNodeAtBeat(
                         node,
                         if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat,
                     )
-                    val schedule = buildDeliveryPieceSchedule(
+                    val chart = resolvedNode.chart
+                    val schedule = if (chart != null && ChartDelivery.isChartUnit(by)) {
+                        buildChartPieceSchedule(chart, by, stagger, spanMs, curve, task.phase, build is Build.Exit, task.step)
+                    } else buildDeliveryPieceSchedule(
                         node = resolvedNode,
                         rawNode = node,
                         beat = build.beat,
@@ -656,17 +681,61 @@ object SegmentPlanner {
             )
         }
         val dur = if (isZeroAppear) 0 else REDUCED_MOTION_FADE_DURATION_MS
+        // A `perBeat` chart build fades this beat's pieces in together, so the chart never fades whole.
+        val chart = ChartDelivery.nodeAtBuild(node, task.buildIndex)?.chart
+        val stepPieces = if (task.step != null && build is Build.Enter && chart != null) {
+            buildChartPieceSchedule(chart, build.by, build.stagger, dur, Curve.EaseInOut, task.phase, isExit = false, step = task.step)
+                .let { schedule -> PieceSchedule(schedule.slots.map { it.copy(startMs = 0) }) }
+        } else {
+            null
+        }
         return TrackPlan(
             nodeId = node.id,
             buildId = build.id,
             startMs = startMs,
             endMs = startMs + dur,
             curve = Curve.EaseInOut,
-            pieces = null,
+            pieces = stepPieces,
             kind = kind,
             buildIndex = task.buildIndex,
             isSequenced = isSequenced,
             dependencyEndMs = dependencyEndMs,
+        )
+    }
+
+    /**
+     * Chart delivery ([ChartDelivery]): the axes, then the data pieces, each after the one before it
+     * unless [stagger] spreads them (`ms` or `totalMs`). An exit takes the data pieces last to first
+     * and the axes last; `reverse` flips the data order. [step] limits a `perBeat` build to the
+     * pieces of this beat, with the axes on its first beat.
+     */
+    private fun buildChartPieceSchedule(
+        chart: ChartPayload,
+        by: DeliveryBy,
+        stagger: Stagger?,
+        durationMs: Int,
+        curve: Curve,
+        phase: SlotPhase,
+        isExit: Boolean,
+        step: IntRange?,
+    ): PieceSchedule {
+        val data = ChartDelivery.dataPieces(chart, by).let { if (stagger?.reverse == true) it.reversed() else it }
+        if (data.isEmpty()) return PieceSchedule(emptyList())
+        val ordered = when {
+            step != null -> (if (step.first == 0) listOf(ChartDelivery.AXES) else emptyList()) + data.slice(step)
+            isExit -> data.reversed() + ChartDelivery.AXES
+            else -> listOf(ChartDelivery.AXES) + data
+        }
+        val spreads = stagger != null && (stagger.ms > 0 || stagger.totalMs != null)
+        return PieceSchedule(
+            ordered.mapIndexed { rank, address ->
+                val startMs = when {
+                    stagger != null && address in stagger.manual -> stagger.manual.getValue(address)
+                    spreads -> StaggerShaping.delayMs(stagger!!, rank, ordered.size)
+                    else -> rank * durationMs
+                }
+                Slot(address = address, startMs = startMs, durationMs = durationMs, curve = curve, phase = phase)
+            },
         )
     }
 
@@ -693,7 +762,7 @@ object SegmentPlanner {
                     tok.address to rankGroup
                 }
             }
-            DeliveryBy.Whole -> emptyList()
+            else -> emptyList()
         }
 
         if (items.isEmpty()) {

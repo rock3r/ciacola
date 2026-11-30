@@ -687,8 +687,13 @@ class StudioWorkspaceController(
                     return true
                 }
             }
+            // Arrow nudges move document content, so they only apply while the stage itself holds
+            // keyboard focus: arrows pressed after clicking the timeline belong to the timeline.
+            val isArrowKey = event.key == Key.DirectionLeft || event.key == Key.DirectionRight ||
+                event.key == Key.DirectionUp || event.key == Key.DirectionDown
             if (activeTab == StudioInspectorTab.Design &&
                 !elementController.layersTreeHasFocus &&
+                (!isArrowKey || isStageFocusedProvider()) &&
                 elementController.handleKeyEvent(event)
             ) {
                 return true

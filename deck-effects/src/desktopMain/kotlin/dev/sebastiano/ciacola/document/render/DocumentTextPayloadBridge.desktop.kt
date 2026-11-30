@@ -428,7 +428,7 @@ private class DeferredTextPayloadHolder {
                     DeliveryBy.Character -> PartitionGranularity.Character
                     DeliveryBy.Word -> PartitionGranularity.Word
                     DeliveryBy.Paragraph -> PartitionGranularity.Line
-                    DeliveryBy.Whole, DeliveryBy.Child -> PartitionGranularity.Word
+                    else -> PartitionGranularity.Word
                 }
                 val defaultCurve = state.curve ?: CurveV2.EaseInOut
                 val schedV2 = cachedBuildSchedV2?.takeIf {
