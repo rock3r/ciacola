@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** The timeline's Add Beat `+` (#210): a Jewel icon button that stays put next to the Add Transition seam. */
@@ -88,6 +89,23 @@ class TimelineAddBeatButtonTest {
             seen += bounds(addBeat)
         }
         assertTrue(seen.all { it == start }, "Add Beat stays at $start while the seam pops and settles: $seen")
+    }
+
+    @Test
+    fun `a long active slide title stops short of the settled Add Beat button`() {
+        // At rest beside an empty outgoing seam, the button sits where the popped seam would push it.
+        val density = 1f
+        val spanRight = 461f
+        val buttonLeft = assertNotNull(
+            addBeatButtonLeft(startX = 100f, endX = spanRight - 10f, widthPx = 1_000f, btnPx = 18f, minSlackPx = 8f),
+        )
+        val reserve = slideLabelReservedRightPx(spanRight, 1_000f, buttonLeft, addBeatPx = 18f, density = density)
+        val (labelLeft, labelMax) = assertNotNull(slideLabelBoundsPx(100f, spanRight, 0f, 0f, 1_000f, 0f, reserve, density))
+        // A long title fills all of labelMax before its ellipsis.
+        val labelRight = labelLeft + labelMax
+        assertTrue(labelRight <= buttonLeft - 4f * density + 1f, "label ends at $labelRight, button starts at $buttonLeft")
+        // Without the button, the label still keeps its usual 4dp from the span's edge.
+        assertEquals(4f, slideLabelReservedRightPx(spanRight, 1_000f, null, addBeatPx = 18f, density = density))
     }
 
     /** Saves the header band at rest, hovering Add Beat and hovering the seam, light and dark, when `CIACOLA_SHOTS_DIR` is set. */

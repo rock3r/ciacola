@@ -548,11 +548,13 @@ internal fun TimelineHeaderBand(
                 if (x1 < -2f || x0 > size.width + 2f) continue
                 val isActive = slide.sceneIndex == activeScene
                 val isSlideSelected = isActive && !hasSelectedTransition
-                val reservedRight = if (isSlideSelected && activeAddButtonLeft != null) {
-                    with(density) { (ADD_BEAT_SIZE + 4.dp).toPx() }
-                } else {
-                    4f * density.density
-                }
+                val reservedRight = slideLabelReservedRightPx(
+                    spanRightX = x1,
+                    canvasWidthPx = size.width,
+                    addBeatLeftPx = if (isSlideSelected) activeAddButtonLeft else null,
+                    addBeatPx = activeBtnPx,
+                    density = density.density,
+                )
                 val labelBounds = slideLabelBoundsPx(
                     spanLeftX = x0,
                     spanRightX = x1,
@@ -925,6 +927,23 @@ internal fun addBeatButtonLeft(startX: Float, endX: Float, widthPx: Float, btnPx
     val minLeft = visibleStart + 2f
     val maxLeft = visibleEnd - btnPx - 2f
     return (endX - btnPx - 3f).coerceIn(minLeft, maxLeft.coerceAtLeast(minLeft))
+}
+
+/**
+ * Room a slide label leaves at its right edge: 4dp, or up to 4dp short of the Add Beat button at
+ * [addBeatLeftPx] when it shows. The button sits at its settled place, clear of the seam beside it,
+ * which can be further in than the span's own right edge.
+ */
+internal fun slideLabelReservedRightPx(
+    spanRightX: Float,
+    canvasWidthPx: Float,
+    addBeatLeftPx: Float?,
+    addBeatPx: Float,
+    density: Float,
+): Float {
+    val gap = 4f * density
+    if (addBeatLeftPx == null) return gap
+    return (minOf(spanRightX, canvasWidthPx) - addBeatLeftPx + gap).coerceAtLeast(addBeatPx + gap)
 }
 
 internal fun slideLabelBoundsPx(
