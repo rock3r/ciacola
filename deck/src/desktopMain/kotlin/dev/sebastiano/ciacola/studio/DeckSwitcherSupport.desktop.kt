@@ -447,7 +447,7 @@ fun DeckSwitcherDropdown(
     val buttonFocused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val shortcutHint = remember(liveEntries) {
-        liveEntries.indices.take(9).joinToString(" / ") { "⌘⌥${it + 1}" }
+        liveEntries.indices.take(9).joinToString(" / ") { deckShortcutText(it).orEmpty() }
     }
     val listedEntries = remember(liveEntries, activeDeck) {
         if (liveEntries.any { it.id == activeDeck.id && it.externalFilePath == activeDeck.externalFilePath }) {
@@ -543,7 +543,7 @@ fun DeckSwitcherDropdown(
                         ?: liveEntries.indexOfFirst { it.id == entry.id }.takeIf { it in 0 until 9 }
                     selectableItem(
                         selected = isSelected,
-                        keybinding = boundIndex?.let { setOf("⌘", "⌥", "${it + 1}") },
+                        keybinding = boundIndex?.let { deckShortcutText(it) }?.let { setOf(it) },
                         onClick = {
                             closePopup()
                             onSelectDeck(entry)
@@ -707,3 +707,7 @@ fun rememberDeckMenuWindow(
     it.entries = entries
     it.entriesProvider = entriesProvider
 }
+
+/** The keymap's `Switch to Deck N` binding for the deck at [index] (`⌥⌘1` / `Ctrl+Alt+1`). */
+private fun deckShortcutText(index: Int): String? =
+    StudioActions.SwitchToDeck.getOrNull(index)?.let { StudioKeymap.Default.shortcutText(it) }

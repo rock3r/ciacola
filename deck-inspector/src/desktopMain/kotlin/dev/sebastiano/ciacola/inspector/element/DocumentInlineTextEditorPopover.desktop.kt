@@ -55,6 +55,8 @@ import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
+import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -160,7 +162,13 @@ internal fun DocumentInlineTextEditorPopover(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(end = 8.dp).testTag("ciacola-doc-inline-text-header"),
             )
-            Text(text = "↩ / ⌘↩ Commit · ⇧↩ Newline · Esc", style = inspectorCaptionStyle(), color = colors.text.info, maxLines = 1)
+            Text(
+                text = "${plainShortcutText(Key.Enter)} / ${primaryShortcutText(Key.Enter)} Commit · " +
+                    "${plainShortcutText(Key.Enter, shift = true)} Newline · Esc",
+                style = inspectorCaptionStyle(),
+                color = colors.text.info,
+                maxLines = 1,
+            )
         }
 
         TextArea(
