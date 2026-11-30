@@ -1,0 +1,1168 @@
+{
+ "format": 1,
+ "id": "visual-calibration",
+ "title": "Visual calibration",
+ "defaultTheme": "dark",
+ "themes": {
+  "dark": {
+   "preset": "stageDark"
+  }
+ },
+ "slides": [
+  {
+   "id": "hero-headline",
+   "title": "Hero",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "h",
+     "frame": {
+      "x": 160,
+      "y": 400,
+      "w": 1600
+     },
+     "text": {
+      "value": "Measure before optimizing",
+      "size": 120,
+      "color": "foreground",
+      "weight": 700,
+      "align": "center"
+     }
+    }
+   ]
+  },
+  {
+   "id": "big-number",
+   "title": "Number",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "n",
+     "frame": {
+      "x": 160,
+      "y": 300,
+      "w": 1600
+     },
+     "text": {
+      "value": "60 fps",
+      "size": 260,
+      "color": "accent",
+      "weight": 800,
+      "align": "center"
+     }
+    },
+    {
+     "id": "c",
+     "frame": {
+      "x": 160,
+      "y": 640,
+      "w": 1600
+     },
+     "text": {
+      "value": "on every transition, on real hardware",
+      "size": 48,
+      "color": "muted",
+      "align": "center"
+     }
+    }
+   ]
+  },
+  {
+   "id": "title-bullets",
+   "title": "Bullets",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 140,
+      "w": 1600
+     },
+     "text": {
+      "value": "Three rules for stage copy",
+      "size": 96,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "b1",
+     "frame": {
+      "x": 160,
+      "y": 380,
+      "w": 1600
+     },
+     "text": {
+      "value": "One idea per slide",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b2",
+     "frame": {
+      "x": 160,
+      "y": 500,
+      "w": 1600
+     },
+     "text": {
+      "value": "Headlines, not sentences",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b3",
+     "frame": {
+      "x": 160,
+      "y": 620,
+      "w": 1600
+     },
+     "text": {
+      "value": "Details live in the notes",
+      "size": 60,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "accent-card",
+   "title": "Card",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "card",
+     "frame": {
+      "x": 560,
+      "y": 240,
+      "w": 800,
+      "h": 600
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "accent",
+      "cornerRadius": 48
+     }
+    },
+    {
+     "id": "l",
+     "frame": {
+      "x": 560,
+      "y": 470,
+      "w": 800
+     },
+     "text": {
+      "value": "Ship it",
+      "size": 120,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    }
+   ]
+  },
+  {
+   "id": "headline-sub",
+   "title": "Headline + sub",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "h",
+     "frame": {
+      "x": 160,
+      "y": 320,
+      "w": 1600
+     },
+     "text": {
+      "value": "Compose Desktop, live",
+      "size": 120,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "s",
+     "frame": {
+      "x": 160,
+      "y": 500,
+      "w": 1600
+     },
+     "text": {
+      "value": "Rendering a talk from a JSON file",
+      "size": 60,
+      "color": "muted"
+     }
+    }
+   ]
+  },
+  {
+   "id": "grid-clutter",
+   "title": "Clutter",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "g0",
+     "frame": {
+      "x": 120,
+      "y": 160,
+      "w": 520
+     },
+     "text": {
+      "value": "Latency: key considerations and trade-offs",
+      "size": 44,
+      "color": "accent"
+     }
+    },
+    {
+     "id": "g1",
+     "frame": {
+      "x": 700,
+      "y": 160,
+      "w": 520
+     },
+     "text": {
+      "value": "Caching: key considerations and trade-offs",
+      "size": 44,
+      "color": "secondary"
+     }
+    },
+    {
+     "id": "g2",
+     "frame": {
+      "x": 1280,
+      "y": 160,
+      "w": 520
+     },
+     "text": {
+      "value": "Fonts: key considerations and trade-offs",
+      "size": 44,
+      "color": "warning"
+     }
+    },
+    {
+     "id": "g3",
+     "frame": {
+      "x": 120,
+      "y": 460,
+      "w": 520
+     },
+     "text": {
+      "value": "Shaders: key considerations and trade-offs",
+      "size": 44,
+      "color": "accent"
+     }
+    },
+    {
+     "id": "g4",
+     "frame": {
+      "x": 700,
+      "y": 460,
+      "w": 520
+     },
+     "text": {
+      "value": "Layout: key considerations and trade-offs",
+      "size": 44,
+      "color": "secondary"
+     }
+    },
+    {
+     "id": "g5",
+     "frame": {
+      "x": 1280,
+      "y": 460,
+      "w": 520
+     },
+     "text": {
+      "value": "Theming: key considerations and trade-offs",
+      "size": 44,
+      "color": "warning"
+     }
+    },
+    {
+     "id": "g6",
+     "frame": {
+      "x": 120,
+      "y": 760,
+      "w": 520
+     },
+     "text": {
+      "value": "Assets: key considerations and trade-offs",
+      "size": 44,
+      "color": "accent"
+     }
+    },
+    {
+     "id": "g7",
+     "frame": {
+      "x": 700,
+      "y": 760,
+      "w": 520
+     },
+     "text": {
+      "value": "Export: key considerations and trade-offs",
+      "size": 44,
+      "color": "secondary"
+     }
+    },
+    {
+     "id": "g8",
+     "frame": {
+      "x": 1280,
+      "y": 760,
+      "w": 520
+     },
+     "text": {
+      "value": "Testing: key considerations and trade-offs",
+      "size": 44,
+      "color": "warning"
+     }
+    }
+   ]
+  },
+  {
+   "id": "competing-blocks",
+   "title": "Blocks",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "r0",
+     "frame": {
+      "x": 100,
+      "y": 140,
+      "w": 520,
+      "h": 380
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "accent",
+      "cornerRadius": 24
+     }
+    },
+    {
+     "id": "rl0",
+     "frame": {
+      "x": 100,
+      "y": 300,
+      "w": 520
+     },
+     "text": {
+      "value": "Speed",
+      "size": 64,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    },
+    {
+     "id": "r1",
+     "frame": {
+      "x": 700,
+      "y": 140,
+      "w": 520,
+      "h": 380
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "secondary",
+      "cornerRadius": 24
+     }
+    },
+    {
+     "id": "rl1",
+     "frame": {
+      "x": 700,
+      "y": 300,
+      "w": 520
+     },
+     "text": {
+      "value": "Scale",
+      "size": 64,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    },
+    {
+     "id": "r2",
+     "frame": {
+      "x": 1300,
+      "y": 140,
+      "w": 520,
+      "h": 380
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "warning",
+      "cornerRadius": 24
+     }
+    },
+    {
+     "id": "rl2",
+     "frame": {
+      "x": 1300,
+      "y": 300,
+      "w": 520
+     },
+     "text": {
+      "value": "Safety",
+      "size": 64,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    },
+    {
+     "id": "r3",
+     "frame": {
+      "x": 100,
+      "y": 600,
+      "w": 520,
+      "h": 380
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "positive",
+      "cornerRadius": 24
+     }
+    },
+    {
+     "id": "rl3",
+     "frame": {
+      "x": 100,
+      "y": 760,
+      "w": 520
+     },
+     "text": {
+      "value": "Style",
+      "size": 64,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    },
+    {
+     "id": "r4",
+     "frame": {
+      "x": 700,
+      "y": 600,
+      "w": 520,
+      "h": 380
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "danger",
+      "cornerRadius": 24
+     }
+    },
+    {
+     "id": "rl4",
+     "frame": {
+      "x": 700,
+      "y": 760,
+      "w": 520
+     },
+     "text": {
+      "value": "Search",
+      "size": 64,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    },
+    {
+     "id": "r5",
+     "frame": {
+      "x": 1300,
+      "y": 600,
+      "w": 520,
+      "h": 380
+     },
+     "shape": {
+      "geometry": "rect",
+      "fill": "muted",
+      "cornerRadius": 24
+     }
+    },
+    {
+     "id": "rl5",
+     "frame": {
+      "x": 1300,
+      "y": 760,
+      "w": 520
+     },
+     "text": {
+      "value": "Sync",
+      "size": 64,
+      "color": "onAccent",
+      "weight": 800,
+      "align": "center"
+     }
+    }
+   ]
+  },
+  {
+   "id": "double-headline",
+   "title": "Two heads",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "h1",
+     "frame": {
+      "x": 80,
+      "y": 80,
+      "w": 1760
+     },
+     "text": {
+      "value": "Performance matters",
+      "size": 130,
+      "color": "foreground",
+      "weight": 800
+     }
+    },
+    {
+     "id": "h2",
+     "frame": {
+      "x": 80,
+      "y": 560,
+      "w": 1760
+     },
+     "text": {
+      "value": "So does correctness",
+      "size": 130,
+      "color": "accent",
+      "weight": 800
+     }
+    },
+    {
+     "id": "x1",
+     "frame": {
+      "x": 80,
+      "y": 330,
+      "w": 800
+     },
+     "text": {
+      "value": "Profiling, tracing, flame graphs",
+      "size": 40,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "x2",
+     "frame": {
+      "x": 1000,
+      "y": 330,
+      "w": 800
+     },
+     "text": {
+      "value": "Fuzzing, property tests, proofs",
+      "size": 40,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "x3",
+     "frame": {
+      "x": 80,
+      "y": 830,
+      "w": 800
+     },
+     "text": {
+      "value": "Budgets per frame",
+      "size": 40,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "x4",
+     "frame": {
+      "x": 1000,
+      "y": 830,
+      "w": 800
+     },
+     "text": {
+      "value": "Invariants per state",
+      "size": 40,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "flat-list",
+   "title": "Flat",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "f0",
+     "frame": {
+      "x": 160,
+      "y": 140,
+      "w": 1600
+     },
+     "text": {
+      "value": "Overview of the rendering pipeline",
+      "size": 48,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "f1",
+     "frame": {
+      "x": 160,
+      "y": 270,
+      "w": 1600
+     },
+     "text": {
+      "value": "How we capture stills",
+      "size": 48,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "f2",
+     "frame": {
+      "x": 160,
+      "y": 400,
+      "w": 1600
+     },
+     "text": {
+      "value": "Why hashing matters",
+      "size": 48,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "f3",
+     "frame": {
+      "x": 160,
+      "y": 530,
+      "w": 1600
+     },
+     "text": {
+      "value": "Neighbours give pacing context",
+      "size": 48,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "f4",
+     "frame": {
+      "x": 160,
+      "y": 660,
+      "w": 1600
+     },
+     "text": {
+      "value": "Present mode pauses everything",
+      "size": 48,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "f5",
+     "frame": {
+      "x": 160,
+      "y": 790,
+      "w": 1600
+     },
+     "text": {
+      "value": "Results land in Issues",
+      "size": 48,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "f6",
+     "frame": {
+      "x": 160,
+      "y": 920,
+      "w": 1600
+     },
+     "text": {
+      "value": "Suppressions travel in Git",
+      "size": 48,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inverted-hierarchy",
+   "title": "Inverted",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 120,
+      "w": 1600
+     },
+     "text": {
+      "value": "Why this matters",
+      "size": 36,
+      "color": "muted"
+     }
+    },
+    {
+     "id": "b",
+     "frame": {
+      "x": 160,
+      "y": 260,
+      "w": 1600
+     },
+     "text": {
+      "value": "Every slide is rendered in-process at 1280 by 720 pixels before the critique runs",
+      "size": 84,
+      "color": "foreground",
+      "weight": 700
+     }
+    }
+   ]
+  },
+  {
+   "id": "tiny-paragraph",
+   "title": "Tiny prose",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "p",
+     "frame": {
+      "x": 120,
+      "y": 120,
+      "w": 1680
+     },
+     "text": {
+      "value": "To configure the visual critique you first resolve the deck brief from the adjacent Markdown file, then capture every changed slide still through the offscreen renderer, compare content hashes against the manifest stored in the cache directory, and finally send each still together with its neighbours to the configured decision model, averaging the configured number of samples before classifying each verdict into pass, fail, or abstain while logging abstentions for auditability and respecting suppressions stored next to the deck file in version control. To configure the visual critique you first resolve the deck brief from the adjacent Markdown file, then capture every changed slide still through the offscreen renderer, compare content hashes against the manifest stored in the cache directory, and finally send each still together with its neighbours to the configured decision model, averaging the configured number of samples before classifying each verdict into pass, fail, or abstain while logging abstentions for auditability and respecting suppressions stored next to the deck file in version control.",
+      "size": 22,
+      "color": "foreground",
+      "lineHeight": 30
+     }
+    }
+   ]
+  },
+  {
+   "id": "low-contrast-small",
+   "title": "Low contrast",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 160,
+      "w": 1600
+     },
+     "text": {
+      "value": "Benchmarks",
+      "size": 40,
+      "color": "#2A2F3A"
+     }
+    },
+    {
+     "id": "p",
+     "frame": {
+      "x": 160,
+      "y": 260,
+      "w": 1600
+     },
+     "text": {
+      "value": "p50 12.1 ms, p95 15.8 ms, p99 21.4 ms across 4,000 frames on a mid-range laptop GPU with vsync enabled",
+      "size": 26,
+      "color": "#2A2F3A"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dense-code",
+   "title": "Dense code",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "c",
+     "frame": {
+      "x": 80,
+      "y": 60,
+      "w": 1760,
+      "h": 960
+     },
+     "code": {
+      "value": "val layer0 = graphicsLayer { alpha = 0.00f; translationX = 0f; clip = true }\nval layer1 = graphicsLayer { alpha = 0.03f; translationX = 4f; clip = true }\nval layer2 = graphicsLayer { alpha = 0.07f; translationX = 8f; clip = true }\nval layer3 = graphicsLayer { alpha = 0.10f; translationX = 12f; clip = true }\nval layer4 = graphicsLayer { alpha = 0.13f; translationX = 16f; clip = true }\nval layer5 = graphicsLayer { alpha = 0.17f; translationX = 20f; clip = true }\nval layer6 = graphicsLayer { alpha = 0.20f; translationX = 24f; clip = true }\nval layer7 = graphicsLayer { alpha = 0.23f; translationX = 28f; clip = true }\nval layer8 = graphicsLayer { alpha = 0.27f; translationX = 32f; clip = true }\nval layer9 = graphicsLayer { alpha = 0.30f; translationX = 36f; clip = true }\nval layer10 = graphicsLayer { alpha = 0.33f; translationX = 40f; clip = true }\nval layer11 = graphicsLayer { alpha = 0.37f; translationX = 44f; clip = true }\nval layer12 = graphicsLayer { alpha = 0.40f; translationX = 48f; clip = true }\nval layer13 = graphicsLayer { alpha = 0.43f; translationX = 52f; clip = true }\nval layer14 = graphicsLayer { alpha = 0.47f; translationX = 56f; clip = true }\nval layer15 = graphicsLayer { alpha = 0.50f; translationX = 60f; clip = true }\nval layer16 = graphicsLayer { alpha = 0.53f; translationX = 64f; clip = true }\nval layer17 = graphicsLayer { alpha = 0.57f; translationX = 68f; clip = true }\nval layer18 = graphicsLayer { alpha = 0.60f; translationX = 72f; clip = true }\nval layer19 = graphicsLayer { alpha = 0.63f; translationX = 76f; clip = true }\nval layer20 = graphicsLayer { alpha = 0.67f; translationX = 80f; clip = true }\nval layer21 = graphicsLayer { alpha = 0.70f; translationX = 84f; clip = true }\nval layer22 = graphicsLayer { alpha = 0.73f; translationX = 88f; clip = true }\nval layer23 = graphicsLayer { alpha = 0.77f; translationX = 92f; clip = true }\nval layer24 = graphicsLayer { alpha = 0.80f; translationX = 96f; clip = true }\nval layer25 = graphicsLayer { alpha = 0.83f; translationX = 100f; clip = true }\nval layer26 = graphicsLayer { alpha = 0.87f; translationX = 104f; clip = true }\nval layer27 = graphicsLayer { alpha = 0.90f; translationX = 108f; clip = true }\nval layer28 = graphicsLayer { alpha = 0.93f; translationX = 112f; clip = true }\nval layer29 = graphicsLayer { alpha = 0.97f; translationX = 116f; clip = true }",
+      "language": "kotlin"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mono-0",
+   "title": "Caching",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 140,
+      "w": 1600
+     },
+     "text": {
+      "value": "Caching",
+      "size": 96,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "b1",
+     "frame": {
+      "x": 160,
+      "y": 380,
+      "w": 1600
+     },
+     "text": {
+      "value": "Keyed by content hash",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b2",
+     "frame": {
+      "x": 160,
+      "y": 500,
+      "w": 1600
+     },
+     "text": {
+      "value": "Pruned when unreferenced",
+      "size": 60,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mono-1",
+   "title": "Capture",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 140,
+      "w": 1600
+     },
+     "text": {
+      "value": "Capture",
+      "size": 96,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "b1",
+     "frame": {
+      "x": 160,
+      "y": 380,
+      "w": 1600
+     },
+     "text": {
+      "value": "Offscreen and in-process",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b2",
+     "frame": {
+      "x": 160,
+      "y": 500,
+      "w": 1600
+     },
+     "text": {
+      "value": "Cancellable between stills",
+      "size": 60,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mono-2",
+   "title": "Critique",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 140,
+      "w": 1600
+     },
+     "text": {
+      "value": "Critique",
+      "size": 96,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "b1",
+     "frame": {
+      "x": 160,
+      "y": 380,
+      "w": 1600
+     },
+     "text": {
+      "value": "Calibrated per model",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b2",
+     "frame": {
+      "x": 160,
+      "y": 500,
+      "w": 1600
+     },
+     "text": {
+      "value": "Abstains when unsure",
+      "size": 60,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "generic-thanks",
+   "title": "Thanks",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "h",
+     "frame": {
+      "x": 160,
+      "y": 380,
+      "w": 1600
+     },
+     "text": {
+      "value": "Thank you! Questions?",
+      "size": 120,
+      "color": "foreground",
+      "weight": 700,
+      "align": "center"
+     }
+    }
+   ]
+  },
+  {
+   "id": "generic-agenda",
+   "title": "Agenda",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 140,
+      "w": 1600
+     },
+     "text": {
+      "value": "Agenda",
+      "size": 96,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "b1",
+     "frame": {
+      "x": 160,
+      "y": 380,
+      "w": 1600
+     },
+     "text": {
+      "value": "Introduction",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b2",
+     "frame": {
+      "x": 160,
+      "y": 500,
+      "w": 1600
+     },
+     "text": {
+      "value": "Main points",
+      "size": 60,
+      "color": "foreground"
+     }
+    },
+    {
+     "id": "b3",
+     "frame": {
+      "x": 160,
+      "y": 620,
+      "w": 1600
+     },
+     "text": {
+      "value": "Conclusion",
+      "size": 60,
+      "color": "foreground"
+     }
+    }
+   ]
+  },
+  {
+   "id": "generic-vision",
+   "title": "Vision",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 300,
+      "w": 1600
+     },
+     "text": {
+      "value": "Our Vision",
+      "size": 110,
+      "color": "foreground",
+      "weight": 700,
+      "align": "center"
+     }
+    },
+    {
+     "id": "s",
+     "frame": {
+      "x": 160,
+      "y": 520,
+      "w": 1600
+     },
+     "text": {
+      "value": "Innovation · Excellence · Synergy",
+      "size": 64,
+      "color": "muted",
+      "align": "center"
+     }
+    }
+   ]
+  },
+  {
+   "id": "specific-skiko",
+   "title": "Skiko",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 320,
+      "w": 1600
+     },
+     "text": {
+      "value": "Skiko 0.157 fixed Mesa pbuffers",
+      "size": 104,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "s",
+     "frame": {
+      "x": 160,
+      "y": 520,
+      "w": 1600
+     },
+     "text": {
+      "value": "glXCreateNewContext, not glXCreateContext",
+      "size": 56,
+      "color": "muted"
+     }
+    }
+   ]
+  },
+  {
+   "id": "specific-magictext",
+   "title": "MagicText",
+   "beats": [
+    {}
+   ],
+   "nodes": [
+    {
+     "id": "t",
+     "frame": {
+      "x": 160,
+      "y": 320,
+      "w": 1600
+     },
+     "text": {
+      "value": "MagicText morphs glyphs, not words",
+      "size": 100,
+      "color": "foreground",
+      "weight": 700
+     }
+    },
+    {
+     "id": "s",
+     "frame": {
+      "x": 160,
+      "y": 520,
+      "w": 1600
+     },
+     "text": {
+      "value": "cmap + GSUB admission, ≤ 2/255 pixel drift",
+      "size": 56,
+      "color": "muted"
+     }
+    }
+   ]
+  }
+ ]
+}

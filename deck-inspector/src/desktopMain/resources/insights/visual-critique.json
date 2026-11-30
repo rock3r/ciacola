@@ -1,0 +1,373 @@
+{
+  "format": 1,
+  "fixtureDeck": "insights/visual-calibration.deck.json",
+  "fixtureTheme": "dark",
+  "checks": [
+    {
+      "id": "visual_focal_point",
+      "title": "No clear focal point",
+      "inputKind": "single_still",
+      "instructions": "Does this slide have one clear focal point where the eye lands first?",
+      "problemWhenTrue": false,
+      "message": "Nothing on this slide clearly draws the eye first. Give one element the size, weight or color to lead.",
+      "overlapsLintCodes": [
+        "STAGE_DENSITY"
+      ]
+    },
+    {
+      "id": "visual_hierarchy",
+      "title": "Unclear reading order",
+      "inputKind": "single_still",
+      "instructions": "Is one line of text on this slide clearly bigger or bolder than everything else, so it obviously reads first?",
+      "problemWhenTrue": false,
+      "message": "The reading order on this slide isn't obvious. Make the most important line visibly dominant.",
+      "overlapsLintCodes": [
+        "WEAK_TYPOGRAPHIC_HIERARCHY",
+        "CARDITIS"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability",
+      "title": "Hard to read from the back row",
+      "inputKind": "single_still",
+      "instructions": "Could someone at the back of a large conference room read every word on this slide?",
+      "problemWhenTrue": false,
+      "message": "Some text on this slide is likely unreadable from the back of the room. Cut words or make them bigger.",
+      "overlapsLintCodes": [
+        "LOW_CONTRAST",
+        "TINY_STAGE_TEXT",
+        "STAGE_DENSITY",
+        "stage_prose_wall"
+      ]
+    },
+    {
+      "id": "visual_pacing",
+      "title": "Monotonous run of slides",
+      "inputKind": "still_sequence",
+      "instructions": "These are three consecutive slides in order. Do all three use nearly the same layout, so the sequence looks visually monotonous?",
+      "problemWhenTrue": true,
+      "message": "This slide and its neighbours look almost the same. Vary the layout to keep the room's attention.",
+      "overlapsLintCodes": [
+        "TEMPLATE_REPETITION"
+      ]
+    },
+    {
+      "id": "visual_talk_specificity",
+      "title": "Generic slide",
+      "inputKind": "still_with_brief",
+      "instructions": "Is this slide generic boilerplate, such as a thank-you, an agenda or a vague vision statement, rather than content about the talk described in the brief?",
+      "problemWhenTrue": true,
+      "message": "This slide could belong to any talk. Tie it to this talk's subject, audience or story.",
+      "overlapsLintCodes": []
+    }
+  ],
+  "items": [
+    {
+      "id": "visual_focal_point--hero-headline",
+      "checkId": "visual_focal_point",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "hero-headline"
+      ]
+    },
+    {
+      "id": "visual_focal_point--big-number",
+      "checkId": "visual_focal_point",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "big-number"
+      ]
+    },
+    {
+      "id": "visual_focal_point--accent-card",
+      "checkId": "visual_focal_point",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "accent-card"
+      ]
+    },
+    {
+      "id": "visual_focal_point--headline-sub",
+      "checkId": "visual_focal_point",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "headline-sub"
+      ]
+    },
+    {
+      "id": "visual_focal_point--grid-clutter",
+      "checkId": "visual_focal_point",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "grid-clutter"
+      ]
+    },
+    {
+      "id": "visual_focal_point--competing-blocks",
+      "checkId": "visual_focal_point",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "competing-blocks"
+      ]
+    },
+    {
+      "id": "visual_focal_point--double-headline",
+      "checkId": "visual_focal_point",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "double-headline"
+      ]
+    },
+    {
+      "id": "visual_focal_point--flat-list",
+      "checkId": "visual_focal_point",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "flat-list"
+      ]
+    },
+    {
+      "id": "visual_hierarchy--title-bullets",
+      "checkId": "visual_hierarchy",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "title-bullets"
+      ]
+    },
+    {
+      "id": "visual_hierarchy--headline-sub",
+      "checkId": "visual_hierarchy",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "headline-sub"
+      ]
+    },
+    {
+      "id": "visual_hierarchy--big-number",
+      "checkId": "visual_hierarchy",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "big-number"
+      ]
+    },
+    {
+      "id": "visual_hierarchy--flat-list",
+      "checkId": "visual_hierarchy",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "flat-list"
+      ]
+    },
+    {
+      "id": "visual_hierarchy--competing-blocks",
+      "checkId": "visual_hierarchy",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "competing-blocks"
+      ],
+      "description": "Two equally weighted blocks: nothing reads first."
+    },
+    {
+      "id": "visual_hierarchy--grid-clutter",
+      "checkId": "visual_hierarchy",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "grid-clutter"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability--hero-headline",
+      "checkId": "visual_back_row_readability",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "hero-headline"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability--title-bullets",
+      "checkId": "visual_back_row_readability",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "title-bullets"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability--big-number",
+      "checkId": "visual_back_row_readability",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "big-number"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability--tiny-paragraph",
+      "checkId": "visual_back_row_readability",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "tiny-paragraph"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability--low-contrast-small",
+      "checkId": "visual_back_row_readability",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "low-contrast-small"
+      ]
+    },
+    {
+      "id": "visual_back_row_readability--dense-code",
+      "checkId": "visual_back_row_readability",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "dense-code"
+      ]
+    },
+    {
+      "id": "visual_pacing--hero-headline+big-number+title-bullets",
+      "checkId": "visual_pacing",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "hero-headline",
+        "big-number",
+        "title-bullets"
+      ]
+    },
+    {
+      "id": "visual_pacing--accent-card+specific-skiko+big-number",
+      "checkId": "visual_pacing",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "accent-card",
+        "specific-skiko",
+        "big-number"
+      ]
+    },
+    {
+      "id": "visual_pacing--big-number+title-bullets+accent-card",
+      "checkId": "visual_pacing",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "big-number",
+        "title-bullets",
+        "accent-card"
+      ]
+    },
+    {
+      "id": "visual_pacing--mono-0+mono-1+mono-2",
+      "checkId": "visual_pacing",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "mono-0",
+        "mono-1",
+        "mono-2"
+      ]
+    },
+    {
+      "id": "visual_pacing--title-bullets+mono-0+mono-1",
+      "checkId": "visual_pacing",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "title-bullets",
+        "mono-0",
+        "mono-1"
+      ]
+    },
+    {
+      "id": "visual_pacing--mono-1+mono-2+generic-agenda",
+      "checkId": "visual_pacing",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "mono-1",
+        "mono-2",
+        "generic-agenda"
+      ]
+    },
+    {
+      "id": "visual_talk_specificity--specific-skiko",
+      "checkId": "visual_talk_specificity",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "specific-skiko"
+      ],
+      "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    },
+    {
+      "id": "visual_talk_specificity--specific-magictext",
+      "checkId": "visual_talk_specificity",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "specific-magictext"
+      ],
+      "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    },
+    {
+      "id": "visual_talk_specificity--big-number",
+      "checkId": "visual_talk_specificity",
+      "expected": "pass",
+      "category": "pass",
+      "slideIds": [
+        "big-number"
+      ],
+      "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    },
+    {
+      "id": "visual_talk_specificity--generic-thanks",
+      "checkId": "visual_talk_specificity",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "generic-thanks"
+      ],
+      "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    },
+    {
+      "id": "visual_talk_specificity--generic-agenda",
+      "checkId": "visual_talk_specificity",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "generic-agenda"
+      ],
+      "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    },
+    {
+      "id": "visual_talk_specificity--generic-vision",
+      "checkId": "visual_talk_specificity",
+      "expected": "fail",
+      "category": "fail",
+      "slideIds": [
+        "generic-vision"
+      ],
+      "deckBrief": "Talk: building a presentation engine on Compose Desktop. Audience: Kotlin developers. Tone: technical and direct."
+    }
+  ]
+}

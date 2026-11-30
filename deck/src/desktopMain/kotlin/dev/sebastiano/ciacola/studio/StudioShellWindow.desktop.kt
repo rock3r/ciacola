@@ -46,6 +46,7 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
@@ -335,6 +336,8 @@ fun StudioAppBarHost(
         insightsSettingsOpen = workspace.insightsSettingsOpen,
         isCheckingInsights = workspace.lintController.isAuditing || (insights?.isRunningCopyInsights == true),
         copyInsightsError = insights?.copyInsightsError,
+        visualCritiqueState = insights?.visualCritique?.state ?: VisualCritiqueRunState.Idle,
+        visualCritiqueAvailable = insights?.visualCritique?.canRun == true,
     )
     val actions = remember(
         workspace,
@@ -406,6 +409,8 @@ fun StudioAppBarHost(
             },
             onShowInsightsInIssues = { workspace.showIssuesDock() },
             onOpenInsightsSettings = { workspace.openInsightsSettings() },
+            onStartVisualCritique = { insights?.visualCritique?.start(insightsScope) },
+            onCancelVisualCritique = { insights?.visualCritique?.cancel() },
         )
     }
     StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher)

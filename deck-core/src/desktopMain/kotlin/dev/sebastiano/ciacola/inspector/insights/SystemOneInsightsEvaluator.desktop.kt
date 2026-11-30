@@ -111,76 +111,13 @@ class SystemOneInsightsEvaluator(
             )
         }
 
-        val totalCount = itemResults.size
-        val correctCount = itemResults.count { it.matched }
-        val passItems = itemResults.filter { it.expected == Verdict.Pass }
-        val failItems = itemResults.filter { it.expected == Verdict.Fail }
-        val passCorrect = passItems.count { it.matched }
-        val failCorrect = failItems.count { it.matched }
-        val abstainedCount = itemResults.count { it.actual == Verdict.Abstain }
-
-        val accuracy = if (totalCount == 0) 0.0 else correctCount.toDouble() / totalCount
-        val passAccuracy = if (passItems.isEmpty()) 0.0 else passCorrect.toDouble() / passItems.size
-        val failAccuracy = if (failItems.isEmpty()) 0.0 else failCorrect.toDouble() / failItems.size
-
-        val perCheckStats = battery.checks.associate { check ->
-            val group = itemResults.filter { it.checkId == check.id }
-            val gPass = group.filter { it.expected == Verdict.Pass }
-            val gFail = group.filter { it.expected == Verdict.Fail }
-            check.id to CalibrationCheckStats(
-                checkId = check.id,
-                totalCount = group.size,
-                correctCount = group.count { it.matched },
-                passTotal = gPass.size,
-                passCorrect = gPass.count { it.matched },
-                failTotal = gFail.size,
-                failCorrect = gFail.count { it.matched },
-                abstainedCount = group.count { it.actual == Verdict.Abstain },
-            )
-        }
-
-        val minFloor = normalized.calibrationMinAccuracy
-        val failures = buildList {
-            if (accuracy + 1e-9 < minFloor) {
-                add(
-                    "overall accuracy ${(accuracy * 100.0).toInt()}% is below required " +
-                        "${(minFloor * 100.0).toInt()}% floor ($correctCount/$totalCount)",
-                )
-            }
-            if (passItems.isNotEmpty() && passAccuracy + 1e-9 < DEFAULT_CALIBRATION_MIN_SIDE_ACCURACY) {
-                add(
-                    "pass-fixture recall ${(passAccuracy * 100.0).toInt()}% is below " +
-                        "${(DEFAULT_CALIBRATION_MIN_SIDE_ACCURACY * 100.0).toInt()}% ($passCorrect/${passItems.size})",
-                )
-            }
-            if (failItems.isNotEmpty() && failAccuracy + 1e-9 < DEFAULT_CALIBRATION_MIN_SIDE_ACCURACY) {
-                add(
-                    "fail-fixture recall ${(failAccuracy * 100.0).toInt()}% is below " +
-                        "${(DEFAULT_CALIBRATION_MIN_SIDE_ACCURACY * 100.0).toInt()}% ($failCorrect/${failItems.size})",
-                )
-            }
-        }
-        val passed = failures.isEmpty()
-        val result = CalibrationResult(
-            passed = passed,
-            accuracy = accuracy,
-            passAccuracy = passAccuracy,
-            failAccuracy = failAccuracy,
-            correctCount = correctCount,
-            totalCount = totalCount,
-            passCorrect = passCorrect,
-            passTotal = passItems.size,
-            failCorrect = failCorrect,
-            failTotal = failItems.size,
-            abstainedCount = abstainedCount,
-            minAccuracyFloor = minFloor,
+        val result = summarizeCalibration(
+            itemResults = itemResults,
+            checkIds = battery.checks.map { it.id },
+            config = normalized,
             calibrationHash = calHash,
             endpoint = endpointUrl,
-            configuredModel = normalized.model,
             resolvedModel = reportedModels.firstOrNull(),
-            perCheckStats = perCheckStats,
-            itemResults = itemResults,
-            failureReason = failures.takeIf { it.isNotEmpty() }?.joinToString("; "),
         )
 
         logger.logCalibration(result)

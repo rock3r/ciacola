@@ -31,7 +31,8 @@ class SlideStillCaptureCoordinator(
     private val store: VisualCaptureStore,
     private val rendererFactory: SlideStillRendererFactory,
     private val specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
-    private val assetFingerprints: (documentSlideIndex: Int) -> Map<String, String> = { emptyMap() },
+    private val assetFingerprints: (document: DeckDocument, documentSlideIndex: Int) -> Map<String, String> =
+        { _, _ -> emptyMap() },
     private val clockMillis: () -> Long = System::currentTimeMillis,
 ) {
     /** Plans the capture without rendering anything. */
@@ -58,7 +59,11 @@ class SlideStillCaptureCoordinator(
         request: VisualCaptureRequest,
         onProgress: (done: Int, total: Int) -> Unit,
     ): VisualCaptureResult {
-        val targets = VisualCapturePlanner.computeContentHashes(document, request, specimens, assetFingerprints)
+        // Frozen with the stills, so findings judged on them can be fingerprinted with what was rendered.
+        val frozenFingerprints = HashMap<Int, Map<String, String>>()
+        val targets = VisualCapturePlanner.computeContentHashes(document, request, specimens) { doc, index ->
+            frozenFingerprints.getOrPut(index) { assetFingerprints(doc, index) }
+        }
         val previous = store.load()
         val plan = VisualCapturePlanner.plan(document, request, targets, previous, store::pngExists)
 
@@ -121,8 +126,7 @@ class SlideStillCaptureCoordinator(
         )
 
         val critiqueSet = plan.critiqueSlideIds.toHashSet()
-        val stills = targets.values
-            .filter { it.key.slideId in critiqueSet }
+        val all = targets.values
             .mapNotNull { target ->
                 val entry = entries[target.key] ?: return@mapNotNull null
                 if (entry.contentHash != target.contentHash) return@mapNotNull null
@@ -135,9 +139,11 @@ class SlideStillCaptureCoordinator(
             }
         return VisualCaptureResult(
             plan = plan,
-            critiqueStills = stills,
+            critiqueStills = all.filter { it.key.slideId in critiqueSet },
             capturedCount = done,
             reusedCount = plan.reused.size,
+            allStills = all,
+            assetFingerprints = frozenFingerprints,
         )
     }
 

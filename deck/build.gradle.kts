@@ -175,6 +175,7 @@ val requestedFailOnProp = ciacolaArgProp("ciacola.failOn")
 val requestedJsonProp = ciacolaArgProp("ciacola.json")
 val requestedInsightsProp = ciacolaArgProp("ciacola.insights")
 val requestedPlaybackCheckProp = ciacolaArgProp("ciacola.playbackCheck")
+val requestedVisualCritiqueProp = ciacolaArgProp("ciacola.visualCritique")
 val requestedFrameBudgetMsProp = ciacolaArgProp("ciacola.frameBudgetMs")
 val requestedBeforeProp = ciacolaArgProp("ciacola.before")
 val requestedAfterProp = ciacolaArgProp("ciacola.after")
@@ -189,7 +190,8 @@ tasks.register<JavaExec>("lintDeck") {
     description =
         "Lints a .deck.json deck using DocumentDeckLintEngine " +
             "(use -Pciacola.deck=<id|path> [-Pciacola.insights=off|structure|all] " +
-            "[-Pciacola.playbackCheck=true] [-Pciacola.frameBudgetMs=<ms>])."
+            "[-Pciacola.playbackCheck=true] [-Pciacola.frameBudgetMs=<ms>] " +
+            "[-Pciacola.visualCritique=true])."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -204,6 +206,9 @@ tasks.register<JavaExec>("lintDeck") {
     requestedInsightsProp.orNull?.let { args("--insights=$it") }
     if (requestedPlaybackCheckProp.orNull.equals("true", ignoreCase = true)) {
         args("--playback-check")
+    }
+    if (requestedVisualCritiqueProp.orNull.equals("true", ignoreCase = true)) {
+        args("--visual-critique")
     }
     requestedFrameBudgetMsProp.orNull?.let { args("--frame-budget-ms=$it") }
     requestedFpsProp.orNull?.let { args("--fps=$it") }

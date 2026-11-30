@@ -1,0 +1,220 @@
+package dev.sebastiano.ciacola.inspector.insights
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.lint.DeckBriefResolver
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckVisualInsights
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
+import dev.sebastiano.ciacola.inspector.visual.SlideStillCaptureCoordinator
+import dev.sebastiano.ciacola.inspector.visual.VisualCaptureRequest
+import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueEvaluator
+import java.nio.file.Path
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Observable state of an on-demand visual critique run. */
+@Immutable
+sealed interface VisualCritiqueRunState {
+    data object Idle : VisualCritiqueRunState
+
+    /** Rendering changed slide stills. */
+    data class Capturing(val done: Int, val total: Int) : VisualCritiqueRunState
+
+    /** Running (or reusing) the visual calibration battery. */
+    data object Calibrating : VisualCritiqueRunState
+
+    /** Asking the visual checks; cached verdicts count as done immediately. */
+    data class Critiquing(val done: Int, val total: Int) : VisualCritiqueRunState
+
+    data class Completed(val findingCount: Int, val usedDeckBrief: Boolean) : VisualCritiqueRunState
+
+    /** Cancelled by the user, or silently paused by Present mode (resumes when it ends). */
+    data class Cancelled(val byPresentMode: Boolean) : VisualCritiqueRunState
+
+    data class Failed(val message: String) : VisualCritiqueRunState
+}
+
+/**
+ * Runs Hector's on-demand **Visual critique…**: captures the deck's slide stills in the active
+ * theme, gates the configured model on the visual calibration battery, critiques the stills
+ * unanchored, then publishes [DocumentLintSource.VisualInsight] findings deduplicated against the
+ * Tier 1/2 issues already shown in Issues.
+ *
+ * Stills and verdicts are cached, so a rerun only renders and asks about slides that changed.
+ */
+@Stable
+class StudioVisualCritiqueController(
+    private val insights: StudioInsightsController,
+    private val coordinator: SlideStillCaptureCoordinator,
+    private val specimens: DeckSpecimenRegistry,
+    private val deckFileProvider: () -> Path?,
+    /** Theme Studio is showing; `null` or a name the deck lacks falls back to the deck's active theme. */
+    private val themeNameProvider: () -> String? = { null },
+    private val evaluatorFactory: (CiacolaAppPaths, InsightsCredentialResolver) -> VisualCritiqueEvaluator =
+        { paths, resolver -> VisualCritiqueEvaluator(appPaths = paths, credentialResolver = resolver) },
+    private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : AutoCloseable {
+
+    var state: VisualCritiqueRunState by mutableStateOf(VisualCritiqueRunState.Idle)
+        private set
+
+    private var evaluatorHolder: VisualCritiqueEvaluator? = null
+    private val evaluator: VisualCritiqueEvaluator
+        get() = evaluatorHolder
+            ?: evaluatorFactory(insights.appPaths, insights.credentialResolver).also { evaluatorHolder = it }
+
+    private var job: Job? = null
+    private var runId = 0L
+    private var resumeAfterPresent = false
+    private var closed = false
+
+    val isRunning: Boolean
+        get() = job?.isActive == true
+
+    /** `true` when Hector is at `All` with a configured model, so a critique can run. */
+    val canRun: Boolean
+        get() = !closed && insights.level == InsightsLevel.All && insights.isModelConfigured
+
+    /** Starts a full-deck visual critique, replacing a running one. No-op while presenting. */
+    fun start(scope: CoroutineScope) {
+        if (closed) return
+        if (insights.isPaused || insights.lintController.isPaused) {
+            resumeAfterPresent = true
+            return
+        }
+        if (!canRun) {
+            state = VisualCritiqueRunState.Failed("Set Insights to All and configure a model to run a visual critique.")
+            return
+        }
+        job?.cancel()
+        resumeAfterPresent = false
+        val currentRun = ++runId
+        val lintController = insights.lintController
+        val config = insights.config.normalized()
+        val (doc, _) = lintController.store.committedSnapshot()
+        val themeName = themeNameProvider()?.takeIf { it.isNotBlank() && it in doc.themes }
+            ?: DocumentThemeResolver.resolveActiveThemeName(doc)
+        val mechanical = lintController.issues.filter { it.source != DocumentLintSource.VisualInsight }
+        val ignoreStore = lintController.ignoreStore
+        val deckFile = deckFileProvider()
+        state = VisualCritiqueRunState.Capturing(0, 0)
+
+        fun update(next: VisualCritiqueRunState) {
+            if (runId == currentRun) state = next
+        }
+
+        val launched = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val (findings, usedBrief) = withContext(backgroundDispatcher) {
+                    val capture = coordinator.capture(doc, VisualCaptureRequest(themeNames = listOf(themeName))) { done, total ->
+                        update(VisualCritiqueRunState.Capturing(done, total))
+                    }
+                    update(VisualCritiqueRunState.Calibrating)
+                    val calibration = evaluator.calibrate(config)
+                    if (!calibration.passed) {
+                        throw SystemOneCalibrationException(
+                            calibration,
+                            formatCalibrationFailureMessage(calibration, config),
+                        )
+                    }
+                    val brief = DeckBriefResolver.resolve(deckFile, doc.id)
+                    val issues = DocumentDeckVisualInsights.evaluate(
+                        document = doc,
+                        themeName = themeName,
+                        stills = capture.allStills,
+                        config = config,
+                        evaluator = evaluator,
+                        specimens = specimens,
+                        deckBrief = brief,
+                        mechanicalIssues = mechanical,
+                        ignoreStore = ignoreStore,
+                        assetFingerprints = { _, index -> capture.assetFingerprints[index].orEmpty() },
+                        onProgress = { done, total -> update(VisualCritiqueRunState.Critiquing(done, total)) },
+                    )
+                    issues to (brief != null)
+                }
+                if (runId == currentRun && !closed) {
+                    if (insights.level == InsightsLevel.All) {
+                        insights.lintController.replaceVisualInsights(findings)
+                        state = VisualCritiqueRunState.Completed(findings.size, usedBrief)
+                    } else {
+                        state = VisualCritiqueRunState.Idle
+                    }
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                if (runId == currentRun && !closed) {
+                    val message = formatConnectionErrorMessage(t, config)
+                    state = VisualCritiqueRunState.Failed(message)
+                    runCatching {
+                        withContext(backgroundDispatcher) { evaluator.logger.warn("Visual critique stopped: $message") }
+                    }
+                }
+            } finally {
+                if (runId == currentRun) job = null
+            }
+        }
+        job = launched
+        launched.start()
+    }
+
+    /** User cancel. Completed stills and verdicts stay cached for the next run. */
+    fun cancel() {
+        if (!isRunning) return
+        runId++
+        job?.cancel()
+        job = null
+        resumeAfterPresent = false
+        state = VisualCritiqueRunState.Cancelled(byPresentMode = false)
+    }
+
+    /**
+     * Insights left `All`: stops a running critique and returns to idle, since visual findings
+     * only exist at `All`.
+     */
+    fun stopForLevelChange() {
+        runId++
+        job?.cancel()
+        job = null
+        resumeAfterPresent = false
+        state = VisualCritiqueRunState.Idle
+    }
+
+    /** Silent pause when Present mode starts; the run restarts from its caches afterwards. */
+    fun pauseForPresenting() {
+        if (!isRunning) return
+        runId++
+        job?.cancel()
+        job = null
+        resumeAfterPresent = true
+        state = VisualCritiqueRunState.Cancelled(byPresentMode = true)
+    }
+
+    fun resumeAfterPresenting(scope: CoroutineScope) {
+        if (!resumeAfterPresent || closed) return
+        resumeAfterPresent = false
+        if (canRun) start(scope) else state = VisualCritiqueRunState.Idle
+    }
+
+    override fun close() {
+        closed = true
+        runId++
+        job?.cancel()
+        job = null
+        evaluatorHolder?.close()
+        evaluatorHolder = null
+    }
+}

@@ -207,6 +207,9 @@ internal fun printAgentCliUsage() {
                                  /v1/systemone copy/notes checks using insights.json or env vars)
           --playback-check       Enable headless mechanical-playback frame-budget check during --lint
           --frame-budget-ms=<ms> Per-frame budget threshold in ms for --playback-check (default: 16.67)
+          --visual-critique      With --insights=all, also critique rendered slide stills (focal point,
+                                 hierarchy, back-row readability, pacing, talk specificity). Uses the
+                                 optional <deckId>.brief.md next to the deck as the deck brief.
           --before=<text|@file>  Original copy text or @path for --verify-rewrite
           --after=<text|@file>   Rewritten copy text or @path for --verify-rewrite
           --rule=<RULE_ID>       Insight rule ID for --insights-ignore-add / --insights-ignore-restore

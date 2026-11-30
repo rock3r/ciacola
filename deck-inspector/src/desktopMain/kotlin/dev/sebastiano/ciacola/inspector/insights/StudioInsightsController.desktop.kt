@@ -94,6 +94,9 @@ class StudioInsightsController(
     var copyInsightsError: String? by mutableStateOf(null)
         private set
 
+    /** Hector's on-demand visual critique for the open deck, paused and resumed with Present mode. */
+    var visualCritique: StudioVisualCritiqueController? by mutableStateOf(null)
+
     /**
      * `true` when the latest copy-insights check attempt in `All` mode stopped with an error and
      * no newer copy check has succeeded or cleared the error.
@@ -181,6 +184,7 @@ class StudioInsightsController(
         persistConfig(updated)
         syncLintControllerStructuralFlag()
         copyInsightsError = null
+        if (nextLevel != InsightsLevel.All) visualCritique?.stopForLevelChange()
 
         if (nextLevel == InsightsLevel.Off) {
             cancelCopyCheck()
@@ -190,6 +194,7 @@ class StudioInsightsController(
         if (nextLevel == InsightsLevel.Structure) {
             cancelCopyCheck()
             lintController.replaceCopyInsights(emptyList())
+            lintController.replaceVisualInsights(emptyList())
         }
         if (scope != null && !isPaused && !lintController.isPaused) {
             val shouldRefresh = lintController.auditScope != LintAuditScope.None || prevLevel == InsightsLevel.Off
@@ -428,6 +433,7 @@ class StudioInsightsController(
     fun pauseForPresenting() {
         if (closed || isPaused) return
         isPaused = true
+        visualCritique?.pauseForPresenting()
         if (isRunningCopyInsights && pausedCopyScope != null) {
             hasPausedCopyCheck = true
         }
@@ -445,6 +451,7 @@ class StudioInsightsController(
             return
         }
         isPaused = false
+        visualCritique?.resumeAfterPresenting(scope)
         val pending = pausedCopyScope.takeIf { hasPausedCopyCheck }
         pausedCopyScope = null
         hasPausedCopyCheck = false
