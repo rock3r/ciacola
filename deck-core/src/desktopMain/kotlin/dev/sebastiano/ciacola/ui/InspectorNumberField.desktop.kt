@@ -176,9 +176,13 @@ fun InspectorNumberField(
     val latestMixed by rememberUpdatedState(mixed)
     val latestBegin by rememberUpdatedState(onBeginGesture)
     val latestCommit by rememberUpdatedState(onCommitGesture)
+    // The scrub handler outlives recompositions, so it reads the bounds and step through these.
+    val latestRange by rememberUpdatedState(range)
+    val latestStep by rememberUpdatedState(step)
     val unit = 10.0.pow(-decimals)
+    val latestUnit by rememberUpdatedState(unit)
 
-    fun snap(v: Double): Double = ((v / unit).roundToLong() * unit).coerceIn(range.start, range.endInclusive)
+    fun snap(v: Double): Double = ((v / latestUnit).roundToLong() * latestUnit).coerceIn(latestRange.start, latestRange.endInclusive)
     fun format(v: Double): String = if (decimals == 0) v.roundToLong().toString() else String.format(Locale.US, "%.${decimals}f", v)
     fun shown(v: Double) = if (latestMixed) "" else format(v)
 
@@ -242,7 +246,7 @@ fun InspectorNumberField(
                 latestBegin()
             },
             onDrag = { dxDp, multiplier ->
-                scrubAccum += dxDp * multiplier * max(step / 4.0, unit)
+                scrubAccum += dxDp * multiplier * max(latestStep / 4.0, latestUnit)
                 emit(snap(scrubBase + scrubAccum), inGesture = true)
             },
             onEnd = { latestCommit() },

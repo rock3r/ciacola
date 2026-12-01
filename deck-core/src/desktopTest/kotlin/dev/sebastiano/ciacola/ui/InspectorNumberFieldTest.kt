@@ -218,4 +218,35 @@ class InspectorNumberFieldTest {
         assertTrue(box.width / density.density >= 56f - 0.5f, "at least 56dp wide, was ${box.width / density.density}")
         onNodeWithTag("ciacola-scrub-input-period", useUnmergedTree = true).assertTextEquals("20000")
     }
+
+    @Test
+    fun aScrubUsesTheRangeTheCallerGivesNowNotTheFirstOne() = runComposeUiTest {
+        var value by mutableIntStateOf(100)
+        var max by mutableIntStateOf(20_000)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "Pause",
+                    value = value,
+                    onValueChange = { next, _ -> value = next },
+                    tag = "pause",
+                    range = 0..max,
+                    modifier = Modifier.width(240.dp),
+                )
+            }
+        }
+        // The bound shrinks after the first composition (a pause can never exceed its loop's period).
+        runOnIdle { max = 150 }
+        waitForIdle()
+        onNodeWithTag("ciacola-scrub-label-pause", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            moveTo(center + Offset(200f, 0f))
+            advanceEventTime(50)
+            release()
+        }
+        waitForIdle()
+        assertEquals(150, value, "the scrub stops at the current maximum")
+    }
 }
