@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
@@ -153,7 +154,7 @@ class StudioLayoutTest {
                     LocalAuthoringTextInputTracker provides textInputTracker,
                 ) {
                     Box(Modifier.size(1360.dp, 840.dp)) {
-                        studioWindow.decorator.decorate {
+                        studioWindow.decorator.decorateInTheme(isDark = true) {
                             Easel(animatic)
                         }
                     }

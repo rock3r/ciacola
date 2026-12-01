@@ -127,15 +127,17 @@ class JewelNativePopupsTest {
     }
 
     @Test
-    fun ciacolaJewelWindowProvidesLocalComponentAndCustomPopupRenderer() = runComposeUiTest {
+    fun ciacolaJewelWindowProvidesLocalComponentAndCustomPopupRendererWithoutTouchingTheGlobalFlag() = runComposeUiTest {
         if (GraphicsEnvironment.isHeadless()) return@runComposeUiTest
         val previousFlag = JewelFlags.useCustomPopupRenderer
         try {
+            // main() sets the flag once at startup; composing a window must never flip it.
+            JewelFlags.useCustomPopupRenderer = false
             var observedComponent: JComponent? = null
             var observedWindow: java.awt.Window? = null
             var defaultRenderer: PopupRenderer? = null
             var windowRenderer: PopupRenderer? = null
-            var observedFlag = false
+            var observedFlag = true
 
             setContent {
                 CiacolaJewelTheme(isDark = true) {
@@ -161,7 +163,7 @@ class JewelNativePopupsTest {
                 windowRenderer !== defaultRenderer,
                 "CiacolaJewelWindow must override LocalPopupRenderer from DefaultPopupRenderer ($defaultRenderer) to JDialogRenderer ($windowRenderer)",
             )
-            assertTrue(observedFlag, "CiacolaJewelWindow must enable JewelFlags.useCustomPopupRenderer")
+            assertFalse(observedFlag, "CiacolaJewelWindow must not set the global JewelFlags.useCustomPopupRenderer")
         } finally {
             JewelFlags.useCustomPopupRenderer = previousFlag
         }

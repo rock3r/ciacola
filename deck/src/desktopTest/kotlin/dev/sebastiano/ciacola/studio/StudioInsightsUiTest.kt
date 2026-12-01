@@ -66,6 +66,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
@@ -361,7 +362,7 @@ class StudioInsightsUiTest {
                 CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1200.dp, 720.dp)) {
-                            shell.decorator.decorate {
+                            shell.decorator.decorateInTheme(isDark = true) {
                                 Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
                             }
                         }
@@ -621,7 +622,7 @@ class StudioInsightsUiTest {
                 CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1100.dp, 680.dp)) {
-                            shell.decorator.decorate {
+                            shell.decorator.decorateInTheme(isDark = true) {
                                 Box(Modifier.fillMaxSize())
                             }
                         }
@@ -774,7 +775,7 @@ class StudioInsightsUiTest {
                 CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1100.dp, 720.dp)) {
-                            shell.decorator.decorate {
+                            shell.decorator.decorateInTheme(isDark = true) {
                                 Box(Modifier.fillMaxSize())
                             }
                         }
@@ -906,7 +907,7 @@ class StudioInsightsUiTest {
                 CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1100.dp, 720.dp)) {
-                            shell.decorator.decorate {
+                            shell.decorator.decorateInTheme(isDark = true) {
                                 Box(Modifier.fillMaxSize())
                             }
                         }

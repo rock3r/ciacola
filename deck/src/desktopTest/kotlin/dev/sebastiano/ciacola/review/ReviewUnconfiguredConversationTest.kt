@@ -20,6 +20,7 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -65,7 +66,7 @@ class ReviewUnconfiguredConversationTest {
             )
             Column {
                 Box(Modifier.size(960.dp, 540.dp)) {
-                    reviewWindow.decorator.decorate {
+                    reviewWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic) {
                             Easel(animatic)
                         }

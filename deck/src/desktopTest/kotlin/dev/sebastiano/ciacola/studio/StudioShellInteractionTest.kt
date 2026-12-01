@@ -49,6 +49,7 @@ import dev.sebastiano.ciacola.theme.relativeLuminance
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -202,7 +203,7 @@ class StudioShellInteractionTest {
                             appBar = { Box(Modifier.size(80.dp, 30.dp).focusRequester(modeFocus).focusable().testTag("fake-mode-button")) },
                             themeSheet = {},
                         ) {
-                            timelineWindow.decorator.decorate {
+                            timelineWindow.decorator.decorateInTheme(isDark = true) {
                                 Box(Modifier.fillMaxSize().focusRequester(stageFocusReq).focusable().testTag("fake-stage"))
                             }
                         }
@@ -269,7 +270,7 @@ class StudioShellInteractionTest {
                             },
                             themeSheet = {},
                         ) {
-                            timelineWindow.decorator.decorate {
+                            timelineWindow.decorator.decorateInTheme(isDark = true) {
                                 Box(Modifier.fillMaxSize().focusRequester(h.stageFocus).focusable().testTag("fake-stage"))
                             }
                         }

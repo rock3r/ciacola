@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -146,7 +147,7 @@ class ProductionKeyboardPolicyTest {
                 val fieldFocus = remember { FocusRequester() }
                 var specimenText by remember { mutableStateOf("hello markdown") }
 
-                menuWindow.decorator.decorate {
+                menuWindow.decorator.decorateInTheme(isDark = true) {
                     // Simulate EaselOverview's KeyUp(Escape) listener underneath the DeckMenuWindow decorator.
                     Box(
                         modifier = Modifier

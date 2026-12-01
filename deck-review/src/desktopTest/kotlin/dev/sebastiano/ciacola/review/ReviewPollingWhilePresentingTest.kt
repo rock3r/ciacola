@@ -15,6 +15,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -95,7 +96,7 @@ class ReviewPollingWhilePresentingTest {
                     stageCoordinator = coordinator,
                 )
                 CompositionLocalProvider(LocalPresentingFullscreen provides fullscreen) {
-                    window.decorator.decorate {
+                    window.decorator.decorateInTheme(isDark = true) {
                         Box(Modifier.fillMaxSize()) { Easel(animatic) }
                     }
                 }
@@ -183,7 +184,7 @@ class ReviewPollingWhilePresentingTest {
                     stageCoordinator = coordinator,
                 )
                 CompositionLocalProvider(LocalAudiencePresenting provides audienceLocal) {
-                    window.decorator.decorate {
+                    window.decorator.decorateInTheme(isDark = true) {
                         Box(Modifier.fillMaxSize()) { Easel(animatic) }
                     }
                 }

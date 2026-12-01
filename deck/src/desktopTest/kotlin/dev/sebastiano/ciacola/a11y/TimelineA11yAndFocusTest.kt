@@ -45,6 +45,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.accessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -109,7 +110,7 @@ class TimelineA11yAndFocusTest {
             workspace.timelineWindow = timelineWindow
             timelineWindow.extraPreviewKeyHandler = { ev, _ -> workspace.handleStudioPreviewKey(ev) }
             Box(Modifier.size(Dp(1280f), Dp(720f))) {
-                timelineWindow.decorator.decorate {
+                timelineWindow.decorator.decorateInTheme(isDark = true) {
                     EaselOverview(animatic, visibility = overviewVisibility) {
                         Easel(animatic)
                     }
@@ -161,7 +162,7 @@ class TimelineA11yAndFocusTest {
                 initialExpanded = true,
             )
             Box(Modifier.size(Dp(1280f), Dp(720f))) {
-                studioWindow.decorator.decorate {
+                studioWindow.decorator.decorateInTheme(isDark = true) {
                     EaselOverview(animatic) {
                         Easel(animatic)
                     }

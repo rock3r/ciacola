@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
-import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
@@ -188,7 +187,6 @@ internal fun PreShowReadinessBanner(
 @Composable
 internal fun PresenterStageDecorator(
     controller: PresenterController,
-    isDark: Boolean,
     onRestoreStageFocus: () -> Boolean,
     content: @Composable () -> Unit,
 ) {
@@ -285,13 +283,11 @@ internal fun PresenterStageDecorator(
         }
 
         if (isStoryJumpOpen) {
-            CiacolaJewelTheme(isDark = isDark) {
-                QuickSlideJumpOverlay(
-                    controller = controller,
-                    navigationScope = scope,
-                    onDismiss = { fromEsc -> controller.closeJumpDialog(fromEscapeKey = fromEsc) },
-                )
-            }
+            QuickSlideJumpOverlay(
+                controller = controller,
+                navigationScope = scope,
+                onDismiss = { fromEsc -> controller.closeJumpDialog(fromEscapeKey = fromEsc) },
+            )
         }
     }
 }

@@ -58,7 +58,6 @@ class PresenterWindow(
     override val decorator: ContentDecorator = ContentDecorator { content ->
         PresenterStageDecorator(
             controller = controller,
-            isDark = currentPresetProvider() == DeckThemePreset.StageDark,
             onRestoreStageFocus = onRestoreStageFocus,
             content = content,
         )

@@ -239,7 +239,6 @@ class DocumentTimelineWindow(
     @Composable
     private fun StudioDecoratedContent(content: @Composable () -> Unit) {
         val scope = rememberCoroutineScope()
-        val isDark = currentPresetProvider() == DeckThemePreset.StageDark
         var totalHeightPx by remember { mutableFloatStateOf(720f) }
         val rootFocusRequester = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
@@ -286,9 +285,7 @@ class DocumentTimelineWindow(
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     if (topBar != null) {
-                        CiacolaJewelTheme(isDark = isDark) {
-                            Box(Modifier.fillMaxWidth().testTag("ciacola-studio-top-bar-slot")) { topBar() }
-                        }
+                        Box(Modifier.fillMaxWidth().testTag("ciacola-studio-top-bar-slot")) { topBar() }
                     }
                     Row(
                         modifier = Modifier
@@ -320,27 +317,21 @@ class DocumentTimelineWindow(
                     ) {
                         if (dockedInStoryWindow) {
                             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                DockedStageAndBottomDock(isDark, hoistedPane == null, content)
+                                DockedStageAndBottomDock(hoistedPane == null, content)
                             }
                             if (hoistedPane != null) {
-                                CiacolaJewelTheme(isDark = isDark) {
-                                    Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
-                                }
+                                Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
                             }
                         } else if (detachedWindowVisible && hoistedPane != null) {
                             Box(Modifier.weight(1f).fillMaxHeight().testTag("ciacola-preview-viewport")) { content() }
-                            CiacolaJewelTheme(isDark = isDark) {
-                                Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
-                            }
+                            Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
                         } else {
                             Box(Modifier.fillMaxSize().testTag("ciacola-preview-viewport")) { content() }
                         }
                     }
                 }
                 if (overlay != null) {
-                    CiacolaJewelTheme(isDark = isDark) {
-                        Box(Modifier.fillMaxSize().testTag("ciacola-studio-overlay-slot")) { overlay() }
-                    }
+                    Box(Modifier.fillMaxSize().testTag("ciacola-studio-overlay-slot")) { overlay() }
                 }
             }
         }
@@ -356,7 +347,6 @@ class DocumentTimelineWindow(
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun ColumnScope.DockedStageAndBottomDock(
-        isDark: Boolean,
         showInlineInspector: Boolean,
         content: @Composable () -> Unit,
     ) {
@@ -365,18 +355,16 @@ class DocumentTimelineWindow(
         val showSplit = alternate != null || timelineExpanded
         if (!showSplit) {
             Box(Modifier.fillMaxWidth().weight(1f).testTag("ciacola-preview-viewport")) { EditStageInset(content) }
-            CiacolaJewelTheme(isDark = isDark) {
-                Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-                Box(Modifier.fillMaxWidth().testTag("ciacola-timeline-studio")) {
-                    DocumentTimelineCollapsedBar(
-                        controller = controller,
-                        onGoToSlide = onGoToSlide,
-                        surface = TimelineSurface.Docked,
-                        leadingToolbarContent = leadingToolbarContent,
-                        headerLeadingContent = dockLeading,
-                        onToggleExpanded = ::toggleTimelineExpanded,
-                    )
-                }
+            Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+            Box(Modifier.fillMaxWidth().testTag("ciacola-timeline-studio")) {
+                DocumentTimelineCollapsedBar(
+                    controller = controller,
+                    onGoToSlide = onGoToSlide,
+                    surface = TimelineSurface.Docked,
+                    leadingToolbarContent = leadingToolbarContent,
+                    headerLeadingContent = dockLeading,
+                    onToggleExpanded = ::toggleTimelineExpanded,
+                )
             }
             return
         }
@@ -386,32 +374,30 @@ class DocumentTimelineWindow(
                 .weight(splitFraction.coerceIn(MIN_SPLIT_FRACTION, MAX_SPLIT_FRACTION))
                 .testTag("ciacola-preview-viewport"),
         ) { EditStageInset(content) }
-        CiacolaJewelTheme(isDark = isDark) {
-            val splitHoverSource = remember { MutableInteractionSource() }
-            val splitHovered by splitHoverSource.collectIsHoveredAsState()
-            val splitBg = if (splitHovered) JewelTheme.globalColors.outlines.focused else JewelTheme.globalColors.borders.normal
-            Tooltip(tooltip = { Text("Drag to resize the stage and timeline (double-click to reset)") }) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .background(splitBg)
-                        .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
-                        .combinedClickable(
-                            interactionSource = splitHoverSource,
-                            indication = null,
-                            onClick = {},
-                            onDoubleClick = { updateSplitFraction(DEFAULT_TIMELINE_SPLIT_FRACTION) },
-                        )
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures { change, dragAmount ->
-                                change.consume()
-                                updateSplitFraction(splitFraction + dragAmount / totalHeightPxForDrag)
-                            }
+        val splitHoverSource = remember { MutableInteractionSource() }
+        val splitHovered by splitHoverSource.collectIsHoveredAsState()
+        val splitBg = if (splitHovered) JewelTheme.globalColors.outlines.focused else JewelTheme.globalColors.borders.normal
+        Tooltip(tooltip = { Text("Drag to resize the stage and timeline (double-click to reset)") }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .background(splitBg)
+                    .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
+                    .combinedClickable(
+                        interactionSource = splitHoverSource,
+                        indication = null,
+                        onClick = {},
+                        onDoubleClick = { updateSplitFraction(DEFAULT_TIMELINE_SPLIT_FRACTION) },
+                    )
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures { change, dragAmount ->
+                            change.consume()
+                            updateSplitFraction(splitFraction + dragAmount / totalHeightPxForDrag)
                         }
-                        .testTag("ciacola-studio-horizontal-splitter"),
-                )
-            }
+                    }
+                    .testTag("ciacola-studio-horizontal-splitter"),
+            )
         }
         Box(
             modifier = Modifier
@@ -419,36 +405,34 @@ class DocumentTimelineWindow(
                 .weight((1f - splitFraction).coerceIn(1f - MAX_SPLIT_FRACTION, 1f - MIN_SPLIT_FRACTION))
                 .testTag(if (alternate != null) "ciacola-bottom-dock-alternate" else "ciacola-timeline-studio"),
         ) {
-            CiacolaJewelTheme(isDark = isDark) {
-                if (alternate != null) {
-                    Column(Modifier.fillMaxSize().background(JewelTheme.globalColors.panelBackground)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT + 8.dp).padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (dockLeading != null) {
-                                Box(Modifier.testTag("ciacola-timeline-dock-header-leading")) { dockLeading() }
-                            }
-                            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                            val dockTrailing = bottomDockHeaderTrailing
-                            if (dockTrailing != null) {
-                                Box(Modifier.testTag("ciacola-timeline-dock-header-trailing")) { dockTrailing() }
-                            }
+            if (alternate != null) {
+                Column(Modifier.fillMaxSize().background(JewelTheme.globalColors.panelBackground)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT + 8.dp).padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (dockLeading != null) {
+                            Box(Modifier.testTag("ciacola-timeline-dock-header-leading")) { dockLeading() }
                         }
-                        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-                        Box(Modifier.fillMaxWidth().weight(1f)) { alternate() }
+                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        val dockTrailing = bottomDockHeaderTrailing
+                        if (dockTrailing != null) {
+                            Box(Modifier.testTag("ciacola-timeline-dock-header-trailing")) { dockTrailing() }
+                        }
                     }
-                } else {
-                    DocumentTimelineStudioPanel(
-                        controller = controller,
-                        onGoToSlide = onGoToSlide,
-                        surface = TimelineSurface.Docked,
-                        showInlineInspector = showInlineInspector,
-                        leadingToolbarContent = leadingToolbarContent,
-                        headerLeadingContent = dockLeading,
-                        onToggleExpanded = ::toggleTimelineExpanded,
-                    )
+                    Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+                    Box(Modifier.fillMaxWidth().weight(1f)) { alternate() }
                 }
+            } else {
+                DocumentTimelineStudioPanel(
+                    controller = controller,
+                    onGoToSlide = onGoToSlide,
+                    surface = TimelineSurface.Docked,
+                    showInlineInspector = showInlineInspector,
+                    leadingToolbarContent = leadingToolbarContent,
+                    headerLeadingContent = dockLeading,
+                    onToggleExpanded = ::toggleTimelineExpanded,
+                )
             }
         }
     }

@@ -12,6 +12,11 @@ interface EaselWindow {
     val name: String
     var visible: Boolean
 
+    /**
+     * Wraps the Story window's content. It runs inside the host's composition and reads the host's
+     * ambient theme locals instead of applying its own: a host that composes it on its own (a test,
+     * for example) must provide that theme, as Ciacola's `decorateInTheme` does.
+     */
     val decorator: ContentDecorator get() = ContentDecorator.None
 
     /**

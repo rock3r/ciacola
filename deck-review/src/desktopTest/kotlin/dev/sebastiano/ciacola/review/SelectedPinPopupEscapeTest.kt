@@ -39,6 +39,8 @@ class SelectedPinPopupEscapeTest {
     fun escapeInThePopupWindowClosesTheSelectedPinPopup() = runComposeUiTest {
         if (GraphicsEnvironment.isHeadless()) return@runComposeUiTest
         val previousFlag = JewelFlags.useCustomPopupRenderer
+        // As main() does at startup: Jewel popups render in their own native dialogs.
+        JewelFlags.useCustomPopupRenderer = true
         try {
             var ownerWindow: Window? = null
             val closeRequests = mutableListOf<Boolean>()

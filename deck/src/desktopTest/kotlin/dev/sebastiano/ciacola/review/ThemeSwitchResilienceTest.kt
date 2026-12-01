@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertNotNull
@@ -59,7 +60,7 @@ class ThemeSwitchResilienceTest {
                 currentPresetProvider = { preset },
             )
             Box(Modifier.size(960.dp, 540.dp)) {
-                reviewWindow.decorator.decorate {
+                reviewWindow.decorator.decorateInTheme(isDark = preset == DeckThemePreset.StageDark) {
                     EaselOverview(animatic) {
                         Easel(animatic)
                     }

@@ -68,6 +68,7 @@ import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
@@ -213,7 +214,7 @@ class StudioIssuesReviewAndSuppressTest {
                     CiacolaJewelTheme(isDark = true) {
                         Row(Modifier.size(1440.dp, 720.dp)) {
                             Box(Modifier.weight(1f).fillMaxSize()) {
-                                reviewWindow.decorator.decorate {
+                                reviewWindow.decorator.decorateInTheme(isDark = true) {
                                     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                                         Box(Modifier.weight(1f).fillMaxSize()) {
                                             Easel(animatic)
