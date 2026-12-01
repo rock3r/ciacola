@@ -1,0 +1,443 @@
+package dev.sebastiano.ciacola.ui
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import java.awt.Cursor
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Text
+
+/** Result of parsing what the user typed into an [InspectorNumberField]. */
+sealed interface NumberFieldInput {
+    data class Valid(val value: Double) : NumberFieldInput
+    data class OutOfRange(val value: Double) : NumberFieldInput
+    data object Invalid : NumberFieldInput
+}
+
+/**
+ * Accepts [next] only when it is a plausible partial number: digits, a single leading `-` when
+ * [allowNegative], and with [decimals] one point followed by at most that many digits. Anything else
+ * keeps [previous], so a stray keystroke can never be spliced into the number.
+ */
+fun sanitizeNumberEdit(previous: String, next: String, allowNegative: Boolean, decimals: Int, maxDigits: Int = 7): String {
+    val body = if (allowNegative && next.startsWith('-')) next.drop(1) else next
+    val whole = body.substringBefore('.')
+    val fraction = if ('.' in body) body.substringAfter('.') else null
+    if (whole.length > maxDigits || !whole.all { it.isDigit() }) return previous
+    if (fraction != null && (decimals == 0 || fraction.length > decimals || !fraction.all { it.isDigit() })) return previous
+    return next
+}
+
+/** Parses typed text against [range]: a number inside it, outside it, or not a number. */
+fun parseNumberInput(text: String, range: ClosedFloatingPointRange<Double>): NumberFieldInput {
+    val parsed = text.trim().toDoubleOrNull() ?: return NumberFieldInput.Invalid
+    return if (parsed in range) NumberFieldInput.Valid(parsed) else NumberFieldInput.OutOfRange(parsed)
+}
+
+/** A drag or arrow-key step multiplier: `Shift` ×10, `Alt` ×0.1. */
+fun scrubMultiplier(shift: Boolean, alt: Boolean): Double = when {
+    shift -> 10.0
+    alt -> 0.1
+    else -> 1.0
+}
+
+/** [InspectorNumberField] for whole numbers, such as milliseconds. */
+@Composable
+fun InspectorNumberField(
+    value: Int,
+    onValueChange: (value: Int, inGesture: Boolean) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+    label: String = "",
+    labelWidth: Dp = InspectorRowDefaults.LabelWidth,
+    step: Int = 10,
+    range: IntRange = 0..20_000,
+    suffix: String = "",
+    enabled: Boolean = true,
+    mixed: Boolean = false,
+    textInputModifier: Modifier = Modifier,
+    onBeginGesture: () -> Unit = {},
+    onCommitGesture: () -> Unit = {},
+) = InspectorNumberField(
+    value = value.toDouble(),
+    onValueChange = { v, inGesture -> onValueChange(v.roundToInt(), inGesture) },
+    tag = tag,
+    modifier = modifier,
+    label = label,
+    labelWidth = labelWidth,
+    step = step.toDouble(),
+    range = range.first.toDouble()..range.last.toDouble(),
+    decimals = 0,
+    suffix = suffix,
+    enabled = enabled,
+    mixed = mixed,
+    textInputModifier = textInputModifier,
+    onBeginGesture = onBeginGesture,
+    onCommitGesture = onCommitGesture,
+)
+
+/**
+ * The Design and Animate panes' one numeric field (#150): a 24dp field with right-aligned tabular
+ * digits and an optional unit [suffix], that stretches to the room it gets and never goes below
+ * [MIN_FIELD_WIDTH], so every field in a pane lines up in one column and a five-digit value never
+ * clips.
+ *
+ * - Typing: focusing selects the value, so typing replaces it; `Enter` or focus loss commits, `Esc`
+ *   reverts and leaves. An out-of-range or non-numeric entry is never clamped into the document:
+ *   `Enter` keeps focus and flags the error, and leaving reverts.
+ * - Scrubbing: drag the [label] or the unfocused field body sideways (a click without a drag still
+ *   focuses the field). `Shift` ×10, `Alt` ×0.1. Each drag is one gesture: [onBeginGesture], changes
+ *   with `inGesture = true`, then [onCommitGesture], so it undoes in one step.
+ * - Stepping: `Up` / `Down` by [step], with the same modifiers.
+ * - With [mixed] (the value differs across a multi-selection) the field is empty with a `Mixed`
+ *   placeholder: leaving it empty changes nothing, and a typed or stepped value applies to all.
+ *
+ * [textInputModifier] goes on the text input, for hosts that track text focus (such as the timeline,
+ * which yields its shortcuts while the user types).
+ */
+@Composable
+fun InspectorNumberField(
+    value: Double,
+    onValueChange: (value: Double, inGesture: Boolean) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+    label: String = "",
+    labelWidth: Dp = InspectorRowDefaults.LabelWidth,
+    step: Double = 1.0,
+    range: ClosedFloatingPointRange<Double> = 0.0..20_000.0,
+    decimals: Int = 0,
+    suffix: String = "",
+    enabled: Boolean = true,
+    mixed: Boolean = false,
+    textInputModifier: Modifier = Modifier,
+    onBeginGesture: () -> Unit = {},
+    onCommitGesture: () -> Unit = {},
+) {
+    val isEnabled = enabled && LocalInspectorEnabled.current
+    val colors = JewelTheme.globalColors
+    val focusManager = LocalFocusManager.current
+    val latestValue by rememberUpdatedState(value)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestMixed by rememberUpdatedState(mixed)
+    val latestBegin by rememberUpdatedState(onBeginGesture)
+    val latestCommit by rememberUpdatedState(onCommitGesture)
+    val unit = 10.0.pow(-decimals)
+
+    fun snap(v: Double): Double = ((v / unit).roundToLong() * unit).coerceIn(range.start, range.endInclusive)
+    fun format(v: Double): String = if (decimals == 0) v.roundToLong().toString() else String.format(Locale.US, "%.${decimals}f", v)
+    fun shown(v: Double) = if (latestMixed) "" else format(v)
+
+    var field by remember(tag) { mutableStateOf(TextFieldValue(shown(value))) }
+    var focused by remember(tag) { mutableStateOf(false) }
+    var invalid by remember(tag) { mutableStateOf(false) }
+    // The click that focuses the field moves the caret (on press and again on release); until the next
+    // press, key or edit, a caret-only change after a pointer focus is turned back into select-all.
+    var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
+    LaunchedEffect(value, mixed, focused) {
+        if (!focused) {
+            field = TextFieldValue(shown(value))
+            invalid = false
+        }
+    }
+
+    fun revert() {
+        val text = shown(latestValue)
+        field = TextFieldValue(text, selection = TextRange(0, text.length))
+        invalid = false
+    }
+
+    fun emit(next: Double, inGesture: Boolean) {
+        // Mixed: even the first element's own value must reach the others.
+        if (next != latestValue || latestMixed) latestOnChange(next, inGesture)
+    }
+
+    /** Commits a valid entry; returns `false` (and flags the field) when the entry cannot be committed. */
+    fun commitTyped(): Boolean = if (latestMixed && field.text.isEmpty()) {
+        invalid = false
+        true
+    } else when (val input = parseNumberInput(field.text, range)) {
+        is NumberFieldInput.Valid -> {
+            invalid = false
+            val next = snap(input.value)
+            val text = format(next)
+            field = field.copy(text = text, selection = TextRange(text.length))
+            emit(next, inGesture = false)
+            true
+        }
+        else -> {
+            invalid = true
+            false
+        }
+    }
+
+    // One scrub gesture: start from the value at the press, add `step / 4` per dp of drag (times the
+    // modifier held at each move), snap to the field's precision.
+    val focusedNow: () -> Boolean = { focused }
+    var scrubBase by remember(tag) { mutableStateOf(0.0) }
+    var scrubAccum by remember(tag) { mutableStateOf(0.0) }
+    val scrubber = remember(tag, isEnabled) {
+        NumberScrubber(
+            enabled = isEnabled,
+            onStart = {
+                // On desktop the press already focused the field; a drag scrubs instead, so give the
+                // focus back (nothing was typed, so leaving commits nothing) and let the field follow.
+                if (focusedNow()) focusManager.clearFocus()
+                scrubBase = latestValue
+                scrubAccum = 0.0
+                latestBegin()
+            },
+            onDrag = { dxDp, multiplier ->
+                scrubAccum += dxDp * multiplier * max(step / 4.0, unit)
+                emit(snap(scrubBase + scrubAccum), inGesture = true)
+            },
+            onEnd = { latestCommit() },
+        )
+    }
+
+    // The minimum comes first so a narrower width from the caller is raised to it, not the other way round.
+    val minWidth = MIN_FIELD_WIDTH + if (label.isNotEmpty()) labelWidth + 6.dp else 0.dp
+    Row(
+        modifier = Modifier.widthIn(min = minWidth).then(modifier).height(InspectorTokens.RowHeight).testTag("ciacola-scrub-field-$tag"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                style = inspectorBodyStyle(),
+                color = colors.text.normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .width(labelWidth)
+                    .then(if (isEnabled) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
+                    .scrub(scrubber, key = tag) { true }
+                    .testTag("ciacola-scrub-label-$tag"),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(min = MIN_FIELD_WIDTH)
+                .height(InspectorTokens.RowHeight)
+                .clip(FieldShape)
+                .border(
+                    1.dp,
+                    when {
+                        !isEnabled -> colors.borders.disabled
+                        invalid -> colors.outlines.error
+                        focused -> inspectorAccent()
+                        else -> colors.borders.normal
+                    },
+                    FieldShape,
+                )
+                // The chain keeps one shape whatever the focus, so the scrub's pointer input is never
+                // re-created mid-gesture; only the cursor changes.
+                .pointerHoverIcon(if (isEnabled && !focused) ScrubCursor else PointerIcon.Text)
+                .scrub(scrubber, key = tag) { !focused }
+                .pointerInput(tag) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        selectAllOnNextCaret = !focused
+                    }
+                }
+                .testTag("ciacola-scrub-box-$tag")
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = field,
+                onValueChange = { next ->
+                    if (selectAllOnNextCaret && next.text == field.text && next.selection.collapsed) {
+                        field = next.copy(selection = TextRange(0, next.text.length))
+                        return@BasicTextField
+                    }
+                    selectAllOnNextCaret = false
+                    val text = sanitizeNumberEdit(field.text, next.text, allowNegative = range.start < 0.0, decimals = decimals)
+                    if (text != next.text) return@BasicTextField
+                    if (text != field.text) invalid = false
+                    field = next
+                },
+                enabled = isEnabled,
+                singleLine = true,
+                textStyle = inspectorBodyStyle().copy(
+                    color = if (isEnabled) colors.text.normal else colors.text.disabled,
+                    textAlign = TextAlign.End,
+                ),
+                cursorBrush = SolidColor(colors.text.normal),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterEnd) {
+                        if (mixed && field.text.isEmpty()) {
+                            Text(
+                                "Mixed",
+                                style = inspectorCaptionStyle(),
+                                color = colors.text.info,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("ciacola-scrub-placeholder-$tag"),
+                            )
+                        }
+                        inner()
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commitTyped() }),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(textInputModifier)
+                    .trackAuthoringTextInputFocus()
+                    .onFocusChanged { state ->
+                        if (!focused && state.isFocused) {
+                            field = field.copy(selection = TextRange(0, field.text.length))
+                        }
+                        if (focused && !state.isFocused && !commitTyped()) revert()
+                        if (!state.isFocused) selectAllOnNextCaret = false
+                        focused = state.isFocused
+                    }
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        selectAllOnNextCaret = false
+                        when (ev.key) {
+                            Key.DirectionUp, Key.DirectionDown -> {
+                                val delta = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
+                                val next = snap(latestValue + if (ev.key == Key.DirectionUp) delta else -delta)
+                                val text = format(next)
+                                field = TextFieldValue(text, selection = TextRange(text.length))
+                                invalid = false
+                                emit(next, inGesture = false)
+                                true
+                            }
+                            Key.Enter, Key.NumPadEnter -> {
+                                commitTyped()
+                                true
+                            }
+                            Key.Escape -> {
+                                revert()
+                                focusManager.clearFocus()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    .semantics { if (invalid) this.error("Enter a number from ${format(range.start)} to ${format(range.endInclusive)}") }
+                    .testTag("ciacola-scrub-input-$tag"),
+            )
+            if (suffix.isNotEmpty() && !(mixed && field.text.isEmpty())) {
+                Text(
+                    suffix,
+                    style = inspectorCaptionStyle(),
+                    color = if (isEnabled) colors.text.info else colors.text.disabled,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The narrowest an [InspectorNumberField] gets: room for five digits and a unit. */
+val MIN_FIELD_WIDTH: Dp = 56.dp
+
+private val FieldShape = RoundedCornerShape(InspectorTokens.Corner)
+private val ScrubCursor = PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))
+
+/** The callbacks of one field's scrub gestures, shared by its label and its body. */
+private class NumberScrubber(
+    val enabled: Boolean,
+    val onStart: () -> Unit,
+    val onDrag: (dxDp: Double, multiplier: Double) -> Unit,
+    val onEnd: () -> Unit,
+)
+
+/**
+ * Horizontal drag-to-scrub that only takes over once the pointer passes the touch slop, so a plain
+ * click still reaches the field underneath. [active] is checked at each press (an unfocused body
+ * scrubs; a focused one selects text instead).
+ */
+private fun Modifier.scrub(scrubber: NumberScrubber, key: Any, active: () -> Boolean): Modifier =
+    if (!scrubber.enabled) this else pointerInput(key, scrubber) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!active()) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            var started = false
+            var pending = 0f
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val dx = change.positionChange().x
+                    val multiplier = scrubMultiplier(event.keyboardModifiers.isShiftPressed, event.keyboardModifiers.isAltPressed)
+                    if (!started) {
+                        pending += dx
+                        if (abs(pending) > slop) {
+                            started = true
+                            scrubber.onStart()
+                            scrubber.onDrag((pending / density).toDouble(), multiplier)
+                            change.consume()
+                        }
+                    } else {
+                        if (dx != 0f) scrubber.onDrag((dx / density).toDouble(), multiplier)
+                        change.consume()
+                    }
+                }
+            } finally {
+                if (started) scrubber.onEnd()
+            }
+        }
+    }
