@@ -1,0 +1,456 @@
+package dev.sebastiano.ciacola.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.DeckDisplayNames
+import dev.sebastiano.ciacola.document.ParamResolver
+import dev.sebastiano.ciacola.document.ParamSpec
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonElement
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.Dropdown
+import org.jetbrains.jewel.ui.component.Slider
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.TextField
+import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.typography
+
+// Compact inspector controls shared by the Design and Animate panes, and the rows generated from
+// a [ParamSpec] list (specimen parameters in Design, effect arguments in Animate).
+
+/** Shared metrics for the flat, compact inspector chrome (Design, Theme, Issues). */
+object InspectorTokens {
+    val RowHeight: Dp = 24.dp
+    val RowGap: Dp = 4.dp
+    val Corner: Dp = 4.dp
+    val SectionHorizontalPadding: Dp = 12.dp
+    val SectionHeaderHeight: Dp = 30.dp
+    val Caption = 11.sp
+    val Body = 12.sp
+    val Title = 13.sp
+}
+
+/** Unified Jewel focus/accent colour used for every selection and active state. */
+@Composable
+fun inspectorAccent(): Color = JewelTheme.globalColors.outlines.focused
+
+/** WCAG AA secondary chrome label colour (≥ 4.5:1 on both dark and light inspector panels). */
+fun inspectorSecondaryTextColor(isDark: Boolean): Color =
+    if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
+
+@Composable
+fun inspectorSecondaryTextColor(): Color =
+    inspectorSecondaryTextColor(JewelTheme.isDark)
+
+/** Caption text style (11sp, secondary). */
+@Composable
+fun inspectorCaptionStyle(): TextStyle =
+    JewelTheme.typography.small.copy(fontSize = InspectorTokens.Caption, fontFeatureSettings = "tnum")
+
+/** Label / value text style (12sp, tabular figures). */
+@Composable
+fun inspectorBodyStyle(): TextStyle =
+    JewelTheme.typography.regular.copy(fontSize = InspectorTokens.Body, fontFeatureSettings = "tnum")
+
+/** Jewel [Tooltip] wrapper. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun InspectorTooltip(text: String, content: @Composable () -> Unit) {
+    Tooltip(tooltip = { Text(text) }, content = content)
+}
+
+/**
+ * 6dp modified indicator drawn before a property label. Click it to reset. When unmodified it
+ * reserves the same width so value columns never shift.
+ */
+@Composable
+fun ModifiedDot(
+    modified: Boolean,
+    label: String,
+    tag: String,
+    resolvedTestTag: String = "$tag-modified-dot",
+    onReset: (() -> Unit)?,
+) {
+    if (!modified) {
+        Spacer(Modifier.width(6.dp))
+        return
+    }
+    InspectorTooltip("$label differs from its default. Click to reset.") {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(inspectorAccent())
+                .then(if (onReset != null) Modifier.clickable { onReset() } else Modifier)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Reset $label"
+                }
+                .testTag(resolvedTestTag),
+        )
+    }
+}
+
+/**
+ * One 24dp row pairing a small, tactile slider with its numeric readout (opacity, corner radius,
+ * shader parameters). Slider drags are coalesced into one gesture by the caller.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CompactSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    tagPrefix: String,
+    modified: Boolean,
+    onReset: (() -> Unit)?,
+    onGestureStart: () -> Unit,
+    onChange: (Float) -> Unit,
+    onGestureEnd: () -> Unit,
+    labelWidth: Dp = 72.dp,
+) {
+    val colors = JewelTheme.globalColors
+    val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    var dragging by remember(tagPrefix) { mutableStateOf(false) }
+    var pointerPressed by remember(tagPrefix) { mutableStateOf(false) }
+    var local by remember(tagPrefix) { mutableFloatStateOf(clampedExternal) }
+    if (!dragging && local != clampedExternal) local = clampedExternal
+    val latestStart by rememberUpdatedState(onGestureStart)
+    val latestEnd by rememberUpdatedState(onGestureEnd)
+    DisposableEffect(tagPrefix) {
+        onDispose {
+            if (dragging) {
+                dragging = false
+                latestEnd()
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset)
+        Text(
+            text = label,
+            style = inspectorBodyStyle(),
+            color = inspectorSecondaryTextColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(labelWidth),
+        )
+        Slider(
+            enabled = LocalInspectorEnabled.current,
+            value = if (dragging) local else clampedExternal,
+            valueRange = valueRange,
+            onValueChange = { raw ->
+                if (!dragging && !pointerPressed && abs(raw - local) < 1e-5f) return@Slider
+                if (!dragging) {
+                    dragging = true
+                    latestStart()
+                }
+                local = raw
+                onChange(raw)
+            },
+            onValueChangeFinished = {
+                // Keep a single transaction open for the entire physical pointer press even if
+                // Slider internally hands off between its tap and drag modifiers mid-press.
+                if (dragging && !pointerPressed) {
+                    dragging = false
+                    latestEnd()
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .height(InspectorTokens.RowHeight)
+                .pointerInput(tagPrefix) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        pointerPressed = true
+                        try {
+                            do {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Final)
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            pointerPressed = false
+                            if (dragging) {
+                                dragging = false
+                                latestEnd()
+                            }
+                        }
+                    }
+                }
+                .testTag("ciacola-$tagPrefix-slider"),
+        )
+        Text(
+            text = valueText,
+            style = inspectorBodyStyle(),
+            color = colors.text.normal,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(44.dp).testTag("ciacola-$tagPrefix-value"),
+        )
+    }
+}
+
+fun snapSliderValue(
+    raw: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    step: Float?,
+): Float {
+    val clamped = raw.coerceIn(valueRange.start, valueRange.endInclusive)
+    if (step == null || step <= 0f) return clamped
+    val steps = ((clamped - valueRange.start) / step).roundToInt()
+    return (valueRange.start + steps * step).coerceIn(valueRange.start, valueRange.endInclusive)
+}
+
+fun formatSteppedFloatLabel(value: Float, step: Float?): String {
+    if (step != null && step >= 1f && step % 1f == 0f) {
+        return "%.0f".format(java.util.Locale.US, value)
+    }
+    return "%.2f".format(java.util.Locale.US, value)
+}
+
+/**
+ * Compact 24dp slider row (label · slider · readout) backed by one coalesced gesture: a drag opens
+ * it with [onBeginGesture], emits each snapped value once with `inGesture = true`, and closes it
+ * with [onCommitGesture]. `Reset` is the modified dot.
+ */
+@Composable
+fun SteppedSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueLabel: String,
+    tagPrefix: String,
+    onChanged: (value: Float, inGesture: Boolean) -> Unit,
+    onReset: (() -> Unit)?,
+    onBeginGesture: () -> Unit,
+    onCommitGesture: () -> Unit,
+    step: Float? = null,
+    formatValue: ((Float) -> String)? = null,
+    modified: Boolean = false,
+) {
+    val clampedExternal = snapSliderValue(value, valueRange, step)
+    var dragging by remember(tagPrefix) { mutableStateOf(false) }
+    var dragValue by remember(tagPrefix) { mutableStateOf(clampedExternal) }
+    var lastEmitted by remember(tagPrefix) { mutableStateOf(clampedExternal) }
+    val shown = if (dragging && formatValue != null) formatValue(dragValue) else valueLabel
+    CompactSliderRow(
+        label = label,
+        value = clampedExternal,
+        valueRange = valueRange,
+        valueText = shown,
+        tagPrefix = tagPrefix,
+        modified = modified,
+        onReset = onReset,
+        onGestureStart = {
+            dragging = true
+            lastEmitted = clampedExternal
+            onBeginGesture()
+        },
+        onChange = { raw ->
+            val snapped = snapSliderValue(raw, valueRange, step)
+            dragValue = snapped
+            if (snapped != lastEmitted) {
+                lastEmitted = snapped
+                onChanged(snapped, true)
+            }
+        },
+        onGestureEnd = {
+            dragging = false
+            onCommitGesture()
+        },
+    )
+}
+
+/** Where [ParamSpecRows] reads modified state and writes edits: a specimen's params, a build's args. */
+interface ParamRowEditor {
+    fun isModified(name: String): Boolean
+    fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean)
+    fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean)
+    fun setBoolean(spec: ParamSpec.BooleanParam, value: Boolean)
+    fun setChoice(spec: ParamSpec.ChoiceParam, value: String)
+    fun setString(spec: ParamSpec.StringParam, value: String)
+    fun reset(name: String)
+    fun beginGesture(label: String)
+    fun commitGesture()
+
+    /** A text parameter's field gained or lost focus (so shortcuts stay out of typing). */
+    fun onTextFocusChanged(focused: Boolean) {}
+}
+
+/**
+ * One row per [specs] entry, reading the current values from [values]: sliders for numbers (uniform
+ * scale first), a checkbox, a choice dropdown and a text field. Colour parameters use [colorRow]
+ * and are skipped without one. [resetKey] identifies what the values belong to, so a text field
+ * picks up a new value when the selection changes. Test tags are `ciacola-<tagPrefix>-<name>`.
+ */
+@Composable
+fun ParamSpecRows(
+    specs: List<ParamSpec<*>>,
+    values: Map<String, JsonElement>,
+    editor: ParamRowEditor,
+    tagPrefix: String,
+    resetKey: Any?,
+    colorRow: (@Composable (spec: ParamSpec.ColorParam, raw: JsonElement?, modified: Boolean) -> Unit)? = null,
+) {
+    val ordered = specs.sortedBy { if (it is ParamSpec.FloatParam && it.isUniform) 0 else 1 }
+    for (spec in ordered) {
+        when (spec) {
+            is ParamSpec.FloatParam -> {
+                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
+                SteppedSliderRow(
+                    label = spec.label,
+                    value = resolved,
+                    valueRange = spec.range,
+                    valueLabel = formatSteppedFloatLabel(resolved, spec.step),
+                    tagPrefix = "$tagPrefix-${spec.name}",
+                    step = spec.step,
+                    formatValue = { formatSteppedFloatLabel(it, spec.step) },
+                    onChanged = { v, inTx -> editor.setFloat(spec, v, inTx) },
+                    onReset = { editor.reset(spec.name) },
+                    onBeginGesture = { editor.beginGesture("Adjust ${spec.label}") },
+                    onCommitGesture = editor::commitGesture,
+                    modified = editor.isModified(spec.name),
+                )
+            }
+            is ParamSpec.IntParam -> {
+                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
+                SteppedSliderRow(
+                    label = spec.label,
+                    value = resolved.toFloat(),
+                    valueRange = spec.range.first.toFloat()..spec.range.last.toFloat(),
+                    valueLabel = "$resolved",
+                    tagPrefix = "$tagPrefix-${spec.name}",
+                    step = spec.step.coerceAtLeast(1).toFloat(),
+                    formatValue = { "${it.roundToInt()}" },
+                    onChanged = { v, inTx -> editor.setInt(spec, v.roundToInt(), inTx) },
+                    onReset = { editor.reset(spec.name) },
+                    onBeginGesture = { editor.beginGesture("Adjust ${spec.label}") },
+                    onCommitGesture = editor::commitGesture,
+                    modified = editor.isModified(spec.name),
+                )
+            }
+            is ParamSpec.BooleanParam -> {
+                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
+                    Checkbox(
+                        enabled = LocalInspectorEnabled.current,
+                        checked = resolved,
+                        onCheckedChange = { editor.setBoolean(spec, it) },
+                        modifier = Modifier
+                            .semantics { contentDescription = spec.label }
+                            .testTag("ciacola-$tagPrefix-${spec.name}"),
+                    )
+                    Text(spec.label, style = inspectorBodyStyle())
+                }
+            }
+            is ParamSpec.ColorParam -> {
+                colorRow?.invoke(spec, values[spec.name], editor.isModified(spec.name))
+            }
+            is ParamSpec.ChoiceParam -> {
+                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
+                    Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+                    Dropdown(
+                        enabled = LocalInspectorEnabled.current,
+                        modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-$tagPrefix-${spec.name}"),
+                        menuContent = {
+                            for (choice in spec.choices) {
+                                selectableItem(
+                                    selected = resolved == choice,
+                                    onClick = { editor.setChoice(spec, choice) },
+                                ) { Text(DeckDisplayNames.tokenDisplayName(choice), style = inspectorBodyStyle()) }
+                            }
+                        },
+                    ) { Text(DeckDisplayNames.tokenDisplayName(resolved), style = inspectorBodyStyle()) }
+                }
+            }
+            is ParamSpec.StringParam -> {
+                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
+                val tfState = rememberTextFieldState(initialText = resolved)
+                LaunchedEffect(resetKey, resolved) {
+                    if (tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
+                    Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+                    TextField(
+                        enabled = LocalInspectorEnabled.current,
+                        state = tfState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { st ->
+                                editor.onTextFocusChanged(st.isFocused)
+                                if (!st.isFocused) {
+                                    val v = tfState.text.toString()
+                                    if (v != resolved) editor.setString(spec, v)
+                                }
+                            }
+                            .trackAuthoringTextInputFocus()
+                            .testTag("ciacola-$tagPrefix-${spec.name}"),
+                    )
+                }
+            }
+        }
+    }
+}

@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,10 +23,8 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,19 +63,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.inspector.design.InspectorTokens
-import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
-import dev.sebastiano.ciacola.inspector.design.inspectorAccent
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
-import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.ModifiedDot
+import dev.sebastiano.ciacola.ui.inspectorAccent
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.awt.Cursor
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 
 /** Placeholder shown in numeric fields when a multi-selection has differing values. */
@@ -117,38 +114,6 @@ internal fun parseNumericInput(raw: String): Double? =
 internal fun sharedValueOrMixed(values: List<Double>, tolerance: Double = 1e-6): Double? {
     val first = values.firstOrNull() ?: return null
     return if (values.all { abs(it - first) <= tolerance }) first else null
-}
-
-/**
- * 6dp modified indicator drawn before a property label. Click it to reset. When unmodified it
- * reserves the same width so value columns never shift.
- */
-@Composable
-internal fun ModifiedDot(
-    modified: Boolean,
-    label: String,
-    tag: String,
-    resolvedTestTag: String = "$tag-modified-dot",
-    onReset: (() -> Unit)?,
-) {
-    if (!modified) {
-        Spacer(Modifier.width(6.dp))
-        return
-    }
-    InspectorTooltip("$label differs from its default. Click to reset.") {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(inspectorAccent())
-                .then(if (onReset != null) Modifier.clickable { onReset() } else Modifier)
-                .semantics {
-                    role = Role.Button
-                    contentDescription = "Reset $label"
-                }
-                .testTag(resolvedTestTag),
-        )
-    }
 }
 
 /**
@@ -360,109 +325,6 @@ internal fun NumericPropertyField(
                     .testTag("$tag-input"),
             )
         }
-    }
-}
-
-/**
- * One 24dp row pairing a small, tactile slider with its numeric readout (opacity, corner radius,
- * shader parameters). Slider drags are coalesced into one gesture by the caller.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun CompactSliderRow(
-    label: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    valueText: String,
-    tagPrefix: String,
-    modified: Boolean,
-    onReset: (() -> Unit)?,
-    onGestureStart: () -> Unit,
-    onChange: (Float) -> Unit,
-    onGestureEnd: () -> Unit,
-    labelWidth: Dp = 72.dp,
-) {
-    val colors = JewelTheme.globalColors
-    val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
-    var dragging by remember(tagPrefix) { mutableStateOf(false) }
-    var pointerPressed by remember(tagPrefix) { mutableStateOf(false) }
-    var local by remember(tagPrefix) { mutableFloatStateOf(clampedExternal) }
-    if (!dragging && local != clampedExternal) local = clampedExternal
-    val latestStart by rememberUpdatedState(onGestureStart)
-    val latestEnd by rememberUpdatedState(onGestureEnd)
-    DisposableEffect(tagPrefix) {
-        onDispose {
-            if (dragging) {
-                dragging = false
-                latestEnd()
-            }
-        }
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset)
-        Text(
-            text = label,
-            style = inspectorBodyStyle(),
-            color = inspectorSecondaryTextColor(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(labelWidth),
-        )
-        Slider(
-            enabled = LocalInspectorEnabled.current,
-            value = if (dragging) local else clampedExternal,
-            valueRange = valueRange,
-            onValueChange = { raw ->
-                if (!dragging && !pointerPressed && abs(raw - local) < 1e-5f) return@Slider
-                if (!dragging) {
-                    dragging = true
-                    latestStart()
-                }
-                local = raw
-                onChange(raw)
-            },
-            onValueChangeFinished = {
-                // Keep a single transaction open for the entire physical pointer press even if
-                // Slider internally hands off between its tap and drag modifiers mid-press.
-                if (dragging && !pointerPressed) {
-                    dragging = false
-                    latestEnd()
-                }
-            },
-            modifier = Modifier
-                .weight(1f)
-                .height(InspectorTokens.RowHeight)
-                .pointerInput(tagPrefix) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        pointerPressed = true
-                        try {
-                            do {
-                                val event = awaitPointerEvent(pass = PointerEventPass.Final)
-                            } while (event.changes.any { it.pressed })
-                        } finally {
-                            pointerPressed = false
-                            if (dragging) {
-                                dragging = false
-                                latestEnd()
-                            }
-                        }
-                    }
-                }
-                .testTag("ciacola-$tagPrefix-slider"),
-        )
-        Text(
-            text = valueText,
-            style = inspectorBodyStyle(),
-            color = colors.text.normal,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(44.dp).testTag("ciacola-$tagPrefix-value"),
-        )
     }
 }
 

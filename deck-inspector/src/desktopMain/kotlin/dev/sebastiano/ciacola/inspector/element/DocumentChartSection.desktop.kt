@@ -14,10 +14,10 @@ import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
-import dev.sebastiano.ciacola.inspector.design.InspectorTokens
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
-import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text

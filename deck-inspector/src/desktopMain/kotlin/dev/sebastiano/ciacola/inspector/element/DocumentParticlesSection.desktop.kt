@@ -25,13 +25,14 @@ import dev.sebastiano.ciacola.document.ParticlePhysics
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.PhysicsGroundModes
 import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
-import dev.sebastiano.ciacola.inspector.design.InspectorTokens
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
-import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.sim.SimClock
+import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.OutlinedButton

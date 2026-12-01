@@ -64,12 +64,12 @@ import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
-import dev.sebastiano.ciacola.inspector.design.inspectorAccent
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.relativeLuminance
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.inspectorAccent
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme

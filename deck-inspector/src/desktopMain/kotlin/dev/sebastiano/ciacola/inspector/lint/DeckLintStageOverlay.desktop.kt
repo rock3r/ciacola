@@ -52,7 +52,7 @@ import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.RenderPurpose
-import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
+import dev.sebastiano.ciacola.ui.InspectorTooltip
 import kotlin.math.roundToInt
 
 /**

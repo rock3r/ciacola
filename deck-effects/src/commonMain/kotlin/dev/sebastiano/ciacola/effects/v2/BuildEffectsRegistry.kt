@@ -27,6 +27,9 @@ object BuildEffects {
     const val KEYBOARD = "keyboard"
 
     private val allNodes: Set<EffectNodeKind> = EffectNodeKind.entries.toSet()
+
+    /** Presets that only drive text glyphs (tracking, font axes, glyph and font swaps). */
+    private val textOnly: Set<EffectNodeKind> = setOf(EffectNodeKind.Text)
     private val enterExit: Set<EffectBuildKind> = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit)
 
     val declarations: Map<String, EffectDeclaration> = listOf(
@@ -278,7 +281,7 @@ object BuildEffects {
             id = MotionPresetDeclarations.TRACKING_BREATHE,
             tier = EffectTier.Layer,
             supportedKinds = setOf(EffectBuildKind.Emphasis),
-            supportedNodeKinds = allNodes,
+            supportedNodeKinds = textOnly,
             params = listOf(
                 EffectParamSpec("amplitude", EffectParamType.Float, minValue = -1f, maxValue = 2f),
                 EffectParamSpec("cycles", EffectParamType.Float, minValue = 0f, maxValue = 50f),
@@ -343,7 +346,7 @@ object BuildEffects {
             id = MotionPresetDeclarations.AXIS_WAVE,
             tier = EffectTier.Layer,
             supportedKinds = setOf(EffectBuildKind.Emphasis),
-            supportedNodeKinds = allNodes,
+            supportedNodeKinds = textOnly,
             params = listOf(
                 EffectParamSpec("axis", EffectParamType.String),
                 EffectParamSpec("amplitude", EffectParamType.Float, minValue = -2000f, maxValue = 2000f),
@@ -360,7 +363,7 @@ object BuildEffects {
             id = MotionPresetDeclarations.AXIS_RISE,
             tier = EffectTier.Layer,
             supportedKinds = enterExit,
-            supportedNodeKinds = allNodes,
+            supportedNodeKinds = textOnly,
             params = listOf(
                 EffectParamSpec("direction", EffectParamType.Direction8),
                 EffectParamSpec("axis", EffectParamType.String),
@@ -376,7 +379,7 @@ object BuildEffects {
             id = MotionPresetDeclarations.SCRAMBLE,
             tier = EffectTier.Layer,
             supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
-            supportedNodeKinds = allNodes,
+            supportedNodeKinds = textOnly,
             params = listOf(
                 EffectParamSpec("charset", EffectParamType.String),
                 EffectParamSpec("characters", EffectParamType.String),
@@ -392,7 +395,7 @@ object BuildEffects {
             id = MotionPresetDeclarations.FONT_CYCLE,
             tier = EffectTier.Layer,
             supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
-            supportedNodeKinds = allNodes,
+            supportedNodeKinds = textOnly,
             params = listOf(
                 EffectParamSpec("fonts", EffectParamType.String),
                 EffectParamSpec("swaps", EffectParamType.Float, minValue = 1f, maxValue = 200f),

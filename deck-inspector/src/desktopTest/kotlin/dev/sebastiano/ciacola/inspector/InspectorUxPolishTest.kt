@@ -33,7 +33,6 @@ import dev.sebastiano.ciacola.inspector.element.DocumentSliderControl
 import dev.sebastiano.ciacola.inspector.element.StageResizeHandle
 import dev.sebastiano.ciacola.inspector.element.computeClampedInlineEditorOffset
 import dev.sebastiano.ciacola.inspector.element.computeResizedFrame
-import dev.sebastiano.ciacola.inspector.element.snapSliderValue
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintSeverityFilter
@@ -43,6 +42,7 @@ import dev.sebastiano.ciacola.inspector.lint.humanLintFilterLabel
 import dev.sebastiano.ciacola.inspector.lint.humanLintSourceLabel
 import dev.sebastiano.ciacola.inspector.lint.humanSuppressScopeLabel
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.snapSliderValue
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.test.Test

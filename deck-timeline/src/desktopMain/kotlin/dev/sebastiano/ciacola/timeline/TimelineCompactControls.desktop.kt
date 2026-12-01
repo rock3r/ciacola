@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +65,9 @@ import java.awt.Cursor
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
+import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
+import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.typography
 
 /** Shared Studio control metrics: 24dp controls, 4dp radius, 11/12/13sp type scale. */
@@ -441,5 +445,28 @@ internal fun ScrubbableMsField(
                 Text(suffix, style = studioCaptionStyle(), color = if (isEnabled) colors.text.info else colors.text.disabled, modifier = Modifier.padding(start = 2.dp))
             }
         }
+    }
+}
+
+/** Jewel's own segmented style with tighter segments, so a segmented row fits the narrowest pane. */
+@Composable
+internal fun rememberCompactSegmentedStyle(): SegmentedControlButtonStyle {
+    val baseStyle = JewelTheme.segmentedControlButtonStyle
+    return remember(baseStyle) {
+        val padding = baseStyle.metrics.segmentedButtonPadding
+        SegmentedControlButtonStyle(
+            colors = baseStyle.colors,
+            metrics = SegmentedControlButtonMetrics(
+                cornerSize = baseStyle.metrics.cornerSize,
+                segmentedButtonPadding = PaddingValues(
+                    start = 8.dp,
+                    top = padding.calculateTopPadding(),
+                    end = 8.dp,
+                    bottom = padding.calculateBottomPadding(),
+                ),
+                minSize = baseStyle.metrics.minSize,
+                borderWidth = baseStyle.metrics.borderWidth,
+            ),
+        )
     }
 }

@@ -37,7 +37,6 @@ import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
@@ -45,13 +44,18 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
-import dev.sebastiano.ciacola.inspector.design.InspectorTokens
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
-import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.ModifiedDot
+import dev.sebastiano.ciacola.ui.ParamRowEditor
+import dev.sebastiano.ciacola.ui.ParamSpecRows
+import dev.sebastiano.ciacola.ui.SteppedSliderRow
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -60,16 +64,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.IconActionButton
-import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
-import org.jetbrains.jewel.ui.component.TextField
 
 /** Text alignment values written to `text.align`, with their readable labels and glyphs. */
 internal enum class TextAlignOption(val value: String, val label: String, val glyph: InspectorGlyph) {
@@ -561,160 +562,67 @@ internal fun DocumentSpecimenParamsSection(
     val paramsMap = node.specimen?.params.orEmpty()
     val base = controller.selectedBaseNode()
     val beat = controller.activeBeat
-    fun isModified(name: String): Boolean = when {
+    fun modifiedAt(name: String): Boolean = when {
         base == null -> false
         beat > 0 -> isKeyPatchedAtBeat(base, beat, listOf("specimen", "params", name))
         else -> base.specimen?.params?.containsKey(name) == true
     }
-    val ordered = declaration.params.sortedBy { if (it is ParamSpec.FloatParam && it.isUniform) 0 else 1 }
+    val editor = remember(controller, base, beat) {
+        object : ParamRowEditor {
+            override fun isModified(name: String) = modifiedAt(name)
+            override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) {
+                controller.setSpecimenFloatParam(spec, value, useActiveGesture = inGesture)
+            }
+            override fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean) {
+                controller.setSpecimenIntParam(spec, value, useActiveGesture = inGesture)
+            }
+            override fun setBoolean(spec: ParamSpec.BooleanParam, value: Boolean) {
+                controller.setSpecimenBooleanParam(spec, value)
+            }
+            override fun setChoice(spec: ParamSpec.ChoiceParam, value: String) {
+                controller.setSpecimenChoiceParam(spec, value)
+            }
+            override fun setString(spec: ParamSpec.StringParam, value: String) {
+                controller.setSpecimenStringParam(spec, value)
+            }
+            override fun reset(name: String) {
+                controller.resetSpecimenParam(name)
+            }
+            override fun beginGesture(label: String) {
+                controller.beginGesture(label)
+            }
+            override fun commitGesture() = controller.commitGesture()
+            override fun onTextFocusChanged(focused: Boolean) {
+                controller.textInputHasFocus = focused
+            }
+        }
+    }
 
     FlatCollapsibleSection(
         title = "Parameters · ${declaration.label}",
         testTag = "ciacola-doc-specimen-params-section",
     ) {
-        for (spec in ordered) {
-            when (spec) {
-                is ParamSpec.FloatParam -> {
-                    val resolved = ParamResolver.resolve(spec, paramsMap[spec.name]).value
-                    DocumentSliderControl(
-                        label = spec.label,
-                        value = resolved,
-                        valueRange = spec.range,
-                        valueLabel = formatSteppedFloatLabel(resolved, spec.step),
-                        tagPrefix = "specimen-param-${spec.name}",
-                        controller = controller,
-                        step = spec.step,
-                        formatValue = { formatSteppedFloatLabel(it, spec.step) },
-                        onChanged = { v, inTx -> controller.setSpecimenFloatParam(spec, v, useActiveGesture = inTx) },
-                        onReset = { controller.resetSpecimenParam(spec.name) },
-                        onApplyAll = null,
-                        modified = isModified(spec.name),
-                    )
-                }
-                is ParamSpec.IntParam -> {
-                    val resolved = ParamResolver.resolve(spec, paramsMap[spec.name]).value
-                    DocumentSliderControl(
-                        label = spec.label,
-                        value = resolved.toFloat(),
-                        valueRange = spec.range.first.toFloat()..spec.range.last.toFloat(),
-                        valueLabel = "$resolved",
-                        tagPrefix = "specimen-param-${spec.name}",
-                        controller = controller,
-                        step = spec.step.coerceAtLeast(1).toFloat(),
-                        formatValue = { "${it.roundToInt()}" },
-                        onChanged = { v, inTx -> controller.setSpecimenIntParam(spec, v.roundToInt(), useActiveGesture = inTx) },
-                        onReset = { controller.resetSpecimenParam(spec.name) },
-                        onApplyAll = null,
-                        modified = isModified(spec.name),
-                    )
-                }
-                is ParamSpec.BooleanParam -> {
-                    val resolved = ParamResolver.resolve(spec, paramsMap[spec.name]).value
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        ModifiedDot(isModified(spec.name), spec.label, "ciacola-specimen-param-${spec.name}") { controller.resetSpecimenParam(spec.name) }
-                        Checkbox(
-                            enabled = LocalInspectorEnabled.current,
-                            checked = resolved,
-                            onCheckedChange = { controller.setSpecimenBooleanParam(spec, it) },
-                            modifier = Modifier
-                                .semantics { contentDescription = spec.label }
-                                .testTag("ciacola-specimen-param-${spec.name}"),
-                        )
-                        Text(spec.label, style = inspectorBodyStyle())
-                    }
-                }
-                is ParamSpec.ColorParam -> {
-                    val resolvedColor = ParamResolver.resolve(spec, paramsMap[spec.name]).value
-                    val currentStr = (paramsMap[spec.name] as? JsonPrimitive)?.content ?: resolvedColor.toHexString()
-                    InspectorColorRow(
-                        label = spec.label,
-                        currentValue = currentStr,
-                        controller = controller,
-                        tagPrefix = "specimen-param-${spec.name}",
-                        modified = isModified(spec.name),
-                        allowClear = false,
-                        onChanged = { v, inGesture -> if (v != null) controller.setSpecimenColorParam(spec, v, useActiveGesture = inGesture) },
-                        onReset = { controller.resetSpecimenParam(spec.name) },
-                    )
-                }
-                is ParamSpec.ChoiceParam -> {
-                    val resolved = ParamResolver.resolve(spec, paramsMap[spec.name]).value
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        ModifiedDot(isModified(spec.name), spec.label, "ciacola-specimen-param-${spec.name}") { controller.resetSpecimenParam(spec.name) }
-                        Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
-                        Dropdown(
-                            enabled = LocalInspectorEnabled.current,
-                            modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-specimen-param-${spec.name}"),
-                            menuContent = {
-                                for (choice in spec.choices) {
-                                    selectableItem(
-                                        selected = resolved == choice,
-                                        onClick = { controller.setSpecimenChoiceParam(spec, choice) },
-                                    ) { Text(humanizeTokenKey(choice), style = inspectorBodyStyle()) }
-                                }
-                            },
-                        ) { Text(humanizeTokenKey(resolved), style = inspectorBodyStyle()) }
-                    }
-                }
-                is ParamSpec.StringParam -> {
-                    val resolved = ParamResolver.resolve(spec, paramsMap[spec.name]).value
-                    val tfState = rememberTextFieldState(initialText = resolved)
-                    LaunchedEffect(node.id, beat, resolved) {
-                        if (tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        ModifiedDot(isModified(spec.name), spec.label, "ciacola-specimen-param-${spec.name}") { controller.resetSpecimenParam(spec.name) }
-                        Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
-                        TextField(
-                            enabled = LocalInspectorEnabled.current,
-                            state = tfState,
-                            modifier = Modifier
-                                .weight(1f)
-                                .onFocusChanged { st ->
-                                    controller.textInputHasFocus = st.isFocused
-                                    if (!st.isFocused) {
-                                        val v = tfState.text.toString()
-                                        if (v != resolved) controller.setSpecimenStringParam(spec, v)
-                                    }
-                                }
-                                .trackAuthoringTextInputFocus()
-                                .testTag("ciacola-specimen-param-${spec.name}"),
-                        )
-                    }
-                }
-            }
-        }
+        ParamSpecRows(
+            specs = declaration.params,
+            values = paramsMap,
+            editor = editor,
+            tagPrefix = "specimen-param",
+            resetKey = node.id to beat,
+            colorRow = { spec, raw, modified ->
+                val resolvedColor = ParamResolver.resolve(spec, raw).value
+                InspectorColorRow(
+                    label = spec.label,
+                    currentValue = (raw as? JsonPrimitive)?.content ?: resolvedColor.toHexString(),
+                    controller = controller,
+                    tagPrefix = "specimen-param-${spec.name}",
+                    modified = modified,
+                    allowClear = false,
+                    onChanged = { v, inGesture -> if (v != null) controller.setSpecimenColorParam(spec, v, useActiveGesture = inGesture) },
+                    onReset = { controller.resetSpecimenParam(spec.name) },
+                )
+            },
+        )
     }
-}
-
-internal fun snapSliderValue(
-    raw: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    step: Float?,
-): Float {
-    val clamped = raw.coerceIn(valueRange.start, valueRange.endInclusive)
-    if (step == null || step <= 0f) return clamped
-    val steps = ((clamped - valueRange.start) / step).roundToInt()
-    return (valueRange.start + steps * step).coerceIn(valueRange.start, valueRange.endInclusive)
-}
-
-internal fun formatSteppedFloatLabel(value: Float, step: Float?): String {
-    if (step != null && step >= 1f && step % 1f == 0f) {
-        return "%.0f".format(java.util.Locale.US, value)
-    }
-    return "%.2f".format(java.util.Locale.US, value)
 }
 
 /**
@@ -737,36 +645,19 @@ internal fun DocumentSliderControl(
     formatValue: ((Float) -> String)? = null,
     modified: Boolean = false,
 ) {
-    val clampedExternal = snapSliderValue(value, valueRange, step)
-    var dragging by remember(tagPrefix) { mutableStateOf(false) }
-    var dragValue by remember(tagPrefix) { mutableStateOf(clampedExternal) }
-    var lastEmitted by remember(tagPrefix) { mutableStateOf(clampedExternal) }
-    val shown = if (dragging && formatValue != null) formatValue(dragValue) else valueLabel
-    CompactSliderRow(
+    SteppedSliderRow(
         label = label,
-        value = clampedExternal,
+        value = value,
         valueRange = valueRange,
-        valueText = shown,
+        valueLabel = valueLabel,
         tagPrefix = tagPrefix,
-        modified = modified,
+        onChanged = onChanged,
         onReset = onReset,
-        onGestureStart = {
-            dragging = true
-            lastEmitted = clampedExternal
-            controller.beginGesture("Adjust $label")
-        },
-        onChange = { raw ->
-            val snapped = snapSliderValue(raw, valueRange, step)
-            dragValue = snapped
-            if (snapped != lastEmitted) {
-                lastEmitted = snapped
-                onChanged(snapped, true)
-            }
-        },
-        onGestureEnd = {
-            dragging = false
-            controller.commitGesture()
-        },
+        onBeginGesture = { controller.beginGesture("Adjust $label") },
+        onCommitGesture = { controller.commitGesture() },
+        step = step,
+        formatValue = formatValue,
+        modified = modified,
     )
 }
 

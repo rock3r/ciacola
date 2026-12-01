@@ -1,0 +1,130 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
+
+/** The Animate pane's Effect section edits a build's effect, direction, arguments and delivery (#147). */
+@OptIn(ExperimentalTestApi::class)
+class BuildEffectInspectorTest {
+
+    private fun DocumentTimelineController.build(nodeId: String): Build =
+        store.document.slides.first { it.id == "s001" }.nodes.first { it.id == nodeId }.builds.single()
+
+    private fun androidx.compose.ui.test.ComposeUiTest.showBuildOf(nodeId: String): DocumentTimelineController {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val track = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.slideId == "s001" && it.nodeId == nodeId }
+        controller.selectTrack(track.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        return controller
+    }
+
+    @Test
+    fun `picking an effect from another group changes the build's kind and keeps its timing, in one undo step`() = runComposeUiTest {
+        val controller = showBuildOf("s1:prose") // Enter · fadeMove, 300 ms on beat 1
+        onNodeWithTag("ciacola-track-effect").assertTextContains("Fade move", substring = true)
+
+        onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-track-effect-group-exit", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+        onNodeWithTag("ciacola-track-effect-exit-dissolve", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val exit = assertIs<Build.Exit>(controller.build("s1:prose"))
+        assertEquals("dissolve", exit.effect)
+        assertEquals(1, exit.beat)
+        assertEquals(300, exit.durationMs)
+        assertNull(exit.direction, "dissolve declares no direction")
+
+        runOnIdle { controller.store.undo() }
+        val enter = assertIs<Build.Enter>(controller.build("s1:prose"))
+        assertEquals("fadeMove", enter.effect)
+    }
+
+    @Test
+    fun `a declared direction is a segmented choice`() = runComposeUiTest {
+        val controller = showBuildOf("s1:prose")
+        onNodeWithTag("ciacola-track-direction-up", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("up", (controller.build("s1:prose") as Build.Enter).direction)
+    }
+
+    @Test
+    fun `the effect's arguments get generated rows, and the modified dot resets one`() = runComposeUiTest {
+        val controller = showBuildOf("s1:prose")
+        onNodeWithTag("ciacola-effect-arg-distance-slider", useUnmergedTree = true).assertIsDisplayed()
+        runOnIdle {
+            controller.applyDocumentMutation("Set distance", useActiveGesture = false) { doc ->
+                DocumentTimelineAxisEdits.setEffectArg(doc, "s001", "s1:prose", 0, "distance", JsonPrimitive(80.0))
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-arg-distance-modified-dot", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(emptyMap(), (controller.build("s1:prose") as Build.Enter).args)
+    }
+
+    @Test
+    fun `deliver by offers the units this node can split into`() = runComposeUiTest {
+        val controller = showBuildOf("s1:prose") // a text node without children
+        for (unit in listOf("whole", "paragraph", "word", "character")) {
+            onNodeWithTag("ciacola-track-by-$unit", useUnmergedTree = true).assertIsDisplayed()
+        }
+        onNodeWithTag("ciacola-track-by-child", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-track-by-word", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(DeliveryBy.Word, (controller.build("s1:prose") as Build.Enter).by)
+    }
+
+    @Test
+    fun `an effect without directions or arguments shows neither row`() = runComposeUiTest {
+        showBuildOf("s1:aside") // Enter · dissolve
+        onNodeWithTag("ciacola-track-effect").assertTextContains("Dissolve", substring = true)
+        onNodeWithTag("ciacola-track-direction", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-track-effect-args", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a loupe is never offered the presets that only animate text glyphs`() {
+        val textOnly = listOf("scramble", "fontCycle", "trackingBreathe", "axisWave", "axisRise")
+        for (kind in BuildEffectEdits.Kind.entries) {
+            val offered = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, kind, NodeKind.Loupe).map { it.id }
+            for (id in textOnly) assertFalse(id in offered, "$id offered to a loupe as $kind")
+        }
+        // A whole-layer 3D preset still animates a loupe.
+        assertTrue("drum" in BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Loupe).map { it.id })
+        // And text still gets them all.
+        val forText = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Text).map { it.id }
+        for (id in listOf("scramble", "fontCycle", "axisRise")) assertTrue(id in forText, "$id missing for text")
+    }
+}

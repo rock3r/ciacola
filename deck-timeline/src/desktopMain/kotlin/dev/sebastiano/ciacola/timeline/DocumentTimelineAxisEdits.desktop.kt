@@ -167,7 +167,8 @@ internal object DocumentTimelineAxisEdits {
     private fun roleStyle(doc: DeckDocument, themeName: String?, style: String?) =
         style?.let { (doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull())?.typography?.get(it) }
 
-    private fun updateBuild(
+    /** Replaces build [buildIndex] of [nodeId] on [slideId] with [transform] of it. */
+    internal fun updateBuild(
         doc: DeckDocument,
         slideId: String,
         nodeId: String,
