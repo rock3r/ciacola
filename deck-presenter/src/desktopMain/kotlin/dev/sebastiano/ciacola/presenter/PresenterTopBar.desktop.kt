@@ -125,7 +125,12 @@ internal fun PresenterTopControlBar(
                     )
 
                     val deckTitle = controller.animatic.storyboard.title.ifBlank { "Untitled Deck" }
-                    Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
+                    // Weighted, so it is measured after the slide label and the stage status and
+                    // ellipsizes before either of them is cut.
+                    Tooltip(
+                        tooltip = { Text("Active deck: $deckTitle") },
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
