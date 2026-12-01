@@ -7,6 +7,8 @@ import androidx.compose.material.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -75,8 +77,8 @@ class EaselOverviewScaleTest {
     }
 
     @Test
-    fun smallDeckDoesNotRenderLargeDeckGridOrQuickJumpControls() = runComposeUiTest {
-        val deck = buildDeck(6)
+    fun smallDeckHasTheSameToolbarDefaultsToStripAndAnswersCmdK() = runComposeUiTest {
+        val deck = buildDeck(5)
         lateinit var visibility: OverviewVisibility
         setContent {
             val animatic = rememberAnimatic(storyboard = { deck })
@@ -88,9 +90,29 @@ class EaselOverviewScaleTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
 
-        onNodeWithTag("easel-overview-grid-toggle", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithTag("easel-overview-strip-toggle", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithTag("easel-overview-quick-jump-trigger", useUnmergedTree = true).assertDoesNotExist()
+        // Same chrome as a large deck; a short deck opens in Strip.
+        onNodeWithTag("easel-overview-strip-toggle", useUnmergedTree = true).assertExists()
+        onNodeWithTag("easel-overview-grid-toggle", useUnmergedTree = true).assertExists()
+        onNodeWithTag("easel-overview-quick-jump-trigger", useUnmergedTree = true).assertExists()
+        onNodeWithTag("easel-overview-strip", useUnmergedTree = true).assertExists()
+
+        // Columns are top-aligned: a two-build column starts at the same height as a one-build one.
+        val twoBuilds = onNodeWithTag("easel-overview-strip-item-0-0", useUnmergedTree = true).getBoundsInRoot()
+        val oneBuild = onNodeWithTag("easel-overview-strip-item-1-0", useUnmergedTree = true).getBoundsInRoot()
+        assertEquals(twoBuilds.top, oneBuild.top, "Strip columns must share one top edge")
+
+        // Ctrl/Cmd+K opens Quick Jump and it filters.
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true).performTextInput("3")
+        waitForIdle()
+        onNodeWithTag("easel-overview-quick-jump-count", useUnmergedTree = true).assertTextEquals("1/5")
+
+        // Grid works on a short deck too.
+        onNodeWithTag("easel-overview-grid-toggle", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("easel-overview-grid", useUnmergedTree = true).assertExists()
+        assertTrue(visibility.isVisible)
     }
 
     @Test

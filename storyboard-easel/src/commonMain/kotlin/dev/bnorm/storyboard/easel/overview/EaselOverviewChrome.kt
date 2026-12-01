@@ -57,12 +57,11 @@ import dev.bnorm.storyboard.easel.ScenePreview
 
 /**
  * Overview chrome bar: slide/build status on the left; `Strip | Grid` segmented control and the
- * `⌘K` Quick Jump on the right for large decks. Styled with the host's [OverviewChromeStyle].
+ * `⌘K` Quick Jump on the right, on every deck. Styled with the host's [OverviewChromeStyle].
  */
 @Composable
 internal fun OverviewChromeBar(
     slideBadgeText: String,
-    isLargeDeck: Boolean,
     isGridMode: Boolean,
     onSelectGridMode: (Boolean) -> Unit,
     quickJumpOpen: Boolean,
@@ -101,59 +100,57 @@ internal fun OverviewChromeBar(
                 modifier = Modifier.testTag("easel-overview-slide-badge"),
             )
 
-            if (isLargeDeck) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
+                    modifier = Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, style.border, RoundedCornerShape(6.dp))
+                        .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Row(
+                    OverviewModeSegment(
+                        label = "Strip",
+                        selected = !isGridMode,
+                        onClick = { onSelectGridMode(false) },
+                        modifier = Modifier.testTag("easel-overview-strip-toggle"),
+                    )
+                    OverviewModeSegment(
+                        label = "Grid",
+                        selected = isGridMode,
+                        onClick = { onSelectGridMode(true) },
+                        modifier = Modifier.testTag("easel-overview-grid-toggle"),
+                    )
+                }
+
+                if (quickJumpOpen) {
+                    QuickJumpField(
+                        query = quickJumpQuery,
+                        onQueryChange = onQueryChange,
+                        onSubmit = onSubmitQuickJump,
+                        onClose = onCloseQuickJump,
+                        matchCount = matchCount,
+                        totalSlides = totalSlides,
+                        focusRequester = quickJumpFocusRequester,
+                        style = style,
+                    )
+                } else {
+                    Box(
                         modifier = Modifier
                             .height(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .border(1.dp, style.border, RoundedCornerShape(6.dp))
-                            .padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(onClick = onOpenQuickJump)
+                            .padding(horizontal = 10.dp)
+                            .testTag("easel-overview-quick-jump-trigger"),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        OverviewModeSegment(
-                            label = "Strip",
-                            selected = !isGridMode,
-                            onClick = { onSelectGridMode(false) },
-                            modifier = Modifier.testTag("easel-overview-strip-toggle"),
-                        )
-                        OverviewModeSegment(
-                            label = "Grid",
-                            selected = isGridMode,
-                            onClick = { onSelectGridMode(true) },
-                            modifier = Modifier.testTag("easel-overview-grid-toggle"),
-                        )
-                    }
-
-                    if (quickJumpOpen) {
-                        QuickJumpField(
-                            query = quickJumpQuery,
-                            onQueryChange = onQueryChange,
-                            onSubmit = onSubmitQuickJump,
-                            onClose = onCloseQuickJump,
-                            matchCount = matchCount,
-                            totalSlides = totalSlides,
-                            focusRequester = quickJumpFocusRequester,
-                            style = style,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .height(26.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(1.dp, style.border, RoundedCornerShape(6.dp))
-                                .pointerHoverIcon(PointerIcon.Hand)
-                                .clickable(onClick = onOpenQuickJump)
-                                .padding(horizontal = 10.dp)
-                                .testTag("easel-overview-quick-jump-trigger"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(text = "Jump to slide…  ${style.quickJumpShortcutLabel}", style = style.body(color = style.mutedOnSurface))
-                        }
+                        Text(text = "Jump to slide…  ${style.quickJumpShortcutLabel}", style = style.body(color = style.mutedOnSurface))
                     }
                 }
             }
