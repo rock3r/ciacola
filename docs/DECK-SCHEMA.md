@@ -126,7 +126,7 @@ Common layout/transform properties on `NodeSpec`:
 - `opacity`: `Double` (default `1.0`)
 - `rotation`: `Double` (degrees, default `0.0`)
 - `scale`: `Double` (uniform) or `{ "x": 1.0, "y": 1.0 }`
-- `origin`: `{ "x": 0.5, "y": 0.5 }` (normalized pivot, default center)
+- `origin`: `{ "x": 0.5, "y": 0.5 }` (normalized pivot for `scale` and `rotation`, default center; it also holds while a `change` build animates them, so `{ "x": 0, "y": 0.5 }` shrinks left-aligned text towards its left edge, see [Recipes](#recipes-moving-off-stage-and-scaling-from-an-edge))
 - `interactive`: `String?` (e.g. `"keyboard"` for keyboard-captured specimens)
 - `builds`: `List<Build>` (mutations/animations at beats `>= 1`)
 
@@ -380,7 +380,7 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `appear` | Layer | All | Yes | — | `0 ms` | — |
 | `dissolve` | Layer | All | Yes | — | `500 ms` | — |
 | `fadeMove` | Layer | All | Yes | 8-way (`left`,`right`,`up`,`down`,`upLeft`,`upRight`,`downLeft`,`downRight`) | `600 ms` | `distance` (`Float`, default `48`) |
-| `moveIn` | Layer | All | Yes | 8-way | `650 ms` | `bounce` (`Boolean`, default `false`) |
+| `moveIn` | Layer | All | Yes | 8-way | `650 ms` | `bounce` (`Boolean`, default `false`). Travels just far enough to clear the stage edge, with no fade: an `enter` arrives from off stage, an `exit` (shown as **Move out** in the Studio) leaves it |
 | `wipe` | Layer | All | Yes | 8-way | `600 ms` | — |
 | `iris` | Layer | All | Yes | `in`, `out` | `600 ms` | `centerX` (`0..1`, `0.5`), `centerY` (`0..1`, `0.5`) |
 | `zoom` | Layer | All | Yes | — | `500 ms` | `fromScale` (`0.8`), `toScale` (`1.0`), `scaleDelay` (`0.0`) |
@@ -398,11 +398,11 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `rise` | Layer | All | Yes | `up`, `down`, `left`, `right` | `750 ms` | `distance` (em, `0.9`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
 | `focusPull` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `radius` (em, `0.3`), `restOpacity` (`0.45`), `fromScale` (`1.06`), `focusFrom` (`0`), `focusTo` (`1`), `focusWidth` (em, `1.2`), `settle` (`true`) |
 | `wave` (emphasis) | Layer | All | Yes | — | `2000 ms` | `amplitude` (em, `0.18`), `rotation` (deg, `0`), `scale` (`0`), `cycles` (`2`), `phasePerPiece` (`0.08`), `shape` (`sine`), `fade` (`0.15`) |
-| `trackingBreathe` (emphasis) | Layer | All | Yes | — | `3000 ms` | `amplitude` (em per glyph, `0.12`), `cycles` (`1`), `phasePerLine` (`0.15`), `shape` (`sine`), `fade` (`0.12`) |
-| `axisWave` (emphasis) | Layer | All | Yes | — | `2400 ms` | `axis` (tag, `wght`), `amplitude` (axis units, `200`), `offset` (`0`), `cycles` (`2`), `phasePerPiece` (`0.08`), `phasePerLine` (`0`), `shape` (`sine`), `fade` (`0.15`) |
-| `axisRise` | Layer | All | Yes | `up`, `down`, `left`, `right` | `900 ms` | `axis` (tag, `wght`), `axisFrom` (axis units, `-300`), `distance` (em, `0.5`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
-| `scramble` | Layer | All (+ emphasis) | Yes | — | `900 ms` | `charset` (`glyphs`, `letters`, `upper`, `lower`, `digits`, `binary`, `hex`, `symbols`; default `glyphs`), `characters` (custom set, overrides `charset`), `swaps` (glyph changes per piece, `14`), `dim` (scrambled glyph opacity, `0.55`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
-| `fontCycle` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `fonts` (comma-separated deck font families, required), `swaps` (font changes per piece, `8`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
+| `trackingBreathe` (emphasis) | Layer | `text` | Yes | — | `3000 ms` | `amplitude` (em per glyph, `0.12`), `cycles` (`1`), `phasePerLine` (`0.15`), `shape` (`sine`), `fade` (`0.12`) |
+| `axisWave` (emphasis) | Layer | `text` | Yes | — | `2400 ms` | `axis` (tag, `wght`), `amplitude` (axis units, `200`), `offset` (`0`), `cycles` (`2`), `phasePerPiece` (`0.08`), `phasePerLine` (`0`), `shape` (`sine`), `fade` (`0.15`) |
+| `axisRise` | Layer | `text` | Yes | `up`, `down`, `left`, `right` | `900 ms` | `axis` (tag, `wght`), `axisFrom` (axis units, `-300`), `distance` (em, `0.5`), `reveal` (`true`), `revealPadding` (em, `0.12`), `fadeWindow` (`0.35`) |
+| `scramble` | Layer | `text` (+ emphasis) | Yes | — | `900 ms` | `charset` (`glyphs`, `letters`, `upper`, `lower`, `digits`, `binary`, `hex`, `symbols`; default `glyphs`), `characters` (custom set, overrides `charset`), `swaps` (glyph changes per piece, `14`), `dim` (scrambled glyph opacity, `0.55`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
+| `fontCycle` | Layer | `text` (+ emphasis) | Yes | — | `1200 ms` | `fonts` (comma-separated deck font families, required), `swaps` (font changes per piece, `8`), `lockAt` (`0.85`), `fadeWindow` (`0.1`), `seed` (`1`) |
 | `drum` | Layer | All (+ emphasis) | Yes | `up`, `down` | `900 ms` | `angle` (deg, `90`), `radius` (em, `0.6`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (enter/exit fade share, `0.2`) |
 | `liquid` | Layer | All (+ emphasis) | Yes | — | `1200 ms` | `amount` (em, `0.2`), `scale` (ripple size, em, `0.9`), `flow` (cycles per build, `1.5`), `fadeWindow` (`0.4`), `seed` (`1`) |
 | `flip` | Layer | All (+ emphasis) | Yes | `up`, `down`, `left`, `right` | `800 ms` | `angle` (deg, `90`), `perspective` (camera distance, em, `6`), `turns` (whole emphasis revolutions, `1`), `fadeWindow` (enter/exit fade share, `0.2`) |
@@ -410,6 +410,29 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `spin` (emphasis) | Layer | All | Yes | — | `900 ms` | `turns` (whole turns, rounded so pieces land upright, `1`), `clockwise` (`true`) |
 | `shake` (emphasis) | Layer | All | Yes | — | `600 ms` | `amplitude` (em, `0.08`), `cycles` (`5`), `axis` (`horizontal`, `vertical`; default `horizontal`), `shape` (`sine`), `seed` (for the `noise` shape, `1`), `phasePerPiece` (`0`), `fade` (`0.1`) |
 | `colorPulse` (emphasis) | Layer | All | Yes | — | `800 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `cycles` (`1`) |
+
+### Recipes: moving off stage and scaling from an edge
+
+Move an element off the stage, or onto it, without fading: `moveIn` with a `direction` computes the
+travel that clears the stage edge, so the node needs no off-stage `frame` (which lint would flag as
+`STAGE_OUT_OF_BOUNDS`).
+
+```json
+"builds": [
+  { "kind": "exit", "beat": 1, "effect": "moveIn", "direction": "left", "durationMs": 600, "curve": "easeInOut" }
+]
+```
+
+Shrink left-aligned text into a heading without it drifting off its left edge: set the node's
+`origin` (the pivot) to the left edge and animate `scale` with a `change` build. The frame stays at
+its final left edge for the whole build.
+
+```json
+"origin": { "x": 0, "y": 0.5 },
+"builds": [
+  { "kind": "change", "beat": 1, "set": { "scale": 0.6667 }, "durationMs": 600, "curve": "easeInOut" }
+]
+```
 
 ### 5.0 Piece delivery (`by`)
 

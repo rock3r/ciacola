@@ -663,7 +663,7 @@ private fun AddAnimationPopupMenu(
                         onClick = { addEffectBuild("Exit", decl) },
                     ) {
                         Text(
-                            text = TimelineDisplayNames.humanizeId(decl.id),
+                            text = TimelineDisplayNames.effectName(decl.id, exit = true),
                             style = studioLabelStyle(),
                             modifier = Modifier.testTag("ciacola-add-anim-exit-${decl.id}"),
                         )
