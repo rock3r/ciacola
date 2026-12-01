@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.GroupHeader
+import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.typography
 
@@ -135,6 +138,9 @@ fun formatHumanFragmentLabel(
     )
 }
 
+/** The phase scale ends at the total span (#173), with a floor so an empty span still shows. */
+internal fun phaseScaleMaxMs(totalSpanMs: Int): Int = totalSpanMs.coerceAtLeast(100)
+
 internal fun phaseGridStepMs(maxMs: Int): Int = when {
     maxMs <= 1_200 -> 250
     maxMs <= 2_500 -> 500
@@ -173,7 +179,7 @@ internal fun InteractivePhaseBarsEditor(
     val moveT = resolvedPhases.move
     val enterT = resolvedPhases.enter
     val totalSpanMs = listOf(exitT, moveT, enterT).maxOf { (it.delayMs ?: 0) + effectiveTimingDurationMs(it) }
-    val maxMs = max(1_000, totalSpanMs + 100)
+    val maxMs = phaseScaleMaxMs(totalSpanMs)
     val gridStepMs = phaseGridStepMs(maxMs)
 
     Column(
@@ -187,7 +193,10 @@ internal fun InteractivePhaseBarsEditor(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Exit · Move · Enter", style = studioLabelStyle(), color = globalColors.text.normal, modifier = Modifier.weight(1f))
+            InfoText(
+                "Timing windows for elements exiting, moving or entering",
+                modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-subtitle"),
+            )
             Text(
                 text = "Total $totalSpanMs ms",
                 style = studioCaptionStyle().copy(fontFeatureSettings = "tnum"),
@@ -240,47 +249,11 @@ internal fun InteractivePhaseBarsEditor(
                 var activeDragLabel by remember(tagPrefix, phase) { mutableStateOf<String?>(null) }
                 var activeDragAnchorPx by remember(tagPrefix, phase) { mutableIntStateOf(0) }
 
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${phase.name}  +${delayMs} ms · ${durationMs} ms",
-                            style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
-                            color = globalColors.text.normal,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-readout"),
-                        )
-                        Dropdown(
-                            modifier = Modifier
-                                .width(120.dp)
-                                .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-curve"),
-                            menuContent = {
-                                for ((label, curve) in TIMELINE_CURVE_CHOICES) {
-                                    selectableItem(
-                                        selected = resolvedCurve == curve,
-                                        onClick = { onPhaseUpdated(phase, delayMs, durationMs, curve, false) },
-                                    ) {
-                                        Text(label, style = studioLabelStyle())
-                                    }
-                                }
-                            },
-                        ) {
-                            Text(
-                                text = curveShortLabel(resolvedCurve),
-                                style = studioLabelStyle(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
+                Column {
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp)
+                            .height(16.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(globalColors.borders.normal.copy(alpha = 0.16f))
                             .border(1.dp, globalColors.borders.normal.copy(alpha = 0.7f), RoundedCornerShape(4.dp)),
@@ -459,6 +432,94 @@ internal fun InteractivePhaseBarsEditor(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // One aligned grid of editable timings: phase, delay, duration, curve (#173).
+        PhaseTimingGrid(
+            phases = listOf(SlotPhase.Exit to exitT, SlotPhase.Move to moveT, SlotPhase.Enter to enterT),
+            tagPrefix = tagPrefix,
+            onBeginGesture = onBeginGesture,
+            onCommitGesture = onCommitGesture,
+            onPhaseUpdated = onPhaseUpdated,
+        )
+    }
+}
+
+private val PhaseNameColumn = 56.dp
+private val PhaseFieldColumn = 76.dp
+
+/**
+ * The phases' timings as one grid with a fixed phase column, so every delay and duration field
+ * lines up whatever the phase name: delay and duration are typed, scrubbed or stepped like any
+ * other ms field, and the curve sits in the last column.
+ */
+@Composable
+private fun PhaseTimingGrid(
+    phases: List<Pair<SlotPhase, Timing>>,
+    tagPrefix: String,
+    onBeginGesture: (SlotPhase) -> Unit,
+    onCommitGesture: () -> Unit,
+    onPhaseUpdated: (phase: SlotPhase, delayMs: Int?, durationMs: Int?, curve: Curve?, inGesture: Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spacer(Modifier.width(PhaseNameColumn))
+            InfoText("Delay", modifier = Modifier.width(PhaseFieldColumn))
+            InfoText("Duration", modifier = Modifier.width(PhaseFieldColumn))
+            InfoText("Curve")
+        }
+        for ((phase, timing) in phases) {
+            val key = phase.name.lowercase()
+            val delayMs = timing.delayMs ?: 0
+            val durationMs = effectiveTimingDurationMs(timing)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.width(PhaseNameColumn),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(phaseAccentColor(phase)))
+                    Text(phase.name, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal, maxLines = 1)
+                }
+                ScrubbableMsField(
+                    label = "",
+                    value = delayMs,
+                    tag = "$tagPrefix-phase-$key-delay",
+                    fieldWidth = PhaseFieldColumn,
+                    onValueChange = { v, g -> onPhaseUpdated(phase, v, durationMs, timing.curve, g) },
+                    onBeginGesture = { onBeginGesture(phase) },
+                    onCommitGesture = onCommitGesture,
+                )
+                ScrubbableMsField(
+                    label = "",
+                    value = durationMs,
+                    tag = "$tagPrefix-phase-$key-duration",
+                    fieldWidth = PhaseFieldColumn,
+                    onValueChange = { v, g -> onPhaseUpdated(phase, delayMs, v, timing.curve, g) },
+                    onBeginGesture = { onBeginGesture(phase) },
+                    onCommitGesture = onCommitGesture,
+                )
+                Dropdown(
+                    modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
+                    menuContent = {
+                        for ((label, curve) in TIMELINE_CURVE_CHOICES) {
+                            selectableItem(
+                                selected = timing.curve == curve,
+                                onClick = { onPhaseUpdated(phase, delayMs, durationMs, curve, false) },
+                            ) {
+                                Text(label, style = studioLabelStyle())
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        text = curveShortLabel(timing.curve),
+                        style = studioLabelStyle(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
