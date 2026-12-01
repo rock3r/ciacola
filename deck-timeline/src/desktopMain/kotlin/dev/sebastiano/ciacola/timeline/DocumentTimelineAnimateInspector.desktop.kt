@@ -386,6 +386,21 @@ private fun ElementAnimationsSection(
     }
 }
 
+/**
+ * An Animations row: the step, the build's place among the step's builds when it shares the step,
+ * its kind and effect, and its duration, e.g. `Build 1 · 2 of 2 · Exit · Dissolve · 400 ms` (#146).
+ */
+internal fun animationRowLabel(builds: List<Build>, index: Int, durationMs: Int?): String {
+    val build = builds[index]
+    val sameStep = builds.withIndex().filter { it.value.beat == build.beat }
+    return buildList {
+        add(TimelineDisplayNames.beatLabel(build.beat))
+        if (sameStep.size > 1) add("${sameStep.indexOfFirst { it.index == index } + 1} of ${sameStep.size}")
+        add(TimelineDisplayNames.buildKindLabel(build, TrackKind.Enter))
+        if (durationMs != null) add("$durationMs ms")
+    }.joinToString(" · ")
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ElementBuildsList(
@@ -454,7 +469,7 @@ private fun ElementBuildsList(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "${TimelineDisplayNames.beatLabel(build.beat)} · ${TimelineDisplayNames.buildKindLabel(build, TrackKind.Enter)}",
+                    text = animationRowLabel(builds, idx, matchingTrack?.trackPlan?.durationMs),
                     style = studioLabelStyle().copy(
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
