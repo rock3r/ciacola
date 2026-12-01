@@ -99,6 +99,8 @@ object MotionPresetDeclarations {
         BuildEffectDeclaration(
             id = TRACKING_BREATHE,
             tier = EffectTier.Layer,
+            // Drives text glyphs only (tracking, font axes, glyph or font swaps): nothing to animate elsewhere.
+            supportedNodeKinds = setOf(NodeKind.Text),
             supportsPieceDelivery = true,
             isEmphasis = true,
             args = listOf(
@@ -114,6 +116,8 @@ object MotionPresetDeclarations {
         BuildEffectDeclaration(
             id = AXIS_WAVE,
             tier = EffectTier.Layer,
+            // Drives text glyphs only (tracking, font axes, glyph or font swaps): nothing to animate elsewhere.
+            supportedNodeKinds = setOf(NodeKind.Text),
             supportsPieceDelivery = true,
             isEmphasis = true,
             args = listOf(
@@ -132,6 +136,8 @@ object MotionPresetDeclarations {
         BuildEffectDeclaration(
             id = AXIS_RISE,
             tier = EffectTier.Layer,
+            // Drives text glyphs only (tracking, font axes, glyph or font swaps): nothing to animate elsewhere.
+            supportedNodeKinds = setOf(NodeKind.Text),
             supportsPieceDelivery = true,
             supportedDirections = RISE_DIRECTIONS,
             args = listOf(
@@ -148,6 +154,8 @@ object MotionPresetDeclarations {
         BuildEffectDeclaration(
             id = SCRAMBLE,
             tier = EffectTier.Layer,
+            // Drives text glyphs only (tracking, font axes, glyph or font swaps): nothing to animate elsewhere.
+            supportedNodeKinds = setOf(NodeKind.Text),
             supportsPieceDelivery = true,
             args = listOf(
                 ParamSpec.ChoiceParam("charset", label = "Substitute glyphs", defaultValue = "glyphs", choices = SCRAMBLE_CHARSETS.keys.toList()),
@@ -164,6 +172,8 @@ object MotionPresetDeclarations {
         BuildEffectDeclaration(
             id = FONT_CYCLE,
             tier = EffectTier.Layer,
+            // Drives text glyphs only (tracking, font axes, glyph or font swaps): nothing to animate elsewhere.
+            supportedNodeKinds = setOf(NodeKind.Text),
             supportsPieceDelivery = true,
             args = listOf(
                 ParamSpec.StringParam("fonts", label = "Font families (comma-separated deck fonts)", defaultValue = ""),

@@ -12,12 +12,16 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The Animate pane's Effect section edits a build's effect, direction, arguments and delivery (#147). */
@@ -108,5 +112,19 @@ class BuildEffectInspectorTest {
         onNodeWithTag("ciacola-track-effect").assertTextContains("Dissolve", substring = true)
         onNodeWithTag("ciacola-track-direction", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-track-effect-args", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a loupe is never offered the presets that only animate text glyphs`() {
+        val textOnly = listOf("scramble", "fontCycle", "trackingBreathe", "axisWave", "axisRise")
+        for (kind in BuildEffectEdits.Kind.entries) {
+            val offered = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, kind, NodeKind.Loupe).map { it.id }
+            for (id in textOnly) assertFalse(id in offered, "$id offered to a loupe as $kind")
+        }
+        // A whole-layer 3D preset still animates a loupe.
+        assertTrue("drum" in BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Loupe).map { it.id })
+        // And text still gets them all.
+        val forText = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Text).map { it.id }
+        for (id in listOf("scramble", "fontCycle", "axisRise")) assertTrue(id in forText, "$id missing for text")
     }
 }
