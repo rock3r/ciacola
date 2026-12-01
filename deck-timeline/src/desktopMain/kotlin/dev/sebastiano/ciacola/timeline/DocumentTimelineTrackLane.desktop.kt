@@ -413,34 +413,41 @@ internal fun DocumentTrackRowItem(
                     } else {
                         "ciacola-doc-track-bar-${row.trackId}-${b.sceneIndex}"
                     }
-                    Box(
+                    // Where the bar starts in its step, from the click: the Delay field shows only the build's own delay.
+                    Tooltip(
+                        tooltip = { Text("${b.label}\nStarts ${b.delayMs} ms after the click · ${b.durationMs} ms") },
                         modifier = Modifier
                             .offset { IntOffset(bLeftPx.roundToInt(), 0) }
                             .width(with(density) { bWidthPx.roundToInt().toDp() })
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(barColor.copy(alpha = if (isSelected) 0.95f else 0.72f))
-                            .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) Color.White else globalColors.borders.normal,
-                                shape = RoundedCornerShape(3.dp),
-                            )
-                            .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                            .testTag(barTag),
+                            .fillMaxHeight(),
                     ) {
-                        if (!isLoopRow) {
-                            val handleWidthDp = with(density) {
-                                resizeHandlePx.coerceAtMost(bWidthPx * 0.35f).toDp()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(barColor.copy(alpha = if (isSelected) 0.95f else 0.72f))
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) Color.White else globalColors.borders.normal,
+                                    shape = RoundedCornerShape(3.dp),
+                                )
+                                .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                                .testTag(barTag),
+                        ) {
+                            if (!isLoopRow) {
+                                val handleWidthDp = with(density) {
+                                    resizeHandlePx.coerceAtMost(bWidthPx * 0.35f).toDp()
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(handleWidthDp)
+                                        .fillMaxHeight()
+                                        .background(Color.White.copy(alpha = 0.3f))
+                                        .pointerHoverIcon(resizeCursor, overrideDescendants = true)
+                                        .testTag("ciacola-doc-track-resize-${row.trackId}"),
+                                )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .width(handleWidthDp)
-                                    .fillMaxHeight()
-                                    .background(Color.White.copy(alpha = 0.3f))
-                                    .pointerHoverIcon(resizeCursor, overrideDescendants = true)
-                                    .testTag("ciacola-doc-track-resize-${row.trackId}"),
-                            )
                         }
                     }
                 }
