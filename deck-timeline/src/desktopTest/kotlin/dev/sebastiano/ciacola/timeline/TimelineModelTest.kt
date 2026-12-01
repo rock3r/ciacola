@@ -301,13 +301,14 @@ class TimelineModelTest {
         val labels = controller.snapshot.snapshot.tracks.map { it.label }
         assertTrue("Build 1 · A scene begins with a…" in labels, "Got $labels")
         assertTrue("Build 1 · An aside" in labels, "Got $labels")
-        assertTrue(labels.any { it.startsWith("→ Slide 3 · Dissolve") }, "Whole-slide transition reads plainly: $labels")
+        // Untitled slide 3 is named after its specimen's registry label, the issue's fallback before `Slide N` (#174).
+        assertTrue(labels.any { it.startsWith("→ Pulse field · Dissolve") }, "Whole-slide transition reads plainly: $labels")
         assertTrue(labels.any { it == "Loop · Ambient pulse" })
         for (label in labels) {
             assertFalse(label.contains("@transition"), "Raw transition id leaked: $label")
             assertFalse(label.contains("s001") || label.contains("s1:"), "Raw slide/node id leaked: $label")
         }
-        assertEquals(listOf("Intro", "Middle", "Slide 3"), controller.snapshot.snapshot.slides.map { it.label })
+        assertEquals(listOf("Intro", "Middle", "Pulse field"), controller.snapshot.snapshot.slides.map { it.label })
     }
 
     @Test

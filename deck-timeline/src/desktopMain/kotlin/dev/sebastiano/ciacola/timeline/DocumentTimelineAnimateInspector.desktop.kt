@@ -687,7 +687,8 @@ internal fun AnimateInspectorHeader(title: String, caption: String?, rawId: Stri
     Tooltip(tooltip = { Text(rawId) }) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag(tag)) {
             Text(title, style = studioTitleStyle(), color = JewelTheme.globalColors.text.normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (caption != null) {
+            // A caption that only repeats the title says nothing (#174).
+            if (caption != null && caption.trim() != title.trim()) {
                 Text(
                     caption,
                     style = studioCaptionStyle(),
@@ -934,12 +935,14 @@ private fun SelectedTrackInspectorSection(
                         other.fromSlideId == ref.fromSlideId && other.toSlideId == ref.toSlideId &&
                             DocumentTimelineMutationSupport.phaseForTransitionKind(other.trackPlan.kind) == sharedPhase
                     }
-                    .coerceAtLeast(1)
-                Text(
-                    text = "${sharedPhase.name} duration is shared by $sharedCount ${if (sharedCount == 1) "element" else "elements"}",
-                    style = studioCaptionStyle(),
-                    color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
-                )
+                // "Shared by 1 element" is not sharing: the note appears only with others (#174).
+                if (sharedCount > 1) {
+                    Text(
+                        text = "${sharedPhase.name} duration is shared by $sharedCount elements",
+                        style = studioCaptionStyle(),
+                        color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
+                    )
+                }
             }
         }
         if (isManualNode) {

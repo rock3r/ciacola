@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
@@ -796,7 +797,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val breadcrumb = formatStudioBreadcrumb(
         sceneIndex = activeSceneIndex,
         sceneCount = activeNonSkipped.size,
-        title = activeSlide?.title,
+        title = activeSlide?.let { DeckDisplayNames.slideName(it, activeSpecimens) },
         beatIndex = activeBeatIndex,
         beatCount = activeSlide?.beats?.size ?: 1,
     )

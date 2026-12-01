@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.decks.resolveDeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -1467,7 +1468,7 @@ fun launchStudio(
             val breadcrumb = formatStudioBreadcrumb(
                 sceneIndex = activeSceneIndex,
                 sceneCount = activeNonSkipped.size,
-                title = activeSlide?.title,
+                title = activeSlide?.let { DeckDisplayNames.slideName(it, activeSpecimens) },
                 beatIndex = activeBeatIndex,
                 beatCount = activeSlide?.beats?.size ?: 1,
             )
