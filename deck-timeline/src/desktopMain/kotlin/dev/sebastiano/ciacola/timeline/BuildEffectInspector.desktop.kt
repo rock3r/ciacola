@@ -126,7 +126,7 @@ private fun EffectPicker(
                                 onClick = { if (group != kind || decl.id != effect) onPick(group, decl) },
                             ) {
                                 Text(
-                                    TimelineDisplayNames.humanizeId(decl.id),
+                                    TimelineDisplayNames.effectName(decl.id, exit = group == BuildEffectEdits.Kind.Exit),
                                     style = studioLabelStyle(),
                                     modifier = Modifier.testTag("ciacola-track-effect-$key-${decl.id}"),
                                 )
@@ -136,7 +136,7 @@ private fun EffectPicker(
                 ) { Text(group.name, style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-track-effect-group-$key")) }
             }
         },
-    ) { Text("${kind.name} · ${TimelineDisplayNames.humanizeId(effect)}", style = studioLabelStyle()) }
+    ) { Text("${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}", style = studioLabelStyle()) }
 }
 
 /** A segmented control for up to [MAX_SEGMENTS] options (or any number of one-glyph ones), else a dropdown. */

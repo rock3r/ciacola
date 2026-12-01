@@ -102,9 +102,18 @@ internal object TimelineDisplayNames {
     }
 
     /** Short build effect name (`Enter · Fade move`). */
+    /**
+     * An effect's name for a build of that kind: [humanizeId], except `moveIn` as an exit, which moves the
+     * element off stage without fading and is called "Move out" (#305).
+     */
+    fun effectName(effectId: String, exit: Boolean): String =
+        if (exit && effectId == MOVE_IN) "Move out" else humanizeId(effectId)
+
+    private const val MOVE_IN = "moveIn"
+
     fun buildKindLabel(build: Build?, kind: TrackKind): String = when (build) {
         is Build.Enter -> "Enter · ${humanizeId(build.effect)}"
-        is Build.Exit -> "Exit · ${humanizeId(build.effect)}"
+        is Build.Exit -> "Exit · ${effectName(build.effect, exit = true)}"
         is Build.Emphasis -> "Emphasis · ${humanizeId(build.effect)}${repeatSuffix(build)}"
         is Build.Change -> "Change"
         is Build.Playback -> "Playback · ${humanizeId(build.action.name)}"

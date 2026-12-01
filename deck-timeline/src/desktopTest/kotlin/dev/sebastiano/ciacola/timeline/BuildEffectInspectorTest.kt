@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -15,6 +16,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,5 +128,25 @@ class BuildEffectInspectorTest {
         // And text still gets them all.
         val forText = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Text).map { it.id }
         for (id in listOf("scramble", "fontCycle", "axisRise")) assertTrue(id in forText, "$id missing for text")
+    }
+
+    @Test
+    fun `moveIn as an exit is called Move out, which moves the element off stage without fading (#305)`() {
+        assertEquals("Move out", TimelineDisplayNames.effectName("moveIn", exit = true))
+        assertEquals("Move in", TimelineDisplayNames.effectName("moveIn", exit = false))
+        assertEquals("Dissolve", TimelineDisplayNames.effectName("dissolve", exit = true))
+        val exit = Build.Exit(beat = 1, effect = "moveIn", direction = "left")
+        assertEquals("Exit · Move out", TimelineDisplayNames.buildKindLabel(exit, TrackKind.Exit))
+    }
+
+    @Test
+    fun `the picker shows Move out under Exit`() = runComposeUiTest {
+        showBuildOf("s1:prose")
+        onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-track-effect-group-exit", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(400)
+        waitForIdle()
+        onNodeWithTag("ciacola-track-effect-exit-moveIn", useUnmergedTree = true).assertTextEquals("Move out")
     }
 }
