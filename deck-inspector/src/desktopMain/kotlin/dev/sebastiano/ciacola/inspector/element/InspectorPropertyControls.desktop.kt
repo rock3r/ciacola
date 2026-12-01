@@ -178,6 +178,8 @@ internal fun NumericPropertyField(
     tooltip: String? = null,
     enabled: Boolean = true,
 ) {
+    // A read-only deck disables the field as well as an explicit `enabled = false`.
+    val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
     val display = value?.let(format).orEmpty()
@@ -238,8 +240,8 @@ internal fun NumericPropertyField(
                 modifier = Modifier
                     .width(labelWidth)
                     .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
-                    .pointerInput(tag, enabled) {
-                        if (!enabled) return@pointerInput
+                    .pointerInput(tag, isEnabled) {
+                        if (!isEnabled) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var started = false
@@ -283,7 +285,15 @@ internal fun NumericPropertyField(
                 .fillMaxHeight()
                 .clip(shape)
                 .background(colors.borders.normal.copy(alpha = 0.10f))
-                .border(1.dp, if (focused) accent else colors.borders.normal.copy(alpha = 0.7f), shape)
+                .border(
+                    1.dp,
+                    when {
+                        !isEnabled -> colors.borders.disabled
+                        focused -> accent
+                        else -> colors.borders.normal.copy(alpha = 0.7f)
+                    },
+                    shape,
+                )
                 .pointerInput(tag, onReset) {
                     awaitEachGesture {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -308,9 +318,12 @@ internal fun NumericPropertyField(
             }
             BasicTextField(
                 state = state,
-                enabled = enabled,
+                enabled = isEnabled,
                 lineLimits = TextFieldLineLimits.SingleLine,
-                textStyle = inspectorBodyStyle().copy(color = colors.text.normal, textAlign = TextAlign.End),
+                textStyle = inspectorBodyStyle().copy(
+                    color = if (isEnabled) colors.text.normal else colors.text.disabled,
+                    textAlign = TextAlign.End,
+                ),
                 cursorBrush = SolidColor(accent),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -470,7 +483,7 @@ internal fun AnchorGrid(
         modifier = Modifier
             .size(48.dp)
             .clip(shape)
-            .border(1.dp, colors.borders.normal, shape)
+            .border(1.dp, if (editable) colors.borders.normal else colors.borders.disabled, shape)
             .padding(3.dp)
             .testTag(tag),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -497,7 +510,13 @@ internal fun AnchorGrid(
                             Modifier
                                 .size(if (selected) 7.dp else 4.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) accent else colors.text.info.copy(alpha = 0.7f)),
+                                .background(
+                                    when {
+                                        !editable -> colors.text.disabled
+                                        selected -> accent
+                                        else -> colors.text.info.copy(alpha = 0.7f)
+                                    },
+                                ),
                         )
                     }
                 }

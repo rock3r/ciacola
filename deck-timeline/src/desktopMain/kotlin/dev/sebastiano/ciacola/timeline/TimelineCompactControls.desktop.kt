@@ -334,6 +334,7 @@ internal fun ScrubbableMsField(
                 .border(
                     1.dp,
                     when {
+                        !isEnabled -> colors.borders.disabled
                         invalid -> colors.outlines.error
                         focused -> studioAccentColor()
                         else -> colors.borders.normal
@@ -365,7 +366,7 @@ internal fun ScrubbableMsField(
                 enabled = isEnabled,
                 singleLine = true,
                 textStyle = studioLabelStyle().copy(
-                    color = colors.text.normal,
+                    color = if (isEnabled) colors.text.normal else colors.text.disabled,
                     textAlign = TextAlign.End,
                     fontFeatureSettings = "tnum",
                 ),
@@ -412,7 +413,7 @@ internal fun ScrubbableMsField(
                     .testTag("ciacola-scrub-input-$tag"),
             )
             if (suffix.isNotEmpty()) {
-                Text(suffix, style = studioCaptionStyle(), color = colors.text.info, modifier = Modifier.padding(start = 2.dp))
+                Text(suffix, style = studioCaptionStyle(), color = if (isEnabled) colors.text.info else colors.text.disabled, modifier = Modifier.padding(start = 2.dp))
             }
         }
     }
