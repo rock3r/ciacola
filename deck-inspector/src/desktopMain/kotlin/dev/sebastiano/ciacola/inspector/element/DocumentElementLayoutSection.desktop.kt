@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -103,7 +104,17 @@ private fun framePatch(key: String, value: Double, minimum: Double? = null): Jso
     put("frame", buildJsonObject { put(key, snapHalfUnit(minimum?.let { value.coerceAtLeast(it) } ?: value)) })
 }
 
-private fun bounds(c: DocumentElementInspectorController, t: EditTarget) = c.nodeStageBounds(t.id)
+/**
+ * A node's stage bounds, moved by a stage drag in progress so the fields follow it before release,
+ * on the half-unit position the drag readout shows and the release commits.
+ */
+private fun bounds(c: DocumentElementInspectorController, t: EditTarget): Rect? {
+    val rest = c.nodeStageBounds(t.id) ?: return null
+    if (!DocumentElementArrangeOps.hasSelfOrAncestorIn(c.activeSlide(), t.id, c.dragPreviewNodeIds)) return rest
+    val left = snapHalfUnit(rest.left + c.dragPreviewDeltaX).toFloat()
+    val top = snapHalfUnit(rest.top + c.dragPreviewDeltaY).toFloat()
+    return Rect(left, top, left + rest.width, top + rest.height)
+}
 
 internal val LayoutXProperty = GridProperty(
     label = "X", tag = "ciacola-doc-frame-x", undoLabel = "Edit X", keyPath = listOf("frame", "x"), resetAtBase = false,

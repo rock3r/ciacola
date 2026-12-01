@@ -28,6 +28,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -65,6 +66,8 @@ import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
+import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.theme.relativeLuminance
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import kotlin.math.hypot
@@ -73,7 +76,7 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
-/** Draws a 1dp accent outline with a 1dp contrasting halo so it reads on dark, light and mid-tone slides. */
+/** Draws an accent outline with a contrasting halo on both sides so it reads on dark, light and mid-tone slides. */
 internal fun DrawScope.drawHaloOutline(rect: Rect, accent: Color, halo: Color, strokePx: Float, dashed: Boolean = false) {
     val haloStroke = Stroke(width = strokePx * 3f)
     drawRect(halo, topLeft = rect.topLeft, size = rect.size, style = haloStroke)
@@ -86,12 +89,19 @@ internal fun DrawScope.drawHaloOutline(rect: Rect, accent: Color, halo: Color, s
 }
 
 /**
+ * The halo around the selection outline contrasts with the slide, not with the IDE theme: light on a
+ * dark slide, where the focus blue alone reads poorly, and dark on a light one (#206).
+ */
+internal fun selectionHaloFor(slideBackground: Color): Color =
+    if (relativeLuminance(slideBackground) > 0.35f) Color(0x80000000) else Color(0xD9FFFFFF)
+
+/**
  * Document-backed Stage Direct Edit overlay:
  * - Click selects; `Shift+Click` toggles nodes in the multi-selection; dragging empty canvas draws
  *   a marquee selecting intersecting top-level nodes; `Alt+Click` selects a live specimen container.
  * - Dragging any selected node moves the whole selection together (live `StageDragPreview` offsets,
  *   smart snap guides, `Alt` disables snap, `Shift` locks the dominant axis) and commits ONE undo step.
- * - Selection chrome: 1dp accent outline + 1dp halo, a unified bounding box for multi-selections,
+ * - Selection chrome: 1.5dp accent outline with a halo, clipped to the slide, a unified bounding box for multi-selections,
  *   8dp resize handles 4dp outside the frame, and a dimension pill only while dragging or resizing.
  * - The inline text editor keeps local `⌘Z` and records real UTF-16 range provenance.
  */
@@ -619,7 +629,7 @@ private fun MarqueeRect(marqueeStage: Rect, scale: Float) {
 }
 
 /**
- * Selection outlines (1dp accent + 1dp halo), the unified multi-selection bounding box, resize
+ * Selection outlines (1.5dp accent with a halo, clipped to the slide), the unified multi-selection bounding box, resize
  * handles for a single selection, and the dimension pill while dragging or resizing.
  */
 @Composable
@@ -632,7 +642,7 @@ private fun StageSelectionChrome(
 ) {
     val density = LocalDensity.current
     val accent = inspectorAccent()
-    val halo = if (JewelTheme.isDark) Color(0xB3000000) else Color(0xCCFFFFFF)
+    val halo = selectionHaloFor(LocalDeckTheme.current.colors.background)
     val selectedIds = controller.selectedNodeIds
     val movingIds = controller.dragPreviewNodeIds
     val dx = controller.dragPreviewDeltaX.toFloat()
@@ -670,8 +680,9 @@ private fun StageSelectionChrome(
     val unionStage = if (selectedStageRects.size > 1) StageArrangeMath.unionBounds(selectedStageRects.values) else null
     val union = unionStage?.scaled(safeScale)
     if (selectedRects.isNotEmpty() && controller.inlineEditingNodeId == null) {
-        Canvas(Modifier.fillMaxSize().testTag("ciacola-doc-stage-selection-outline")) {
-            val stroke = 1.dp.toPx()
+        // Clipped to the slide: the outline never spills onto the pasteboard (#206).
+        Canvas(Modifier.fillMaxSize().clipToBounds().testTag("ciacola-doc-stage-selection-outline")) {
+            val stroke = 1.5.dp.toPx()
             // Multi-selection: ONE union frame (no per-node outlines competing with it).
             drawHaloOutline(union ?: selectedRects.first(), accent, halo, stroke)
         }

@@ -23,6 +23,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
+import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.clampStoryboardIndex
 import dev.bnorm.storyboard.easel.onStoryNavigation
@@ -201,12 +202,14 @@ fun EaselOverview(
                         val showViewportHairline = LocalStageViewportHairline.current &&
                             (!LocalPresentingFullscreen.current || isLetterboxedOrPillarboxed)
                         val colors = MaterialTheme.colors
+                        val pasteboard = LocalStagePasteboardColor.current
                         val hairlineColor = colors.onBackground.copy(alpha = if (colors.isLight) 0.16f else 0.18f)
 
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(if (pasteboard != null) Modifier.background(pasteboard) else Modifier)
                                 .onSizeChanged { containerSize = it },
                         ) {
                             Box(

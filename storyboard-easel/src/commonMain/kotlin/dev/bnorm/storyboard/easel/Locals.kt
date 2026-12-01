@@ -3,6 +3,7 @@ package dev.bnorm.storyboard.easel
 import androidx.compose.animation.core.Transition
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Color
 import dev.bnorm.storyboard.Storyboard
 
 val LocalStoryboard: ProvidableCompositionLocal<Storyboard?> = compositionLocalOf { null }
@@ -43,6 +44,12 @@ val LocalPresentingFullscreen: ProvidableCompositionLocal<Boolean> = composition
  * authoring (e.g. a Present mode) so the audience never sees a frame around the slide.
  */
 val LocalStageViewportHairline: ProvidableCompositionLocal<Boolean> = compositionLocalOf { true }
+
+/**
+ * The colour of the pasteboard around the story viewport, or `null` for the deck background. Hosts
+ * set it while authoring so the slide edge stands out from the letterbox bands.
+ */
+val LocalStagePasteboardColor: ProvidableCompositionLocal<Color?> = compositionLocalOf { null }
 
 /**
  * `true` while the Esc Overview grid is visible so window-level HUD overlays stay hidden and do

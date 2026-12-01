@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -184,8 +185,10 @@ fun DocumentTimelineStageOverlay(
     }
 
     Canvas(
+        // Clipped to the slide, so the inflated dashed outline of a node at the edge stays on it (#206).
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .testTag("ciacola-stage-selection-overlay")
             .semantics { contentDescription = "selected=${selectedRef.trackId} node=$targetNodeId" },
     ) {
