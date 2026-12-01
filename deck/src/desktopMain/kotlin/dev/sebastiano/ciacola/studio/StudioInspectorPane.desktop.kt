@@ -220,8 +220,9 @@ private fun RowScope.StudioInspectorTabPill(
                 .fillMaxSize()
                 .testTag("ciacola-studio-tab-${tab.legacyTagSuffix()}"),
         )
-        // Above the tab: below it the tooltip would sit on the pane header the tab just opened (#199).
-        ShortcutTooltip(tab.tooltip, shortcut = null, above = true) {
+        // Hidden after a click until the pointer leaves the tab, so it never lingers over the pane
+        // header the click just opened (#199).
+        ShortcutTooltip(tab.tooltip, shortcut = null, hideAfterClick = true) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

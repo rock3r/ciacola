@@ -6,8 +6,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -24,8 +31,8 @@ import org.jetbrains.skiko.hostOs
  * Feed [shortcut] from [StudioKeymap.shortcutText], [shortcutText] or [primaryShortcutText], never
  * hand-written glyphs, so tooltips always match the handlers and the shortcut reference.
  *
- * With [above], the tooltip sits just above the component ([TooltipAboveComponent]) instead of
- * below the pointer, for controls with content right under them that the tooltip would cover.
+ * With [hideAfterClick], a click hides the tooltip until the pointer leaves the control and comes
+ * back, as desktop tooltips do, so it never lingers over what the click just opened.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -35,16 +42,30 @@ fun ShortcutTooltip(
     modifier: Modifier = Modifier,
     detail: String? = null,
     enabled: Boolean = true,
-    above: Boolean = false,
+    hideAfterClick: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val tooltip = @Composable { ShortcutTooltipContent(description, shortcut, detail) }
-    if (above) {
-        Tooltip(tooltip = tooltip, modifier = modifier, enabled = enabled, tooltipPlacement = TooltipAboveComponent, content = content)
-    } else {
-        Tooltip(tooltip = tooltip, modifier = modifier, enabled = enabled, content = content)
-    }
+    var hiddenByClick by remember { mutableStateOf(false) }
+    Tooltip(
+        tooltip = { ShortcutTooltipContent(description, shortcut, detail) },
+        modifier = if (hideAfterClick) modifier.hideOnPressUntilExit { hiddenByClick = it } else modifier,
+        enabled = enabled && !hiddenByClick,
+        content = content,
+    )
 }
+
+/** Reports `true` on a press inside the element and `false` once the pointer leaves it. */
+private fun Modifier.hideOnPressUntilExit(onHidden: (Boolean) -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                when (awaitPointerEvent(PointerEventPass.Initial).type) {
+                    PointerEventType.Press -> onHidden(true)
+                    PointerEventType.Exit -> onHidden(false)
+                }
+            }
+        }
+    }
 
 /**
  * Centres a tooltip just above its component. Jewel's default goes below the pointer, which covers

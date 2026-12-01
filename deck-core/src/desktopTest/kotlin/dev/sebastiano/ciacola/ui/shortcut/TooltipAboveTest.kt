@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.ui.shortcut
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -13,10 +14,11 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
+import org.jetbrains.jewel.ui.component.Tooltip
 import kotlin.test.assertTrue
 
-/** A tooltip placed above its component never covers what sits right below it (#199). */
-@OptIn(ExperimentalTestApi::class)
+/** A tooltip placed with [TooltipAboveComponent] never covers what sits right below it (#199). */
+@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
 class TooltipAboveTest {
 
     @Test
@@ -25,7 +27,10 @@ class TooltipAboveTest {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(600.dp, 400.dp)) {
                     Box(Modifier.offset(200.dp, 200.dp)) {
-                        ShortcutTooltip("Animate: entrances, builds and loops", shortcut = null, above = true) {
+                        Tooltip(
+                            tooltip = { ShortcutTooltipContent("Keynote Pop overshoot", shortcut = null) },
+                            tooltipPlacement = TooltipAboveComponent,
+                        ) {
                             Box(Modifier.size(120.dp, 28.dp).testTag("target"))
                         }
                     }
