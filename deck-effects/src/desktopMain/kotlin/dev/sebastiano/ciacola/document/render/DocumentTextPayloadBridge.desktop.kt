@@ -387,12 +387,13 @@ private class DeferredTextPayloadHolder {
         trackStartMs: Int,
         totalDurationMs: Int,
         fallbackElapsedMs: Float,
+        notStartedMs: Float = 0f,
     ): Float {
         val rootSeg = storyboardTransition?.rootSegment() ?: return fallbackElapsedMs
         if (expectedSegment == null || nonSkippedSlides.isEmpty()) return fallbackElapsedMs
         val liveClock = DeckClock.fromRootSegment(rootSeg, nonSkippedSlides)
         if (liveClock.segment != expectedSegment) return fallbackElapsedMs
-        return (liveClock.t - trackStartMs.toFloat()).coerceIn(0f, totalDurationMs.coerceAtLeast(1).toFloat())
+        return (liveClock.t - trackStartMs.toFloat()).coerceIn(notStartedMs, totalDurationMs.coerceAtLeast(1).toFloat())
     }
 
     private fun livePadPx(): Int =
@@ -510,6 +511,8 @@ private class DeferredTextPayloadHolder {
                     trackStartMs = state.trackStartMs,
                     totalDurationMs = state.totalDurationMs,
                     fallbackElapsedMs = state.elapsedMs,
+                    // A build still in its delay has not started: no piece shows yet (#307).
+                    notStartedMs = TEXT_BUILD_NOT_STARTED_MS,
                 )
                 val caretColor = state.args.color("caretColor", Color.Unspecified)
                 TextContentV2.Build(
