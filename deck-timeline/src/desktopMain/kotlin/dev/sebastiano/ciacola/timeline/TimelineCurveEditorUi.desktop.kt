@@ -61,6 +61,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -797,7 +798,8 @@ private fun CurveQuickButton(
 ) {
     val focusRingColor = rememberAccessibleFocusRingColor()
     // Weight/size modifiers go on the Tooltip (the Row's direct child), selection is a tinted chip.
-    Tooltip(tooltip = { Text(tooltip) }, modifier = modifier) {
+    // The tooltip goes above the chip so it never covers the Preset row below (#199).
+    Tooltip(tooltip = { Text(tooltip) }, modifier = modifier, tooltipPlacement = TooltipAboveComponent) {
         CompactToggleChip(
             label = label,
             selected = selected,

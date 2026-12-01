@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.ui.shortcut
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
@@ -21,6 +23,9 @@ import org.jetbrains.skiko.hostOs
  *
  * Feed [shortcut] from [StudioKeymap.shortcutText], [shortcutText] or [primaryShortcutText], never
  * hand-written glyphs, so tooltips always match the handlers and the shortcut reference.
+ *
+ * With [above], the tooltip sits just above the component ([TooltipAboveComponent]) instead of
+ * below the pointer, for controls with content right under them that the tooltip would cover.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -30,15 +35,24 @@ fun ShortcutTooltip(
     modifier: Modifier = Modifier,
     detail: String? = null,
     enabled: Boolean = true,
+    above: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    Tooltip(
-        tooltip = { ShortcutTooltipContent(description, shortcut, detail) },
-        modifier = modifier,
-        enabled = enabled,
-        content = content,
-    )
+    val tooltip = @Composable { ShortcutTooltipContent(description, shortcut, detail) }
+    if (above) {
+        Tooltip(tooltip = tooltip, modifier = modifier, enabled = enabled, tooltipPlacement = TooltipAboveComponent, content = content)
+    } else {
+        Tooltip(tooltip = tooltip, modifier = modifier, enabled = enabled, content = content)
+    }
 }
+
+/**
+ * Centres a tooltip just above its component. Jewel's default goes below the pointer, which covers
+ * the row under a control: a pane header under a tab, a Preset row under a chip (#199).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+val TooltipAboveComponent: TooltipPlacement =
+    TooltipPlacement.ComponentRect(anchor = Alignment.TopCenter, alignment = Alignment.TopCenter, offset = DpOffset(0.dp, (-6).dp))
 
 /** The body of a [ShortcutTooltip], for components that take a tooltip slot of their own. */
 @Composable

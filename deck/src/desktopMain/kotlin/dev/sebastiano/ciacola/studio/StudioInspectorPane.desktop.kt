@@ -220,7 +220,8 @@ private fun RowScope.StudioInspectorTabPill(
                 .fillMaxSize()
                 .testTag("ciacola-studio-tab-${tab.legacyTagSuffix()}"),
         )
-        ShortcutTooltip(tab.tooltip, shortcut = null) {
+        // Above the tab: below it the tooltip would sit on the pane header the tab just opened (#199).
+        ShortcutTooltip(tab.tooltip, shortcut = null, above = true) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
