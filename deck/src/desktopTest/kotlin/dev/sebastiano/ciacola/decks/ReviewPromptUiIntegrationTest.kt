@@ -27,8 +27,8 @@ import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 @OptIn(ExperimentalTestApi::class)
 class ReviewPromptUiIntegrationTest {
@@ -36,21 +36,21 @@ class ReviewPromptUiIntegrationTest {
     @Test
     fun copyPromptButtonsInComposerFeedAndCardCopyDeckAwareAgentPromptWithCopiedFeedback() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-review-copy-ui-")
+        val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
+        val deckFile = tempRoot.resolve("custom-talk.deck.json").also {
+            Files.writeString(it, "{}")
+        }
+        val copiedPrompts = mutableListOf<String>()
+        val store = ReviewCommentStore(
+            storyboardDir = storyboardDir,
+            workspaceRoot = tempRoot,
+            defaultDeckId = "custom-talk",
+            defaultDeckFilePath = "$deckFile",
+            clipboardWriter = { copiedPrompts += it },
+            envProvider = { null },
+            systemPropertyProvider = { null },
+        )
         try {
-            val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-            val deckFile = tempRoot.resolve("custom-talk.deck.json").also {
-                Files.writeString(it, "{}")
-            }
-            val copiedPrompts = mutableListOf<String>()
-            val store = ReviewCommentStore(
-                storyboardDir = storyboardDir,
-                workspaceRoot = tempRoot,
-                defaultDeckId = "custom-talk",
-                defaultDeckFilePath = "$deckFile",
-                clipboardWriter = { copiedPrompts += it },
-                envProvider = { null },
-                systemPropertyProvider = { null },
-            )
 
             lateinit var reviewWindow: SlideReviewWindow
             setContent {
@@ -96,28 +96,28 @@ class ReviewPromptUiIntegrationTest {
             waitForIdle()
 
             // 1. Copy Prompt from composer popup before submitting.
+            // The store formats prompts and writes comments on its IO dispatcher, which the test clock
+            // does not drive: wait for each result instead of assuming it lands within a frame (#288).
             onNodeWithTag("ciacola-review-composer-copy-prompt").performClick()
             waitForIdle()
-            assertEquals(1, copiedPrompts.size)
+            // The button says "Copied" on the click itself, for two seconds of the test clock, so
+            // check it before waiting on the store, which lets that clock run on.
+            onNode(hasText("Copied")).assertIsDisplayed()
+            waitUntil(timeoutMillis = 10_000) { copiedPrompts.size == 1 }
             assertTrue(copiedPrompts.last().contains("Deck ID: `custom-talk`"))
             assertTrue(copiedPrompts.last().contains("slideId=s01"))
             val expectedDeckFile = tempRoot.resolve("custom-talk.deck.json").toString()
             assertTrue(copiedPrompts.last().contains("Edit `$expectedDeckFile`"))
             assertTrue(copiedPrompts.last().contains("./gradlew :deck:lintDeck -Pciacola.deck=$expectedDeckFile"))
-            onNode(hasText("Copied")).assertIsDisplayed()
 
             // 2. Queue the comment so it appears in the Review Feed header + card.
             onNodeWithTag("ciacola-review-queue-button").performClick()
-            waitForIdle()
-            mainClock.advanceTimeBy(250)
-            waitForIdle()
-            assertEquals(1, store.comments.size)
+            waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
             val savedId = store.comments.single().id
 
             // 3. Copy Prompt from Review Feed header.
             onNodeWithTag("ciacola-review-copy-all-prompt").performClick()
-            waitForIdle()
-            assertEquals(2, copiedPrompts.size)
+            waitUntil(timeoutMillis = 10_000) { copiedPrompts.size == 2 }
             assertTrue(copiedPrompts.last().contains(savedId))
             assertTrue(copiedPrompts.last().contains("Align headline with left grid"))
 
@@ -125,10 +125,11 @@ class ReviewPromptUiIntegrationTest {
             onNodeWithTag("ciacola-review-copy-prompt-$savedId")
                 .performScrollTo()
                 .performClick()
-            waitForIdle()
-            assertEquals(3, copiedPrompts.size)
+            waitUntil(timeoutMillis = 10_000) { copiedPrompts.size == 3 }
             assertTrue(copiedPrompts.last().contains("DeckFileSync"))
         } finally {
+            // Close the store before its folder goes: its IO work must not outlive the test (#288).
+            runBlocking { store.closeAndAwait() }
             tempRoot.toFile().deleteRecursively()
         }
     }

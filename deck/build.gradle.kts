@@ -49,6 +49,14 @@ val requestedDeckProp = providers.systemProperty("ciacola.deck")
 
 tasks.named<Test>("desktopTest") {
     maxHeapSize = "3g"
+    // A coroutine exception nothing caught fails the *next* test as `UncaughtExceptionsBeforeTest`,
+    // and Gradle's log drops the original. LeakedCoroutineExceptionReporter prints it as it happens
+    // with this marker; echo just those lines so the build log names it (#288).
+    addTestOutputListener { descriptor, event ->
+        if (event.message.startsWith("[leaked coroutine exception]")) {
+            logger.lifecycle("${descriptor.className}.${descriptor.name} ${event.message.trimEnd()}")
+        }
+    }
     exclude("**/*SpectreTest.class")
     listOf("CIACOLA_RENDER_WS3_PNGS", "CIACOLA_VIDEO_EXPORT_JOB", "CIACOLA_VIDEO_EXPORT_OUT_DIR", "CIACOLA_VIDEO_EXPORT_SPANS_DIR").forEach { key ->
         providers.environmentVariable(key).orNull?.let { environment(key, it) }
