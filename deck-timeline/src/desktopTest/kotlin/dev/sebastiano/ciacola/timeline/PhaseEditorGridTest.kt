@@ -134,4 +134,3 @@ class PhaseEditorGridTest {
         assertEquals(listOf("body"), requested)
     }
 }
-
