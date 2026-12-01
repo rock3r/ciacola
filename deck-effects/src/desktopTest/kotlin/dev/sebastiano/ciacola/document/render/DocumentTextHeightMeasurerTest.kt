@@ -49,4 +49,15 @@ class DocumentTextHeightMeasurerTest {
         val padded = body.copy(surface = SurfaceSpec(padding = PaddingSpec(left = 20.0, top = 10.0, right = 20.0, bottom = 10.0)))
         assertEquals(oneLine + 20.0, measurer.heightAt(padded, 1664.0), 0.5, "top and bottom padding add to the height")
     }
+
+    @Test
+    fun `builds without composition locals, as the Studio application scope wires it`() = runComposeUiTest {
+        // The Studio builds the measurer above its windows, where window-only locals (LocalOwner) are
+        // absent, so it is made by a plain function; only measuring needs Compose's text engine running.
+        setContent {}
+        val measurer = documentTextHeightMeasurer(doc, fontResolverHandle = null)
+        val oneLine = measurer.heightAt(body, 1664.0)
+        assertTrue(oneLine in 60.0..80.0, "one line, was $oneLine")
+        assertTrue(measurer.heightAt(body, 400.0) > oneLine, "a narrow frame wraps")
+    }
 }
