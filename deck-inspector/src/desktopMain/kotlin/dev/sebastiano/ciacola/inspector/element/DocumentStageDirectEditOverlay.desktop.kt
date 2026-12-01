@@ -66,6 +66,8 @@ import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
+import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.theme.relativeLuminance
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import kotlin.math.hypot
@@ -85,6 +87,13 @@ internal fun DrawScope.drawHaloOutline(rect: Rect, accent: Color, halo: Color, s
         style = Stroke(width = strokePx, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4f * strokePx, 3f * strokePx)) else null),
     )
 }
+
+/**
+ * The halo around the selection outline contrasts with the slide, not with the IDE theme: light on a
+ * dark slide, where the focus blue alone reads poorly, and dark on a light one (#206).
+ */
+internal fun selectionHaloFor(slideBackground: Color): Color =
+    if (relativeLuminance(slideBackground) > 0.35f) Color(0x80000000) else Color(0xD9FFFFFF)
 
 /**
  * Document-backed Stage Direct Edit overlay:
@@ -633,7 +642,7 @@ private fun StageSelectionChrome(
 ) {
     val density = LocalDensity.current
     val accent = inspectorAccent()
-    val halo = if (JewelTheme.isDark) Color(0xB3000000) else Color(0xCCFFFFFF)
+    val halo = selectionHaloFor(LocalDeckTheme.current.colors.background)
     val selectedIds = controller.selectedNodeIds
     val movingIds = controller.dragPreviewNodeIds
     val dx = controller.dragPreviewDeltaX.toFloat()
