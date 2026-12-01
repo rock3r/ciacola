@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextRangeEdit
+import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import kotlin.math.abs
@@ -67,8 +68,9 @@ class DocumentElementInspectorController(
         specimens = newSpecimens
     }
 
-    /** Looks up the `fvar` axes of a text node's font, so the Text section only offers axes the face has. */
+    /** Wired by the Studio: a font's `fvar` axes for the Text section, stage text measurement for auto-grow. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
+    var textHeightMeasurer: DocumentTextHeightMeasurer? = null
 
     var activeSlideId: String by mutableStateOf(
         initialSlideId ?: store.document.slides.firstOrNull { !it.skipped }?.id.orEmpty(),
@@ -682,7 +684,7 @@ class DocumentElementInspectorController(
                     DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat = 0, newText = finalText, allBeats = true)
                 }
                 capturedNotices = capturedNotices + nextNotices
-                next
+                growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer)
             }
         }
         if (ok && live) liveTextEdit = capturedNotices

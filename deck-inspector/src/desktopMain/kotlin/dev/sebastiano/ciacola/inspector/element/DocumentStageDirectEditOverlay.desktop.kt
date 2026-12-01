@@ -727,7 +727,11 @@ private fun StageSelectionChrome(
             text = text,
             selectionPx = activeStage.scaled(safeScale),
             overlaySizePx = overlaySizePx,
-            obstaclesPx = displayRects.filterKeys { it !in activeIds }.values.map { it.scaled(safeScale) },
+            // The readout never covers the element being dragged: its frame or the text it renders,
+            // which can reach past a short frame.
+            obstaclesPx = displayRects.filterKeys { it !in activeIds }.values.map { it.scaled(safeScale) } +
+                activeStage.scaled(safeScale) +
+                activeIds.mapNotNull { controller.stageBoundsProvider?.invoke(it)?.scaled(safeScale) },
         )
     }
 }
