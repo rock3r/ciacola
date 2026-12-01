@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -285,6 +287,32 @@ class PresenterWindowAndStageAidsTest {
         val height = status.getBoundsInRoot().let { it.bottom - it.top }
         assertTrue(height < 20.dp, "The status must stay one line high at 640dp, was $height")
         assertEquals(0, onAllNodesWithText("Ready").fetchSemanticsNodes().size, "Only the dot shows below 720dp")
+    }
+
+    @Test
+    fun longDeckTitleEllipsizesBeforeTheStageStatusAt1120dp() = runComposeUiTest {
+        val storyboard = Storyboard.build(title = "Project Sparkles: How Compose Is Changing Android Studio") {
+            scene(frameCount = 1) {}
+        }
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { storyboard })
+            val controller = remember(animatic) {
+                PresenterController(
+                    initialAnimatic = animatic,
+                    speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                )
+            }
+            Box(Modifier.size(1_120.dp, 680.dp)) {
+                CiacolaJewelTheme(isDark = true) {
+                    PresenterDashboard(controller = controller)
+                }
+            }
+        }
+        waitForIdle()
+        val statusText = onNodeWithText("Ready", useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        statusText.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertFalse(layouts.single().didOverflowWidth, "The stage status must show in full; the deck title shortens first")
     }
 
     @Test
