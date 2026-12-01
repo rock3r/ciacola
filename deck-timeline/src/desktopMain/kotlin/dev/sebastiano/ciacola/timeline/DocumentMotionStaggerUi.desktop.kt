@@ -1,16 +1,22 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,7 +33,9 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
+import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
+import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
@@ -201,16 +209,12 @@ fun DocumentMotionStaggerInspector(
                     tag = "ciacola-animate-transition-header",
                 )
                 TimelineFlatSection(title = "Transition", tag = "transition-type") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Type", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+                    // One grid for the pane: a fixed label column and controls that end on one edge (#172).
+                    InspectorRow("Type", labelStyle = studioLabelStyle()) {
                         Dropdown(
                             enabled = LocalInspectorEnabled.current,
                             modifier = Modifier
-                                .width(160.dp)
+                                .weight(1f)
                                 .studioActivatableFocus(focusRingColor)
                                 .testTag("ciacola-transition-type-dropdown"),
                             menuContent = {
@@ -226,16 +230,11 @@ fun DocumentMotionStaggerInspector(
                     if (directionOptions.isNotEmpty()) {
                         val (currentDir, currentDirLabel) = resolveTransitionDirection(transition.type, transition.direction)
                             ?: directionOptions.first()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Direction", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+                        InspectorRow("Direction", labelStyle = studioLabelStyle()) {
                             Dropdown(
                                 enabled = LocalInspectorEnabled.current,
                                 modifier = Modifier
-                                    .width(160.dp)
+                                    .weight(1f)
                                     .studioActivatableFocus(focusRingColor)
                                     .testTag("ciacola-transition-direction-dropdown"),
                                 menuContent = {
@@ -255,34 +254,25 @@ fun DocumentMotionStaggerInspector(
                     if (transition.type == TransitionType.Zoom) {
                         ZoomTransitionControls(controller, selection.fromSlideId, selection.toSlideId, transition, focusRingColor)
                     }
+                    if (transition.type == TransitionType.FadeThroughColor) {
+                        TransitionColorRow(controller, selection.fromSlideId, transition.color, focusRingColor)
+                    }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
                         val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
-                        ScrubbableMsField(
-                            label = "Duration",
-                            value = effectiveDurationMs,
-                            step = 50,
-                            range = 50..5_000,
-                            tag = "transition-duration",
-                            onValueChange = { v, inGesture ->
-                                controller.updateTransitionDuration(selection.fromSlideId, v, useActiveGesture = inGesture)
-                            },
-                            onBeginGesture = { controller.beginGesture("Adjust transition duration") },
-                            onCommitGesture = { controller.commitActiveGesture() },
-                        )
-                    }
-                    if (transition.type != TransitionType.MagicMove) {
-                        // Never silently clobber a Dissolve/Push/None transition into Magic Move.
-                        Text(
-                            text = "Stagger and Exit / Move / Enter phases apply to Magic Move transitions.",
-                            style = studioCaptionStyle(),
-                            color = JewelTheme.globalColors.text.normal.copy(alpha = 0.8f),
-                        )
-                        CompactTextButton(
-                            label = "Switch to Magic Move",
-                            onClick = { controller.updateTransitionType(selection.fromSlideId, TransitionType.MagicMove) },
-                            tag = "ciacola-transition-switch-magic-move",
-                            enabled = !controller.store.isReadOnly,
-                        )
+                        InspectorRow("Duration", labelStyle = studioLabelStyle()) {
+                            ScrubbableMsField(
+                                label = "",
+                                value = effectiveDurationMs,
+                                step = 50,
+                                range = 50..5_000,
+                                tag = "transition-duration",
+                                onValueChange = { v, inGesture ->
+                                    controller.updateTransitionDuration(selection.fromSlideId, v, useActiveGesture = inGesture)
+                                },
+                                onBeginGesture = { controller.beginGesture("Adjust transition duration") },
+                                onCommitGesture = { controller.commitActiveGesture() },
+                            )
+                        }
                     }
                 }
 
@@ -634,15 +624,10 @@ private fun WipeShapeControls(
     focusRingColor: Color,
 ) {
     val shape = transition.shape ?: WipeShape.Edge
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Shape", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+    InspectorRow("Shape", labelStyle = studioLabelStyle()) {
         Dropdown(
             enabled = LocalInspectorEnabled.current,
-            modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-wipe-shape"),
+            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-wipe-shape"),
             menuContent = {
                 for (option in WipeShape.entries) {
                     selectableItem(
@@ -654,17 +639,19 @@ private fun WipeShapeControls(
         ) { Text(TimelineDisplayNames.humanizeId(shape.name), style = studioLabelStyle()) }
     }
     if (shape == WipeShape.Bars) {
-        ScrubbableMsField(
-            label = "Bars",
-            value = (transition.count ?: 8).coerceIn(2, 40),
-            onValueChange = { v, g -> controller.updateTransitionWipeShape(fromSlideId, WipeShape.Bars, v, useActiveGesture = g) },
-            tag = "transition-wipe-bars",
-            step = 1,
-            range = 2..40,
-            suffix = "",
-            onBeginGesture = { controller.beginGesture("Adjust wipe bars") },
-            onCommitGesture = { controller.commitActiveGesture() },
-        )
+        InspectorRow("Bars", labelStyle = studioLabelStyle()) {
+            ScrubbableMsField(
+                label = "",
+                value = (transition.count ?: 8).coerceIn(2, 40),
+                onValueChange = { v, g -> controller.updateTransitionWipeShape(fromSlideId, WipeShape.Bars, v, useActiveGesture = g) },
+                tag = "transition-wipe-bars",
+                step = 1,
+                range = 2..40,
+                suffix = "",
+                onBeginGesture = { controller.beginGesture("Adjust wipe bars") },
+                onCommitGesture = { controller.commitActiveGesture() },
+            )
+        }
     }
 }
 
@@ -691,15 +678,10 @@ internal val UNMATCHED_EFFECT_IDS: List<String> by lazy {
 /** Dropdown picking an unmatched object's build effect; `Fade` clears it. */
 @Composable
 private fun UnmatchedEffectRow(label: String, current: String?, tag: String, focusRingColor: Color, onPick: (String?) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+    InspectorRow(label, labelStyle = studioLabelStyle()) {
         Dropdown(
             enabled = LocalInspectorEnabled.current,
-            modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag(tag),
+            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag(tag),
             menuContent = {
                 selectableItem(selected = current == null, onClick = { onPick(null) }) { Text("Fade", style = studioLabelStyle()) }
                 for (id in UNMATCHED_EFFECT_IDS) {
@@ -718,4 +700,72 @@ internal fun DocumentTimelineController.updateTransitionUnmatchedEffects(fromSli
         DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
             tr.copy(unmatchedExit = exit, unmatchedEnter = enter)
         }
+    }
+
+/** The colour a `fadeThroughColor` transition fades through: a theme colour or black (#172). */
+internal val TRANSITION_COLOR_CHOICES: List<Pair<String?, String>> = listOf(
+    null to "Black",
+    "#FFFFFF" to "White",
+    "background" to "Background",
+    "foreground" to "Foreground",
+    "accent" to "Accent",
+)
+
+/** The swatch for a [TRANSITION_COLOR_CHOICES] value, from the deck's theme. */
+@Composable
+private fun transitionColorSwatch(value: String?): Color {
+    val colors = LocalDeckTheme.current.colors
+    return when (value) {
+        null -> Color.Black
+        "#FFFFFF" -> Color.White
+        "background" -> colors.background
+        "foreground" -> colors.foreground
+        "accent" -> colors.accent
+        else -> Color.Black
+    }
+}
+
+@Composable
+private fun ColorSwatch(color: Color) {
+    Box(
+        Modifier
+            .size(12.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(color)
+            .border(1.dp, JewelTheme.globalColors.borders.normal, RoundedCornerShape(3.dp)),
+    )
+}
+
+/** The Colour row of a `fadeThroughColor` transition. */
+@Composable
+private fun TransitionColorRow(controller: DocumentTimelineController, fromSlideId: String, current: String?, focusRingColor: Color) {
+    val label = TRANSITION_COLOR_CHOICES.firstOrNull { it.first == current }?.second ?: current.orEmpty()
+    val swatch = transitionColorSwatch(current)
+    InspectorRow("Colour", labelStyle = studioLabelStyle()) {
+        Dropdown(
+            enabled = LocalInspectorEnabled.current,
+            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-color"),
+            menuContent = {
+                for ((value, name) in TRANSITION_COLOR_CHOICES) {
+                    selectableItem(selected = current == value, onClick = { controller.updateTransitionColor(fromSlideId, value) }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ColorSwatch(transitionColorSwatch(value))
+                            Text(name, style = studioLabelStyle())
+                        }
+                    }
+                }
+            },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ColorSwatch(swatch)
+                Text(label, style = studioLabelStyle())
+            }
+        }
+    }
+}
+
+/** Sets the colour a `fadeThroughColor` transition fades through (`null` is black). */
+internal fun DocumentTimelineController.updateTransitionColor(fromSlideId: String, color: String?): Boolean =
+    applyDocumentMutation("Change transition colour", useActiveGesture = false) { doc ->
+        DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(color = color) }
     }
