@@ -47,11 +47,11 @@ class TimelineCollapsedBarTest {
         for (width in listOf(1_100.dp, 720.dp, 400.dp)) runComposeUiTest {
             showCollapsed(width)
             for (tag in trackControlTags) assertTrue(count(tag) == 0, "$tag shows in the collapsed bar at $width")
-            // Narrow bars fold scope into the Zoom menu; the collapsed bar leaves it out there too.
+            // Narrow bars fold scope into the View menu; the collapsed bar leaves it out there too.
             if (count("ciacola-doc-timeline-zoom-menu") > 0) {
                 onNodeWithTag("ciacola-doc-timeline-zoom-menu", useUnmergedTree = true).performClick()
                 waitForIdle()
-                for (tag in trackControlTags) assertTrue(count(tag) == 0, "$tag shows in the collapsed Zoom menu at $width")
+                for (tag in trackControlTags) assertTrue(count(tag) == 0, "$tag shows in the collapsed View menu at $width")
             }
             onNodeWithTag("ciacola-timeline-expand-toggle", useUnmergedTree = true).fetchSemanticsNode()
         }

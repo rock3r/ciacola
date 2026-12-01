@@ -12,6 +12,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -121,7 +122,7 @@ internal val TRANSPORT_DECK_TOOLBAR_BUDGET: Dp = 220.dp
 
 /**
  * Three fixed priority groups: (1) transport + timecode + expand chevron never hide; (2) scope and
- * zoom collapse `slider → − + Fit → Zoom ▾`; (3) the filter field collapses to a search icon.
+ * zoom collapse `slider → zoom out/in icons + Fit → View ▾`; (3) the filter field collapses to a search icon.
  */
 fun transportBarLayoutFor(width: Dp): TransportBarLayout = TransportBarLayout(
     zoomMode = when {
@@ -146,19 +147,32 @@ private fun DocumentTransportIconButton(
     onClick: () -> Unit,
 ) {
     val focusRingColor = rememberAccessibleFocusRingColor()
+    val enabled = disabledReason == null
     ShortcutTooltip(contentDescription, shortcut, detail = disabledReason) {
         IconButton(
             onClick = onClick,
-            enabled = disabledReason == null,
+            enabled = enabled,
             modifier = Modifier
                 .size(STUDIO_CONTROL_HEIGHT)
                 .studioActivatableFocus(focusRingColor)
                 .testTag(testTag),
         ) {
-            Icon(key = icon, contentDescription = contentDescription, modifier = Modifier.size(14.dp))
+            // One monochrome tint for every transport icon, dimmed when disabled, so a disabled
+            // step reads as disabled and Play reads as media, not the IDE's green Run (#184).
+            Icon(
+                key = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(14.dp),
+                tint = transportIconTint(enabled),
+            )
         }
     }
 }
+
+/** The transport icons' tint: the text colour, or the disabled text colour. */
+@Composable
+internal fun transportIconTint(enabled: Boolean): Color =
+    if (enabled) JewelTheme.globalColors.text.normal else JewelTheme.globalColors.text.disabled
 
 /**
  * Responsive document-backed Timeline transport bar. Undo/Redo live in the App Bar (opt back in with
@@ -281,7 +295,7 @@ internal fun DocumentTimelineTransportBar(
                 )
             } else {
                 DocumentTransportIconButton(
-                    icon = AllIconsKeys.General.ChevronLeft,
+                    icon = AllIconsKeys.Actions.Play_first,
                     contentDescription = "Previous build step",
                     shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
                     testTag = "ciacola-timeline-prev-beat",
@@ -296,7 +310,7 @@ internal fun DocumentTimelineTransportBar(
             ) { controller.togglePlayback() }
             if (activeSubLoopId == null) {
                 DocumentTransportIconButton(
-                    icon = AllIconsKeys.General.ChevronRight,
+                    icon = AllIconsKeys.Actions.Play_last,
                     contentDescription = "Next build step",
                     shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
                     testTag = "ciacola-timeline-next-beat",
@@ -452,7 +466,7 @@ internal fun DocumentTimelineTransportBar(
 private fun ExpandToggle(isExpanded: Boolean, onToggleExpanded: (() -> Unit)?) {
     if (onToggleExpanded == null) return
     DocumentTransportIconButton(
-        icon = if (isExpanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronUp,
+        icon = if (isExpanded) AllIconsKeys.General.CollapseComponent else AllIconsKeys.General.ExpandComponent,
         contentDescription = if (isExpanded) "Collapse timeline" else "Expand timeline tracks",
         shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
         testTag = "ciacola-timeline-expand-toggle",
@@ -598,7 +612,7 @@ private fun TransportZoomControls(
             var open by remember { mutableStateOf(false) }
             Box {
                 ShortcutTooltip("Zoom and view options", shortcut = null, enabled = !open) {
-                    CompactTextButton("Zoom ▾", { open = !open }, "ciacola-doc-timeline-zoom-menu")
+                    CompactTextButton("View ▾", { open = !open }, "ciacola-doc-timeline-zoom-menu")
                 }
                 if (open) {
                     PopupMenu(
@@ -628,48 +642,60 @@ private fun TransportZoomControls(
                             passiveItem { Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
                             selectableItem(
                                 selected = isSlideScope,
+                                iconKey = viewMenuCheck(isSlideScope),
                                 onClick = {
                                     open = false
                                     controller.viewport.markSurfaceActive(surface)
                                     controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
                                 },
-                            ) { Text("Show this slide's tracks", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-filter-current")) }
+                            ) { ViewMenuLabel("Show this slide's tracks", isSlideScope, "ciacola-timeline-filter-current") }
                             selectableItem(
                                 selected = !isSlideScope,
+                                iconKey = viewMenuCheck(!isSlideScope),
                                 onClick = {
                                     open = false
                                     controller.viewport.markSurfaceActive(surface)
                                     controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
                                 },
-                            ) { Text("Show all tracks", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-filter-all")) }
+                            ) { ViewMenuLabel("Show all tracks", !isSlideScope, "ciacola-timeline-filter-all") }
                         }
                         if (playbackTogglesInMenu) {
                             passiveItem { Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
                             selectableItem(
                                 selected = controller.playCurrentSlideOnly,
+                                iconKey = viewMenuCheck(controller.playCurrentSlideOnly),
                                 onClick = { open = false; controller.playCurrentSlideOnly = !controller.playCurrentSlideOnly },
-                            ) { Text("Play & scrub this slide only", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-this-slide-only")) }
+                            ) { ViewMenuLabel("Play & scrub this slide only", controller.playCurrentSlideOnly, "ciacola-timeline-this-slide-only") }
                             selectableItem(
                                 selected = controller.previewLoopsLive,
+                                iconKey = viewMenuCheck(controller.previewLoopsLive),
                                 onClick = { open = false; controller.previewLoopsLive = !controller.previewLoopsLive },
-                            ) { Text("Preview loops live", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-timeline-preview-loops")) }
+                            ) { ViewMenuLabel("Preview loops live", controller.previewLoopsLive, "ciacola-timeline-preview-loops") }
                         }
                     }
                 }
             }
         }
         TransportZoomMode.Buttons, TransportZoomMode.Slider -> {
-            ShortcutTooltip("Zoom out", shortcutText(TimelineShortcuts.ZoomOut)) {
-                CompactTextButton("−", zoomOut, "ciacola-doc-timeline-zoom-out")
-            }
+            DocumentTransportIconButton(
+                icon = AllIconsKeys.Graph.ZoomOut,
+                contentDescription = "Zoom out",
+                shortcut = shortcutText(TimelineShortcuts.ZoomOut),
+                testTag = "ciacola-doc-timeline-zoom-out",
+                onClick = zoomOut,
+            )
             if (mode == TransportZoomMode.Slider) {
                 ShortcutTooltip("Zoom", shortcutText(TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut)) {
                     ZoomSlider(controller, canvasWidthPx, surface, nowMs)
                 }
             }
-            ShortcutTooltip("Zoom in", shortcutText(TimelineShortcuts.ZoomIn)) {
-                CompactTextButton("+", zoomIn, "ciacola-doc-timeline-zoom-in")
-            }
+            DocumentTransportIconButton(
+                icon = AllIconsKeys.Graph.ZoomIn,
+                contentDescription = "Zoom in",
+                shortcut = shortcutText(TimelineShortcuts.ZoomIn),
+                testTag = "ciacola-doc-timeline-zoom-in",
+                onClick = zoomIn,
+            )
             ShortcutTooltip(fitTooltip, shortcutText(TimelineShortcuts.Fit)) {
                 CompactTextButton("Fit", fit, "ciacola-doc-timeline-fit-all")
             }
@@ -680,6 +706,21 @@ private fun TransportZoomControls(
             }
         }
     }
+}
+
+/** A check mark on the View menu's options that are on (#184). */
+private fun viewMenuCheck(on: Boolean): IconKey? = if (on) AllIconsKeys.Actions.Checked else null
+
+/** A View menu option's label, which also tells assistive tech whether the option is on. */
+@Composable
+private fun ViewMenuLabel(text: String, on: Boolean, testTag: String) {
+    Text(
+        text,
+        style = studioLabelStyle(),
+        modifier = Modifier
+            .semantics { stateDescription = if (on) "Checked" else "Not checked" }
+            .testTag(testTag),
+    )
 }
 
 @Composable
