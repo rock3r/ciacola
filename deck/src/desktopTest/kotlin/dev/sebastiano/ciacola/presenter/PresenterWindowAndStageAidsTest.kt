@@ -325,8 +325,15 @@ class PresenterWindowAndStageAidsTest {
     }
 
     @Test
-    fun timerControlsNeverOverlapTheTargetGroupAt640And720dp() {
-        for (width in listOf(640.dp, 720.dp)) {
+    fun timerRowStaysOnOneLineFrom640dpAndWrapsOnlyWhenEvenTheIconCannotFit() {
+        // Window width to (compact icon toggle expected, Target group expected on the timer's line). The
+        // toggle compacts with the stage status, below a 720dp bar (a 720dp window has a 696dp bar).
+        for ((width, expectCompact, expectOneLine) in listOf(
+            Triple(640.dp, true, true),
+            Triple(720.dp, true, true),
+            Triple(760.dp, false, true),
+            Triple(480.dp, true, false),
+        )) {
             runComposeUiTest {
                 val storyboard = Storyboard.build(title = "Narrow timer") {
                     scene(frameCount = 1) {}
@@ -346,11 +353,21 @@ class PresenterWindowAndStageAidsTest {
                     }
                 }
                 waitForIdle()
+                val toggle = onNodeWithTag("ciacola-presenter-timer-play-pause")
+                if (expectCompact) {
+                    toggle.assertContentDescriptionEquals("Start timer")
+                    onNodeWithText("Start", useUnmergedTree = true).assertDoesNotExist()
+                } else {
+                    onNodeWithText("Start", useUnmergedTree = true).assertIsDisplayed()
+                }
                 val reset = onNodeWithTag("ciacola-presenter-timer-reset").getBoundsInRoot()
                 val target = onNodeWithTag("ciacola-presenter-target-label", useUnmergedTree = true).getBoundsInRoot()
-                // Side by side they keep a clear gap; otherwise the Target group sits on its own line.
-                val apart = reset.right + 12.dp <= target.left || reset.bottom <= target.top
-                assertTrue(apart, "Reset ($reset) must stay clear of the Target label ($target) at $width")
+                if (expectOneLine) {
+                    assertTrue(reset.bottom > target.top, "Timer and Target must share one line at $width: $reset / $target")
+                    assertTrue(reset.right + 12.dp <= target.left, "Reset ($reset) must stay clear of Target ($target) at $width")
+                } else {
+                    assertTrue(reset.bottom <= target.top, "Target must take its own line at $width: $reset / $target")
+                }
                 val pace = onNodeWithTag("ciacola-presenter-pace-pill").assertIsDisplayed().getBoundsInRoot()
                 assertTrue(pace.bottom - pace.top < 26.dp, "The pace pill must stay one line at $width, was $pace")
             }
