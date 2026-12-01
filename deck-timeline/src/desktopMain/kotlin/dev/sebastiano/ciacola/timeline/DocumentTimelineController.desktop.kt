@@ -264,6 +264,13 @@ class DocumentTimelineController(
     var onSelectedNodeChanged: ((String?) -> Unit)? = null
 
     /**
+     * Fired after the user selects something in the timeline with the pointer (a track row or bar,
+     * a beat tick, a slide segment, a transition), never for selections driven from the stage or
+     * the keyboard. The Studio opens the Animate inspector on it (#171).
+     */
+    var onPointerSelection: (() -> Unit)? = null
+
+    /**
      * Opens the Add Animation menu for a node, as `⇧⌘A` does: the Studio wires it to switch to the
      * Animate inspector first. Timeline menus offer "Add Animation…" only while it is set (#170).
      */

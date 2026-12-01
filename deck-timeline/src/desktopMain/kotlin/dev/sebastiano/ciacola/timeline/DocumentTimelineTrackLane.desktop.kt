@@ -159,11 +159,17 @@ internal fun DocumentTrackRowItem(
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
                     // A loop row selects on click and opens its own timeline on double-click.
                     Modifier.combinedClickable(
-                        onClick = { controller.selectLoop(ref.loopId) },
+                        onClick = {
+                            controller.selectLoop(ref.loopId)
+                            controller.onPointerSelection?.invoke()
+                        },
                         onDoubleClick = { controller.enterLoopSubComp(ref.loopId) },
                     )
                 } else {
-                    Modifier.clickable { controller.selectTrack(row.trackId, row.blocks.firstOrNull()?.id) }
+                    Modifier.clickable {
+                        controller.selectTrack(row.trackId, row.blocks.firstOrNull()?.id)
+                        controller.onPointerSelection?.invoke()
+                    }
                 },
             )
             .testTag("ciacola-doc-track-row-${row.trackId}"),
@@ -326,6 +332,7 @@ internal fun DocumentTrackRowItem(
                             activeDragMode = dragMode
                             latestOnDragCursorChange(dragCursor)
                             controller.selectTrack(r.trackId, b.id)
+                            controller.onPointerSelection?.invoke()
                             gestureOpen = true
                             controller.beginGesture(
                                 if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",

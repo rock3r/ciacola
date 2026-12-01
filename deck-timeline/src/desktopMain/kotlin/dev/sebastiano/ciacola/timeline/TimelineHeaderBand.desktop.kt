@@ -375,7 +375,10 @@ internal fun TimelineHeaderBand(
                             ?: return@detectTapGestures
                         val base = latestBeats.firstOrNull { it.info.sceneIndex == slide.sceneIndex && it.info.beatIndex == 0 }
                         controller.seekToMs(slide.startMs, allowCrossSlide = true)
-                        if (base != null) controller.selectBeatHeader(base.info.slideId, 0)
+                        if (base != null) {
+                            controller.selectBeatHeader(base.info.slideId, 0)
+                            controller.onPointerSelection?.invoke()
+                        }
                         latestOnFocusRange(slide.startMs, (slide.endMs - slide.startMs).coerceAtLeast(400))
                     }
                 }
@@ -638,6 +641,7 @@ internal fun TimelineHeaderBand(
                                 viewport.markSurfaceActive(surface)
                                 controller.seekToMs(info.startMs, allowCrossSlide = true)
                                 controller.selectBeatHeader(info.slideId, info.beatIndex)
+                                controller.onPointerSelection?.invoke()
                                 onFocusRange(info.startMs, info.segmentMs)
                             }
                             .semantics { contentDescription = "${beat.label} of $slideTitle" }
@@ -760,6 +764,7 @@ internal fun TimelineHeaderBand(
                             val seekMs = if (t.info.segmentMs > 0) t.info.startMs else (t.info.startMs - 1).coerceAtLeast(0)
                             controller.seekToMs(seekMs, allowCrossSlide = true)
                             controller.selectTransitionHeader(t.info.fromSlideId, t.info.toSlideId)
+                            controller.onPointerSelection?.invoke()
                             onFocusRange(t.info.startMs, t.info.segmentMs)
                         }
                         .semantics { contentDescription = tooltipText }
