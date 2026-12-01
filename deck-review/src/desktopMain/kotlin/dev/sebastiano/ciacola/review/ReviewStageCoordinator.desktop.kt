@@ -125,6 +125,11 @@ private data class RegisteredEntry(
  * Coordinates 1920x1080 slide stage hit-testing, clean [GraphicsLayer] screenshot capture,
  * and active review pin selection between the Storyboard scene decorator and outer window popups.
  */
+/** Compose Desktop's internal `ComposeWindow.getSemanticsOwners`, looked up once per process. */
+private val getSemanticsOwnersMethod by lazy {
+    runCatching { ComposeWindow::class.java.getMethod("getSemanticsOwners") }.getOrNull()
+}
+
 class ReviewStageCoordinator : ReviewStageBridge {
     internal var stageRootCoordinates: LayoutCoordinates? = null
     internal var stageBoundsInRoot by mutableStateOf<Rect?>(null)
@@ -395,9 +400,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
         runCatching {
             @Suppress("UNCHECKED_CAST")
-            val owners = ComposeWindow::class.java
-                .getMethod("getSemanticsOwners")
-                .invoke(storyWin) as? Collection<SemanticsOwner>
+            val owners = getSemanticsOwnersMethod?.invoke(storyWin) as? Collection<SemanticsOwner>
             owners?.forEach { owner ->
                 val stageNode = findReviewStageRoot(owner.unmergedRootSemanticsNode)
                 if (stageNode != null) {
@@ -408,12 +411,34 @@ class ReviewStageCoordinator : ReviewStageBridge {
         return hits
     }
 
-    internal fun resolveHit(stagePoint: Offset, dragRect: Rect?): ReviewTargetHit {
+    /** Where semantics hits come from: the Story window's semantics trees, or a stand-in in tests. */
+    internal var semanticsHitsSource: () -> List<ReviewTargetHit> = { collectDesktopSemanticsHits() }
+
+    private var hoverSemanticsCache: Pair<Any, List<ReviewTargetHit>>? = null
+
+    /**
+     * The hit under the hovering pointer. The semantics walk is collected once per stage state
+     * (slide, build, stage bounds) and reused while the pointer moves, instead of on every move.
+     */
+    internal fun resolveHoverHit(stagePoint: Offset): ReviewTargetHit {
+        val slide = currentSlideContextProvider()
+        val key = listOf(slide.sceneIndex, slide.frameIndex, stageBoundsInRoot, stageFormatSize)
+        val semanticsHits = hoverSemanticsCache?.takeIf { it.first == key }?.second
+            ?: semanticsHitsSource().also { hoverSemanticsCache = key to it }
+        return resolveHit(stagePoint, dragRect = null, semanticsHits = semanticsHits)
+    }
+
+    /** The hit for a click or drag, resolved against freshly collected semantics. */
+    internal fun resolveHit(
+        stagePoint: Offset,
+        dragRect: Rect?,
+        semanticsHits: List<ReviewTargetHit> = semanticsHitsSource(),
+    ): ReviewTargetHit {
         val hit = resolveBestReviewHit(
             stagePoint = stagePoint,
             dragRect = dragRect,
             registeredTargets = snapshotRegisteredTargets(),
-            semanticsHits = collectDesktopSemanticsHits(),
+            semanticsHits = semanticsHits,
         )
         if (hit.nodeId != null) return hit
         val fallbackId = fallbackNodeIdResolver?.invoke(stagePoint, dragRect) ?: return hit
@@ -766,7 +791,7 @@ private fun ReviewStageHighlightsAndPins(
     val hoveredHit = remember(coordinator.hoverStagePoint, isInspectActive) {
         val pt = coordinator.hoverStagePoint
         if (isInspectActive && pt != null && coordinator.dragStartStagePoint == null) {
-            coordinator.resolveHit(pt, null)
+            coordinator.resolveHoverHit(pt)
         } else {
             null
         }
