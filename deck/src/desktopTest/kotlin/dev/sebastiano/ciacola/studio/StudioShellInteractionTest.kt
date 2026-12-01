@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.isFocused
+import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ComposeUiTest
@@ -113,6 +114,8 @@ class StudioShellInteractionTest {
         var fullscreen by mutableStateOf(true)
         lateinit var workspace: StudioWorkspaceController
         var hairline: Boolean? = null
+        var pasteboard: Color? = null
+        var panel: Color? = null
         val stageFocus = FocusRequester()
         setContent {
             val specimens = AllDocumentDecks.foundation.specimens
@@ -133,6 +136,8 @@ class StudioShellInteractionTest {
                     Box(Modifier.size(1000.dp, 700.dp)) {
                         StudioShell(workspace = workspace, appBar = {}, themeSheet = {}) {
                             hairline = LocalStageViewportHairline.current
+                            pasteboard = LocalStagePasteboardColor.current
+                            panel = JewelTheme.globalColors.panelBackground
                             Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("fake-stage"))
                         }
                     }
@@ -141,9 +146,11 @@ class StudioShellInteractionTest {
         }
         waitForIdle()
         assertEquals(true, hairline, "Edit keeps the stage hairline as an authoring aid")
+        assertEquals(panel, pasteboard, "Edit sets the pasteboard apart from the slide with the panel colour")
         runOnIdle { workspace.switchMode(StudioMode.Present) }
         waitForIdle()
         assertEquals(false, hairline, "Present never frames the slide with a hairline")
+        assertEquals(null, pasteboard, "Present keeps the deck background around the slide")
         runOnIdle { stageFocus.requestFocus() }
         onNodeWithTag("fake-stage").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()

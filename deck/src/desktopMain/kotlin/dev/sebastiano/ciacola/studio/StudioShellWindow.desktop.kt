@@ -46,6 +46,7 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
+import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
@@ -233,8 +234,13 @@ internal fun StudioShell(
                     )
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    // The stage hairline is an authoring aid: Edit only, never in Review or Present.
-                    CompositionLocalProvider(LocalStageViewportHairline provides (workspace.mode == StudioMode.Edit)) {
+                    // The stage hairline and the panel-coloured pasteboard are authoring aids: Edit only,
+                    // never in Review or Present.
+                    val editing = workspace.mode == StudioMode.Edit
+                    CompositionLocalProvider(
+                        LocalStageViewportHairline provides editing,
+                        LocalStagePasteboardColor provides (if (editing) chromeBackground else null),
+                    ) {
                         content()
                     }
                     if (chromeVisible && workspace.themeSheetOpen) {
