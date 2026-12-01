@@ -4,14 +4,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.BuildStart
+import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeKind
@@ -24,6 +28,7 @@ import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
@@ -92,6 +97,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                     ) { by -> edit("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}") { BuildEffectEdits.withBy(it, by) } }
                 }
             }
+            BuildStartRow(controller, ref)
         }
     }
 }
@@ -142,6 +148,7 @@ private fun <T> ChoiceRow(
     label: (T) -> String,
     description: (T) -> String,
     tag: (T) -> String,
+    isAvailable: (T) -> Boolean = { true },
     onSelect: (T) -> Unit,
 ) {
     val enabled = LocalInspectorEnabled.current
@@ -158,10 +165,12 @@ private fun <T> ChoiceRow(
                                 label(option),
                                 maxLines = 1,
                                 softWrap = false,
+                                // Jewel segments cannot be disabled one by one: an unavailable one is dimmed and inert.
+                                color = if (isAvailable(option)) Color.Unspecified else JewelTheme.globalColors.text.disabled,
                                 modifier = Modifier.semantics { contentDescription = description(option) }.testTag(tag(option)),
                             )
                         },
-                        onSelect = { if (option != selected) onSelect(option) },
+                        onSelect = { if (option != selected && isAvailable(option)) onSelect(option) },
                     )
                 },
             )
@@ -172,7 +181,11 @@ private fun <T> ChoiceRow(
             modifier = Modifier.fillMaxWidth(),
             menuContent = {
                 for (option in options) {
-                    selectableItem(selected = option == selected, onClick = { if (option != selected) onSelect(option) }) {
+                    selectableItem(
+                        selected = option == selected,
+                        enabled = isAvailable(option),
+                        onClick = { if (option != selected) onSelect(option) },
+                    ) {
                         Text(label(option), style = studioLabelStyle(), modifier = Modifier.testTag(tag(option)))
                     }
                 }
@@ -182,6 +195,61 @@ private fun <T> ChoiceRow(
 }
 
 private const val MAX_SEGMENTS = 4
+
+/**
+ * `Start`: On click, With previous or After previous ([BuildStartEdits]). The first build of step 0
+ * shows "With slide", disabled. A change can move the build to another step, so the selection
+ * follows it there.
+ */
+@Composable
+private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack) {
+    val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
+    val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex) ?: return
+    val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex)
+    val options = if (current == BuildStart.WithSlide) listOf(BuildStart.WithSlide) else STARTS
+    InspectorRow("Start", labelStyle = studioLabelStyle()) {
+        CompositionLocalProvider(LocalInspectorEnabled provides (LocalInspectorEnabled.current && current != BuildStart.WithSlide)) {
+            ChoiceRow(
+                options = options,
+                selected = current,
+                label = BuildStart::label,
+                description = BuildStart::label,
+                tag = { "ciacola-track-start-${it.name.lowercase()}" },
+                isAvailable = { it in available },
+            ) { start ->
+                val (_, index) = BuildStartEdits.setStartLocating(controller.store.document, ref.slideId, ref.nodeId, ref.buildIndex, start)
+                val applied = controller.applyDocumentMutation("Start ${start.label.lowercase()}", useActiveGesture = false) { doc ->
+                    BuildStartEdits.setStart(doc, ref.slideId, ref.nodeId, ref.buildIndex, start)
+                }
+                if (applied) {
+                    controller.snapshot.trackRefsByTrackId.values
+                        .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                        .firstOrNull { it.slideId == ref.slideId && it.nodeId == ref.nodeId && it.buildIndex == index }
+                        ?.let { controller.selectTrack(it.trackId) }
+                }
+            }
+        }
+    }
+}
+
+/** `Delay`: the build's `delayMs`, its wait after its trigger. */
+@Composable
+internal fun BuildDelayField(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack, nodeName: String) {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
+    val build = node.builds.getOrNull(ref.buildIndex) ?: return
+    ScrubbableMsField(
+        label = "Delay",
+        value = build.delayMs ?: 0,
+        tag = "track-delay",
+        onValueChange = { v, g ->
+            controller.updateBuildTiming(ref.slideId, ref.nodeId, ref.buildIndex, delayMs = v, useActiveGesture = g)
+        },
+        onBeginGesture = { controller.beginGesture("Set delay of $nodeName") },
+        onCommitGesture = { controller.commitActiveGesture() },
+    )
+}
+
+private val STARTS = listOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious)
 
 /** Writes a build's effect arguments for [ParamSpecRows]; a slider drag is one undo step. */
 private class BuildArgEditor(

@@ -926,14 +926,20 @@ private fun SelectedTrackInspectorSection(
         tag = "track-timing",
         trailing = { SectionOverflowMenu("track", overflow) },
     ) {
-        ScrubbableMsField(
-            label = "Start",
-            value = plan.startMs,
-            tag = "track-start",
-            onValueChange = { v, g -> controller.dragTrackBarStart(ref, v, useActiveGesture = g) },
-            onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
-            onCommitGesture = { controller.commitActiveGesture() },
-        )
+        if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
+            // The build's own delay from its trigger (the click, or the build it plays with or after),
+            // as Keynote shows it. Where the bar sits in the step is in the bar's tooltip.
+            BuildDelayField(controller, ref, nodeName)
+        } else {
+            ScrubbableMsField(
+                label = "Start",
+                value = plan.startMs,
+                tag = "track-start",
+                onValueChange = { v, g -> controller.dragTrackBarStart(ref, v, useActiveGesture = g) },
+                onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
+                onCommitGesture = { controller.commitActiveGesture() },
+            )
+        }
         ScrubbableMsField(
             label = "Duration",
             value = plan.durationMs,
