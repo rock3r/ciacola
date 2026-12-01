@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,10 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +32,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -44,7 +41,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -58,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -70,16 +67,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Dropdown
-import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.InfoText
-import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
@@ -326,7 +319,9 @@ fun DocumentTimelineCurveEditor(
             )
             DocumentBezierNumericInputsRow(
                 bezier = bezier,
-                onBezierCommitted = { updated -> onCurveChanged(updated, false) },
+                onBeginGesture = onBeginGesture,
+                onCommitGesture = onCommitGesture,
+                onBezierChanged = { updated, inGesture -> onCurveChanged(updated, inGesture) },
             )
         }
     }
@@ -389,38 +384,19 @@ private fun DocumentSpringCurveControls(
     val stiffnessDrag = rememberSliderGesture(targetKey, onBeginGesture, onCommitGesture)
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
+        InspectorNumberField(
+            label = "Damping",
+            value = clampedDamping,
+            onValueChange = { next, inGesture -> onCurveChanged(curve.copy(damping = next), inGesture) },
+            tag = "spring-damping",
+            range = CurveEvaluator.SPRING_MIN_DAMPING..CurveEvaluator.SPRING_MAX_DAMPING,
+            step = 0.05,
+            decimals = 2,
+            onBeginGesture = onBeginGesture,
+            onCommitGesture = onCommitGesture,
+            textInputModifier = Modifier.studioTextInputFocus(),
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Damping", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    enabled = LocalInspectorEnabled.current,
-                    onClick = {
-                        val next = ((clampedDamping - 0.05) * 100.0).roundToInt() / 100.0
-                        onCurveChanged(
-                            curve.copy(damping = next.coerceIn(CurveEvaluator.SPRING_MIN_DAMPING, CurveEvaluator.SPRING_MAX_DAMPING)),
-                            false,
-                        )
-                    },
-                    modifier = Modifier.testTag("ciacola-inspector-damping-dec"),
-                ) { Text("-", style = JewelTheme.typography.small) }
-                Text("%.2f".format(Locale.US, clampedDamping), style = JewelTheme.typography.small)
-                OutlinedButton(
-                    enabled = LocalInspectorEnabled.current,
-                    onClick = {
-                        val next = ((clampedDamping + 0.05) * 100.0).roundToInt() / 100.0
-                        onCurveChanged(
-                            curve.copy(damping = next.coerceIn(CurveEvaluator.SPRING_MIN_DAMPING, CurveEvaluator.SPRING_MAX_DAMPING)),
-                            false,
-                        )
-                    },
-                    modifier = Modifier.testTag("ciacola-inspector-damping-inc"),
-                ) { Text("+", style = JewelTheme.typography.small) }
-            }
-        }
+        )
         Slider(
             enabled = LocalInspectorEnabled.current,
             value = clampedDamping.toFloat(),
@@ -437,32 +413,18 @@ private fun DocumentSpringCurveControls(
             modifier = Modifier.fillMaxWidth().testTag("ciacola-inspector-damping-slider"),
         )
 
-        Row(
+        InspectorNumberField(
+            label = "Stiffness",
+            value = clampedStiffness,
+            onValueChange = { next, inGesture -> onCurveChanged(curve.copy(stiffness = next), inGesture) },
+            tag = "spring-stiffness",
+            range = CurveEvaluator.SPRING_MIN_STIFFNESS..CurveEvaluator.SPRING_MAX_STIFFNESS,
+            step = 10.0,
+            onBeginGesture = onBeginGesture,
+            onCommitGesture = onCommitGesture,
+            textInputModifier = Modifier.studioTextInputFocus(),
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Stiffness", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    enabled = LocalInspectorEnabled.current,
-                    onClick = {
-                        val next = (clampedStiffness - 100.0).coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
-                        onCurveChanged(curve.copy(stiffness = next), false)
-                    },
-                    modifier = Modifier.testTag("ciacola-inspector-stiffness-dec"),
-                ) { Text("-", style = JewelTheme.typography.small) }
-                Text("${clampedStiffness.roundToInt()}", style = JewelTheme.typography.small)
-                OutlinedButton(
-                    enabled = LocalInspectorEnabled.current,
-                    onClick = {
-                        val next = (clampedStiffness + 100.0).coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
-                        onCurveChanged(curve.copy(stiffness = next), false)
-                    },
-                    modifier = Modifier.testTag("ciacola-inspector-stiffness-inc"),
-                ) { Text("+", style = JewelTheme.typography.small) }
-            }
-        }
+        )
         Slider(
             enabled = LocalInspectorEnabled.current,
             value = clampedStiffness.toFloat(),
@@ -667,117 +629,46 @@ private fun BezierHandleFocusTarget(
     )
 }
 
+/** The four control points as one aligned 2×2 grid of shared number fields (#150). */
 @Composable
 private fun DocumentBezierNumericInputsRow(
     bezier: Curve.Bezier,
-    onBezierCommitted: (Curve.Bezier) -> Unit,
+    onBeginGesture: () -> Unit,
+    onCommitGesture: () -> Unit,
+    onBezierChanged: (Curve.Bezier, inGesture: Boolean) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            BezierCoordInput(
-                label = "x1",
-                value = bezier.x1,
-                min = 0.0,
-                max = 1.0,
-                testTag = "ciacola-bezier-input-x1",
-                modifier = Modifier.weight(1f),
-            ) { next -> onBezierCommitted(bezier.copy(x1 = next)) }
-            BezierCoordInput(
-                label = "y1",
-                value = bezier.y1,
-                min = -0.6,
-                max = 1.6,
-                testTag = "ciacola-bezier-input-y1",
-                modifier = Modifier.weight(1f),
-            ) { next -> onBezierCommitted(bezier.copy(y1 = next)) }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            BezierCoordInput(
-                label = "x2",
-                value = bezier.x2,
-                min = 0.0,
-                max = 1.0,
-                testTag = "ciacola-bezier-input-x2",
-                modifier = Modifier.weight(1f),
-            ) { next -> onBezierCommitted(bezier.copy(x2 = next)) }
-            BezierCoordInput(
-                label = "y2",
-                value = bezier.y2,
-                min = -0.6,
-                max = 1.6,
-                testTag = "ciacola-bezier-input-y2",
-                modifier = Modifier.weight(1f),
-            ) { next -> onBezierCommitted(bezier.copy(y2 = next)) }
-        }
-    }
-}
-
-@Composable
-private fun BezierCoordInput(
-    label: String,
-    value: Double,
-    min: Double,
-    max: Double,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onCommit: (Double) -> Unit,
-) {
-    val formatted = "%.2f".format(Locale.US, value)
-    val textState = rememberTextFieldState(initialText = formatted)
-    var isFocused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(formatted, isFocused) {
-        if (!isFocused && textState.text.toString() != formatted) {
-            textState.setTextAndPlaceCursorAtEnd(formatted)
-        }
-    }
-
-    fun commitText() {
-        val parsed = textState.text.toString().trim().toDoubleOrNull()
-        if (parsed != null && parsed.isFinite()) {
-            val clamped = parsed.coerceIn(min, max)
-            onCommit(clamped)
-            textState.setTextAndPlaceCursorAtEnd("%.2f".format(Locale.US, clamped))
-        } else {
-            textState.setTextAndPlaceCursorAtEnd(formatted)
-        }
-    }
-
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
-        TextField(
-            enabled = LocalInspectorEnabled.current,
-            state = textState,
-            modifier = Modifier
-                .weight(1f)
-                .studioTextInputFocus()
-                .onFocusChanged { state ->
-                    val wasFocused = isFocused
-                    isFocused = state.isFocused
-                    if (wasFocused && !state.isFocused) commitText()
-                }
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                        commitText()
-                        true
-                    } else {
-                        false
-                    }
-                }
-                .testTag(testTag),
+    @Composable
+    fun RowScope.coord(name: String, value: Double, range: ClosedFloatingPointRange<Double>, update: (Double) -> Curve.Bezier) =
+        InspectorNumberField(
+            label = name,
+            labelWidth = BEZIER_LABEL_WIDTH,
+            value = value,
+            onValueChange = { next, inGesture -> onBezierChanged(update(next), inGesture) },
+            tag = "bezier-$name",
+            range = range,
+            step = 0.01,
+            decimals = 2,
+            onBeginGesture = onBeginGesture,
+            onCommitGesture = onCommitGesture,
+            textInputModifier = Modifier.studioTextInputFocus(),
+            modifier = Modifier.weight(1f),
         )
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            coord("x1", bezier.x1, BEZIER_X_RANGE) { bezier.copy(x1 = it) }
+            coord("y1", bezier.y1, BEZIER_Y_RANGE) { bezier.copy(y1 = it) }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            coord("x2", bezier.x2, BEZIER_X_RANGE) { bezier.copy(x2 = it) }
+            coord("y2", bezier.y2, BEZIER_Y_RANGE) { bezier.copy(y2 = it) }
+        }
     }
 }
+
+private val BEZIER_LABEL_WIDTH = 18.dp
+private val BEZIER_X_RANGE = 0.0..1.0
+private val BEZIER_Y_RANGE = -0.6..1.6
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.ui.component.Dropdown
@@ -103,7 +104,7 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
     }
 
     InspectorRow("Duration", labelStyle = studioLabelStyle()) {
-        ScrubbableMsField(
+        InspectorNumberField(
             label = "",
             value = durations.first(),
             tag = "multi-duration",
@@ -116,6 +117,9 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
             },
             onBeginGesture = { controller.beginGesture("Set duration of $label") },
             onCommitGesture = { controller.commitActiveGesture() },
+            suffix = "ms",
+            modifier = Modifier.weight(1f),
+            textInputModifier = Modifier.studioTextInputFocus(),
         )
     }
     InspectorRow("Curve", labelStyle = studioLabelStyle()) {

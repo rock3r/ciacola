@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -43,8 +44,10 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.MIN_FIELD_WIDTH
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -814,9 +817,8 @@ private fun LoopPeriodInspectorSection(
                 onValueChangeFinished = periodDrag::finish,
                 modifier = Modifier.weight(1f).testTag("ciacola-loop-period-slider-${ref.loopId}"),
             )
-            ScrubbableMsField(
+            InspectorNumberField(
                 label = "",
-                labelWidth = 0.dp,
                 value = ref.effectivePeriodMs.toInt(),
                 step = 50,
                 range = 200..20_000,
@@ -824,6 +826,9 @@ private fun LoopPeriodInspectorSection(
                 onValueChange = { v, inGesture -> controller.setLoopPeriodMs(ref.loopId, v.toLong(), useActiveGesture = inGesture) },
                 onBeginGesture = { controller.beginGesture("Adjust loop period ${ref.label}") },
                 onCommitGesture = { controller.commitActiveGesture() },
+                suffix = "ms",
+                modifier = Modifier.weight(0.6f),
+                textInputModifier = Modifier.studioTextInputFocus(),
             )
         }
         val maxPauseMs = (ref.effectivePeriodMs - 50L).coerceAtLeast(0L)
@@ -841,9 +846,8 @@ private fun LoopPeriodInspectorSection(
                 onValueChangeFinished = pauseDrag::finish,
                 modifier = Modifier.weight(1f).testTag("ciacola-loop-pause-slider-${ref.loopId}"),
             )
-            ScrubbableMsField(
+            InspectorNumberField(
                 label = "",
-                labelWidth = 0.dp,
                 value = ref.effectivePauseMs.toInt(),
                 step = 50,
                 range = 0..maxPauseMs.toInt(),
@@ -851,6 +855,9 @@ private fun LoopPeriodInspectorSection(
                 onValueChange = { v, inGesture -> controller.setLoopPauseMs(ref.loopId, v.toLong(), useActiveGesture = inGesture) },
                 onBeginGesture = { controller.beginGesture("Adjust loop pause ${ref.label}") },
                 onCommitGesture = { controller.commitActiveGesture() },
+                suffix = "ms",
+                modifier = Modifier.weight(0.6f),
+                textInputModifier = Modifier.studioTextInputFocus(),
             )
         }
         LoopRepeatRow(controller, ref)
@@ -931,22 +938,28 @@ private fun SelectedTrackInspectorSection(
             // as Keynote shows it. Where the bar sits in the step is in the bar's tooltip.
             BuildDelayField(controller, ref, nodeName)
         } else {
-            ScrubbableMsField(
+            InspectorNumberField(
                 label = "Start",
                 value = plan.startMs,
                 tag = "track-start",
                 onValueChange = { v, g -> controller.dragTrackBarStart(ref, v, useActiveGesture = g) },
                 onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
                 onCommitGesture = { controller.commitActiveGesture() },
+                suffix = "ms",
+                modifier = Modifier.fillMaxWidth(),
+                textInputModifier = Modifier.studioTextInputFocus(),
             )
         }
-        ScrubbableMsField(
+        InspectorNumberField(
             label = "Duration",
             value = plan.durationMs,
             tag = "track-duration",
             onValueChange = { v, g -> controller.resizeTrackBarDuration(ref, v, useActiveGesture = g) },
             onBeginGesture = { controller.beginGesture("Resize duration of $nodeName") },
             onCommitGesture = { controller.commitActiveGesture() },
+            suffix = "ms",
+            modifier = Modifier.fillMaxWidth(),
+            textInputModifier = Modifier.studioTextInputFocus(),
         )
         if (ref is DocumentTimelineTrackRef.TransitionTrackBar) {
             val sharedPhase = DocumentTimelineMutationSupport.phaseForTransitionKind(ref.trackPlan.kind)
@@ -1066,19 +1079,19 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
                 modifier = Modifier.testTag("ciacola-loop-repeat-${ref.loopId}"),
             )
         }
-        ScrubbableMsField(
+        InspectorNumberField(
             label = "",
-            labelWidth = 0.dp,
             value = if (mode == LoopRepeatMode.Count) iterations!! else lastCount,
             step = 1,
             range = 2..99,
             suffix = "×",
-            fieldWidth = 44.dp,
             tag = "loop-repeat-count",
             enabled = mode == LoopRepeatMode.Count,
             onValueChange = { v, inGesture -> controller.setLoopIterations(ref.loopId, v, useActiveGesture = inGesture) },
             onBeginGesture = { controller.beginGesture("Adjust loop repeat ${ref.label}") },
             onCommitGesture = { controller.commitActiveGesture() },
+            modifier = Modifier.width(MIN_FIELD_WIDTH),
+            textInputModifier = Modifier.studioTextInputFocus(),
         )
     }
 }

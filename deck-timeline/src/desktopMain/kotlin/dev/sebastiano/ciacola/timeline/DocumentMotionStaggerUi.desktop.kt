@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -262,7 +263,7 @@ fun DocumentMotionStaggerInspector(
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
                         val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
                         InspectorRow("Duration", labelStyle = studioLabelStyle()) {
-                            ScrubbableMsField(
+                            InspectorNumberField(
                                 label = "",
                                 value = effectiveDurationMs,
                                 step = 50,
@@ -273,6 +274,9 @@ fun DocumentMotionStaggerInspector(
                                 },
                                 onBeginGesture = { controller.beginGesture("Adjust transition duration") },
                                 onCommitGesture = { controller.commitActiveGesture() },
+                                suffix = "ms",
+                                modifier = Modifier.weight(1f),
+                                textInputModifier = Modifier.studioTextInputFocus(),
                             )
                         }
                     }
@@ -396,7 +400,7 @@ internal fun StaggerControlsSection(
     onReverseChanged: (Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-$tagPrefix-stagger-controls")) {
-        ScrubbableMsField(
+        InspectorNumberField(
             label = "Stagger",
             value = stagger.ms,
             step = 5,
@@ -405,6 +409,9 @@ internal fun StaggerControlsSection(
             onValueChange = onStaggerMsChanged,
             onBeginGesture = onBeginGesture,
             onCommitGesture = onCommitGesture,
+            suffix = "ms",
+            modifier = Modifier.fillMaxWidth(),
+            textInputModifier = Modifier.studioTextInputFocus(),
         )
         Text("Order", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
         Row(
@@ -473,12 +480,14 @@ private fun ParticipatingNodeManualDelaysSection(
                 } else {
                     Text("Auto", style = studioCaptionStyle(), color = colors.text.normal.copy(alpha = 0.78f), modifier = Modifier.testTag("ciacola-stagger-auto-$nodeId"))
                 }
-                ScrubbableMsField(
+                InspectorNumberField(
                     label = "",
-                    labelWidth = 0.dp,
                     value = effectiveMs,
                     tag = "node-$nodeId",
                     onValueChange = { v, _ -> onSetManual(nodeId, v) },
+                    suffix = "ms",
+                    modifier = Modifier.width(80.dp),
+                    textInputModifier = Modifier.studioTextInputFocus(),
                 )
             }
         }
@@ -642,7 +651,7 @@ private fun WipeShapeControls(
     }
     if (shape == WipeShape.Bars) {
         InspectorRow("Bars", labelStyle = studioLabelStyle()) {
-            ScrubbableMsField(
+            InspectorNumberField(
                 label = "",
                 value = (transition.count ?: 8).coerceIn(2, 40),
                 onValueChange = { v, g -> controller.updateTransitionWipeShape(fromSlideId, WipeShape.Bars, v, useActiveGesture = g) },
@@ -652,6 +661,8 @@ private fun WipeShapeControls(
                 suffix = "",
                 onBeginGesture = { controller.beginGesture("Adjust wipe bars") },
                 onCommitGesture = { controller.commitActiveGesture() },
+                modifier = Modifier.weight(1f),
+                textInputModifier = Modifier.studioTextInputFocus(),
             )
         }
     }

@@ -1,11 +1,13 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
@@ -70,7 +72,7 @@ internal fun BuildRepeatInspectorSection(
     val readOnly = controller.store.isReadOnly
     val loops = build.repeat == BuildRepeat.Loop
     TimelineFlatSection(title = "Repeat", tag = "track-repeat") {
-        ScrubbableMsField(
+        InspectorNumberField(
             label = "Times",
             value = DocumentTimelineRepeatEdits.count(build),
             onValueChange = { v, g -> controller.setBuildRepeat(ref, BuildRepeat.Count(v), useActiveGesture = g) },
@@ -81,6 +83,8 @@ internal fun BuildRepeatInspectorSection(
             enabled = !readOnly && !loops,
             onBeginGesture = { controller.beginGesture("Set build repeat") },
             onCommitGesture = { controller.commitActiveGesture() },
+            modifier = Modifier.fillMaxWidth(),
+            textInputModifier = Modifier.studioTextInputFocus(),
         )
         CheckboxRow(
             text = "Loop while the build step is held",
