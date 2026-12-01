@@ -485,6 +485,17 @@ private fun ElementBuildsList(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                // Removing is a first-class row action, not only an item in the "…" menu; the
+                // element stays selected afterwards (#170).
+                Tooltip(tooltip = { Text("Remove animation") }) {
+                    IconActionButton(
+                        key = AllIconsKeys.General.Remove,
+                        contentDescription = "Remove animation",
+                        enabled = !readOnly,
+                        onClick = { controller.deleteBuild(slideId, nodeId, idx) },
+                        modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-remove-$idx"),
+                    )
+                }
                 Box {
                     Tooltip(tooltip = { Text("Build actions") }) {
                         IconActionButton(

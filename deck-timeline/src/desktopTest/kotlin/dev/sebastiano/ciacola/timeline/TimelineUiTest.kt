@@ -720,7 +720,7 @@ class TimelineUiTest {
         val buildsAfter = controller.store.document.slides.first { it.id == ref.slideId }
             .nodes.first { it.id == ref.nodeId }.builds.size
         assertEquals(buildsBefore - 1, buildsAfter)
-        assertEquals(DocumentTimelineSelection.None, controller.selection)
+        assertEquals(ref.nodeId, controller.highlightedNodeId, "the element stays selected (#170)")
         assertTrue(controller.store.canUndo, "Delete is one undoable step")
     }
 

@@ -57,14 +57,16 @@ internal fun handleTimelineTransportKey(
     return true
 }
 
-/** Removes the selected build track or beat, like their context menus; `false` when nothing removable is selected. */
+/**
+ * Removes the selected build track or beat, like their context menus; `false` when nothing removable
+ * is selected. Removing a build keeps its element selected (#170).
+ */
 private fun deleteSelectedBuildOrBeat(controller: DocumentTimelineController): Boolean {
     if (controller.store.isReadOnly) return false
     when (val selection = controller.selection) {
         is DocumentTimelineSelection.Track -> {
             val ref = controller.selectedTrackRef() as? DocumentTimelineTrackRef.SlideBuildTrack ?: return false
             controller.deleteBuild(ref.slideId, ref.nodeId, ref.buildIndex)
-            controller.clearSelection()
         }
         is DocumentTimelineSelection.BeatHeader -> return controller.deleteBeat(selection.slideId, selection.beatIndex)
         else -> return false

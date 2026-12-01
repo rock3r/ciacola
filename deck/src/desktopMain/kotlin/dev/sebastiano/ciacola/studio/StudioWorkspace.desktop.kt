@@ -322,6 +322,7 @@ class StudioWorkspaceController(
         tl.onUndoRequest = { undo() }
         tl.onRedoRequest = { redo() }
         tl.onBeforeBeginGesture = { commitOtherActiveGestures(except = tl) }
+        tl.onAddAnimationRequest = { nodeId -> openAddAnimationForNode(nodeId) }
         el.onUndoRequest = { undo() }
         el.onRedoRequest = { redo() }
         el.onBeforeBeginGesture = { commitOtherActiveGestures(except = el) }
