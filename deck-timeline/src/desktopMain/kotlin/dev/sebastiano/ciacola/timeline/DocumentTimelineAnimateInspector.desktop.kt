@@ -43,6 +43,7 @@ import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -93,13 +94,6 @@ private fun RightInspectorContent(controller: DocumentTimelineController) {
             val nodeRef = stageNodeTrackRef(controller)
             val highlightedId = controller.highlightedNodeId
             val slideId = controller.currentPresentedSlideId
-            val outgoingTransition = if (nodeRef == null && highlightedId == null) {
-                controller.snapshot.transitionHeaders.firstOrNull {
-                    it.fromSceneIndex == controller.currentPresentedSceneIndex
-                }
-            } else {
-                null
-            }
             when {
                 nodeRef != null -> {
                     val refSlideId = (nodeRef as? DocumentTimelineTrackRef.SlideBuildTrack)?.slideId
@@ -123,24 +117,9 @@ private fun RightInspectorContent(controller: DocumentTimelineController) {
                     nodeId = highlightedId,
                     activeTrackRef = null,
                 )
-                outgoingTransition != null -> {
-                    DropUnconsumedAddAnimationRequest(controller)
-                    DocumentMotionStaggerInspector(
-                        controller = controller,
-                        selection = DocumentTimelineSelection.TransitionHeader(
-                            fromSlideId = outgoingTransition.fromSlideId,
-                            toSlideId = outgoingTransition.toSlideId,
-                        ),
-                    )
-                }
                 else -> {
                     DropUnconsumedAddAnimationRequest(controller)
-                    Text(
-                        text = "Select an element on stage, or a build, transition or track in the timeline, to edit its motion.",
-                        style = studioLabelStyle(),
-                        color = JewelTheme.globalColors.text.normal,
-                        modifier = Modifier.testTag("ciacola-animate-empty"),
-                    )
+                    SlideAnimateOverview(controller)
                 }
             }
         }
@@ -331,31 +310,30 @@ private fun ElementAnimationsSection(
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "This element has no animations yet",
-                style = JewelTheme.typography.regular,
-                color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
-                modifier = Modifier.fillMaxWidth().testTag("ciacola-animate-node-no-builds"),
-            )
-            Box {
-                DefaultButton(
-                    onClick = { emptyAddMenuOpen = !emptyAddMenuOpen },
-                    enabled = !readOnly && node != null,
-                    modifier = Modifier.testTag("ciacola-animate-add-empty-button"),
-                ) {
-                    Text("Add Animation…")
-                }
-                if (emptyAddMenuOpen && node != null) {
-                    AddAnimationPopupMenu(
-                        controller = controller,
-                        slideId = slideId,
-                        nodeId = nodeId,
-                        nodeKind = node.kind,
-                        nodeOpacity = node.opacity,
-                        beatCount = slide?.beats?.size ?: 1,
-                        horizontalAlignment = Alignment.Start,
-                        onDismiss = { emptyAddMenuOpen = false },
-                    )
+            InspectorEmptyState(
+                message = "This element has no animations yet",
+                testTag = "ciacola-animate-node-no-builds",
+            ) {
+                Box {
+                    DefaultButton(
+                        onClick = { emptyAddMenuOpen = !emptyAddMenuOpen },
+                        enabled = !readOnly && node != null,
+                        modifier = Modifier.testTag("ciacola-animate-add-empty-button"),
+                    ) {
+                        Text("Add Animation…")
+                    }
+                    if (emptyAddMenuOpen && node != null) {
+                        AddAnimationPopupMenu(
+                            controller = controller,
+                            slideId = slideId,
+                            nodeId = nodeId,
+                            nodeKind = node.kind,
+                            nodeOpacity = node.opacity,
+                            beatCount = slide?.beats?.size ?: 1,
+                            horizontalAlignment = Alignment.Start,
+                            onDismiss = { emptyAddMenuOpen = false },
+                        )
+                    }
                 }
             }
             BuildClipboardRow(controller)

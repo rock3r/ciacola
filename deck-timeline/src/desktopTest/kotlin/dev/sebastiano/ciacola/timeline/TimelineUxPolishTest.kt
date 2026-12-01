@@ -358,7 +358,7 @@ class TimelineUxPolishTest {
     }
 
     @Test
-    fun animateTabShowsOutgoingSlideTransitionWhenNothingIsSelectedAndUpdatesDirectionAndDuration() = runComposeUiTest {
+    fun animateTabWithNothingSelectedShowsTheSlideAndOpensItsTransitionFromTheSummary() = runComposeUiTest {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)
         controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 0)
@@ -373,7 +373,12 @@ class TimelineUxPolishTest {
         }
         waitForIdle()
 
-        // Second entry point: outgoing slide transition editor renders immediately when nothing is selected!
+        // Nothing selected: a labelled slide view with a transition summary, not a silent transition editor (#175).
+        onNodeWithTag("ciacola-animate-slide-header", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-animate-empty", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-animate-transition-header", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-animate-slide-transition", useUnmergedTree = true).performClick()
+        waitForIdle()
         onNodeWithTag("ciacola-animate-transition-header", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-transition-type-dropdown", useUnmergedTree = true).assertIsDisplayed()
 
