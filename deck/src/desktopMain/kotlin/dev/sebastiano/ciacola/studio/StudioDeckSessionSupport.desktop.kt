@@ -312,10 +312,12 @@ internal fun wireReviewAndWorkspaceCallbacks(
     appScope: CoroutineScope,
     isAnyTextInputActive: () -> Boolean,
     isAudiencePresentingProvider: () -> Boolean = { false },
+    documentRevision: () -> Long,
     closeAuthoringChrome: () -> Unit,
     restoreStageFocus: () -> Unit,
 ) {
     reviewStageCoordinator.isExternalTextInputActiveProvider = isAnyTextInputActive
+    reviewStageCoordinator.documentRevisionProvider = documentRevision
     // A stage press takes keyboard focus back (e.g. from the timeline) unless a text input or an
     // entered interactive specimen owns the keyboard.
     reviewStageCoordinator.claimFocusOnPressProvider = {
