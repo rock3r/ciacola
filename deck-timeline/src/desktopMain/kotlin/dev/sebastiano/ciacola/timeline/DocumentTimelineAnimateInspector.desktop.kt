@@ -88,6 +88,10 @@ internal fun DocumentTimelineRightInspector(
 
 @Composable
 private fun RightInspectorContent(controller: DocumentTimelineController) {
+    multiElementSelection(controller)?.let { ids ->
+        DropUnconsumedAddAnimationRequest(controller)
+        return MultiElementAnimateInspector(controller, ids)
+    }
     when (val sel = controller.selection) {
         DocumentTimelineSelection.None -> {
             // A node selected on stage with no specific track: show that node's own animations (never a transition track).
