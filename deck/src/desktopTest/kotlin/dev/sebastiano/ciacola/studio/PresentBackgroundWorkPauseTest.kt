@@ -365,6 +365,7 @@ class PresentBackgroundWorkPauseTest {
                     appScope = appScope,
                     isAnyTextInputActive = { false },
                     isAudiencePresentingProvider = isAudiencePresentingProvider,
+                    documentRevision = { 0L },
                     closeAuthoringChrome = {
                         timelineWindow.dockedInStoryWindow = false
                         timelineWindow.detachedWindowVisible = false

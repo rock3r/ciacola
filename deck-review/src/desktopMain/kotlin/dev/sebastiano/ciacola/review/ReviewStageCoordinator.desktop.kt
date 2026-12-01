@@ -416,13 +416,17 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
     private var hoverSemanticsCache: Pair<Any, List<ReviewTargetHit>>? = null
 
+    /** The deck document's revision, so a deck edit refreshes the hover hits; set by the host. */
+    var documentRevisionProvider: () -> Long = { 0L }
+
     /**
      * The hit under the hovering pointer. The semantics walk is collected once per stage state
-     * (slide, build, stage bounds) and reused while the pointer moves, instead of on every move.
+     * (slide, build, stage bounds, document revision) and reused while the pointer moves, instead
+     * of on every move.
      */
     internal fun resolveHoverHit(stagePoint: Offset): ReviewTargetHit {
         val slide = currentSlideContextProvider()
-        val key = listOf(slide.sceneIndex, slide.frameIndex, stageBoundsInRoot, stageFormatSize)
+        val key = listOf(slide.sceneIndex, slide.frameIndex, stageBoundsInRoot, stageFormatSize, documentRevisionProvider())
         val semanticsHits = hoverSemanticsCache?.takeIf { it.first == key }?.second
             ?: semanticsHitsSource().also { hoverSemanticsCache = key to it }
         return resolveHit(stagePoint, dragRect = null, semanticsHits = semanticsHits)

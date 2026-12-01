@@ -786,6 +786,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         appScope = appScope,
         isAnyTextInputActive = isAnyTextInputActive,
         isAudiencePresentingProvider = isAudiencePresentingProvider,
+        documentRevision = { store.revision },
         closeAuthoringChrome = ::closeAuthoringChrome,
         restoreStageFocus = restoreStageFocus,
     )
