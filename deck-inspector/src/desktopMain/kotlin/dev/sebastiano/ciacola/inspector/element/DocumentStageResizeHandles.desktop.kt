@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import java.awt.Cursor
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
@@ -61,6 +63,10 @@ enum class StageResizeHandle(
 /**
  * Pure half-unit snapped frame calculation for dragging one of the 8 stage resize handles.
  * Opposite edges remain anchored when clamping at [minWidth] / [minHeight].
+ *
+ * [minHeightForWidth] gives a text frame's own floor: the height its text lays out to at a width.
+ * The width is resolved first, then the height never goes below the text at that width, so the
+ * outline never cuts through the glyphs. A drag that only narrows the frame grows it downward.
  */
 internal fun computeResizedFrame(
     handle: StageResizeHandle,
@@ -69,6 +75,7 @@ internal fun computeResizedFrame(
     deltaStageY: Double,
     minWidth: Double = 24.0,
     minHeight: Double = 24.0,
+    minHeightForWidth: ((Double) -> Double)? = null,
 ): FrameSpec {
     val origX = startFrame.x ?: 0.0
     val origY = startFrame.y ?: 0.0
@@ -95,24 +102,27 @@ internal fun computeResizedFrame(
         StageResizeHandle.N, StageResizeHandle.S -> Unit
     }
 
+    // Rounded up to the half-unit grid so the snapped frame still holds the text.
+    val textFloor = minHeightForWidth?.invoke(nextW)?.let { ceil(it * 2.0) / 2.0 } ?: 0.0
+    val floorH = maxOf(minHeight, textFloor)
     when (handle) {
         StageResizeHandle.S, StageResizeHandle.SE, StageResizeHandle.SW -> {
-            nextH = snapHalfUnit((origH + deltaStageY).coerceAtLeast(minHeight))
+            nextH = snapHalfUnit((origH + deltaStageY).coerceAtLeast(floorH))
         }
         StageResizeHandle.N, StageResizeHandle.NE, StageResizeHandle.NW -> {
             val proposedY = snapHalfUnit(origY + deltaStageY)
-            val clampedY = proposedY.coerceAtMost(origBottom - minHeight)
+            val clampedY = proposedY.coerceAtMost(origBottom - floorH)
             nextY = clampedY
-            nextH = snapHalfUnit((origBottom - clampedY).coerceAtLeast(minHeight))
+            nextH = snapHalfUnit((origBottom - clampedY).coerceAtLeast(floorH))
         }
-        StageResizeHandle.E, StageResizeHandle.W -> Unit
+        StageResizeHandle.E, StageResizeHandle.W -> nextH = nextH.coerceAtLeast(floorH)
     }
 
     return FrameSpec(
         x = snapHalfUnit(nextX),
         y = snapHalfUnit(nextY),
         w = snapHalfUnit(nextW).coerceAtLeast(minWidth),
-        h = snapHalfUnit(nextH).coerceAtLeast(minHeight),
+        h = snapHalfUnit(nextH).coerceAtLeast(floorH),
     )
 }
 
@@ -144,6 +154,21 @@ internal fun stageHandleCenter(handle: StageResizeHandle, box: Rect, outsetPx: F
         x = box.left + box.width * handle.normX + dirX * push,
         y = box.top + box.height * handle.normY + dirY * push,
     )
+}
+
+/**
+ * The handles worth drawing on [box]: a mid-edge handle sits between two corners, so it is left out
+ * when its edge is shorter than three handles and would only crowd the corners.
+ */
+internal fun visibleStageHandles(box: Rect, handlePx: Float): List<StageResizeHandle> {
+    val minEdge = handlePx * 3f
+    return StageResizeHandle.entries.filter { handle ->
+        when (handle) {
+            StageResizeHandle.N, StageResizeHandle.S -> box.width >= minEdge
+            StageResizeHandle.E, StageResizeHandle.W -> box.height >= minEdge
+            else -> true
+        }
+    }
 }
 
 /**
@@ -210,8 +235,15 @@ internal fun StageSelectionHandlesOverlay(
     val latestFrame by rememberUpdatedState(FrameSpec(x = frameX, y = frameY, w = frameW, h = frameH))
     val latestScale by rememberUpdatedState(stageScale.coerceAtLeast(0.05f))
     val latestGroup by rememberUpdatedState(groupStartRects)
+    // A single text node never shrinks below its text at the frame's width (#191).
+    val textHeights = controller.textHeightMeasurer
+    val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
+    val latestTextFloor by rememberUpdatedState(
+        if (textHeights != null && textPayload != null) { width: Double -> textHeights.heightAt(textPayload, width) } else null,
+    )
 
-    for (handle in StageResizeHandle.entries) {
+    // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
+    for (handle in visibleStageHandles(box, handlePx)) key(handle) {
         val center = stageHandleCenter(handle, box, outsetPx, handlePx)
         Box(
             modifier = Modifier
@@ -264,7 +296,13 @@ internal fun StageSelectionHandlesOverlay(
                                         }
                                     }
                                     if (gestureOpen) {
-                                        val next = computeResizedFrame(handle, startFrame, accumStageX, accumStageY)
+                                        val next = computeResizedFrame(
+                                            handle,
+                                            startFrame,
+                                            accumStageX,
+                                            accumStageY,
+                                            minHeightForWidth = if (group == null) latestTextFloor else null,
+                                        )
                                         if (group != null) {
                                             val nx = (next.x ?: 0.0).toFloat()
                                             val ny = (next.y ?: 0.0).toFloat()
