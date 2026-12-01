@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -18,7 +19,11 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -101,4 +106,32 @@ class PhaseEditorGridTest {
         onNodeWithTag("ciacola-animate-beat-empty", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-beat-phase-bars", useUnmergedTree = true).assertDoesNotExist()
     }
+
+    @Test
+    fun `an empty build step offers to animate one of the slide's elements on it`() = runComposeUiTest {
+        val text = { id: String -> NodeSpec(id = id, frame = FrameSpec(0.0, 0.0, 100.0, 40.0), text = TextPayload(RichTextValue.Plain(id))) }
+        val doc = DeckDocument(
+            id = "empty-step",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(text("title"), text("body")))),
+        )
+        val controller = DocumentTimelineController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        val requested = mutableListOf<String>()
+        controller.onAddAnimationRequest = { requested += it }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 700.dp)) {
+                    DocumentMotionStaggerInspector(controller = controller, selection = DocumentTimelineSelection.BeatHeader("s", 1))
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-animate-beat-empty-pick", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-animate-beat-empty-pick-body", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(listOf("body"), requested)
+    }
 }
+

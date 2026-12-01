@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.EffectTier
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
@@ -123,8 +124,9 @@ fun DocumentMotionStaggerInspector(
                 // A build step nothing takes part in has no stagger or phases to set (#173).
                 if (participating.isEmpty() && stagger.manual.isEmpty()) {
                     InspectorEmptyState(
-                        message = "This build step has no animations yet. Add one to an element on this step to time it here.",
+                        message = "This build step has no animations yet. Pick an element to animate on it.",
                         testTag = "ciacola-animate-beat-empty",
+                        action = { AnimateElementOnStepPicker(controller, slide) },
                     )
                     return@Column
                 }
@@ -769,3 +771,38 @@ internal fun DocumentTimelineController.updateTransitionColor(fromSlideId: Strin
     applyDocumentMutation("Change transition colour", useActiveGesture = false) { doc ->
         DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(color = color) }
     }
+
+/**
+ * The action of an empty Build Step (#145): picks one of the slide's elements (the stage selection
+ * first) and opens its add-animation menu, which adds the animation on the step being shown.
+ */
+@Composable
+private fun AnimateElementOnStepPicker(controller: DocumentTimelineController, slide: SlideSpec) {
+    val request = controller.onAddAnimationRequest
+    val selected = controller.stageSelectionIds.firstOrNull()
+    val nodes = buildList {
+        fun visit(list: List<NodeSpec>) {
+            for (n in list) {
+                add(n)
+                visit(n.children)
+            }
+        }
+        visit(slide.nodes)
+    }.sortedByDescending { it.id == selected }
+    Dropdown(
+        enabled = request != null && !controller.store.isReadOnly && nodes.isNotEmpty() && LocalInspectorEnabled.current,
+        modifier = Modifier.testTag("ciacola-animate-beat-empty-pick"),
+        menuContent = {
+            for (node in nodes) {
+                val name = TimelineDisplayNames.nodeName(node, node.id, controller.specimens)
+                selectableItem(selected = false, onClick = { request?.invoke(node.id) }) {
+                    Text(
+                        if (node.id == selected) "$name (selected)" else name,
+                        style = studioLabelStyle(),
+                        modifier = Modifier.testTag("ciacola-animate-beat-empty-pick-${node.id}"),
+                    )
+                }
+            }
+        },
+    ) { Text("Animate an element…", style = studioLabelStyle()) }
+}
