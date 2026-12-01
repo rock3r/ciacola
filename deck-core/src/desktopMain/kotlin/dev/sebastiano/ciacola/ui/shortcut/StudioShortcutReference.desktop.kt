@@ -88,6 +88,7 @@ object StageEditingShortcuts {
     val SendBackward: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.LeftBracket, primary = true)
     val EditText: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.Enter)
     val AddAnimation: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.A, primary = true, shift = true)
+    val AddBuildStep: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.B, primary = true, shift = true)
 }
 
 /**

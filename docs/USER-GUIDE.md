@@ -66,7 +66,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves inline edits, `Esc` cancels or pops selection).
 - Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge the selection with the arrow keys while the stage has focus: `Arrow` moves `1` stage unit, `⇧Arrow` or `⌥Arrow` (`Shift`/`Alt`) `10`, and `⌥⇧Arrow` (`Alt+Shift`) `25`. `⌘A` (`Ctrl+A`) selects everything on the slide.
 - **`Design` tab:** edit placement, alignment, styling, text payload properties, code language/fit, and custom parameters for live specimens.
-- **Build Steps and animations:** a **Build Step** (stored as `beat` in the deck file) is one click on a slide; an **animation** (stored as a `build`) is one element's effect on a Build Step.
+- **Build Steps and animations:** a **Build Step** (stored as `beat` in the deck file) is one click on a slide; an **animation** (stored as a `build`) is one element's effect on a Build Step. The Timeline's `+` adds a Build Step at the end of the slide (`⇧⌘B` / `Ctrl+Shift+B`, also `Edit ▸ Add Build Step`) or an animation for the selected element (`⇧⌘A` / `Ctrl+Shift+A`).
 - **`Animate` tab:** inspect and sculpt enter, exit, emphasis, and `change` animations, curves, stagger, and intra-text morph settings.
 - **Particles:** selecting a `particles` element shows `Design ▸ Particles`: seed (with `Reseed`), particle budget, lifespan, gravity, drag, pre-roll and the still point, then one emitter and one field at a time (pick them from the dropdowns) and the physics ground, solver iterations and particle collisions. These settings belong to the whole slide, so they edit the base element even on a later Build Step; drive a Build Step with `sim` animations instead. The stage re-simulates from the start after each edit, deterministically for the seed.
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). On a later Build Step the sliders author that step's `change` animation. In `Animate`, a `change` animation on that element shows `Axis targets`, and `axisWave` / `axisRise` animations show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
@@ -112,6 +112,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | File | Open .deck.json | `⌘O` | `Ctrl+O` |
 | Edit | Undo | `⌘Z` | `Ctrl+Z` |
 | Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
+| Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |

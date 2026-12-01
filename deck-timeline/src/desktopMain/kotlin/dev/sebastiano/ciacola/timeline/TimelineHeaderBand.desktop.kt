@@ -10,8 +10,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.DeckDisplayNames
+import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
+import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -74,6 +79,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -775,19 +781,14 @@ internal fun TimelineHeaderBand(
         }
         }
 
-        // 4. `+` at the end of the active slide segment appends a beat (hidden while a transition seam is selected).
+        // 4. `+` at the end of the active slide segment: a menu to add a Build Step or an animation for the
+        // stage selection (hidden while a transition seam is selected).
         if (activeSlide != null && activeAddButtonLeft != null) {
-            Tooltip(
-                tooltip = { Text("Add Build Step to ${activeSlide.title}") },
+            Box(
                 modifier = Modifier
                     .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) },
             ) {
-                IconActionButton(
-                    key = AllIconsKeys.General.Add,
-                    contentDescription = "Add Build Step to ${activeSlide.title}",
-                    onClick = { controller.insertBeat(activeSlide.slideId, activeSlide.beatCount) },
-                    modifier = Modifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
-                )
+                AddToSlideButton(controller, activeSlide.slideId, activeSlide.title, activeSlide.beatCount)
             }
         }
 
@@ -965,4 +966,66 @@ internal fun slideLabelBoundsPx(
     val rightEdge = minOf(spanRightX - outPillHalfPx, canvasWidthPx)
     val labelMax = (rightEdge - labelLeft - reservedRightPx).toInt()
     return if (labelMax > 18 * density) labelLeft to labelMax else null
+}
+
+/**
+ * The header `+` (#145): opens a menu with Add Build Step (a click step at the end of the slide) and
+ * Add Animation to the stage selection, which is unavailable with nothing selected.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AddToSlideButton(controller: DocumentTimelineController, slideId: String, slideTitle: String, beatCount: Int) {
+    var open by remember { mutableStateOf(false) }
+    val targetId = controller.stageSelectionIds.firstOrNull()
+    val targetName = targetId?.let { id ->
+        TimelineDisplayNames.nodeName(DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, id), id, controller.specimens)
+    }
+    Tooltip(tooltip = { Text("Add Build Step or Animation to $slideTitle") }) {
+        IconActionButton(
+            key = AllIconsKeys.General.Add,
+            contentDescription = "Add Build Step or Animation to $slideTitle",
+            onClick = { open = !open },
+            modifier = Modifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
+        )
+    }
+    if (!open) return
+    PopupMenu(
+        onDismissRequest = {
+            open = false
+            true
+        },
+        horizontalAlignment = Alignment.Start,
+        popupProperties = PopupProperties(focusable = true),
+        modifier = Modifier.testTag("ciacola-timeline-add-menu"),
+    ) {
+        selectableItem(
+            selected = false,
+            onClick = {
+                open = false
+                controller.insertBeat(slideId, beatCount)
+            },
+        ) { AddMenuRow("Add Build Step", shortcutText(StageEditingShortcuts.AddBuildStep), "ciacola-timeline-add-build-step") }
+        selectableItem(
+            selected = false,
+            enabled = targetId != null && controller.onAddAnimationRequest != null,
+            onClick = {
+                open = false
+                if (targetId != null) controller.onAddAnimationRequest?.invoke(targetId)
+            },
+        ) {
+            AddMenuRow(
+                if (targetName != null) "Add Animation to $targetName" else "Add Animation to Selection",
+                shortcutText(StageEditingShortcuts.AddAnimation),
+                "ciacola-timeline-add-animation",
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddMenuRow(label: String, shortcut: String, tag: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = studioLabelStyle(), modifier = Modifier.testTag(tag))
+        Text(shortcut, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.info)
+    }
 }

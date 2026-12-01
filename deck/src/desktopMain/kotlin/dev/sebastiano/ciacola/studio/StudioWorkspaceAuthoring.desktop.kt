@@ -222,6 +222,14 @@ internal fun StudioWorkspaceController.openAddAnimationForNodeImpl(nodeId: Strin
     timelineController.requestOpenAddAnimationMenu()
 }
 
+/** Adds a Build Step at the end of the presented slide (#145); `false` when read-only or nothing is presented. */
+internal fun StudioWorkspaceController.addBuildStepImpl(): Boolean {
+    if (store.isReadOnly) return false
+    val slideId = timelineController.currentPresentedSlideId ?: return false
+    val steps = store.document.slides.firstOrNull { it.id == slideId }?.beats?.size ?: return false
+    return timelineController.insertBeat(slideId, steps)
+}
+
 internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
     var cancelled = false
     if (timelineController.hasActiveGesture) {
@@ -345,6 +353,10 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
     }
     if (keymapAction == StudioActions.KeyboardShortcuts.id) {
         runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Keyboard) { shortcutsDialogOpen = true }
+        return true
+    }
+    if (keymapAction == StudioActions.AddBuildStep.id && mode == StudioMode.Edit) {
+        runCommand(StudioActions.AddBuildStep, StudioCommandGate.Origin.Keyboard) { addBuildStepImpl() }
         return true
     }
 

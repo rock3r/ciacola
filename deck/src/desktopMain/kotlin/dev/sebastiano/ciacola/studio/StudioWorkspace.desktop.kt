@@ -614,6 +614,9 @@ class StudioWorkspaceController(
     fun openAddAnimationForNode(nodeId: String? = elementController.selectedNodeId) =
         openAddAnimationForNodeImpl(nodeId)
 
+    /** Adds a Build Step at the end of the presented slide (`⇧⌘B` / `Ctrl+Shift+B`, Edit ▸ Add Build Step). */
+    fun addBuildStep(): Boolean = addBuildStepImpl()
+
     /** Cancels any active gesture transaction across Timeline, Element, Theme, or Store. */
     fun cancelAnyActiveGesture(): Boolean = cancelAnyActiveGestureImpl()
 
