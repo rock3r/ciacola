@@ -158,13 +158,13 @@ object StudioShortcutReference {
         val arrows = ShortcutKeys.Label("Arrow keys")
         listOf(
             // StoryNavigation / DeckSwitcherSupport.showModeNavigationCapture / DocumentKeyboardPolicy.
-            entry("Slides", "Next build or slide", *next),
-            entry("Slides", "Previous build or slide", *previous),
-            entry("Slides", "Next build or slide in Show and Present", key(Key.Spacebar)),
+            entry("Slides", "Next build step or slide", *next),
+            entry("Slides", "Previous build step or slide", *previous),
+            entry("Slides", "Next build step or slide in Show and Present", key(Key.Spacebar)),
             entry("Slides", "Next / previous slide while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
             // EaselOverview / EaselOverviewInternal.
             entry("Overview", "Close the overview", key(Key.Escape)),
-            entry("Overview", "Move between slides and builds", arrows),
+            entry("Overview", "Move between slides and build steps", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
             entry("Overview", "Quick jump", key(Key.K, primary = true)),
             // StudioWorkspace.handleStudioPreviewKey + DocumentElementInspectorKeys (Design tab, stage focused).

@@ -127,12 +127,12 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
-| Slides | Next build or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
-| Slides | Previous build or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
-| Slides | Next build or slide in Show and Present | `␣` | `Space` |
+| Slides | Next build step or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
+| Slides | Previous build step or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
+| Slides | Next build step or slide in Show and Present | `␣` | `Space` |
 | Slides | Next / previous slide while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Overview | Close the overview | `⎋` | `Escape` |
-| Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
+| Overview | Move between slides and build steps | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `↩` | `Enter` |
 | Overview | Quick jump | `⌘K` | `Ctrl+K` |
 | Stage editing | Nudge the selection by 1 | `Arrow keys` | `Arrow keys` |

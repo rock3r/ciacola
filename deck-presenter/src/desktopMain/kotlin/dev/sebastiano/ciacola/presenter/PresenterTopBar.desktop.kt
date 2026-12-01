@@ -118,16 +118,16 @@ internal fun PresenterTopControlBar(
                     ) {
                         PresenterIconButton(
                             icon = AllIconsKeys.General.ChevronLeft,
-                            contentDescription = "Previous Build",
-                            tooltip = "Previous Build (← / ↑ / PgUp / Backspace)",
+                            contentDescription = "Previous Build Step",
+                            tooltip = "Previous Build Step (← / ↑ / PgUp / Backspace)",
                             enabled = controller.canStepBackward,
                             testTag = "ciacola-presenter-prev-beat",
                             onClick = { controller.step(scope, AdvanceDirection.Backward) },
                         )
                         PresenterIconButton(
                             icon = AllIconsKeys.General.ChevronRight,
-                            contentDescription = "Next Build",
-                            tooltip = "Next Build (→ / ↓ / PgDn / Space / Enter)",
+                            contentDescription = "Next Build Step",
+                            tooltip = "Next Build Step (→ / ↓ / PgDn / Space / Enter)",
                             enabled = controller.canStepForward,
                             testTag = "ciacola-presenter-next-beat",
                             onClick = { controller.step(scope, AdvanceDirection.Forward) },

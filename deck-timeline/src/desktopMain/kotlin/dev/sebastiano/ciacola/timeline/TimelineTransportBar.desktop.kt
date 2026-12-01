@@ -296,7 +296,7 @@ internal fun DocumentTimelineTransportBar(
             } else {
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.Actions.Play_first,
-                    contentDescription = "Previous build step",
+                    contentDescription = "Previous Build Step",
                     shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
                     testTag = "ciacola-timeline-prev-beat",
                     disabledReason = buildStepBlockedReason(controller, -1),
@@ -311,7 +311,7 @@ internal fun DocumentTimelineTransportBar(
             if (activeSubLoopId == null) {
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.Actions.Play_last,
-                    contentDescription = "Next build step",
+                    contentDescription = "Next Build Step",
                     shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
                     testTag = "ciacola-timeline-next-beat",
                     disabledReason = buildStepBlockedReason(controller, +1),

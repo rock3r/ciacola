@@ -65,7 +65,7 @@ class TransportShortcutTooltipsTest {
 
         onNodeWithTag("ciacola-timeline-prev-beat").assertIsNotEnabled()
         val prev = tooltipText("ciacola-timeline-prev-beat")
-        assertEquals("Previous build step", prev["description"])
+        assertEquals("Previous Build Step", prev["description"])
         assertEquals("J", prev["shortcut"])
         assertEquals("Already at the start of the deck", prev["detail"])
 

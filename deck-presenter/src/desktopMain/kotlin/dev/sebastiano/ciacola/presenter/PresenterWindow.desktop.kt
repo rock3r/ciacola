@@ -92,12 +92,12 @@ class PresenterWindow(
         }
         Separator()
         Item(
-            text = "Previous Build",
+            text = "Previous Build Step",
             enabled = controller.canStepBackward,
             onClick = { controller.step(scope, AdvanceDirection.Backward) },
         )
         Item(
-            text = "Next Build",
+            text = "Next Build Step",
             enabled = controller.canStepForward,
             onClick = { controller.step(scope, AdvanceDirection.Forward) },
         )

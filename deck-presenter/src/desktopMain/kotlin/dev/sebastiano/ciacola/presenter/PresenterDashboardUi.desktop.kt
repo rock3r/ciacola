@@ -422,7 +422,7 @@ private fun PresenterPreviewColumn(
                                 color = globalColors.text.normal,
                             )
                             Text(
-                                text = "Final build reached",
+                                text = "Final Build Step reached",
                                 style = JewelTheme.typography.small,
                                 color = globalColors.text.info,
                             )

@@ -114,7 +114,7 @@ internal fun PresenterSpeakerNotesPane(
             )
             if (resolved.isVirtualHoldBeat) {
                 Text(
-                    text = "Hold build",
+                    text = "Hold Build Step",
                     style = JewelTheme.typography.small,
                     color = globalColors.text.info,
                     modifier = Modifier

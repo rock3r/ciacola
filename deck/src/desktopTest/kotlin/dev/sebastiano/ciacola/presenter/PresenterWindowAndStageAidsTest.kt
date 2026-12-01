@@ -187,8 +187,8 @@ class PresenterWindowAndStageAidsTest {
         val jumpChord = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide))
         onNodeWithTag("ciacola-presenter-jump-button")
             .assertContentDescriptionEquals("Jump to slide by number or title ($jumpChord)")
-        // One caption per preview: no separate "NEXT BUILD" badge beside "Next build (2 of 3)".
-        onNodeWithTag("ciacola-presenter-next-header", useUnmergedTree = true).assertTextEquals("Next build (2 of 3)")
+        // One caption per preview: no separate "NEXT BUILD" badge beside "Next Build Step (2 of 3)".
+        onNodeWithTag("ciacola-presenter-next-header", useUnmergedTree = true).assertTextEquals("Next Build Step (2 of 3)")
         onNodeWithText("NEXT BUILD", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-presenter-notes-content").assertIsDisplayed()
 
