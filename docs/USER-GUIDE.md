@@ -137,7 +137,15 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Nudge the selection by 10 | `⇧ Arrow, ⌥ Arrow` | `Shift+Arrow, Alt+Arrow` |
 | Stage editing | Nudge the selection by 25 | `⌥⇧ Arrow` | `Alt+Shift+Arrow` |
 | Stage editing | Select everything on the slide | `⌘A` | `Ctrl+A` |
+| Stage editing | Cut the selected elements | `⌘X` | `Ctrl+X` |
+| Stage editing | Copy the selected elements | `⌘C` | `Ctrl+C` |
+| Stage editing | Paste elements | `⌘V` | `Ctrl+V` |
+| Stage editing | Duplicate the selected elements | `⌘D` | `Ctrl+D` |
+| Stage editing | Delete the selected elements | `⌦` / `⌫` | `Delete` / `Backspace` |
+| Stage editing | Bring the selected elements forward | `⌘]` | `Ctrl+]` |
+| Stage editing | Send the selected elements backward | `⌘[` | `Ctrl+[` |
 | Stage editing | Edit the selected text | `↩` | `Enter` |
+| Stage editing | Add an animation to the selected element | `⇧⌘A` | `Ctrl+Shift+A` |
 | Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
 | Stage editing | Play or pause the timeline (Edit mode) | `␣` | `Space` |
 | Inline text editor | Save the edit | `↩` / `⌘↩` | `Enter` / `Ctrl+Enter` |

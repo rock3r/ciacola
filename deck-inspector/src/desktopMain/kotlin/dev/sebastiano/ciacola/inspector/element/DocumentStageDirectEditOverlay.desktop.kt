@@ -28,6 +28,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -41,9 +42,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -62,6 +65,7 @@ import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -135,6 +139,9 @@ fun DocumentStageDirectEditOverlay(
     var overlaySizePx by remember { mutableStateOf(IntSize(1920, 1080)) }
     var activeSnapGuides by remember { mutableStateOf<List<SnapGuideLine>>(emptyList()) }
     var marqueeStage by remember { mutableStateOf<Rect?>(null) }
+    var stageHasFocus by remember { mutableStateOf(false) }
+    var lastContextMenuStagePt by remember { mutableStateOf<Offset?>(null) }
+    var lastContextMenuHitNodeId by remember { mutableStateOf<String?>(null) }
 
     val latestSafeScale by rememberUpdatedState(safeScale)
     val latestResolvedNodes by rememberUpdatedState(resolvedNodes)
@@ -248,10 +255,34 @@ fun DocumentStageDirectEditOverlay(
             ?.first
     }
 
+    CiacolaContextMenuArea(
+        enabled = controller.inlineEditingNodeId == null && !inlineEditBlockedProvider(),
+        entries = {
+            val hitId = lastContextMenuHitNodeId
+            if (hitId != null) {
+                val targetIds = if (hitId in controller.selectedNodeIds) {
+                    controller.selectedNodeIds
+                } else {
+                    setOf(hitId)
+                }
+                DocumentElementArrangeOps.buildNodeContextMenuEntries(
+                    controller = controller,
+                    targetNodeIds = targetIds,
+                    pasteTargetPoint = lastContextMenuStagePt,
+                )
+            } else {
+                DocumentElementArrangeOps.buildCanvasContextMenuEntries(
+                    controller = controller,
+                    stagePoint = lastContextMenuStagePt,
+                )
+            }
+        },
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { overlaySizePx = it }
+            .onFocusChanged { stageHasFocus = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp) {
                     if (controller.swallowNextEscapeKeyUp && ev.key == Key.Escape) {
@@ -264,11 +295,45 @@ fun DocumentStageDirectEditOverlay(
                     }
                 }
                 // Focused text fields and keyboard-captured specimens keep their arrows and `⌘A`.
-                controller.handleKeyEvent(
-                    ev,
-                    externalInputActive = textInputTracker?.hasFocusedTextInput == true || latestKeyboardCaptured(),
-                    allowInlineEnter = controller.inlineEditingNodeId == null && !inlineEditBlockedProvider(),
-                )
+                val externalBlocked = textInputTracker?.hasFocusedTextInput == true || latestKeyboardCaptured()
+                if (externalBlocked) {
+                    false
+                } else {
+                    val effectiveStageFocus = DocumentElementArrangeOps.hostCallbacksFor(controller)
+                        ?.isStageFocused?.invoke() ?: stageHasFocus
+                    DocumentElementInspectorKeys.handleKeyEvent(
+                        controller = controller,
+                        ev = ev,
+                        allowInlineEnter = controller.inlineEditingNodeId == null && !inlineEditBlockedProvider(),
+                        isStageFocused = effectiveStageFocus,
+                    )
+                }
+            }
+            .pointerInput(controller, interactiveRegistry, inspectionRegistry) {
+                // Record right-click target and auto-select unselected targets without consuming the press.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press &&
+                            event.buttons.isSecondaryPressed &&
+                            controller.inlineEditingNodeId == null
+                        ) {
+                            val pos = event.changes.firstOrNull()?.position ?: continue
+                            val scale = latestSafeScale
+                            val stagePt = Offset(pos.x / scale, pos.y / scale)
+                            val hitNode = if (interactiveRegistry?.hitTestEntry(stagePt) == null) {
+                                hitTestNonInteractiveNodeAt(stagePt, latestResolvedNodes)
+                            } else {
+                                null
+                            }
+                            lastContextMenuStagePt = stagePt
+                            lastContextMenuHitNodeId = hitNode?.id
+                            if (hitNode != null && hitNode.id !in controller.selectedNodeIds) {
+                                controller.selectNode(hitNode.id)
+                            }
+                        }
+                    }
+                }
             }
             .pointerInput(controller, interactiveRegistry, inspectionRegistry) {
                 // Alt+Click selects the container of a live interactive specimen.
@@ -296,7 +361,8 @@ fun DocumentStageDirectEditOverlay(
                 var lastTapNodeId: String? = null
                 var lastTapUptimeMs = -1L
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                    if (down.isConsumed || currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                     if (controller.inlineEditingNodeId != null || controller.resizePreviewNodeId != null) {
                         return@awaitEachGesture
                     }
@@ -519,6 +585,7 @@ fun DocumentStageDirectEditOverlay(
                 ) { Text("OK", style = inspectorBodyStyle()) }
             }
         }
+    }
     }
 }
 

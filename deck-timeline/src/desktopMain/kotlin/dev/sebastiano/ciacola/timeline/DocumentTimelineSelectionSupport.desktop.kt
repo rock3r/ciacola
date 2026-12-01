@@ -70,7 +70,9 @@ internal object DocumentTimelineSelectionSupport {
 
     /**
      * Track ids belonging to [nodeId] on [slideId], with the track on [preferredBeat] (or the
-     * earliest one) first. Loop tracks are included so specimen nodes reveal their ambient loop.
+     * earliest one) first. Never matches [DocumentTimelineTrackRef.TransitionTrackBar] so a
+     * node's own Animate view is never hijacked by a slide transition track. Loop tracks stay
+     * eligible (at lowest priority) so specimen nodes reveal their ambient loop.
      */
     fun trackIdsForNode(
         snapshot: DocumentTimelineSnapshot,
@@ -78,18 +80,63 @@ internal object DocumentTimelineSelectionSupport {
         nodeId: String,
         preferredBeat: Int,
     ): List<String> {
+        val ownMatches = elementOwnTrackRefsForNode(snapshot, slideId, nodeId, preferredBeat)
+        val loopMatches = snapshot.snapshot.tracks.mapNotNull { row ->
+            val ref = snapshot.trackRefsByTrackId[row.trackId] as? DocumentTimelineTrackRef.LoopTrackBar
+                ?: return@mapNotNull null
+            if (ref.nodeId == nodeId && ref.slideId == slideId) row.trackId else null
+        }
+        return buildList(ownMatches.size + loopMatches.size) {
+            for ((id, _) in ownMatches) add(id)
+            addAll(loopMatches)
+        }
+    }
+
+    /**
+     * Only [DocumentTimelineTrackRef.SlideBuildTrack] and [DocumentTimelineTrackRef.SpecimenTrackBar]
+     * refs belonging to [nodeId] on [slideId], ordered with [preferredBeat] first.
+     */
+    fun elementOwnTrackRefsForNode(
+        snapshot: DocumentTimelineSnapshot,
+        slideId: String,
+        nodeId: String,
+        preferredBeat: Int,
+    ): List<Pair<String, DocumentTimelineTrackRef>> {
         val matches = snapshot.snapshot.tracks.mapNotNull { row ->
             val ref = snapshot.trackRefsByTrackId[row.trackId] ?: return@mapNotNull null
-            if (ref.referencedNodeId() == nodeId && ref.belongsToSlide(slideId)) row.trackId to ref else null
+            val matchesNode = when (ref) {
+                is DocumentTimelineTrackRef.SlideBuildTrack -> ref.slideId == slideId && ref.nodeId == nodeId
+                is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.slideId == slideId && ref.nodeId == nodeId
+                is DocumentTimelineTrackRef.TransitionTrackBar,
+                is DocumentTimelineTrackRef.LoopTrackBar,
+                -> false
+            }
+            if (matchesNode) row.trackId to ref else null
         }
         if (matches.isEmpty()) return emptyList()
         val preferred = matches.firstOrNull { (_, ref) ->
             (ref as? DocumentTimelineTrackRef.SlideBuildTrack)?.beatIndex == preferredBeat ||
                 (ref as? DocumentTimelineTrackRef.SpecimenTrackBar)?.beatIndex == preferredBeat
         }
-        return buildList {
-            if (preferred != null) add(preferred.first)
-            for ((id, _) in matches) if (id != preferred?.first) add(id)
+        return buildList(matches.size) {
+            if (preferred != null) add(preferred)
+            for (entry in matches) if (entry.first != preferred?.first) add(entry)
         }
+    }
+
+    /**
+     * Returns the outgoing [DocumentTransitionHeaderInfo] on [slideId] if [nodeId] participates
+     * in that transition (for example as a Magic Move matched or unmatched element).
+     */
+    fun outgoingTransitionForNode(
+        snapshot: DocumentTimelineSnapshot,
+        slideId: String,
+        nodeId: String,
+    ): DocumentTransitionHeaderInfo? {
+        val ref = snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .firstOrNull { it.fromSlideId == slideId && it.nodeId == nodeId }
+            ?: return null
+        return snapshot.transitionHeader(ref.fromSlideId, ref.toSlideId)
     }
 }

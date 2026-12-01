@@ -6,12 +6,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +48,7 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
+import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
@@ -53,6 +58,12 @@ import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.Orientation
+import org.jetbrains.jewel.ui.component.Divider
+import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.Link
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /**
  * Story-window shell decorator hosting the Studio App Bar above the stage and right inspector,
@@ -214,6 +225,13 @@ internal fun StudioShell(
                 if (chromeVisible) {
                     Box(Modifier.onFocusChanged { appBarFocused = it.hasFocus }) { appBar() }
                 }
+                val importError = workspace.imageImportError
+                if (chromeVisible && importError != null) {
+                    ImageImportErrorBar(
+                        message = importError,
+                        onDismiss = { workspace.clearImageImportError() },
+                    )
+                }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     // The stage hairline is an authoring aid: Edit only, never in Review or Present.
                     CompositionLocalProvider(LocalStageViewportHairline provides (workspace.mode == StudioMode.Edit)) {
@@ -269,6 +287,45 @@ internal fun StudioShell(
 /** Shell background: the chrome panel colour while authoring, black while presenting. */
 fun studioShellBackground(chromeVisible: Boolean, panelBackground: Color): Color =
     if (chromeVisible) panelBackground else Color.Black
+
+@Composable
+private fun ImageImportErrorBar(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(JewelTheme.globalColors.panelBackground)
+            .testTag("ciacola-image-import-error-banner"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                key = AllIconsKeys.General.Error,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = message,
+                style = JewelTheme.defaultTextStyle,
+                color = JewelTheme.globalColors.text.normal,
+                modifier = Modifier.weight(1f),
+            )
+            Link(
+                text = "Dismiss",
+                onClick = onDismiss,
+                modifier = Modifier.testTag("ciacola-image-import-error-dismiss"),
+            )
+        }
+        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+    }
+}
 
 private val PRESENT_REVEAL_ZONE_HEIGHT = 6.dp
 private const val PRESENT_REVEAL_HIDE_DELAY_MS = 600L
@@ -437,6 +494,8 @@ fun StudioAppBarHost(
             onStartVisualCritique = { insights?.visualCritique?.start(insightsScope) },
             onCancelVisualCritique = { insights?.visualCritique?.cancel() },
             styleGuideActions = insights?.let { styleGuidePickerActions(it.styleGuides) },
+            onInsertElement = { workspace.insertElement(it) },
+            onInsertSlide = { workspace.insertSlide() },
         )
     }
     StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher)

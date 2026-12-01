@@ -3,26 +3,18 @@
 package dev.sebastiano.ciacola.studio
 
 import dev.bnorm.storyboard.easel.overview.OverviewVisibility
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -36,6 +28,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
+import java.nio.file.Path
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import kotlinx.coroutines.CoroutineScope
@@ -221,6 +214,22 @@ class StudioWorkspaceController(
 
     /** Restores keyboard focus to the stage after a mode switch. */
     var onRestoreStageFocus: (() -> Unit)? = null
+
+    /** Optional hook (used by tests or custom hosts) to choose/resolve an image asset path on Insert -> Image. */
+    var imageAssetPicker: (() -> String?)? = null
+
+    /** Optional hook (used by tests) supplying a chosen local [Path] for async IO import testing. */
+    internal var imageFileChooser: (() -> Path?)? = null
+
+    /** Non-null when the most recent image import failed (invalid format, read-only dir, I/O error). */
+    var imageImportError: String? by mutableStateOf(null)
+        internal set
+
+    fun clearImageImportError() {
+        imageImportError = null
+    }
+
+    internal var ioScope: CoroutineScope? = null
 
     /** Synced from [LocalPresentingFullscreen]; hides window chrome and blocks authoring shortcuts. */
     var isFullscreenPresenting: Boolean by mutableStateOf(false)
@@ -581,51 +590,37 @@ class StudioWorkspaceController(
         elementController.selectNode(nodeId)
     }
 
+    /** Picks or imports an image asset relative to the deck's asset root (returns `null` when cancelled or on error). */
+    internal fun pickImageAssetForInsert(): String? = pickImageAssetForInsertImpl()
+
+    /** Inserts a new Image node at [targetStagePoint], running file I/O on [Dispatchers.IO] when [ioScope] is attached. */
+    internal fun insertImageFromPicker(
+        targetStagePoint: Offset? = null,
+        imageSrc: String? = null,
+    ): String? = insertImageFromPickerImpl(targetStagePoint, imageSrc)
+
+    /** Inserts a new default [kind] element onto the active slide in Edit mode (one undo step). */
+    fun insertElement(kind: InsertElementKind, imageSrc: String? = null): String? =
+        insertElementImpl(kind, imageSrc)
+
+    /** Inserts a clean new slide after the active slide in Edit mode (one undo step). */
+    fun insertSlide(): String? = insertSlideImpl()
+
+    /** Switches to the Animate inspector for [nodeId] and opens its Add Animation menu. */
+    fun openAddAnimationForNode(nodeId: String? = elementController.selectedNodeId) =
+        openAddAnimationForNodeImpl(nodeId)
+
     /** Cancels any active gesture transaction across Timeline, Element, Theme, or Store. */
-    fun cancelAnyActiveGesture(): Boolean {
-        var cancelled = false
-        if (timelineController.hasActiveGesture) {
-            cancelled = timelineController.cancelActiveGesture() || cancelled
-        }
-        if (elementController.hasActiveTransaction) {
-            cancelled = elementController.cancelGesture() || cancelled
-        }
-        if (themeController.hasActiveTransaction) {
-            cancelled = themeController.cancelGesture() || cancelled
-        }
-        if (store.hasOpenTransaction) {
-            store.cancelActiveTransaction()
-            cancelled = true
-        }
-        return cancelled
-    }
+    fun cancelAnyActiveGesture(): Boolean = cancelAnyActiveGestureImpl()
 
     /**
      * Unified undo on [DeckDocumentStore]. Mid-gesture undo cancels the active gesture first, except
      * a live inspector text edit, which is committed so this undoes it as one step (and redo restores it).
      */
-    fun undo(): Boolean {
-        elementController.commitLiveTextEdit()
-        if (cancelAnyActiveGesture()) {
-            showShortcutToast("Canceled gesture")
-            return true
-        }
-        if (!store.canUndo) return false
-        store.undo()
-        timelineController.refreshSnapshot()
-        showShortcutToast("${keymap.shortcutText(StudioActions.Undo)} Undo")
-        return true
-    }
+    fun undo(): Boolean = undoImpl()
 
     /** Unified redo on [DeckDocumentStore]. */
-    fun redo(): Boolean {
-        elementController.commitLiveTextEdit()
-        if (!store.canRedo) return false
-        store.redo()
-        timelineController.refreshSnapshot()
-        showShortcutToast("${keymap.shortcutText(StudioActions.Redo)} Redo")
-        return true
-    }
+    fun redo(): Boolean = redoImpl()
 
     /**
      * Capture-phase shortcut router shared by the Story window and Studio panels:
@@ -639,179 +634,7 @@ class StudioWorkspaceController(
     fun handleStudioPreviewKey(
         event: KeyEvent,
         allowStageAuthoringShortcuts: Boolean = true,
-    ): Boolean {
-        if (event.type == KeyEventType.KeyUp) commandGate.onKeyReleased()
-        if (event.key == Key.Escape && event.type == KeyEventType.KeyUp) {
-            if (swallowNextEscapeKeyUp) {
-                swallowNextEscapeKeyUp = false
-                return true
-            }
-            if (elementController.swallowNextEscapeKeyUp) {
-                elementController.swallowNextEscapeKeyUp = false
-                return true
-            }
-        }
-        if ((event.key == Key.Enter || event.key == Key.NumPadEnter) &&
-            event.type == KeyEventType.KeyUp &&
-            elementController.swallowNextEnterKeyUp
-        ) {
-            elementController.swallowNextEnterKeyUp = false
-            return true
-        }
-        // The open Overview owns Esc (it closes the grid), ahead of hidden stage selections, sheets and gestures.
-        if (event.key == Key.Escape && (overview.isVisible || overviewOpen)) return false
-
-        if (isTextEditingActive) return false
-
-        // An entered "interactive": "keyboard" specimen keeps every key except Esc.
-        val kb = keyboardController
-        if (kb != null && kb.isCaptured) {
-            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                kb.exitInteractive()
-                swallowNextEscapeKeyUp = true
-                return true
-            }
-            return false
-        }
-
-        if (event.type == KeyEventType.KeyDown &&
-            event.key == Key.Escape &&
-            cancelAnyActiveGesture()
-        ) {
-            swallowNextEscapeKeyUp = true
-            return true
-        }
-
-        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && (themeSheetOpen || insightsSettingsOpen)) {
-            themeSheetOpen = false
-            insightsSettingsOpen = false
-            swallowNextEscapeKeyUp = true
-            return true
-        }
-
-        // Edit mode: Space on the stage plays or pauses the timeline (while its tracks are open) instead
-        // of advancing the slide. Show and Present keep Space = advance.
-        if (allowStageAuthoringShortcuts &&
-            event.key == Key.Spacebar &&
-            mode == StudioMode.Edit &&
-            !isFullscreenPresenting &&
-            !overviewOpen &&
-            !chromeHasFocus &&
-            isStageFocusedProvider() &&
-            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
-        ) {
-            if (event.type == KeyEventType.KeyDown && isTimelineTracksOpen) timelineController.togglePlayback()
-            return true
-        }
-
-        // Mode chords (primary+Shift+E/R/P) work from anywhere in the window, including stage focus.
-        val keymapAction = keymap.actionFor(event)
-        val modeIndex = StudioActions.Modes.indexOfFirst { it.id == keymapAction }
-        if (modeIndex >= 0) {
-            runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
-                switchMode(StudioMode.entries[modeIndex])
-            }
-            return true
-        }
-        if (keymapAction == StudioActions.Overview.id) {
-            runCommand(StudioActions.Overview, StudioCommandGate.Origin.Keyboard, ::toggleOverview)
-            return true
-        }
-        if (keymapAction == StudioActions.KeyboardShortcuts.id) {
-            runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Keyboard) { shortcutsDialogOpen = true }
-            return true
-        }
-
-        if (event.type == KeyEventType.KeyDown &&
-            !event.isCtrlPressed &&
-            !event.isMetaPressed &&
-            !event.isAltPressed &&
-            !event.isShiftPressed &&
-            handleFunctionKey(event.key)
-        ) {
-            return true
-        }
-
-        if (handleDeckSwitchChord(event)) return true
-
-        if (allowStageAuthoringShortcuts && isElementPickingEnabled) {
-            if (event.type == KeyEventType.KeyDown &&
-                event.key == Key.Escape &&
-                elementController.selectedNodeIds.isNotEmpty()
-            ) {
-                elementController.selectNode(null)
-                swallowNextEscapeKeyUp = true
-                return true
-            }
-            if (!overviewOpen &&
-                !themeSheetOpen &&
-                !insightsSettingsOpen &&
-                !inlineEditBlockedProvider() &&
-                !chromeHasFocus &&
-                isStageFocusedProvider() &&
-                event.type == KeyEventType.KeyDown &&
-                !event.isCtrlPressed &&
-                !event.isMetaPressed &&
-                !event.isAltPressed &&
-                !event.isShiftPressed &&
-                (event.key == Key.Enter || event.key == Key.NumPadEnter)
-            ) {
-                if (elementController.swallowNextEnterKeyUp) return true
-                if (elementController.startInlineEditForSelection()) {
-                    elementController.swallowNextEnterKeyUp = true
-                    return true
-                }
-            }
-            // Arrow nudges move document content, so they only apply while the stage itself holds
-            // keyboard focus: arrows pressed after clicking the timeline belong to the timeline.
-            val isArrowKey = event.key == Key.DirectionLeft || event.key == Key.DirectionRight ||
-                event.key == Key.DirectionUp || event.key == Key.DirectionDown
-            if (activeTab == StudioInspectorTab.Design &&
-                !elementController.layersTreeHasFocus &&
-                (!isArrowKey || isStageFocusedProvider()) &&
-                elementController.handleKeyEvent(event)
-            ) {
-                return true
-            }
-        }
-
-        if (allowStageAuthoringShortcuts &&
-            mode == StudioMode.Review &&
-            !isFullscreenPresenting &&
-            !overviewOpen &&
-            !themeSheetOpen &&
-            !insightsSettingsOpen &&
-            !chromeHasFocus &&
-            !isTextInputActiveProvider() &&
-            event.type == KeyEventType.KeyDown
-        ) {
-            val unmodifiedC = event.key == Key.C &&
-                !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
-            val primaryModM = event.key == Key.M &&
-                (event.isMetaPressed || event.isCtrlPressed) && !event.isAltPressed && !event.isShiftPressed
-            if ((unmodifiedC || primaryModM) && onPinReviewComment?.invoke() == true) {
-                return true
-            }
-        }
-
-        if (event.type == KeyEventType.KeyDown && !event.isAltPressed) {
-            val primaryMod = event.isMetaPressed || event.isCtrlPressed
-            if (primaryMod && event.key == Key.Z) {
-                if (event.isShiftPressed) {
-                    runCommand(StudioActions.Redo, StudioCommandGate.Origin.Keyboard) { redo() }
-                } else {
-                    runCommand(StudioActions.Undo, StudioCommandGate.Origin.Keyboard) { undo() }
-                }
-                return true
-            }
-            if (event.isCtrlPressed && !event.isMetaPressed && !event.isShiftPressed && event.key == Key.Y) {
-                runCommand(StudioActions.Redo, StudioCommandGate.Origin.Keyboard) { redo() }
-                return true
-            }
-        }
-
-        return false
-    }
+    ): Boolean = handleStudioPreviewKeyImpl(event, allowStageAuthoringShortcuts)
 
     /** Opens or closes the Overview grid. */
     fun toggleOverview() {
@@ -846,44 +669,6 @@ class StudioWorkspaceController(
     val isKeyboardCapturedBySpecimen: Boolean
         get() = keyboardController?.isCaptured == true
 
-    private fun handleFunctionKey(key: Key): Boolean {
-        val keyboard = StudioCommandGate.Origin.Keyboard
-        when (key) {
-            Key.F2 -> {
-                val toggle = onTogglePresenter ?: return false
-                runCommand(StudioActions.PresenterView, keyboard, toggle)
-                return true
-            }
-
-            Key.F3 -> {
-                val toggle = onToggleReviewInspect ?: return false
-                runCommand(StudioActions.ReviewInspect, keyboard, toggle)
-                return true
-            }
-
-            Key.F5 -> {
-                runCommand(StudioActions.Timeline, keyboard, ::toggleStudioTimeline)
-                return true
-            }
-
-            Key.F6 -> {
-                runCommand(StudioActions.DetachedTimeline, keyboard, ::toggleDetachedTimeline)
-                return true
-            }
-
-            Key.F7 -> {
-                runCommand(StudioActions.DeckTheme, keyboard, ::toggleDesignSystemEditor)
-                return true
-            }
-
-            Key.F8 -> {
-                runCommand(StudioActions.Issues, keyboard, ::toggleDeckLinter)
-                return true
-            }
-        }
-        return false
-    }
-
     /** Labels such as `Timeline Tracks (F5)` for each open authoring tool, with keys from [keymap]. */
     fun openAuthoringToolLabels(reviewInspectOpen: Boolean): List<String> = buildList {
         if (isTimelineTracksOpen) add(StudioActions.Timeline)
@@ -917,156 +702,4 @@ class StudioWorkspaceController(
         tw.dockInMainWindow()
         syncModeWithOpenTools()
     }
-
-    private fun handleDeckSwitchChord(event: KeyEvent): Boolean {
-        val deckSwitcherMod = (event.isMetaPressed || event.isCtrlPressed) &&
-            event.isAltPressed &&
-            !event.isShiftPressed
-        if (event.type != KeyEventType.KeyDown || !deckSwitcherMod) return false
-        val deckIndex = when (event.key) {
-            Key.One, Key.NumPad1 -> 0
-            Key.Two, Key.NumPad2 -> 1
-            Key.Three, Key.NumPad3 -> 2
-            Key.Four, Key.NumPad4 -> 3
-            Key.Five, Key.NumPad5 -> 4
-            Key.Six, Key.NumPad6 -> 5
-            Key.Seven, Key.NumPad7 -> 6
-            Key.Eight, Key.NumPad8 -> 7
-            Key.Nine, Key.NumPad9 -> 8
-            else -> -1
-        }
-        val select = onSelectDeckByIndex
-        if (deckIndex < 0 || select == null) return false
-        select(deckIndex)
-        return true
-    }
-}
-
-/** Narrow-window clamp for the right inspector (pure for tests). */
-fun effectiveInspectorWidthFor(requestedWidthDp: Float, shellWidthDp: Float): Float {
-    val requested = requestedWidthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
-    return if (!shellWidthDp.isNaN() && shellWidthDp < NARROW_WINDOW_THRESHOLD_DP) {
-        minOf(requested, NARROW_WINDOW_INSPECTOR_WIDTH_DP)
-    } else {
-        requested
-    }
-}
-
-/** Whether the right inspector auto-collapses for [shellWidthDp] (`< 900dp`) unless overridden. */
-fun isInspectorCollapsedForWidth(shellWidthDp: Float, overrideCollapsed: Boolean?): Boolean {
-    if (overrideCollapsed != null) return overrideCollapsed
-    return !shellWidthDp.isNaN() && shellWidthDp < COLLAPSE_INSPECTOR_THRESHOLD_DP
-}
-
-/**
- * Synchronizes lint pause/resume while presenting, active slide/beat into the timeline and element
- * inspector (paused while presenting with the timeline closed), the specimen keyboard controller,
- * sidecar folding, Present-mode bookkeeping, and bidirectional stage ⇄ timeline selection.
- */
-@Composable
-fun StudioWorkspaceSyncEffects(
-    workspace: StudioWorkspaceController,
-    activeSlideId: String?,
-    activeBeatIndex: Int,
-    animatic: Animatic? = null,
-    activeSceneIndex: Int? = null,
-    lintResumeScope: CoroutineScope = rememberCoroutineScope(),
-) {
-    val studioOpen = workspace.isStudioOpen
-    val isAudiencePresenting = workspace.isAudiencePresenting
-    val pauseTimelineSync = workspace.isTimelineBackgroundSyncPaused
-    val lintController = workspace.lintController
-    val insightsController = workspace.insightsController
-    val timelineController = workspace.timelineController
-
-    LaunchedEffect(lintController, insightsController, isAudiencePresenting) {
-        lintController.setPaused(paused = isAudiencePresenting, resumeScope = lintResumeScope)
-        insightsController?.setPaused(paused = isAudiencePresenting, resumeScope = lintResumeScope)
-    }
-
-    LaunchedEffect(activeSlideId) {
-        workspace.onActiveSlideChanged?.invoke(activeSlideId)
-        workspace.keyboardController?.onActiveSlideChanged(activeSlideId)
-    }
-
-    LaunchedEffect(
-        timelineController,
-        activeSlideId,
-        activeSceneIndex,
-        activeBeatIndex,
-        pauseTimelineSync,
-        timelineController.isScrubbingRuler,
-        timelineController.isTimelineSeekInFlight,
-        animatic?.scrubSettling,
-    ) {
-        if (pauseTimelineSync || activeSceneIndex == null) return@LaunchedEffect
-        if (timelineController.isScrubbingRuler || timelineController.isTimelineSeekInFlight || animatic?.scrubSettling == true) {
-            return@LaunchedEffect
-        }
-        if (animatic != null && shouldSkipWorkspacePresentedLocationSync(timelineController, animatic, activeSlideId)) {
-            return@LaunchedEffect
-        }
-        timelineController.updatePresentedLocation(
-            slideId = activeSlideId,
-            sceneIndex = activeSceneIndex,
-            beatIndex = activeBeatIndex,
-        )
-    }
-
-    LaunchedEffect(activeSlideId, activeBeatIndex, pauseTimelineSync) {
-        if (!pauseTimelineSync && activeSlideId != null) {
-            workspace.elementController.selectLocation(activeSlideId, activeBeatIndex)
-        }
-    }
-
-    LaunchedEffect(studioOpen) {
-        workspace.keyboardController?.isEditMode = studioOpen
-        if (studioOpen) {
-            workspace.syncModeWithOpenTools()
-            if (workspace.designSidecarVisibleProvider()) {
-                workspace.setDesignSidecarVisible(false)
-                workspace.themeSheetOpen = true
-            }
-            if (workspace.lintSidecarVisibleProvider()) {
-                workspace.setLintSidecarVisible(false)
-                workspace.issuesDockOpen = true
-            }
-        } else {
-            workspace.elementController.cancelInlineTextEdit()
-            workspace.elementController.cancelStageDragPreview()
-        }
-    }
-
-    StudioSelectionSyncEffect(
-        workspace = workspace,
-        activeSlideId = activeSlideId,
-        activeBeatIndex = activeBeatIndex,
-        animatic = animatic,
-    )
-}
-
-internal fun shouldSkipWorkspacePresentedLocationSync(
-    timelineController: DocumentTimelineController,
-    animatic: Animatic,
-    activeSlideId: String?,
-): Boolean {
-    val activeDesc = animatic.stateDescriptors.getOrNull(animatic.activeFromStateIndex)
-    val atLockedBoundaryStart = activeDesc?.isBoundaryStart == true &&
-        animatic.activeFraction <= 0f &&
-        activeDesc.sceneIndex == timelineController.currentPresentedSceneIndex
-    if (atLockedBoundaryStart) return true
-
-    val snap = timelineController.snapshot.snapshot
-    if (snap.stateSpans.isEmpty()) return false
-
-    val (expectedState, expectedFrac) = snap.stateFractionForTimeMs(timelineController.playheadMs)
-    val inActiveZeroDurationSegment = animatic.activeFromStateIndex != animatic.activeToStateIndex &&
-        animatic.effectiveDurationNanos() == 0L
-    val matchesPlayhead = animatic.activeFromStateIndex == expectedState &&
-        (kotlin.math.abs(animatic.activeFraction - expectedFrac) <= 1e-3f ||
-            (animatic.activeFraction == 0f && inActiveZeroDurationSegment))
-    val expectedSceneIdx = snap.stateSpans.firstOrNull { it.stateIndex == expectedState }?.sceneIndex
-    val matchesSlideId = timelineController.currentPresentedSlideId == activeSlideId ||
-        (animatic.activeFraction > 0f && timelineController.currentPresentedSceneIndex == expectedSceneIdx)
-    return matchesPlayhead && matchesSlideId
 }

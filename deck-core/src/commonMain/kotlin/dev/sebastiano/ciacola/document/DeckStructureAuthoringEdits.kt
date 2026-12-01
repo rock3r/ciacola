@@ -1,0 +1,425 @@
+package dev.sebastiano.ciacola.document
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+
+/**
+ * Node, slide, and z-order authoring operations backing [DeckStructureEdits].
+ */
+internal object DeckStructureAuthoringEdits {
+
+    fun findNodeReferences(slide: SlideSpec, nodeId: String): NodeReferenceReport {
+        val connectors = mutableListOf<String>()
+        val loupes = mutableListOf<String>()
+        val afterOwners = mutableListOf<String>()
+
+        fun visit(nodes: List<NodeSpec>) {
+            for (n in nodes) {
+                if (n.id != nodeId) {
+                    n.connector?.let { conn ->
+                        if (conn.from == nodeId || conn.to == nodeId) connectors += n.id
+                    }
+                    n.loupe?.let { loupe ->
+                        if (loupe.target == nodeId) loupes += n.id
+                    }
+                    if (n.builds.any { b -> b.after == nodeId || b.after?.startsWith("$nodeId#") == true }) {
+                        afterOwners += n.id
+                    }
+                }
+                visit(n.children)
+            }
+        }
+        visit(slide.nodes)
+        return NodeReferenceReport(nodeId, connectors, loupes, afterOwners)
+    }
+
+    fun deleteNode(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        removeReferences: Boolean,
+    ): DeckDocument = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+        fun filterTree(nodes: List<NodeSpec>): List<NodeSpec> = nodes.mapNotNull { n ->
+            if (n.id == nodeId) return@mapNotNull null
+            if (removeReferences && n.connector != null && (n.connector.from == nodeId || n.connector.to == nodeId)) {
+                return@mapNotNull null
+            }
+            if (removeReferences && n.loupe != null && n.loupe.target == nodeId) {
+                return@mapNotNull null
+            }
+            val cleanedBuilds = if (removeReferences) {
+                n.builds.map { b ->
+                    if (b.after == nodeId || b.after?.startsWith("$nodeId#") == true) b.withAfter(null) else b
+                }
+            } else {
+                n.builds
+            }
+            val cleaned = n.copy(builds = cleanedBuilds)
+            cleaned.withChildren(filterTree(cleaned.children))
+        }
+        slide.copy(nodes = filterTree(slide.nodes))
+    }
+
+    fun duplicateNodes(
+        document: DeckDocument,
+        slideId: String,
+        nodeIds: List<String>,
+        offsetX: Double,
+        offsetY: Double,
+    ): Pair<DeckDocument, List<String>> {
+        if (nodeIds.isEmpty()) return document to emptyList()
+        val targetSet = nodeIds.toSet()
+        val createdIds = ArrayList<String>(nodeIds.size)
+        val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+            val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
+            val combinedIdMap = HashMap<String, String>()
+            val copiedRootIds = HashSet<String>()
+
+            fun insertRawDuplicates(nodes: List<NodeSpec>): List<NodeSpec> {
+                val out = ArrayList<NodeSpec>(nodes.size + nodeIds.size)
+                for (n in nodes) {
+                    if (n.id in targetSet) {
+                        out += n
+                        val (cloned, idMap) = cloneNodeSubtree(n, usedIds, isDuplicate = true)
+                        combinedIdMap.putAll(idMap)
+                        val offset = offsetNodeFrame(cloned, offsetX, offsetY)
+                        copiedRootIds += offset.id
+                        out += offset
+                    } else {
+                        out += n.withChildren(insertRawDuplicates(n.children))
+                    }
+                }
+                return out
+            }
+
+            fun sanitizeCopies(nodes: List<NodeSpec>): List<NodeSpec> {
+                val out = ArrayList<NodeSpec>(nodes.size)
+                for (n in nodes) {
+                    if (n.id in copiedRootIds) {
+                        val sanitized = sanitizeClonedBuilds(n, combinedIdMap, validExternalIds = usedIds)
+                        if (sanitized != null) {
+                            createdIds += sanitized.id
+                            out += sanitized
+                        }
+                    } else {
+                        out += n.withChildren(sanitizeCopies(n.children))
+                    }
+                }
+                return out
+            }
+
+            val rawWithDuplicates = insertRawDuplicates(slide.nodes)
+            if (copiedRootIds.isEmpty()) error("None of nodes $nodeIds found on slide '$slideId'.")
+            val nextNodes = sanitizeCopies(rawWithDuplicates)
+            slide.copy(nodes = nextNodes)
+        }
+        return updated to createdIds
+    }
+
+    fun insertNode(
+        document: DeckDocument,
+        slideId: String,
+        kind: InsertElementKind,
+        centerX: Double?,
+        centerY: Double?,
+        imageSrc: String?,
+    ): Pair<DeckDocument, String> {
+        val resolvedImageSrc = if (kind == InsertElementKind.Image) {
+            requireNotNull(imageSrc?.trim()?.takeIf { it.isNotEmpty() }) {
+                "InsertElementKind.Image requires a non-blank imageSrc."
+            }
+        } else {
+            null
+        }
+        var createdId = ""
+        val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+            val usedIds = collectAllNodeIds(slide.nodes)
+            val prefix = when (kind) {
+                InsertElementKind.Text -> "text"
+                InsertElementKind.Shape -> "shape"
+                InsertElementKind.Image -> "image"
+            }
+            val id = nextUniqueId(prefix, usedIds)
+            createdId = id
+            val cx = centerX ?: (document.stage.width / 2.0)
+            val cy = centerY ?: (document.stage.height / 2.0)
+            val node = when (kind) {
+                InsertElementKind.Text -> NodeSpec(
+                    id = id,
+                    frame = FrameSpec(x = snapToHalf(cx - 240.0), y = snapToHalf(cy - 40.0), w = 480.0, h = 80.0),
+                    text = TextPayload(value = RichTextValue.Plain("New text"), style = "body"),
+                )
+                InsertElementKind.Shape -> NodeSpec(
+                    id = id,
+                    frame = FrameSpec(x = snapToHalf(cx - 140.0), y = snapToHalf(cy - 90.0), w = 280.0, h = 180.0),
+                    shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"), cornerRadius = 12.0),
+                )
+                InsertElementKind.Image -> NodeSpec(
+                    id = id,
+                    frame = FrameSpec(x = snapToHalf(cx - 240.0), y = snapToHalf(cy - 160.0), w = 480.0, h = 320.0),
+                    image = ImagePayload(src = resolvedImageSrc!!, fit = "contain"),
+                )
+            }
+            slide.copy(nodes = slide.nodes + node)
+        }
+        return updated to createdId
+    }
+
+    fun insertNode(
+        document: DeckDocument,
+        slideId: String,
+        node: NodeSpec,
+        index: Int?,
+    ): DeckDocument = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+        val usedIds = collectAllNodeIds(slide.nodes)
+        require(node.id !in usedIds) { "Node id '${node.id}' already exists on slide '$slideId'." }
+        val next = slide.nodes.toMutableList().apply {
+            val pos = index?.coerceIn(0, size) ?: size
+            add(pos, node)
+        }
+        slide.copy(nodes = next)
+    }
+
+    fun insertCopiedNodes(
+        document: DeckDocument,
+        slideId: String,
+        nodes: List<NodeSpec>,
+        offsetX: Double,
+        offsetY: Double,
+        targetStagePoint: Pair<Double, Double>?,
+    ): Pair<DeckDocument, List<String>> {
+        if (nodes.isEmpty()) return document to emptyList()
+        val createdIds = ArrayList<String>(nodes.size)
+        val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+            val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
+            val (dx, dy) = if (targetStagePoint != null) {
+                val framed = nodes.mapNotNull { it.frame }
+                if (framed.isNotEmpty()) {
+                    val minX = framed.minOf { it.x ?: 0.0 }
+                    val minY = framed.minOf { it.y ?: 0.0 }
+                    val maxX = framed.maxOf { (it.x ?: 0.0) + (it.w ?: 240.0) }
+                    val maxY = framed.maxOf { (it.y ?: 0.0) + (it.h ?: 64.0) }
+                    val groupCx = (minX + maxX) / 2.0
+                    val groupCy = (minY + maxY) / 2.0
+                    (targetStagePoint.first - groupCx) to (targetStagePoint.second - groupCy)
+                } else {
+                    offsetX to offsetY
+                }
+            } else {
+                offsetX to offsetY
+            }
+            val combinedIdMap = HashMap<String, String>()
+            val clonedRaw = nodes.map { original ->
+                val (cloned, map) = cloneNodeSubtree(original, usedIds, isDuplicate = true)
+                combinedIdMap.putAll(map)
+                cloned
+            }
+            val maxBeat = slide.beats.lastIndex.coerceAtLeast(0)
+            val pasted = clonedRaw.mapNotNull { cloned ->
+                val shifted = offsetNodeFrame(cloned, dx, dy)
+                val clampedBuilds = clampBuildsToBeatRange(shifted, maxBeat)
+                val sanitized = sanitizeClonedBuilds(clampedBuilds, combinedIdMap, validExternalIds = usedIds)
+                if (sanitized != null) createdIds += sanitized.id
+                sanitized
+            }
+            slide.copy(nodes = slide.nodes + pasted)
+        }
+        return updated to createdIds
+    }
+
+    fun insertSlide(
+        document: DeckDocument,
+        afterSlideId: String?,
+        title: String?,
+    ): Pair<DeckDocument, String> {
+        val usedSlideIds = document.slides.mapTo(HashSet()) { it.id }
+        val newSlideId = nextUniqueId("slide", usedSlideIds)
+        val newSlide = SlideSpec(
+            id = newSlideId,
+            title = title,
+            beats = listOf(BeatSpec()),
+            nodes = emptyList(),
+        )
+        val insertIdx = if (afterSlideId != null) {
+            val found = document.slides.indexOfFirst { it.id == afterSlideId }
+            if (found >= 0) found + 1 else document.slides.size
+        } else {
+            document.slides.size
+        }
+        val nextSlides = document.slides.toMutableList().apply { add(insertIdx, newSlide) }
+        return document.copy(slides = nextSlides) to newSlideId
+    }
+
+    fun bringNodesForward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument {
+        if (nodeIds.isEmpty()) return document
+        return DeckStructureEdits.updateSlide(document, slideId) { slide ->
+            fun reorder(nodes: List<NodeSpec>): List<NodeSpec> {
+                val list = nodes.map { it.withChildren(reorder(it.children)) }.toMutableList()
+                for (i in list.lastIndex - 1 downTo 0) {
+                    if (list[i].id in nodeIds && list[i + 1].id !in nodeIds) {
+                        val tmp = list[i]
+                        list[i] = list[i + 1]
+                        list[i + 1] = tmp
+                    }
+                }
+                return list
+            }
+            slide.copy(nodes = reorder(slide.nodes))
+        }
+    }
+
+    fun sendNodesBackward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument {
+        if (nodeIds.isEmpty()) return document
+        return DeckStructureEdits.updateSlide(document, slideId) { slide ->
+            fun reorder(nodes: List<NodeSpec>): List<NodeSpec> {
+                val list = nodes.map { it.withChildren(reorder(it.children)) }.toMutableList()
+                for (i in 1..list.lastIndex) {
+                    if (list[i].id in nodeIds && list[i - 1].id !in nodeIds) {
+                        val tmp = list[i]
+                        list[i] = list[i - 1]
+                        list[i - 1] = tmp
+                    }
+                }
+                return list
+            }
+            slide.copy(nodes = reorder(slide.nodes))
+        }
+    }
+
+    private fun collectAllNodeIds(nodes: List<NodeSpec>): Set<String> {
+        val ids = HashSet<String>()
+        fun visit(list: List<NodeSpec>) {
+            for (n in list) {
+                ids += n.id
+                if (n.children.isNotEmpty()) visit(n.children)
+            }
+        }
+        visit(nodes)
+        return ids
+    }
+
+    private fun nextUniqueId(basePrefix: String, usedIds: Set<String>): String =
+        generateSequence(1) { it + 1 }
+            .map { "$basePrefix-$it" }
+            .first { it !in usedIds }
+
+    private fun nextCopyNodeId(sourceId: String, usedIds: MutableSet<String>): String {
+        val stripped = sourceId.replace(Regex("-copy(?:-\\d+)?$"), "")
+        val candidate = "$stripped-copy"
+        if (usedIds.add(candidate)) return candidate
+        return generateSequence(2) { it + 1 }
+            .map { "$stripped-copy-$it" }
+            .first { usedIds.add(it) }
+    }
+
+    private fun cloneNodeSubtree(
+        node: NodeSpec,
+        usedIds: MutableSet<String>,
+        isDuplicate: Boolean,
+    ): Pair<NodeSpec, Map<String, String>> {
+        val idMap = HashMap<String, String>()
+        fun clone(n: NodeSpec): NodeSpec {
+            val newId = if (isDuplicate || n.id in usedIds) {
+                nextCopyNodeId(n.id, usedIds)
+            } else {
+                usedIds += n.id
+                n.id
+            }
+            idMap[n.id] = newId
+            val clonedChildren = n.children.map(::clone)
+            return n.copy(id = newId, match = null).withChildren(clonedChildren)
+        }
+        return clone(node) to idMap
+    }
+
+    private fun offsetNodeFrame(node: NodeSpec, dx: Double, dy: Double): NodeSpec {
+        if (dx == 0.0 && dy == 0.0) return node
+        val nextFrame = node.frame?.let { f ->
+            f.copy(
+                x = f.x?.let { snapToHalf(it + dx) },
+                y = f.y?.let { snapToHalf(it + dy) },
+            )
+        }
+        val nextBuilds = node.builds.map { b ->
+            val change = b as? Build.Change ?: return@map b
+            val rawFrame = change.set["frame"] as? JsonObject ?: return@map b
+            val hasX = (rawFrame["x"] as? JsonPrimitive)?.doubleOrNull != null
+            val hasY = (rawFrame["y"] as? JsonPrimitive)?.doubleOrNull != null
+            if (!hasX && !hasY) return@map b
+            val shiftedFrame = buildJsonObject {
+                for ((k, v) in rawFrame) {
+                    val num = (v as? JsonPrimitive)?.doubleOrNull
+                    when {
+                        k == "x" && num != null -> put("x", JsonPrimitive(snapToHalf(num + dx)))
+                        k == "y" && num != null -> put("y", JsonPrimitive(snapToHalf(num + dy)))
+                        else -> put(k, v)
+                    }
+                }
+            }
+            change.copy(
+                set = buildJsonObject {
+                    for ((k, v) in change.set) {
+                        put(k, if (k == "frame") shiftedFrame else v)
+                    }
+                },
+            )
+        }
+        return node.copy(frame = nextFrame, builds = nextBuilds)
+    }
+
+    private fun clampBuildsToBeatRange(node: NodeSpec, maxBeat: Int): NodeSpec {
+        val clampedBuilds = node.builds.mapNotNull { b ->
+            val clampedBeat = b.beat.coerceIn(0, maxBeat)
+            if (clampedBeat == 0 && b !is Build.Enter && b !is Build.Playback && b !is Build.Sim) {
+                if (maxBeat > 0) b.withBeat(1).withAfter(null) else null
+            } else if (clampedBeat != b.beat) {
+                b.withBeat(clampedBeat).withAfter(null)
+            } else {
+                b
+            }
+        }
+        return node.copy(builds = clampedBuilds).withChildren(
+            node.children.map { clampBuildsToBeatRange(it, maxBeat) },
+        )
+    }
+
+    private fun sanitizeClonedBuilds(
+        node: NodeSpec,
+        idMap: Map<String, String>,
+        validExternalIds: Set<String>,
+    ): NodeSpec? {
+        fun remapAfter(after: String?): String? {
+            if (after == null) return null
+            val hash = after.indexOf('#')
+            val targetNode = if (hash >= 0) after.substring(0, hash) else after
+            val buildSuffix = if (hash >= 0) after.substring(hash) else ""
+            val mapped = idMap[targetNode]
+            if (mapped != null) return "$mapped$buildSuffix"
+            return if (targetNode in validExternalIds) after else null
+        }
+
+        val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds) }
+        val cleanedBuilds = node.builds.map { b -> b.withAfter(remapAfter(b.after)) }
+        val cleanedLoupe = node.loupe?.let { l ->
+            val resolvedTarget = idMap[l.target] ?: l.target
+            val childIds = collectAllNodeIds(cleanedChildren)
+            if (resolvedTarget !in validExternalIds || resolvedTarget !in childIds) return null
+            l.copy(target = resolvedTarget)
+        }
+        val cleanedConn = node.connector?.let { c ->
+            val resolvedFrom = idMap[c.from] ?: c.from
+            val resolvedTo = idMap[c.to] ?: c.to
+            if (resolvedFrom !in validExternalIds || resolvedTo !in validExternalIds) return null
+            c.copy(from = resolvedFrom, to = resolvedTo)
+        }
+        return node.copy(
+            builds = cleanedBuilds,
+            loupe = cleanedLoupe,
+            connector = cleanedConn,
+        ).withChildren(cleanedChildren)
+    }
+
+    private fun snapToHalf(value: Double): Double = kotlin.math.round(value * 2.0) / 2.0
+}

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -159,6 +160,8 @@ class StudioAppBarActions(
     val onToggleOverview: (() -> Unit)? = null,
     /** Opens Quick Jump from the breadcrumb; `null` leaves the breadcrumb as plain text. */
     val onOpenQuickJump: (() -> Unit)? = null,
+    val onInsertElement: ((InsertElementKind) -> Unit)? = null,
+    val onInsertSlide: (() -> Unit)? = null,
 )
 
 /**
@@ -280,13 +283,24 @@ fun StudioAppBar(
                 modifier = Modifier.padding(horizontal = modePadding),
             )
 
+            val hasInsertAction = actions.onInsertElement != null || actions.onInsertSlide != null
+            val slots = remember(hasInsertAction) {
+                if (hasInsertAction) AppBarSlot.entries else AppBarSlot.entries.filter { it != AppBarSlot.Insert }
+            }
             AppBarOverflowRow(
                 state = overflowState,
-                slots = AppBarSlot.entries,
+                slots = slots,
                 spacing = if (narrow) 2.dp else 4.dp,
-                hasLabel = { it == AppBarSlot.Theme || it == AppBarSlot.Timeline || it == AppBarSlot.Presenter },
+                hasLabel = {
+                    it == AppBarSlot.Theme ||
+                        it == AppBarSlot.Insert ||
+                        it == AppBarSlot.Timeline ||
+                        it == AppBarSlot.Presenter
+                },
                 modifier = Modifier.weight(1f).testTag("ciacola-app-bar-right"),
-                slotContent = { slot, labelled -> AppBarSlotContent(slot, model, actions, labelled, narrow) },
+                slotContent = { slot, labelled, visible ->
+                    AppBarSlotContent(slot, model, actions, labelled, visible, narrow)
+                },
                 overflow = {
                     AppBarOverflowMenuButton(
                         model = model,
@@ -311,9 +325,12 @@ private fun AppBarSlotContent(
     model: StudioAppBarModel,
     actions: StudioAppBarActions,
     labelled: Boolean,
+    visible: Boolean,
     narrow: Boolean,
 ) {
     val keymap = StudioKeymap.Default
+    // Labelled slots compose both expanded and icon-only forms; tag only the visible one so unmerged queries stay unique.
+    fun slotTag(tag: String): String = if (visible) tag else ""
     when (slot) {
         // Save state sits left of Undo/Redo so its width changes never shift the buttons.
         AppBarSlot.SaveState -> SaveStateIndicator(model.saveState)
@@ -349,10 +366,26 @@ private fun AppBarSlotContent(
             shortcut = keymap.shortcutText(StudioActions.DeckTheme),
             toggled = model.themeOpen,
             showTooltip = !model.themeOpen,
-            testTag = "ciacola-app-bar-theme",
+            testTag = slotTag("ciacola-app-bar-theme"),
             onRestoreStageFocus = actions.onRestoreStageFocus,
             onClick = actions.onToggleTheme,
         )
+        AppBarSlot.Insert -> {
+            var insertExpanded by remember { mutableStateOf(false) }
+            val canInsert = canInsertFromAppBar(model, actions)
+            LaunchedEffect(visible, canInsert) {
+                if (!visible || !canInsert) insertExpanded = false
+            }
+            InsertAppBarButton(
+                model = model,
+                actions = actions,
+                canInsert = canInsert,
+                showLabel = labelled,
+                expanded = visible && insertExpanded,
+                testTag = slotTag("ciacola-app-bar-insert"),
+                onExpandedChange = { insertExpanded = it },
+            )
+        }
         AppBarSlot.Hector -> HectorAppBarButton(
             model = model,
             actions = actions,
@@ -376,7 +409,7 @@ private fun AppBarSlotContent(
             tooltip = if (model.timelineOpen) "Collapse timeline tracks" else "Expand timeline tracks",
             shortcut = keymap.shortcutText(StudioActions.Timeline),
             toggled = model.timelineOpen,
-            testTag = "ciacola-app-bar-timeline",
+            testTag = slotTag("ciacola-app-bar-timeline"),
             onRestoreStageFocus = actions.onRestoreStageFocus,
             onClick = actions.onToggleTimeline,
         )
@@ -386,7 +419,7 @@ private fun AppBarSlotContent(
             tooltip = if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
             shortcut = keymap.shortcutText(StudioActions.PresenterView),
             toggled = model.presenterOpen,
-            testTag = "ciacola-app-bar-presenter",
+            testTag = slotTag("ciacola-app-bar-presenter"),
             onRestoreStageFocus = actions.onRestoreStageFocus,
             // Opening: leave the button before the Presenter OS window takes over.
             restoreFocusBeforeClick = !model.presenterOpen,
@@ -406,6 +439,116 @@ private fun AppBarSlotContent(
     }
 }
 
+private fun canInsertFromAppBar(
+    model: StudioAppBarModel,
+    actions: StudioAppBarActions,
+): Boolean = model.mode == StudioMode.Edit &&
+    model.saveState != StudioSaveState.ReadOnly &&
+    (actions.onInsertElement != null || actions.onInsertSlide != null)
+
+@Composable
+private fun InsertAppBarButton(
+    model: StudioAppBarModel,
+    actions: StudioAppBarActions,
+    canInsert: Boolean,
+    showLabel: Boolean,
+    expanded: Boolean,
+    testTag: String = "ciacola-app-bar-insert",
+    onExpandedChange: (Boolean) -> Unit,
+) {
+    val disabledReason = when {
+        model.saveState == StudioSaveState.ReadOnly -> "This deck is read-only"
+        model.mode != StudioMode.Edit -> "Switch to Edit mode to insert elements or slides"
+        else -> "Insert is unavailable"
+    }
+    Box {
+        AppBarButton(
+            icon = AllIconsKeys.General.Add,
+            label = if (showLabel) "Insert" else null,
+            tooltip = "Insert text, shape, image, or slide",
+            disabledReason = disabledReason,
+            enabled = canInsert,
+            toggled = expanded,
+            showTooltip = !expanded,
+            testTag = testTag,
+            onRestoreStageFocus = actions.onRestoreStageFocus,
+            restoreFocusBeforeClick = true,
+            onClick = { onExpandedChange(!expanded) },
+        )
+        if (expanded && canInsert) {
+            PopupMenu(
+                onDismissRequest = {
+                    onExpandedChange(false)
+                    true
+                },
+                horizontalAlignment = Alignment.Start,
+                popupProperties = PopupProperties(focusable = true),
+                modifier = Modifier
+                    .widthIn(min = 160.dp)
+                    .testTag("ciacola-app-bar-insert-menu"),
+            ) {
+                selectableItem(
+                    selected = false,
+                    enabled = actions.onInsertElement != null,
+                    onClick = {
+                        onExpandedChange(false)
+                        actions.onInsertElement?.invoke(InsertElementKind.Text)
+                    },
+                ) {
+                    Text(
+                        text = "Text",
+                        style = JewelTheme.typography.regular,
+                        modifier = Modifier.testTag("ciacola-insert-menu-text"),
+                    )
+                }
+                selectableItem(
+                    selected = false,
+                    enabled = actions.onInsertElement != null,
+                    onClick = {
+                        onExpandedChange(false)
+                        actions.onInsertElement?.invoke(InsertElementKind.Shape)
+                    },
+                ) {
+                    Text(
+                        text = "Shape",
+                        style = JewelTheme.typography.regular,
+                        modifier = Modifier.testTag("ciacola-insert-menu-shape"),
+                    )
+                }
+                selectableItem(
+                    selected = false,
+                    enabled = actions.onInsertElement != null,
+                    onClick = {
+                        onExpandedChange(false)
+                        actions.onInsertElement?.invoke(InsertElementKind.Image)
+                    },
+                ) {
+                    Text(
+                        text = "Image\u2026",
+                        style = JewelTheme.typography.regular,
+                        modifier = Modifier.testTag("ciacola-insert-menu-image"),
+                    )
+                }
+                separator()
+                selectableItem(
+                    selected = false,
+                    enabled = actions.onInsertSlide != null,
+                    onClick = {
+                        onExpandedChange(false)
+                        actions.onInsertSlide?.invoke()
+                    },
+                ) {
+                    Text(
+                        text = "Slide",
+                        style = JewelTheme.typography.regular,
+                        modifier = Modifier.testTag("ciacola-insert-menu-slide"),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AppBarOverflowMenuButton(
     model: StudioAppBarModel,
@@ -413,7 +556,6 @@ private fun AppBarOverflowMenuButton(
     hidden: Set<AppBarSlot>,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val globalColors = JewelTheme.globalColors
     Box {
         AppBarButton(
             icon = AllIconsKeys.General.Ellipsis,
@@ -650,7 +792,7 @@ internal fun AppBarButton(
                     if (toggled) stateDescription = "On"
                 }
                 .padding(horizontal = if (label == null) 5.dp else 7.dp)
-                .testTag(testTag),
+                .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {

@@ -1,0 +1,429 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.SlotPhase
+import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.timeline.DocumentTimelineMutationSupport.pruneIfDefault
+
+internal fun DocumentTimelineController.updateBeatStaggerImpl(
+    slideId: String,
+    beatIndex: Int,
+    ms: Int?,
+    order: StaggerOrder?,
+    reverse: Boolean?,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Update beat stagger", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
+        val prev = beat.stagger ?: Stagger()
+        beat.copy(
+            stagger = prev.copy(
+                ms = (ms ?: prev.ms).coerceAtLeast(0),
+                order = order ?: prev.order,
+                reverse = reverse ?: prev.reverse,
+            ),
+        )
+    }
+}
+
+internal fun DocumentTimelineController.updateBeatPhaseTimingImpl(
+    slideId: String,
+    beatIndex: Int,
+    phase: SlotPhase,
+    delayMs: Int?,
+    durationMs: Int?,
+    curve: Curve?,
+    keepExistingDelay: Boolean,
+    keepExistingDuration: Boolean,
+    keepExistingCurve: Boolean,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Update beat ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
+        beat.copy(
+            phases = DocumentTimelineMutationSupport.updatePhases(
+                phases = beat.phases,
+                phase = phase,
+                delayMs = delayMs,
+                durationMs = durationMs,
+                curve = curve,
+                keepExistingDelay = keepExistingDelay,
+                keepExistingDuration = keepExistingDuration,
+                keepExistingCurve = keepExistingCurve,
+            ),
+        )
+    }
+}
+
+internal fun DocumentTimelineController.setBeatNodeManualDelayImpl(
+    slideId: String,
+    beatIndex: Int,
+    nodeId: String,
+    delayMs: Int,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Set manual stagger for $nodeId", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
+        val prev = beat.stagger ?: Stagger()
+        val nextManual = LinkedHashMap(prev.manual)
+        nextManual[nodeId] = delayMs.coerceAtLeast(0)
+        beat.copy(stagger = prev.copy(manual = nextManual))
+    }
+}
+
+internal fun DocumentTimelineController.resetBeatNodeManualDelayImpl(
+    slideId: String,
+    beatIndex: Int,
+    nodeId: String,
+): Boolean = applyDocumentMutation("Reset manual stagger for $nodeId", useActiveGesture = false) { doc ->
+    DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
+        val prev = beat.stagger ?: return@updateBeatSpec beat
+        if (nodeId !in prev.manual) return@updateBeatSpec beat
+        val nextManual = LinkedHashMap(prev.manual).apply { remove(nodeId) }
+        beat.copy(stagger = prev.copy(manual = nextManual).pruneIfDefault())
+    }
+}
+
+internal fun DocumentTimelineController.updateTransitionTypeImpl(
+    fromSlideId: String,
+    type: TransitionType,
+): Boolean = applyDocumentMutation("Change transition type", useActiveGesture = false) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        tr.copy(type = type)
+    }
+}
+
+internal fun DocumentTimelineController.updateTransitionDirectionImpl(
+    fromSlideId: String,
+    direction: String?,
+): Boolean = applyDocumentMutation("Change transition direction", useActiveGesture = false) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        tr.copy(direction = direction)
+    }
+}
+
+internal fun DocumentTimelineController.updateTransitionDurationImpl(
+    fromSlideId: String,
+    durationMs: Int,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Update transition duration", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        tr.copy(durationMs = durationMs.coerceIn(0, 10_000))
+    }
+}
+
+internal fun DocumentTimelineController.updateTransitionStaggerImpl(
+    fromSlideId: String,
+    ms: Int?,
+    order: StaggerOrder?,
+    reverse: Boolean?,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Update transition stagger", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        val prev = tr.stagger ?: Stagger()
+        tr.copy(
+            stagger = prev.copy(
+                ms = (ms ?: prev.ms).coerceAtLeast(0),
+                order = order ?: prev.order,
+                reverse = reverse ?: prev.reverse,
+            ),
+        )
+    }
+}
+
+internal fun DocumentTimelineController.updateTransitionPhaseTimingImpl(
+    fromSlideId: String,
+    phase: SlotPhase,
+    delayMs: Int?,
+    durationMs: Int?,
+    curve: Curve?,
+    keepExistingDelay: Boolean,
+    keepExistingDuration: Boolean,
+    keepExistingCurve: Boolean,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Update transition ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        tr.copy(
+            phases = DocumentTimelineMutationSupport.updatePhases(
+                phases = tr.phases,
+                phase = phase,
+                delayMs = delayMs,
+                durationMs = durationMs,
+                curve = curve,
+                keepExistingDelay = keepExistingDelay,
+                keepExistingDuration = keepExistingDuration,
+                keepExistingCurve = keepExistingCurve,
+            ),
+        )
+    }
+}
+
+internal fun DocumentTimelineController.setTransitionNodeManualDelayImpl(
+    fromSlideId: String,
+    nodeId: String,
+    delayMs: Int,
+    useActiveGesture: Boolean,
+): Boolean = applyDocumentMutation("Set transition manual stagger for $nodeId", useActiveGesture) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        val prev = tr.stagger ?: Stagger()
+        val nextManual = LinkedHashMap(prev.manual)
+        nextManual[nodeId] = delayMs.coerceAtLeast(0)
+        tr.copy(stagger = prev.copy(manual = nextManual))
+    }
+}
+
+internal fun DocumentTimelineController.resetTransitionNodeManualDelayImpl(
+    fromSlideId: String,
+    nodeId: String,
+): Boolean = applyDocumentMutation("Reset transition manual stagger for $nodeId", useActiveGesture = false) { doc ->
+    DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        val prev = tr.stagger ?: return@updateSlideTransition tr
+        if (nodeId !in prev.manual) return@updateSlideTransition tr
+        val nextManual = LinkedHashMap(prev.manual).apply { remove(nodeId) }
+        tr.copy(stagger = prev.copy(manual = nextManual).pruneIfDefault())
+    }
+}
+
+internal fun DocumentTimelineController.setFragmentManualDelayImpl(
+    ref: DocumentTimelineTrackRef,
+    fragmentAddress: String,
+    delayMs: Int,
+    useActiveGesture: Boolean,
+): Boolean {
+    val clamped = delayMs.coerceAtLeast(0)
+    return mutateTextTrackStaggerImpl(
+        ref = ref,
+        label = "Set fragment delay $fragmentAddress",
+        useActiveGesture = useActiveGesture,
+    ) { prev ->
+        val nextManual = LinkedHashMap(prev.manual)
+        nextManual[fragmentAddress] = clamped
+        prev.copy(manual = nextManual)
+    }
+}
+
+internal fun DocumentTimelineController.resetFragmentManualDelayImpl(
+    ref: DocumentTimelineTrackRef,
+    fragmentAddress: String,
+): Boolean = mutateTextTrackStaggerImpl(
+    ref = ref,
+    label = "Reset fragment delay $fragmentAddress",
+    useActiveGesture = false,
+) { prev ->
+    if (fragmentAddress !in prev.manual) return@mutateTextTrackStaggerImpl prev
+    val nextManual = LinkedHashMap(prev.manual).apply { remove(fragmentAddress) }
+    prev.copy(manual = nextManual).pruneIfDefault()
+}
+
+internal fun DocumentTimelineController.updateTextMorphStaggerImpl(
+    ref: DocumentTimelineTrackRef,
+    ms: Int?,
+    order: StaggerOrder?,
+    reverse: Boolean?,
+    useActiveGesture: Boolean,
+): Boolean = mutateTextTrackStaggerImpl(
+    ref = ref,
+    label = "Update text fragment stagger",
+    useActiveGesture = useActiveGesture,
+) { prev ->
+    prev.copy(
+        ms = (ms ?: prev.ms).coerceAtLeast(0),
+        order = order ?: prev.order,
+        reverse = reverse ?: prev.reverse,
+    )
+}
+
+internal fun DocumentTimelineController.updateTextMorphPhaseTimingImpl(
+    ref: DocumentTimelineTrackRef,
+    phase: SlotPhase,
+    delayMs: Int?,
+    durationMs: Int?,
+    curve: Curve?,
+    useActiveGesture: Boolean,
+): Boolean {
+    val isMorph = when (ref) {
+        is DocumentTimelineTrackRef.SlideBuildTrack -> ref.isTextMorph
+        is DocumentTimelineTrackRef.TransitionTrackBar -> ref.isTextMorph
+        else -> false
+    }
+    if (!isMorph) return false
+    val label = if (ref is DocumentTimelineTrackRef.TransitionTrackBar) {
+        "Update transition text morph ${phase.name.lowercase()} phase"
+    } else {
+        "Update text morph ${phase.name.lowercase()} phase"
+    }
+    return applyDocumentMutation(label, useActiveGesture) { doc ->
+        DocumentTimelineMutationSupport.updateTextMorphPhaseTimingDoc(
+            doc, activeThemeName, ref, phase, delayMs, durationMs, curve,
+        )
+    }
+}
+
+private fun DocumentTimelineController.mutateTextTrackStaggerImpl(
+    ref: DocumentTimelineTrackRef,
+    label: String,
+    useActiveGesture: Boolean,
+    transform: (Stagger) -> Stagger?,
+): Boolean {
+    if (ref !is DocumentTimelineTrackRef.SlideBuildTrack &&
+        ref !is DocumentTimelineTrackRef.TransitionTrackBar
+    ) {
+        return false
+    }
+    return applyDocumentMutation(label, useActiveGesture) { doc ->
+        DocumentTimelineMutationSupport.mutateTextTrackStaggerDoc(doc, activeThemeName, ref, transform)
+    }
+}
+
+internal fun DocumentTimelineController.insertBeatImpl(slideId: String, atBeat: Int): Boolean {
+    val ok = applyDocumentMutation("Insert beat", useActiveGesture = false) { doc ->
+        DeckStructureEdits.insertBeat(doc, slideId, atBeat)
+    }
+    if (ok) {
+        store.document.slides.firstOrNull { it.id == slideId }?.let { s ->
+            selectBeatHeader(slideId, atBeat.coerceIn(0, s.beats.lastIndex.coerceAtLeast(0)))
+        }
+    }
+    return ok
+}
+
+internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatIndex: Int): Boolean {
+    val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return false
+    if (beatIndex !in 1..slide.beats.lastIndex) return false
+    return applyDocumentMutation("Delete beat", useActiveGesture = false) { doc ->
+        DeckStructureEdits.deleteBeat(doc, slideId, beatIndex)
+    }
+}
+
+internal fun DocumentTimelineController.deleteBuildImpl(slideId: String, nodeId: String, buildIndex: Int): Boolean {
+    val ok = applyDocumentMutation("Delete build", useActiveGesture = false) { doc ->
+        DeckStructureEdits.deleteBuild(doc, slideId, nodeId, buildIndex)
+    }
+    if (ok) {
+        val remaining = DocumentTimelineSelectionSupport
+            .elementOwnTrackRefsForNode(snapshot, slideId, nodeId, currentPresentedBeatIndex)
+            .firstOrNull()
+        if (remaining != null) {
+            selectTrack(remaining.first)
+        } else if (selection is DocumentTimelineSelection.Track) {
+            clearTrackSelectionForBuildDelete()
+        }
+    }
+    return ok
+}
+
+internal fun DocumentTimelineController.addBuildImpl(
+    slideId: String,
+    nodeId: String,
+    build: Build,
+    insertBeatIfNeeded: Boolean,
+): Boolean {
+    var insertedIndex = -1
+    val ok = applyDocumentMutation("Add animation", useActiveGesture = false) { doc ->
+        var prepared = doc
+        if (insertBeatIfNeeded) {
+            val slide = prepared.slides.firstOrNull { it.id == slideId }
+            if (slide != null) {
+                while (build.beat >= prepared.slides.first { it.id == slideId }.beats.size) {
+                    val nextBeat = prepared.slides.first { it.id == slideId }.beats.size
+                    prepared = DeckStructureEdits.insertBeat(prepared, slideId, nextBeat)
+                }
+            }
+        }
+        val (updated, idx) = DeckStructureEdits.addBuildWithIndex(prepared, slideId, nodeId, build)
+        insertedIndex = idx
+        updated
+    }
+    if (ok && insertedIndex >= 0) {
+        selectSlideBuildTrackImpl(slideId, nodeId, insertedIndex, seekToBeatIfNeeded = build.beat)
+    }
+    return ok
+}
+
+internal fun DocumentTimelineController.moveBuildImpl(
+    slideId: String,
+    nodeId: String,
+    fromIndex: Int,
+    toIndex: Int,
+    targetBeat: Int?,
+): Boolean {
+    var resolvedIndex = toIndex
+    val ok = applyDocumentMutation("Reorder animation", useActiveGesture = false) { doc ->
+        val (updated, idx) = DeckStructureEdits.moveBuildWithIndex(
+            document = doc,
+            slideId = slideId,
+            nodeId = nodeId,
+            fromIndex = fromIndex,
+            toIndex = toIndex,
+            targetBeat = targetBeat,
+        )
+        resolvedIndex = idx
+        updated
+    }
+    if (ok) {
+        selectSlideBuildTrackImpl(slideId, nodeId, resolvedIndex, seekToBeatIfNeeded = targetBeat)
+    }
+    return ok
+}
+
+internal fun DocumentTimelineController.duplicateBuildImpl(
+    slideId: String,
+    nodeId: String,
+    buildIndex: Int,
+    targetBeat: Int?,
+): Boolean {
+    var duplicatedIndex = -1
+    val ok = applyDocumentMutation("Duplicate animation", useActiveGesture = false) { doc ->
+        val (updated, idx) = DeckStructureEdits.duplicateBuildWithIndex(doc, slideId, nodeId, buildIndex, targetBeat)
+        duplicatedIndex = idx
+        updated
+    }
+    if (ok && duplicatedIndex >= 0) {
+        selectSlideBuildTrackImpl(slideId, nodeId, duplicatedIndex, seekToBeatIfNeeded = targetBeat)
+    }
+    return ok
+}
+
+private fun DocumentTimelineController.selectSlideBuildTrackImpl(
+    slideId: String,
+    nodeId: String,
+    buildIndex: Int,
+    seekToBeatIfNeeded: Int? = null,
+) {
+    highlightedNodeId = nodeId
+    val newRef = snapshot.trackRefsByTrackId.values
+        .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+        .firstOrNull { it.slideId == slideId && it.nodeId == nodeId && it.buildIndex == buildIndex }
+    if (newRef != null) {
+        val blockId = snapshot.snapshot.tracks.firstOrNull { it.trackId == newRef.trackId }?.blocks?.firstOrNull()?.id
+        selectTrack(newRef.trackId, blockId)
+        if (seekToBeatIfNeeded != null && onPlayheadChanged != null &&
+            (currentPresentedSlideId != slideId || currentPresentedBeatIndex != seekToBeatIfNeeded)
+        ) {
+            snapshot.beatHeader(slideId, seekToBeatIfNeeded)?.let { seekToMs(it.startMs) }
+        }
+    }
+}
+
+internal fun DocumentTimelineController.handleTimelineKeyEventImpl(
+    ev: KeyEvent,
+    textInputHasFocus: Boolean,
+    osName: String,
+): Boolean =
+    ev.type == KeyEventType.KeyDown && !ev.isAltPressed &&
+        handleShortcut(ev.key, isPrimaryTimelineCommandDown(ev, osName), ev.isShiftPressed, textInputHasFocus)
+
+private fun isPrimaryTimelineCommandDown(ev: KeyEvent, osName: String): Boolean {
+    val lower = osName.lowercase()
+    val isMac = "mac" in lower || "darwin" in lower
+    return if (isMac) ev.isMetaPressed && !ev.isCtrlPressed else ev.isCtrlPressed && !ev.isMetaPressed
+}

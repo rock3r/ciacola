@@ -1,0 +1,657 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.InsertElementKind
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
+import dev.sebastiano.ciacola.ui.joinContextMenuSections
+import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
+import dev.sebastiano.ciacola.ui.shortcut.shortcutText
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
+
+/**
+ * Clipboard, element/slide authoring, context-menu, and shortcut helpers backing
+ * [DocumentElementArrangeOps].
+ */
+internal object DocumentElementAuthoringOps {
+
+    private data class NodeClipboard(
+        val documentId: String,
+        val sourceSlideId: String,
+        val nodes: List<NodeSpec>,
+        val pasteCountsBySlideId: Map<String, Int> = emptyMap(),
+    )
+
+    private val nodeClipboards = WeakHashMap<DeckDocumentStore, NodeClipboard>()
+    private val hostCallbacks = WeakHashMap<DocumentElementInspectorController, StageHostCallbacks>()
+
+    fun registerHostCallbacks(
+        controller: DocumentElementInspectorController,
+        callbacks: StageHostCallbacks,
+    ) {
+        synchronized(hostCallbacks) {
+            hostCallbacks[controller] = callbacks
+        }
+    }
+
+    fun unregisterHostCallbacks(controller: DocumentElementInspectorController) {
+        synchronized(hostCallbacks) {
+            hostCallbacks.remove(controller)
+        }
+    }
+
+    fun hostCallbacksFor(controller: DocumentElementInspectorController): StageHostCallbacks? =
+        synchronized(hostCallbacks) { hostCallbacks[controller] }
+
+    fun isMacOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean {
+        val lower = osName.lowercase()
+        return "mac" in lower || "darwin" in lower
+    }
+
+    fun isPrimaryCommandDown(
+        isCtrlPressed: Boolean,
+        isMetaPressed: Boolean,
+        osName: String = System.getProperty("os.name").orEmpty(),
+    ): Boolean = if (isMacOs(osName)) isMetaPressed && !isCtrlPressed else isCtrlPressed && !isMetaPressed
+
+    private fun clipboardFor(controller: DocumentElementInspectorController): NodeClipboard? =
+        synchronized(nodeClipboards) {
+            nodeClipboards[controller.store]?.takeIf {
+                it.documentId == controller.store.document.id && it.nodes.isNotEmpty()
+            }
+        }
+
+    fun canPasteNodes(controller: DocumentElementInspectorController? = null): Boolean =
+        if (controller != null) {
+            clipboardFor(controller) != null
+        } else {
+            synchronized(nodeClipboards) { nodeClipboards.values.any { it.nodes.isNotEmpty() } }
+        }
+
+    fun clearNodeClipboardForTests() {
+        synchronized(nodeClipboards) { nodeClipboards.clear() }
+    }
+
+    private fun resolveTargetIds(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>?,
+    ): List<String> {
+        val slide = controller.activeSlide() ?: return emptyList()
+        val raw = if (overrideTargetIds != null) overrideTargetIds.toList() else controller.editTargetIds()
+        val filtered = DocumentElementArrangeOps.topMostIds(slide, raw.toSet())
+        return raw.filter { it in filtered && DocumentThemeResolver.findNode(slide.nodes, it) != null }
+    }
+
+    fun copySelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        val slide = controller.activeSlide() ?: return false
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        if (targetIds.isEmpty()) return false
+        val copied = targetIds.mapNotNull { DocumentThemeResolver.findNode(slide.nodes, it) }
+        if (copied.isEmpty()) return false
+        synchronized(nodeClipboards) {
+            nodeClipboards[controller.store] = NodeClipboard(
+                documentId = controller.store.document.id,
+                sourceSlideId = slide.id,
+                nodes = copied,
+                pasteCountsBySlideId = emptyMap(),
+            )
+        }
+        return true
+    }
+
+    fun cutSelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (controller.store.isReadOnly) return false
+        if (!copySelectedNodes(controller, overrideTargetIds)) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        if (targetIds.isEmpty()) return false
+        val label = if (targetIds.size == 1) "Cut ${controller.displayNameOf(targetIds.first())}" else "Cut ${targetIds.size} elements"
+        val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
+            targetIds.fold(doc) { acc, id ->
+                DeckStructureEdits.deleteNode(acc, slide.id, id, removeReferences = true)
+            }
+        }
+        if (ok) {
+            val remaining = controller.selectedNodeIds - targetIds.toSet()
+            controller.selectNodes(remaining, primaryId = remaining.lastOrNull())
+        }
+        return ok
+    }
+
+    fun pasteNodes(
+        controller: DocumentElementInspectorController,
+        targetStagePoint: Offset? = null,
+    ): Boolean {
+        if (controller.store.isReadOnly) return false
+        val clipboard = clipboardFor(controller) ?: return false
+        val slide = controller.activeSlide() ?: return false
+        val prevCount = clipboard.pasteCountsBySlideId[slide.id] ?: 0
+        val nextCount = prevCount + 1
+        val sameSlide = clipboard.sourceSlideId == slide.id
+        // Same-slide shortcut paste offsets on every paste; cross-slide lands once cleanly then cascades +24 per repeat.
+        val stepMultiplier = if (sameSlide) nextCount else prevCount
+        val stepOffset = if (targetStagePoint == null) 24.0 * stepMultiplier else 0.0
+        val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
+        var createdIds: List<String> = emptyList()
+        val label = if (clipboard.nodes.size == 1) "Paste element" else "Paste ${clipboard.nodes.size} elements"
+        val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
+            val (updated, ids) = DeckStructureEdits.insertCopiedNodes(
+                document = doc,
+                slideId = slide.id,
+                nodes = clipboard.nodes,
+                offsetX = stepOffset,
+                offsetY = stepOffset,
+                targetStagePoint = stagePt,
+            )
+            createdIds = ids
+            updated
+        }
+        if (ok && createdIds.isNotEmpty()) {
+            synchronized(nodeClipboards) {
+                nodeClipboards[controller.store] = clipboard.copy(
+                    pasteCountsBySlideId = clipboard.pasteCountsBySlideId + (slide.id to nextCount),
+                )
+            }
+            controller.selectNodes(createdIds.toSet(), primaryId = createdIds.first())
+        }
+        return ok && createdIds.isNotEmpty()
+    }
+
+    fun deleteSelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (controller.store.isReadOnly) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        if (targetIds.isEmpty()) return false
+        val label = if (targetIds.size == 1) "Delete ${controller.displayNameOf(targetIds.first())}" else "Delete ${targetIds.size} elements"
+        val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
+            targetIds.fold(doc) { acc, id ->
+                DeckStructureEdits.deleteNode(acc, slide.id, id, removeReferences = true)
+            }
+        }
+        if (ok) {
+            val remaining = controller.selectedNodeIds - targetIds.toSet()
+            controller.selectNodes(remaining, primaryId = remaining.lastOrNull())
+        }
+        return ok
+    }
+
+    fun duplicateSelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (controller.store.isReadOnly) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        if (targetIds.isEmpty()) return false
+        var createdIds: List<String> = emptyList()
+        val label = if (targetIds.size == 1) "Duplicate ${controller.displayNameOf(targetIds.first())}" else "Duplicate ${targetIds.size} elements"
+        val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
+            val (updated, ids) = DeckStructureEdits.duplicateNodes(
+                document = doc,
+                slideId = slide.id,
+                nodeIds = targetIds,
+                offsetX = 24.0,
+                offsetY = 24.0,
+            )
+            createdIds = ids
+            updated
+        }
+        if (ok && createdIds.isNotEmpty()) {
+            controller.selectNodes(createdIds.toSet(), primaryId = createdIds.first())
+        }
+        return ok
+    }
+
+    fun insertNode(
+        controller: DocumentElementInspectorController,
+        kind: InsertElementKind,
+        targetStagePoint: Offset? = null,
+        imageSrc: String? = null,
+    ): String? {
+        if (controller.store.isReadOnly) return null
+        val slide = controller.activeSlide() ?: return null
+        val resolvedImageSrc = if (kind == InsertElementKind.Image) {
+            imageSrc?.trim()?.takeIf { it.isNotEmpty() }
+                ?: hostCallbacksFor(controller)?.onPickImageAsset?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return null
+        } else {
+            null
+        }
+        var createdId: String? = null
+        val label = when (kind) {
+            InsertElementKind.Text -> "Insert text"
+            InsertElementKind.Shape -> "Insert shape"
+            InsertElementKind.Image -> "Insert image"
+        }
+        val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
+            val (updated, id) = DeckStructureEdits.insertNode(
+                document = doc,
+                slideId = slide.id,
+                kind = kind,
+                centerX = targetStagePoint?.x?.toDouble(),
+                centerY = targetStagePoint?.y?.toDouble(),
+                imageSrc = resolvedImageSrc,
+            )
+            createdId = id
+            updated
+        }
+        val newId = createdId
+        if (ok && newId != null) {
+            controller.selectNode(newId)
+            return newId
+        }
+        return null
+    }
+
+    fun canBringSelectedNodesForward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (controller.store.isReadOnly) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        if (targetSet.isEmpty()) return false
+        fun canMove(nodes: List<NodeSpec>): Boolean {
+            for (i in 0 until nodes.lastIndex) {
+                if (nodes[i].id in targetSet && nodes[i + 1].id !in targetSet) return true
+            }
+            return nodes.any { canMove(it.children) }
+        }
+        return canMove(slide.nodes)
+    }
+
+    fun canSendSelectedNodesBackward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (controller.store.isReadOnly) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        if (targetSet.isEmpty()) return false
+        fun canMove(nodes: List<NodeSpec>): Boolean {
+            for (i in 1..nodes.lastIndex) {
+                if (nodes[i].id in targetSet && nodes[i - 1].id !in targetSet) return true
+            }
+            return nodes.any { canMove(it.children) }
+        }
+        return canMove(slide.nodes)
+    }
+
+    fun bringSelectedNodesForward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (!canBringSelectedNodesForward(controller, overrideTargetIds)) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        return controller.applyMutation("Bring forward", useActiveGesture = false) { doc ->
+            DeckStructureEdits.bringNodesForward(doc, slide.id, targetSet)
+        }
+    }
+
+    fun sendSelectedNodesBackward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (!canSendSelectedNodesBackward(controller, overrideTargetIds)) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        return controller.applyMutation("Send backward", useActiveGesture = false) { doc ->
+            DeckStructureEdits.sendNodesBackward(doc, slide.id, targetSet)
+        }
+    }
+
+    fun handleShortcut(
+        controller: DocumentElementInspectorController,
+        key: Key,
+        isCtrlPressed: Boolean,
+        isMetaPressed: Boolean,
+        isShiftPressed: Boolean,
+        isAltPressed: Boolean,
+        isStageFocused: Boolean,
+        textInputHasFocus: Boolean,
+        osName: String,
+        onAddAnimation: ((String) -> Unit)?,
+    ): Boolean {
+        if (textInputHasFocus || controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
+        if (!isStageFocused || isAltPressed) return false
+
+        val primaryCmd = isPrimaryCommandDown(isCtrlPressed, isMetaPressed, osName)
+        if (!isCtrlPressed && !isMetaPressed && !isShiftPressed && (key == Key.Delete || key == Key.Backspace)) {
+            return deleteSelectedNodes(controller)
+        }
+        if (primaryCmd && !isShiftPressed) {
+            return when (key) {
+                Key.D -> duplicateSelectedNodes(controller)
+                Key.C -> copySelectedNodes(controller)
+                Key.X -> cutSelectedNodes(controller)
+                Key.V -> pasteNodes(controller)
+                Key.RightBracket -> bringSelectedNodesForward(controller)
+                Key.LeftBracket -> sendSelectedNodesBackward(controller)
+                else -> false
+            }
+        }
+        if (primaryCmd && isShiftPressed && key == Key.A) {
+            val targetId = controller.selectedNodeId ?: return false
+            if (controller.store.isReadOnly) return false
+            val cb = onAddAnimation ?: return false
+            cb(targetId)
+            return true
+        }
+        return false
+    }
+
+    fun buildNodeContextMenuEntries(
+        controller: DocumentElementInspectorController,
+        targetNodeIds: Set<String>,
+        pasteTargetPoint: Offset?,
+    ): List<CiacolaContextMenuEntry> {
+        val readOnly = controller.store.isReadOnly
+        val slide = controller.activeSlide()
+        val primaryId = controller.selectedNodeId?.takeIf { it in targetNodeIds } ?: targetNodeIds.firstOrNull()
+        val singleTextId = primaryId?.takeIf { targetNodeIds.size == 1 }?.let { id ->
+            val base = slide?.let { DocumentThemeResolver.findNode(it.nodes, id) }
+            val resolved = base?.let { JsonMergePatch.resolveNodeAtBeat(it, controller.activeBeat) }
+            if (resolved?.text != null && JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) id else null
+        }
+        val callbacks = hostCallbacksFor(controller)
+
+        val clipboardSection = buildList {
+            if (!readOnly) {
+                add(
+                    CiacolaContextMenuEntry.Action(
+                        label = "Cut",
+                        shortcutHint = shortcutText(StageEditingShortcuts.Cut),
+                    ) { cutSelectedNodes(controller, targetNodeIds) },
+                )
+            }
+            add(
+                CiacolaContextMenuEntry.Action(
+                    label = "Copy",
+                    shortcutHint = shortcutText(StageEditingShortcuts.Copy),
+                ) { copySelectedNodes(controller, targetNodeIds) },
+            )
+            if (!readOnly && canPasteNodes(controller)) {
+                add(
+                    CiacolaContextMenuEntry.Action(
+                        label = "Paste",
+                        shortcutHint = shortcutText(StageEditingShortcuts.Paste),
+                    ) { pasteNodes(controller, pasteTargetPoint) },
+                )
+            }
+        }
+        val lifecycleSection = if (!readOnly) {
+            listOf(
+                CiacolaContextMenuEntry.Action(
+                    label = "Duplicate",
+                    shortcutHint = shortcutText(StageEditingShortcuts.Duplicate),
+                ) { duplicateSelectedNodes(controller, targetNodeIds) },
+                CiacolaContextMenuEntry.Action(
+                    label = "Delete",
+                    shortcutHint = shortcutText(StageEditingShortcuts.Delete),
+                ) { deleteSelectedNodes(controller, targetNodeIds) },
+            )
+        } else {
+            emptyList()
+        }
+        val orderSection = if (!readOnly) {
+            buildList {
+                if (canBringSelectedNodesForward(controller, targetNodeIds)) {
+                    add(
+                        CiacolaContextMenuEntry.Action(
+                            label = "Bring Forward",
+                            shortcutHint = shortcutText(StageEditingShortcuts.BringForward),
+                        ) { bringSelectedNodesForward(controller, targetNodeIds) },
+                    )
+                }
+                if (canSendSelectedNodesBackward(controller, targetNodeIds)) {
+                    add(
+                        CiacolaContextMenuEntry.Action(
+                            label = "Send Backward",
+                            shortcutHint = shortcutText(StageEditingShortcuts.SendBackward),
+                        ) { sendSelectedNodesBackward(controller, targetNodeIds) },
+                    )
+                }
+            }
+        } else {
+            emptyList()
+        }
+        val authoringSection = if (!readOnly) {
+            buildList {
+                if (singleTextId != null) {
+                    add(
+                        CiacolaContextMenuEntry.Action(
+                            label = "Edit Text",
+                            shortcutHint = shortcutText(StageEditingShortcuts.EditText),
+                        ) { controller.startInlineTextEdit(singleTextId) },
+                    )
+                }
+                val onAddAnimation = callbacks?.onAddAnimation
+                if (primaryId != null && onAddAnimation != null) {
+                    add(
+                        CiacolaContextMenuEntry.Action(
+                            label = "Add Animation…",
+                            shortcutHint = shortcutText(StageEditingShortcuts.AddAnimation),
+                        ) { onAddAnimation(primaryId) },
+                    )
+                }
+            }
+        } else {
+            emptyList()
+        }
+
+        return joinContextMenuSections(listOf(clipboardSection, lifecycleSection, orderSection, authoringSection))
+    }
+
+    fun buildCanvasContextMenuEntries(
+        controller: DocumentElementInspectorController,
+        stagePoint: Offset?,
+    ): List<CiacolaContextMenuEntry> {
+        if (controller.store.isReadOnly) return emptyList()
+        val callbacks = hostCallbacksFor(controller)
+        val clipboardSection = if (canPasteNodes(controller)) {
+            listOf(
+                CiacolaContextMenuEntry.Action(
+                    label = "Paste",
+                    shortcutHint = shortcutText(StageEditingShortcuts.Paste),
+                ) { pasteNodes(controller, stagePoint) },
+            )
+        } else {
+            emptyList()
+        }
+        val insertElementSection = buildList {
+            add(CiacolaContextMenuEntry.Action("Insert Text") { insertNode(controller, InsertElementKind.Text, stagePoint) })
+            add(CiacolaContextMenuEntry.Action("Insert Shape") { insertNode(controller, InsertElementKind.Shape, stagePoint) })
+            if (callbacks?.onInsertImage != null || callbacks?.onPickImageAsset != null) {
+                add(
+                    CiacolaContextMenuEntry.Action("Insert Image\u2026") {
+                        val onInsertImage = callbacks.onInsertImage
+                        if (onInsertImage != null) {
+                            onInsertImage(stagePoint)
+                        } else {
+                            insertNode(controller, InsertElementKind.Image, stagePoint)
+                        }
+                    },
+                )
+            }
+        }
+        val insertSlideSection = callbacks?.onInsertSlide?.let { onInsertSlide ->
+            listOf(CiacolaContextMenuEntry.Action("Insert Slide") { onInsertSlide() })
+        }.orEmpty()
+        return joinContextMenuSections(listOf(clipboardSection, insertElementSection, insertSlideSection))
+    }
+
+    fun buildNodeContextMenuItems(
+        controller: DocumentElementInspectorController,
+        targetNodeIds: Set<String>,
+        pasteTargetPoint: Offset?,
+    ): List<ContextMenuItem> = buildNodeContextMenuEntries(controller, targetNodeIds, pasteTargetPoint)
+        .filterIsInstance<CiacolaContextMenuEntry.Action>()
+        .map { ContextMenuItem(it.label, it.onClick) }
+
+    fun buildCanvasContextMenuItems(
+        controller: DocumentElementInspectorController,
+        stagePoint: Offset?,
+    ): List<ContextMenuItem> = buildCanvasContextMenuEntries(controller, stagePoint)
+        .filterIsInstance<CiacolaContextMenuEntry.Action>()
+        .map { ContextMenuItem(it.label, it.onClick) }
+}
+
+/** Keyboard routing for the Design inspector and stage direct-edit overlay. */
+internal object DocumentElementInspectorKeys {
+
+    private val arrowKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
+
+    fun handleKeyEvent(
+        controller: DocumentElementInspectorController,
+        ev: KeyEvent,
+        allowInlineEnter: Boolean = false,
+        isStageFocused: Boolean = DocumentElementArrangeOps.hostCallbacksFor(controller)?.isStageFocused?.invoke() ?: false,
+        osName: String = System.getProperty("os.name").orEmpty(),
+    ): Boolean {
+        if (ev.type == KeyEventType.KeyUp) {
+            if (controller.swallowNextEscapeKeyUp && ev.key == Key.Escape) {
+                controller.swallowNextEscapeKeyUp = false
+                return true
+            }
+            if (controller.swallowNextEnterKeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+                controller.swallowNextEnterKeyUp = false
+                return true
+            }
+        }
+        if (handleNudge(controller, ev)) return true
+        val isCommandDown = DocumentElementArrangeOps.isPrimaryCommandDown(ev.isCtrlPressed, ev.isMetaPressed, osName)
+        if (ev.type == KeyEventType.KeyDown && isCommandDown && !ev.isAltPressed && !ev.isShiftPressed && ev.key == Key.A) {
+            if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
+            return controller.selectAllOnCurrentSlide()
+        }
+        if (ev.type != KeyEventType.KeyDown || ev.isAltPressed) return false
+        if (allowInlineEnter &&
+            !ev.isCtrlPressed &&
+            !ev.isMetaPressed &&
+            !ev.isShiftPressed &&
+            (ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+        ) {
+            if (controller.swallowNextEnterKeyUp) return true
+            if (controller.startInlineEditForSelection()) {
+                controller.swallowNextEnterKeyUp = true
+                return true
+            }
+        }
+        if (DocumentElementArrangeOps.handleShortcut(
+                controller = controller,
+                key = ev.key,
+                isCtrlPressed = ev.isCtrlPressed,
+                isMetaPressed = ev.isMetaPressed,
+                isShiftPressed = ev.isShiftPressed,
+                isAltPressed = ev.isAltPressed,
+                isStageFocused = isStageFocused,
+                textInputHasFocus = controller.textInputHasFocus || controller.inlineEditingNodeId != null,
+                osName = osName,
+            )
+        ) {
+            return true
+        }
+        return handleShortcut(controller, ev.key, isCommandDown, ev.isShiftPressed)
+    }
+
+    /**
+     * Arrow keys nudge the selection by `1` stage unit, `Alt`/`Option` or `Shift` by `10`, and
+     * `Alt+Shift` by `25`. Consumes both key-down and key-up so nudging never advances slides.
+     */
+    fun handleNudge(controller: DocumentElementInspectorController, ev: KeyEvent): Boolean {
+        if (ev.key !in arrowKeys) return false
+        if (ev.isMetaPressed || ev.isCtrlPressed) return false
+        if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
+        if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false
+        // Nothing positionable is selected on this build: leave the arrows to slide navigation.
+        if (DocumentElementArrangeOps.presentTargetIds(controller).none { !DocumentElementArrangeOps.isFlowChild(controller, it) }) {
+            return false
+        }
+        if (ev.type != KeyEventType.KeyDown) return ev.type == KeyEventType.KeyUp
+        val step = StageArrangeMath.nudgeStep(isAltPressed = ev.isAltPressed, isShiftPressed = ev.isShiftPressed)
+        val (dx, dy) = when (ev.key) {
+            Key.DirectionLeft -> -step to 0.0
+            Key.DirectionRight -> step to 0.0
+            Key.DirectionUp -> 0.0 to -step
+            else -> 0.0 to step
+        }
+        controller.nudgeSelectedNodes(dx, dy)
+        return true
+    }
+
+    fun handleShortcut(
+        controller: DocumentElementInspectorController,
+        key: Key,
+        isCommandDown: Boolean,
+        isShiftDown: Boolean,
+    ): Boolean {
+        if (!isCommandDown && key == Key.Escape) {
+            if (controller.cancelGesture()) return true
+            if (controller.inlineEditingNodeId != null) {
+                controller.cancelInlineTextEdit(fromEscapeKey = true)
+                return true
+            }
+            if (controller.dragPreviewNodeId != null) {
+                controller.cancelStageDragPreview()
+                return true
+            }
+            if (controller.selectedNodeId != null) {
+                controller.selectNode(null)
+                return true
+            }
+            return false
+        }
+        if (isCommandDown && key == Key.Z) {
+            if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) {
+                // Keep local ⌘Z inside focused text input.
+                return false
+            }
+            if (isShiftDown) controller.performRedo() else controller.performUndo()
+            return true
+        }
+        return false
+    }
+}
+
+/** Clamps and steps a declared float specimen parameter to its range and step. */
+internal fun steppedFloatParam(spec: ParamSpec.FloatParam, rawValue: Float): Float {
+    val clamped = rawValue.coerceIn(spec.range.start, spec.range.endInclusive)
+    return spec.step?.takeIf { it > 0f }?.let { step ->
+        val steps = ((clamped - spec.range.start) / step).roundToInt()
+        (spec.range.start + steps * step).coerceIn(spec.range.start, spec.range.endInclusive)
+    } ?: clamped
+}
+
+/** Clamps and steps a declared int specimen parameter to its range and step. */
+internal fun steppedIntParam(spec: ParamSpec.IntParam, rawValue: Int): Int {
+    val clamped = rawValue.coerceIn(spec.range.first, spec.range.last)
+    if (spec.step <= 1) return clamped
+    val steps = ((clamped - spec.range.first).toDouble() / spec.step).roundToInt()
+    return (spec.range.first + steps * spec.step).coerceIn(spec.range.first, spec.range.last)
+}

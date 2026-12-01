@@ -1,0 +1,442 @@
+package dev.sebastiano.ciacola.document
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+class DeckStructureEditsAuthoringTest {
+
+    private fun sampleDocument(): DeckDocument = DeckDocument(
+        id = "edits-authoring-test",
+        title = "Edits Authoring Test",
+        stage = StageSize(1920, 1080),
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        defaultTheme = "dark",
+        slides = listOf(
+            SlideSpec(
+                id = "s0",
+                title = "First",
+                beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                nodes = listOf(
+                    NodeSpec(
+                        id = "title",
+                        frame = FrameSpec(100.0, 100.0, 600.0, 100.0),
+                        text = TextPayload(value = RichTextValue.Plain("Title"), style = "title"),
+                        builds = listOf(
+                            Build.Enter(beat = 0, id = "in", effect = "dissolve", durationMs = 400),
+                            Build.Exit(beat = 2, id = "out", effect = "dissolve", durationMs = 400),
+                        ),
+                    ),
+                    NodeSpec(
+                        id = "card",
+                        match = "hero-card",
+                        frame = FrameSpec(200.0, 260.0, 400.0, 200.0),
+                        stack = ContainerPayload(
+                            children = listOf(
+                                NodeSpec(
+                                    id = "card-label",
+                                    text = TextPayload(value = RichTextValue.Plain("Card")),
+                                    builds = listOf(
+                                        Build.Enter(beat = 0, id = "lbl-in", effect = "appear", after = "title"),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                    NodeSpec(
+                        id = "badge",
+                        frame = FrameSpec(800.0, 260.0, 120.0, 120.0),
+                        shape = ShapePayload(geometry = ShapeGeometry.Ellipse, fill = Fill.Solid("accent")),
+                    ),
+                ),
+            ),
+            SlideSpec(
+                id = "s1",
+                title = "Second",
+                beats = listOf(BeatSpec()),
+                nodes = emptyList(),
+            ),
+        ),
+    )
+
+    @Test
+    fun addMoveAndDuplicateBuildWithUndoRedo() {
+        val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
+
+        // addBuild inserts in beat order (beat 1 goes between beat 0 and beat 2).
+        var addedIdx = -1
+        assertTrue(
+            store.edit("Add emphasis") { doc ->
+                val (next, idx) = DeckStructureEdits.addBuildWithIndex(
+                    document = doc,
+                    slideId = "s0",
+                    nodeId = "title",
+                    build = Build.Emphasis(beat = 1, effect = "jiggle", durationMs = 500),
+                )
+                addedIdx = idx
+                next
+            },
+        )
+        assertEquals(1, addedIdx)
+        val buildsAfterAdd = store.document.slides[0].nodes.first { it.id == "title" }.builds
+        assertEquals(listOf(0, 1, 2), buildsAfterAdd.map { it.beat })
+        assertTrue(buildsAfterAdd[1] is Build.Emphasis)
+
+        // duplicateBuild copies at index + 1 with id/after cleared.
+        var dupIdx = -1
+        assertTrue(
+            store.edit("Duplicate build") { doc ->
+                val (next, idx) = DeckStructureEdits.duplicateBuildWithIndex(doc, "s0", "title", buildIndex = 0)
+                dupIdx = idx
+                next
+            },
+        )
+        assertEquals(1, dupIdx)
+        val buildsAfterDup = store.document.slides[0].nodes.first { it.id == "title" }.builds
+        assertEquals(4, buildsAfterDup.size)
+        assertNull(buildsAfterDup[1].id)
+        assertNull(buildsAfterDup[1].after)
+        assertEquals("dissolve", (buildsAfterDup[1] as Build.Enter).effect)
+
+        // moveBuild reorders inside node.builds and updates beat cleanly (kept ordered by beat).
+        assertTrue(
+            store.edit("Move build") { doc ->
+                DeckStructureEdits.moveBuild(doc, "s0", "title", fromIndex = 1, toIndex = 2, targetBeat = 1)
+            },
+        )
+        val buildsAfterMove = store.document.slides[0].nodes.first { it.id == "title" }.builds
+        assertEquals(listOf(0, 1, 1, 2), buildsAfterMove.map { it.beat })
+
+        // Cross-beat move without targetBeat is rejected.
+        assertFailsWith<IllegalArgumentException> {
+            DeckStructureEdits.moveBuild(store.document, "s0", "title", fromIndex = 0, toIndex = 1, targetBeat = null)
+        }
+
+        // Undo / Redo round-trip restores exact snapshots.
+        assertTrue(store.canUndo)
+        store.undo()
+        assertEquals(0, store.document.slides[0].nodes.first { it.id == "title" }.builds[1].beat)
+        assertTrue(store.canUndo)
+        store.undo()
+        assertEquals(3, store.document.slides[0].nodes.first { it.id == "title" }.builds.size)
+        assertTrue(store.canUndo)
+        store.undo()
+        assertEquals(2, store.document.slides[0].nodes.first { it.id == "title" }.builds.size)
+        assertTrue(store.canRedo)
+        store.redo()
+        assertEquals(3, store.document.slides[0].nodes.first { it.id == "title" }.builds.size)
+    }
+
+    @Test
+    fun addBuildRejectsOutOfBoundsBeat() {
+        val doc = sampleDocument()
+        assertFailsWith<IllegalArgumentException> {
+            DeckStructureEdits.addBuild(doc, "s1", "missing", Build.Enter(beat = 3, effect = "dissolve"))
+        }
+    }
+
+    @Test
+    fun duplicateNodeClonesSubtreeWithFreshIdsClearsMatchAndOffsetsFrame() {
+        val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
+        var newId = ""
+        assertTrue(
+            store.edit("Duplicate container") { doc ->
+                val (next, id) = DeckStructureEdits.duplicateNode(doc, "s0", "card", offsetX = 24.0, offsetY = 24.0)
+                newId = id
+                next
+            },
+        )
+        val slide = store.document.slides[0]
+        assertEquals(4, slide.nodes.size)
+        assertEquals("card", slide.nodes[1].id)
+        assertEquals(newId, slide.nodes[2].id)
+        assertNotEquals("card", newId)
+        val dup = slide.nodes[2]
+        assertNull(dup.match, "Duplicate must clear Magic Move match key")
+        assertEquals(FrameSpec(224.0, 284.0, 400.0, 200.0), dup.frame)
+        val dupChild = dup.children.single()
+        assertNotEquals("card-label", dupChild.id)
+        assertEquals("title", dupChild.builds.single().after)
+
+        val issues = DeckDocumentCodec.validate(store.document).filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
+        assertTrue(issues.isEmpty(), "Duplicated node document must validate cleanly: $issues")
+
+        // Passing both a container and its descendant must duplicate the container once (never 4 children).
+        var dupIds: List<String> = emptyList()
+        val dedupedDoc = DeckStructureEdits.duplicateNodes(
+            store.document,
+            "s0",
+            listOf("card", "card-label"),
+        ).also { (_, ids) -> dupIds = ids }.first
+        assertEquals(1, dupIds.size)
+        val slideAfterDoubleCheck = dedupedDoc.slides[0]
+        assertEquals(1, slideAfterDoubleCheck.nodes.first { it.id == "card" }.children.size)
+        assertEquals(1, slideAfterDoubleCheck.nodes.first { it.id == dupIds.single() }.children.size)
+
+        assertTrue(store.canUndo)
+        store.undo()
+        assertEquals(3, store.document.slides[0].nodes.size)
+        assertTrue(store.canRedo)
+        store.redo()
+        assertEquals(4, store.document.slides[0].nodes.size)
+    }
+
+    @Test
+    fun insertNodeCreatesValidTextShapeAndImageWithUniqueIds() {
+        val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
+        // Image insertion requires an explicit non-blank asset path (never hardcoded missing image.png).
+        assertFailsWith<IllegalArgumentException> {
+            DeckStructureEdits.insertNode(store.document, "s1", InsertElementKind.Image)
+        }
+        val ids = mutableListOf<String>()
+        for (kind in InsertElementKind.entries) {
+            assertTrue(
+                store.edit("Insert $kind") { doc ->
+                    val (next, id) = DeckStructureEdits.insertNode(
+                        doc,
+                        "s1",
+                        kind,
+                        imageSrc = if (kind == InsertElementKind.Image) "assets/hero.png" else null,
+                    )
+                    ids += id
+                    next
+                },
+            )
+        }
+        assertEquals(3, ids.distinct().size)
+        val s1 = store.document.slides[1]
+        assertEquals(3, s1.nodes.size)
+        assertTrue(s1.nodes[0].text != null)
+        assertTrue(s1.nodes[1].shape != null)
+        assertEquals("assets/hero.png", s1.nodes[2].image?.src)
+
+        // Centered on 1920x1080 stage.
+        assertEquals(FrameSpec(720.0, 500.0, 480.0, 80.0), s1.nodes[0].frame)
+        assertEquals(FrameSpec(820.0, 450.0, 280.0, 180.0), s1.nodes[1].frame)
+        assertEquals(FrameSpec(720.0, 380.0, 480.0, 320.0), s1.nodes[2].frame)
+
+        val issues = DeckDocumentCodec.validate(
+            store.document,
+            assetExists = { src -> src == "assets/hero.png" },
+        ).filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
+        assertTrue(issues.isEmpty(), "Inserted elements must pass validation with real assetExists: $issues")
+
+        repeat(3) {
+            assertTrue(store.canUndo)
+            store.undo()
+        }
+        assertTrue(store.document.slides[1].nodes.isEmpty())
+        repeat(3) {
+            assertTrue(store.canRedo)
+            store.redo()
+        }
+        assertEquals(3, store.document.slides[1].nodes.size)
+    }
+
+    @Test
+    fun insertCopiedNodesAndInsertSlideAndZOrderRoundTrip() {
+        val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
+        val sourceNodes = listOf(store.document.slides[0].nodes[0], store.document.slides[0].nodes[2])
+
+        // Paste onto s1 (single-beat slide clamps beat 2 exit cleanly and generates fresh IDs).
+        var pastedIds: List<String> = emptyList()
+        assertTrue(
+            store.edit("Paste onto s1") { doc ->
+                val (next, ids) = DeckStructureEdits.insertCopiedNodes(doc, "s1", sourceNodes, offsetX = 16.0, offsetY = 16.0)
+                pastedIds = ids
+                next
+            },
+        )
+        assertEquals(2, pastedIds.size)
+        assertEquals(2, store.document.slides[1].nodes.size)
+        assertTrue(DeckDocumentCodec.validate(store.document).none { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError })
+
+        // insertSlide after s0 places new slide at index 1.
+        var newSlideId = ""
+        assertTrue(
+            store.edit("Insert slide") { doc ->
+                val (next, id) = DeckStructureEdits.insertSlide(doc, afterSlideId = "s0")
+                newSlideId = id
+                next
+            },
+        )
+        assertEquals(3, store.document.slides.size)
+        assertEquals(newSlideId, store.document.slides[1].id)
+        assertEquals(1, store.document.slides[1].beats.size)
+        assertTrue(DeckDocumentCodec.validate(store.document).none { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError })
+
+        // bringNodeForward / sendNodeBackward on s0.
+        assertTrue(store.edit("Bring title forward") { DeckStructureEdits.bringNodeForward(it, "s0", "title") })
+        assertEquals(listOf("card", "title", "badge"), store.document.slides[0].nodes.map { it.id })
+        assertTrue(store.edit("Send title backward") { DeckStructureEdits.sendNodeBackward(it, "s0", "title") })
+        assertEquals(listOf("title", "card", "badge"), store.document.slides[0].nodes.map { it.id })
+
+        // deleteNode removes references cleanly.
+        assertTrue(store.edit("Delete title") { DeckStructureEdits.deleteNode(it, "s0", "title", removeReferences = true) })
+        assertEquals(listOf("card", "badge"), store.document.slides[0].nodes.map { it.id })
+        assertNull(store.document.slides[0].nodes[0].children.single().builds.single().after)
+
+        assertTrue(store.canUndo)
+        store.undo()
+        assertEquals(listOf("title", "card", "badge"), store.document.slides[0].nodes.map { it.id })
+    }
+
+    @Test
+    fun duplicateNodeOffsetsChangeBuildFramesToo() {
+        val doc = DeckDocument(
+            id = "change-offset",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "box",
+                            frame = FrameSpec(10.0, 20.0, 100.0, 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                            builds = listOf(
+                                Build.Change(
+                                    beat = 1,
+                                    set = buildJsonObject {
+                                        put("frame", buildJsonObject { put("x", 50.0); put("y", 60.0) })
+                                    },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val (dupDoc, dupId) = DeckStructureEdits.duplicateNode(doc, "s0", "box", offsetX = 24.0, offsetY = 24.0)
+        val dup = dupDoc.slides[0].nodes.first { it.id == dupId }
+        assertEquals(FrameSpec(34.0, 44.0, 100.0, 100.0), dup.frame)
+        val changeSet = (dup.builds.single() as Build.Change).set["frame"] as kotlinx.serialization.json.JsonObject
+        assertEquals("74.0", changeSet["x"].toString())
+        assertEquals("84.0", changeSet["y"].toString())
+    }
+
+    @Test
+    fun duplicateMultiSelectionRemapsInternalAfterAndConnectorRefs() {
+        val doc = DeckDocument(
+            id = "dup-refs",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            defaultTheme = "dark",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "a",
+                            frame = FrameSpec(100.0, 100.0, 100.0, 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                            builds = listOf(Build.Enter(beat = 1, id = "in", effect = "dissolve")),
+                        ),
+                        NodeSpec(
+                            id = "b",
+                            frame = FrameSpec(300.0, 100.0, 100.0, 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "a")),
+                        ),
+                        NodeSpec(
+                            id = "conn",
+                            connector = ConnectorPayload(from = "a", to = "b"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val (dup, ids) = DeckStructureEdits.duplicateNodes(doc, "s0", listOf("a", "b", "conn"))
+        assertEquals(listOf("a-copy", "b-copy", "conn-copy"), ids)
+        val byId = dup.slides[0].nodes.associateBy { it.id }
+        assertEquals("a-copy", byId.getValue("b-copy").builds.single().after)
+        val connCopy = byId.getValue("conn-copy").connector
+        assertEquals("a-copy" to "b-copy", connCopy?.from to connCopy?.to)
+        val errs = DeckDocumentCodec.validate(dup)
+            .filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
+        assertTrue(errs.isEmpty(), "Duplicated multi-selection must validate cleanly: $errs")
+    }
+
+    @Test
+    fun pastingDanglingConnectorOrLoupeOntoAnotherSlideDropsUnresolvableNodesAndStaysValid() {
+        val doc = DeckDocument(
+            id = "paste-refs",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            defaultTheme = "dark",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "a",
+                            frame = FrameSpec(100.0, 100.0, 120.0, 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                        ),
+                        NodeSpec(
+                            id = "b",
+                            frame = FrameSpec(300.0, 100.0, 120.0, 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                        ),
+                        NodeSpec(
+                            id = "conn",
+                            connector = ConnectorPayload(from = "a", to = "b"),
+                        ),
+                        NodeSpec(
+                            id = "loupe",
+                            frame = FrameSpec(140.0, 260.0, 120.0, 120.0),
+                            loupe = LoupePayload(
+                                target = "loupe-target",
+                                zoom = 2.0,
+                                children = listOf(
+                                    NodeSpec(
+                                        id = "loupe-target",
+                                        frame = FrameSpec(0.0, 0.0, 120.0, 120.0),
+                                        shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                SlideSpec(id = "s1", beats = listOf(BeatSpec()), nodes = emptyList()),
+            ),
+        )
+        val s0Nodes = doc.slides[0].nodes.associateBy { it.id }
+
+        // Pasting dangling connector/loupe without endpoints drops them so target slide stays schema-valid.
+        val loupeNode = s0Nodes.getValue("loupe")
+        val danglingLoupe = loupeNode.copy(loupe = loupeNode.loupe!!.copy(children = emptyList()))
+        val (pastedOnlyRefs, onlyRefsIds) = DeckStructureEdits.insertCopiedNodes(
+            doc,
+            "s1",
+            listOf(s0Nodes.getValue("conn"), danglingLoupe),
+        )
+        assertTrue(onlyRefsIds.isEmpty())
+        assertTrue(pastedOnlyRefs.slides[1].nodes.isEmpty())
+        val errsOnlyRefs = DeckDocumentCodec.validate(pastedOnlyRefs)
+            .filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
+        assertTrue(errsOnlyRefs.isEmpty(), "Expected 0 validation errors: $errsOnlyRefs")
+
+        // Pasting endpoints together with connector & intact loupe preserves and remaps them validly.
+        val (pastedWithTargets, withTargetsIds) = DeckStructureEdits.insertCopiedNodes(
+            doc,
+            "s1",
+            listOf(s0Nodes.getValue("a"), s0Nodes.getValue("b"), s0Nodes.getValue("conn"), s0Nodes.getValue("loupe")),
+        )
+        assertEquals(4, withTargetsIds.size)
+        val s1ById = pastedWithTargets.slides[1].nodes.associateBy { it.id }
+        val connCopyId = withTargetsIds[2]
+        val loupeCopyId = withTargetsIds[3]
+        assertEquals(withTargetsIds[0] to withTargetsIds[1], s1ById.getValue(connCopyId).connector?.let { it.from to it.to })
+        assertEquals("loupe-target-copy", s1ById.getValue(loupeCopyId).loupe?.target)
+        val errsWithTargets = DeckDocumentCodec.validate(pastedWithTargets)
+            .filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
+        assertTrue(errsWithTargets.isEmpty(), "Expected 0 validation errors: $errsWithTargets")
+    }
+}

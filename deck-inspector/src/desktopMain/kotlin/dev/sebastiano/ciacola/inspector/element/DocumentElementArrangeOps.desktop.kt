@@ -1,28 +1,22 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,14 +24,22 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 
+data class StageHostCallbacks(
+    val isStageFocused: () -> Boolean = { false },
+    val onAddAnimation: ((String) -> Unit)? = null,
+    val onInsertSlide: (() -> Unit)? = null,
+    val onPickImageAsset: (() -> String?)? = null,
+    val onInsertImage: ((Offset?) -> Unit)? = null,
+)
+
 /**
- * Multi-node move, nudge, align and distribute operations for [DocumentElementInspectorController].
+ * Multi-node move, nudge, align, distribute, structure-edit, clipboard, and keyboard shortcut
+ * operations for [DocumentElementInspectorController].
  *
  * Every operation writes ONE document edit (one undo step) through
- * [DocumentElementInspectorController.applyPatchesToNodes], so beat 0 edits the base frame and
- * beat > 0 merges into that beat's `Build.Change` patch.
+ * [DocumentElementInspectorController.applyPatchesToNodes] or [DeckStructureEdits].
  */
-internal object DocumentElementArrangeOps {
+object DocumentElementArrangeOps {
 
     private const val DEFAULT_W = 240.0
     private const val DEFAULT_H = 64.0
@@ -645,121 +647,139 @@ internal object DocumentElementArrangeOps {
     }
 
     private fun nudgeLabel(count: Int): String = if (count == 1) "Nudge element" else "Nudge $count elements"
-}
 
-/** Keyboard routing for the Design inspector and stage direct-edit overlay. */
-internal object DocumentElementInspectorKeys {
-
-    private val arrowKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
-
-    fun handleKeyEvent(
+    fun registerHostCallbacks(
         controller: DocumentElementInspectorController,
-        ev: KeyEvent,
-        allowInlineEnter: Boolean = false,
-    ): Boolean {
-        if (ev.type == KeyEventType.KeyUp) {
-            if (controller.swallowNextEscapeKeyUp && ev.key == Key.Escape) {
-                controller.swallowNextEscapeKeyUp = false
-                return true
-            }
-            if (controller.swallowNextEnterKeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                controller.swallowNextEnterKeyUp = false
-                return true
-            }
-        }
-        if (handleNudge(controller, ev)) return true
-        val isCommandDown = ev.isMetaPressed || ev.isCtrlPressed
-        if (ev.type == KeyEventType.KeyDown && isCommandDown && !ev.isAltPressed && !ev.isShiftPressed && ev.key == Key.A) {
-            if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
-            return controller.selectAllOnCurrentSlide()
-        }
-        if (ev.type != KeyEventType.KeyDown || ev.isAltPressed) return false
-        if (allowInlineEnter &&
-            !isCommandDown &&
-            !ev.isShiftPressed &&
-            (ev.key == Key.Enter || ev.key == Key.NumPadEnter)
-        ) {
-            if (controller.swallowNextEnterKeyUp) return true
-            if (controller.startInlineEditForSelection()) {
-                controller.swallowNextEnterKeyUp = true
-                return true
-            }
-        }
-        return handleShortcut(controller, ev.key, isCommandDown, ev.isShiftPressed)
-    }
+        callbacks: StageHostCallbacks,
+    ) = DocumentElementAuthoringOps.registerHostCallbacks(controller, callbacks)
+
+    fun unregisterHostCallbacks(controller: DocumentElementInspectorController) =
+        DocumentElementAuthoringOps.unregisterHostCallbacks(controller)
+
+    fun hostCallbacksFor(controller: DocumentElementInspectorController): StageHostCallbacks? =
+        DocumentElementAuthoringOps.hostCallbacksFor(controller)
+
+    fun isMacOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean =
+        DocumentElementAuthoringOps.isMacOs(osName)
+
+    fun isPrimaryCommandDown(
+        isCtrlPressed: Boolean,
+        isMetaPressed: Boolean,
+        osName: String = System.getProperty("os.name").orEmpty(),
+    ): Boolean = DocumentElementAuthoringOps.isPrimaryCommandDown(isCtrlPressed, isMetaPressed, osName)
+
+    fun canPasteNodes(controller: DocumentElementInspectorController? = null): Boolean =
+        DocumentElementAuthoringOps.canPasteNodes(controller)
+
+    fun clearNodeClipboardForTests() = DocumentElementAuthoringOps.clearNodeClipboardForTests()
+
+    fun copySelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.copySelectedNodes(controller, overrideTargetIds)
+
+    fun cutSelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.cutSelectedNodes(controller, overrideTargetIds)
+
+    fun pasteNodes(
+        controller: DocumentElementInspectorController,
+        targetStagePoint: Offset? = null,
+    ): Boolean = DocumentElementAuthoringOps.pasteNodes(controller, targetStagePoint)
+
+    fun deleteSelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.deleteSelectedNodes(controller, overrideTargetIds)
+
+    fun duplicateSelectedNodes(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.duplicateSelectedNodes(controller, overrideTargetIds)
+
+    fun insertNode(
+        controller: DocumentElementInspectorController,
+        kind: InsertElementKind,
+        targetStagePoint: Offset? = null,
+        imageSrc: String? = null,
+    ): String? = DocumentElementAuthoringOps.insertNode(controller, kind, targetStagePoint, imageSrc)
+
+    fun canBringSelectedNodesForward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.canBringSelectedNodesForward(controller, overrideTargetIds)
+
+    fun canSendSelectedNodesBackward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.canSendSelectedNodesBackward(controller, overrideTargetIds)
+
+    fun bringSelectedNodesForward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.bringSelectedNodesForward(controller, overrideTargetIds)
+
+    fun sendSelectedNodesBackward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = DocumentElementAuthoringOps.sendSelectedNodesBackward(controller, overrideTargetIds)
 
     /**
-     * Arrow keys nudge the selection by `1` stage unit, `Alt`/`Option` or `Shift` by `10`, and
-     * `Alt+Shift` by `25`. Consumes both key-down and key-up so nudging never advances slides.
+     * Handles stage-focused authoring shortcuts:
+     * - `Delete` / `Backspace`: delete selected node(s)
+     * - `Ctrl/Cmd+D`: duplicate selected node(s)
+     * - `Ctrl/Cmd+C` / `X` / `V`: copy / cut / paste node(s)
+     * - `Ctrl/Cmd+]` / `[`: bring forward / send backward
+     * - `Ctrl/Cmd+Shift+A`: add animation for selected node
      */
-    fun handleNudge(controller: DocumentElementInspectorController, ev: KeyEvent): Boolean {
-        if (ev.key !in arrowKeys) return false
-        if (ev.isMetaPressed || ev.isCtrlPressed) return false
-        if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
-        if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false
-        // Nothing positionable is selected on this build: leave the arrows to slide navigation.
-        if (DocumentElementArrangeOps.presentTargetIds(controller).none { !DocumentElementArrangeOps.isFlowChild(controller, it) }) {
-            return false
-        }
-        if (ev.type != KeyEventType.KeyDown) return ev.type == KeyEventType.KeyUp
-        val step = StageArrangeMath.nudgeStep(isAltPressed = ev.isAltPressed, isShiftPressed = ev.isShiftPressed)
-        val (dx, dy) = when (ev.key) {
-            Key.DirectionLeft -> -step to 0.0
-            Key.DirectionRight -> step to 0.0
-            Key.DirectionUp -> 0.0 to -step
-            else -> 0.0 to step
-        }
-        controller.nudgeSelectedNodes(dx, dy)
-        return true
-    }
-
     fun handleShortcut(
         controller: DocumentElementInspectorController,
         key: Key,
-        isCommandDown: Boolean,
-        isShiftDown: Boolean,
-    ): Boolean {
-        if (!isCommandDown && key == Key.Escape) {
-            if (controller.cancelGesture()) return true
-            if (controller.inlineEditingNodeId != null) {
-                controller.cancelInlineTextEdit(fromEscapeKey = true)
-                return true
-            }
-            if (controller.dragPreviewNodeId != null) {
-                controller.cancelStageDragPreview()
-                return true
-            }
-            if (controller.selectedNodeId != null) {
-                controller.selectNode(null)
-                return true
-            }
-            return false
-        }
-        if (isCommandDown && key == Key.Z) {
-            if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) {
-                // Keep local ⌘Z inside focused text input.
-                return false
-            }
-            if (isShiftDown) controller.performRedo() else controller.performUndo()
-            return true
-        }
-        return false
-    }
-}
+        isCtrlPressed: Boolean = false,
+        isMetaPressed: Boolean = false,
+        isShiftPressed: Boolean = false,
+        isAltPressed: Boolean = false,
+        isStageFocused: Boolean = hostCallbacksFor(controller)?.isStageFocused?.invoke() ?: false,
+        textInputHasFocus: Boolean = false,
+        osName: String = System.getProperty("os.name").orEmpty(),
+        onAddAnimation: ((String) -> Unit)? = hostCallbacksFor(controller)?.onAddAnimation,
+    ): Boolean = DocumentElementAuthoringOps.handleShortcut(
+        controller,
+        key,
+        isCtrlPressed,
+        isMetaPressed,
+        isShiftPressed,
+        isAltPressed,
+        isStageFocused,
+        textInputHasFocus,
+        osName,
+        onAddAnimation,
+    )
 
-/** Clamps and steps a declared float specimen parameter to its range and step. */
-internal fun steppedFloatParam(spec: ParamSpec.FloatParam, rawValue: Float): Float {
-    val clamped = rawValue.coerceIn(spec.range.start, spec.range.endInclusive)
-    return spec.step?.takeIf { it > 0f }?.let { step ->
-        val steps = ((clamped - spec.range.start) / step).roundToInt()
-        (spec.range.start + steps * step).coerceIn(spec.range.start, spec.range.endInclusive)
-    } ?: clamped
-}
+    internal fun buildNodeContextMenuEntries(
+        controller: DocumentElementInspectorController,
+        targetNodeIds: Set<String>,
+        pasteTargetPoint: Offset? = null,
+    ): List<CiacolaContextMenuEntry> =
+        DocumentElementAuthoringOps.buildNodeContextMenuEntries(controller, targetNodeIds, pasteTargetPoint)
 
-/** Clamps and steps a declared int specimen parameter to its range and step. */
-internal fun steppedIntParam(spec: ParamSpec.IntParam, rawValue: Int): Int {
-    val clamped = rawValue.coerceIn(spec.range.first, spec.range.last)
-    if (spec.step <= 1) return clamped
-    val steps = ((clamped - spec.range.first).toDouble() / spec.step).roundToInt()
-    return (spec.range.first + steps * spec.step).coerceIn(spec.range.first, spec.range.last)
+    internal fun buildCanvasContextMenuEntries(
+        controller: DocumentElementInspectorController,
+        stagePoint: Offset?,
+    ): List<CiacolaContextMenuEntry> =
+        DocumentElementAuthoringOps.buildCanvasContextMenuEntries(controller, stagePoint)
+
+    internal fun buildNodeContextMenuItems(
+        controller: DocumentElementInspectorController,
+        targetNodeIds: Set<String>,
+        pasteTargetPoint: Offset? = null,
+    ): List<ContextMenuItem> =
+        DocumentElementAuthoringOps.buildNodeContextMenuItems(controller, targetNodeIds, pasteTargetPoint)
+
+    internal fun buildCanvasContextMenuItems(
+        controller: DocumentElementInspectorController,
+        stagePoint: Offset?,
+    ): List<ContextMenuItem> =
+        DocumentElementAuthoringOps.buildCanvasContextMenuItems(controller, stagePoint)
 }
