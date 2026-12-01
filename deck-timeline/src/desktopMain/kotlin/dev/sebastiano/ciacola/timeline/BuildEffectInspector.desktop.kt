@@ -1,0 +1,349 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildEffectDeclaration
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.ui.InspectorRow
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.ParamRowEditor
+import dev.sebastiano.ciacola.ui.ParamSpecRows
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.ui.component.Dropdown
+import org.jetbrains.jewel.ui.component.SegmentedControl
+import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
+import org.jetbrains.jewel.ui.component.Text
+
+/**
+ * `Effect` section of the Animate pane for an enter, emphasis or exit build (#147): the effect,
+ * picked from the node's compatible effects grouped Enter / Emphasis / Exit; its declared direction;
+ * a row per declared argument (generated from its [ParamSpec]s, as Design does for specimens); and
+ * the units it can be delivered by. Every change is one undo step.
+ */
+@Composable
+internal fun BuildEffectInspectorSection(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack) {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
+    val build = node.builds.getOrNull(ref.buildIndex) ?: return
+    val kind = BuildEffectEdits.kindOf(build) ?: return
+    val effect = DocumentTimelineAxisEdits.effectOf(build) ?: return
+    val decl = controller.effects.find(effect)
+
+    fun edit(label: String, transform: (Build) -> Build) {
+        controller.applyDocumentMutation(label, useActiveGesture = false) { doc ->
+            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex, transform)
+        }
+    }
+
+    TimelineFlatSection(title = "Effect", tag = "track-effect") {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            InspectorRow("Effect", labelStyle = studioLabelStyle()) {
+                EffectPicker(controller.effects, node.kind, kind, effect) { nextKind, next ->
+                    edit("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}") { BuildEffectEdits.withEffect(it, nextKind, next, node) }
+                }
+            }
+            val directions = BuildEffectEdits.orderedDirections(decl)
+            if (directions.isNotEmpty()) {
+                InspectorRow("Direction", labelStyle = studioLabelStyle(), modifier = Modifier.testTag("ciacola-track-direction")) {
+                    ChoiceRow(
+                        options = directions,
+                        selected = BuildEffectEdits.directionOf(build),
+                        label = BuildEffectEdits::directionLabel,
+                        description = TimelineDisplayNames::humanizeId,
+                        tag = { "ciacola-track-direction-$it" },
+                    ) { dir -> edit("Set direction to ${TimelineDisplayNames.humanizeId(dir)}") { BuildEffectEdits.withDirection(it, dir) } }
+                }
+            }
+            val args = decl?.let { BuildEffectEdits.editableArgs(it) }.orEmpty()
+            if (args.isNotEmpty()) {
+                Column(modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect-args")) {
+                    ParamSpecRows(
+                        specs = args,
+                        values = BuildEffectEdits.argsOf(build),
+                        editor = remember(controller, ref) { BuildArgEditor(controller, ref) },
+                        tagPrefix = "effect-arg",
+                        resetKey = ref.trackId,
+                    )
+                }
+            }
+            val units = BuildEffectEdits.deliveryUnits(decl, node, isEmphasis = kind == BuildEffectEdits.Kind.Emphasis)
+            if (units.size > 1) {
+                InspectorRow("Deliver by", labelStyle = studioLabelStyle()) {
+                    ChoiceRow(
+                        options = units,
+                        selected = BuildEffectEdits.byOf(build),
+                        label = BuildEffectEdits::deliveryLabel,
+                        description = BuildEffectEdits::deliveryLabel,
+                        tag = { "ciacola-track-by-${it.name.lowercase()}" },
+                    ) { by -> edit("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}") { BuildEffectEdits.withBy(it, by) } }
+                }
+            }
+        }
+    }
+}
+
+/** The effect dropdown: the node's compatible effects in Enter, Emphasis and Exit submenus. */
+@Composable
+private fun EffectPicker(
+    registry: BuildEffectRegistry,
+    nodeKind: NodeKind?,
+    kind: BuildEffectEdits.Kind,
+    effect: String,
+    onPick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit,
+) {
+    Dropdown(
+        enabled = LocalInspectorEnabled.current,
+        modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect"),
+        menuContent = {
+            for (group in BuildEffectEdits.Kind.entries) {
+                val effects = BuildEffectEdits.effectsFor(registry, group, nodeKind)
+                val key = group.name.lowercase()
+                submenu(
+                    enabled = effects.isNotEmpty(),
+                    submenu = {
+                        for (decl in effects) {
+                            selectableItem(
+                                selected = group == kind && decl.id == effect,
+                                onClick = { if (group != kind || decl.id != effect) onPick(group, decl) },
+                            ) {
+                                Text(
+                                    TimelineDisplayNames.humanizeId(decl.id),
+                                    style = studioLabelStyle(),
+                                    modifier = Modifier.testTag("ciacola-track-effect-$key-${decl.id}"),
+                                )
+                            }
+                        }
+                    },
+                ) { Text(group.name, style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-track-effect-group-$key")) }
+            }
+        },
+    ) { Text("${kind.name} · ${TimelineDisplayNames.humanizeId(effect)}", style = studioLabelStyle()) }
+}
+
+/** A segmented control for up to [MAX_SEGMENTS] options (or any number of one-glyph ones), else a dropdown. */
+@Composable
+private fun <T> ChoiceRow(
+    options: List<T>,
+    selected: T?,
+    label: (T) -> String,
+    description: (T) -> String,
+    tag: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val enabled = LocalInspectorEnabled.current
+    if (options.size <= MAX_SEGMENTS || options.all { label(it).length == 1 }) {
+        Box(Modifier.fillMaxWidth()) {
+            SegmentedControl(
+                enabled = enabled,
+                buttonStyle = rememberCompactSegmentedStyle(),
+                buttons = options.map { option ->
+                    SegmentedControlButtonData(
+                        selected = option == selected,
+                        content = { _ ->
+                            Text(
+                                label(option),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.semantics { contentDescription = description(option) }.testTag(tag(option)),
+                            )
+                        },
+                        onSelect = { if (option != selected) onSelect(option) },
+                    )
+                },
+            )
+        }
+    } else {
+        Dropdown(
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+            menuContent = {
+                for (option in options) {
+                    selectableItem(selected = option == selected, onClick = { if (option != selected) onSelect(option) }) {
+                        Text(label(option), style = studioLabelStyle(), modifier = Modifier.testTag(tag(option)))
+                    }
+                }
+            },
+        ) { Text(selected?.let(label) ?: "Default", style = studioLabelStyle()) }
+    }
+}
+
+private const val MAX_SEGMENTS = 4
+
+/** Writes a build's effect arguments for [ParamSpecRows]; a slider drag is one undo step. */
+private class BuildArgEditor(
+    private val controller: DocumentTimelineController,
+    private val ref: DocumentTimelineTrackRef.SlideBuildTrack,
+) : ParamRowEditor {
+    private fun set(name: String, value: JsonElement?, inGesture: Boolean = false) {
+        controller.applyDocumentMutation(if (value == null) "Reset $name" else "Set $name", inGesture) { doc ->
+            DocumentTimelineAxisEdits.setEffectArg(doc, ref.slideId, ref.nodeId, ref.buildIndex, name, value)
+        }
+    }
+
+    private fun currentArgs(): Map<String, JsonElement> {
+        val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)
+        return node?.builds?.getOrNull(ref.buildIndex)?.let(BuildEffectEdits::argsOf).orEmpty()
+    }
+
+    override fun isModified(name: String) = name in currentArgs()
+    override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) = set(spec.name, JsonPrimitive(value.toDouble()), inGesture)
+    override fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean) = set(spec.name, JsonPrimitive(value), inGesture)
+    override fun setBoolean(spec: ParamSpec.BooleanParam, value: Boolean) = set(spec.name, JsonPrimitive(value))
+    override fun setChoice(spec: ParamSpec.ChoiceParam, value: String) = set(spec.name, JsonPrimitive(value))
+    override fun setString(spec: ParamSpec.StringParam, value: String) = set(spec.name, JsonPrimitive(value))
+    override fun reset(name: String) = set(name, null)
+    override fun beginGesture(label: String) {
+        controller.beginGesture(label)
+    }
+    override fun commitGesture() {
+        controller.commitActiveGesture()
+    }
+}
+
+/** Pure edits and lookups behind [BuildEffectInspectorSection]. */
+internal object BuildEffectEdits {
+    enum class Kind { Enter, Emphasis, Exit }
+
+    fun kindOf(build: Build): Kind? = when (build) {
+        is Build.Enter -> Kind.Enter
+        is Build.Emphasis -> Kind.Emphasis
+        is Build.Exit -> Kind.Exit
+        else -> null
+    }
+
+    /** The effects a [kind] build of a [nodeKind] node can use, as in the add-animation menu. */
+    fun effectsFor(registry: BuildEffectRegistry, kind: Kind, nodeKind: NodeKind?): List<BuildEffectDeclaration> =
+        registry.all
+            .filter { nodeKind == null || nodeKind in it.supportedNodeKinds }
+            .filter {
+                when (kind) {
+                    Kind.Enter -> !it.isEmphasis && it.id != LoupeGlass.MELT
+                    Kind.Emphasis -> it.isEmphasis
+                    Kind.Exit -> !it.isEmphasis && it.id != LoupeGlass.EMERGE
+                }
+            }
+
+    /** Arguments with their own row here: colours belong to the Tint section, an axis preset's to Axis. */
+    fun editableArgs(decl: BuildEffectDeclaration): List<ParamSpec<*>> {
+        val axisArgs = if (DocumentTimelineAxisEdits.isAxisPreset(decl.id)) DocumentTimelineAxisEdits.axisUnitArgs(decl.id) + "axis" else emptyList()
+        return decl.args.filter { it !is ParamSpec.ColorParam && it.name !in axisArgs }
+    }
+
+    /** [decl]'s directions in a fixed reading order (compass, then in/out, then path directions). */
+    fun orderedDirections(decl: BuildEffectDeclaration?): List<String> =
+        decl?.supportedDirections.orEmpty().sortedBy { DIRECTION_ORDER.indexOf(it).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
+
+    fun directionLabel(direction: String): String = DIRECTION_GLYPHS[direction] ?: TimelineDisplayNames.humanizeId(direction)
+
+    /** `whole`, then the piece units [PieceDelivery] allows for [decl] on [node]. */
+    fun deliveryUnits(decl: BuildEffectDeclaration?, node: NodeSpec, isEmphasis: Boolean): List<DeliveryBy> =
+        DeliveryBy.entries.filter { it == DeliveryBy.Whole || PieceDelivery.unsupportedReason(decl, it, node, isEmphasis) == null }
+
+    fun deliveryLabel(by: DeliveryBy): String = when (by) {
+        DeliveryBy.Whole -> "Object"
+        else -> TimelineDisplayNames.humanizeId(by.name.replaceFirstChar { it.lowercase() })
+    }
+
+    fun directionOf(build: Build): String? = when (build) {
+        is Build.Enter -> build.direction
+        is Build.Exit -> build.direction
+        is Build.Emphasis -> build.direction
+        else -> null
+    }
+
+    fun byOf(build: Build): DeliveryBy = when (build) {
+        is Build.Enter -> build.by
+        is Build.Exit -> build.by
+        is Build.Emphasis -> build.by
+        else -> DeliveryBy.Whole
+    }
+
+    fun argsOf(build: Build): Map<String, JsonElement> = when (build) {
+        is Build.Enter -> build.args
+        is Build.Exit -> build.args
+        is Build.Emphasis -> build.args
+        else -> emptyMap()
+    }
+
+    fun withDirection(build: Build, direction: String?): Build = when (build) {
+        is Build.Enter -> build.copy(direction = direction)
+        is Build.Exit -> build.copy(direction = direction)
+        is Build.Emphasis -> build.copy(direction = direction)
+        else -> build
+    }
+
+    fun withBy(build: Build, by: DeliveryBy): Build = when (build) {
+        is Build.Enter -> build.copy(by = by)
+        is Build.Exit -> build.copy(by = by)
+        is Build.Emphasis -> build.copy(by = by)
+        else -> build
+    }
+
+    /**
+     * [build] as a [kind] build of [decl]: its step, id, `after`, timing, curve and stagger stay. Its
+     * direction, arguments and delivery unit stay where [decl] supports them, and a new effect drops
+     * the old one's channel overrides. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
+     * stay only within the same kind.
+     */
+    fun withEffect(build: Build, kind: Kind, decl: BuildEffectDeclaration, node: NodeSpec): Build {
+        val sameEffect = DocumentTimelineAxisEdits.effectOf(build) == decl.id
+        val direction = directionOf(build)?.takeIf { it in decl.supportedDirections }
+        val argNames = decl.args.map { it.name }.toSet()
+        val args = if (sameEffect) argsOf(build) else argsOf(build).filterKeys { it in argNames }
+        val channels = if (sameEffect) channelsOf(build) else emptyMap()
+        val by = byOf(build).takeIf { PieceDelivery.unsupportedReason(decl, it, node, kind == Kind.Emphasis) == null } ?: DeliveryBy.Whole
+        val stagger = when (build) {
+            is Build.Enter -> build.stagger
+            is Build.Exit -> build.stagger
+            is Build.Emphasis -> build.stagger
+            else -> null
+        }
+        return when (kind) {
+            Kind.Enter -> Build.Enter(
+                beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
+                by = by, stagger = stagger, perBeat = (build as? Build.Enter)?.perBeat ?: false, after = build.after,
+                delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
+            )
+            Kind.Exit -> Build.Exit(
+                beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
+                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
+            )
+            Kind.Emphasis -> Build.Emphasis(
+                beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
+                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
+                repeat = (build as? Build.Emphasis)?.repeat, autoReverse = (build as? Build.Emphasis)?.autoReverse ?: false,
+            )
+        }
+    }
+
+    private fun channelsOf(build: Build) = when (build) {
+        is Build.Enter -> build.channels
+        is Build.Exit -> build.channels
+        is Build.Emphasis -> build.channels
+        else -> emptyMap()
+    }
+
+    private val DIRECTION_ORDER = listOf(
+        "left", "up", "right", "down", "upLeft", "upRight", "downLeft", "downRight",
+        "in", "out", "startToEnd", "endToStart", "fromCenter", "clockwise", "counterClockwise",
+    )
+
+    private val DIRECTION_GLYPHS = mapOf(
+        "left" to "←", "up" to "↑", "right" to "→", "down" to "↓",
+        "upLeft" to "↖", "upRight" to "↗", "downLeft" to "↙", "downRight" to "↘",
+    )
+}

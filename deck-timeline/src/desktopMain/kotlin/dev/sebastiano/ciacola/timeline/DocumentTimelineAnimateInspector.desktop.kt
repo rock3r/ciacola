@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,9 +64,6 @@ import org.jetbrains.jewel.ui.component.ListItemState
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
-import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
-import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
-import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
@@ -922,6 +918,7 @@ private fun SelectedTrackInspectorSection(
 
     if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
         BuildClipboardRow(controller)
+        BuildEffectInspectorSection(controller, ref)
     }
 
     TimelineFlatSection(
@@ -1029,25 +1026,7 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
     // The count Count returns to: the last one set here, else the loop's own, else 2.
     var lastCount by remember(ref.loopId) { mutableStateOf(ref.defaultIterations?.takeIf { it >= 2 } ?: 2) }
     SideEffect { if (iterations != null && iterations >= 2) lastCount = iterations }
-    // Jewel's own segmented style with tighter segments, so the control fits the narrowest pane.
-    val baseStyle = JewelTheme.segmentedControlButtonStyle
-    val buttonStyle = remember(baseStyle) {
-        val padding = baseStyle.metrics.segmentedButtonPadding
-        SegmentedControlButtonStyle(
-            colors = baseStyle.colors,
-            metrics = SegmentedControlButtonMetrics(
-                cornerSize = baseStyle.metrics.cornerSize,
-                segmentedButtonPadding = PaddingValues(
-                    start = 8.dp,
-                    top = padding.calculateTopPadding(),
-                    end = 8.dp,
-                    bottom = padding.calculateBottomPadding(),
-                ),
-                minSize = baseStyle.metrics.minSize,
-                borderWidth = baseStyle.metrics.borderWidth,
-            ),
-        )
-    }
+    val buttonStyle = rememberCompactSegmentedStyle()
     InspectorRow("Repeat", labelStyle = studioLabelStyle()) {
         // The options take the room the count field leaves, so the field keeps its slot at any width.
         Box(Modifier.weight(1f)) {
