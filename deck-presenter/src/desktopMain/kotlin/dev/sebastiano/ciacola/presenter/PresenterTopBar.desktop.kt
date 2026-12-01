@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -275,11 +276,8 @@ internal fun PresenterTopControlBar(
         }
 
         // Row 2: Glanceable Wall Clock, Elapsed Timer (T/R), Target Duration (-5m/+5m), Remaining & Pace.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        // On a narrow window the Target group moves below the timer instead of crowding it.
+        TimerRowLayout(modifier = Modifier.fillMaxWidth().testTag("ciacola-presenter-timer-row")) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -336,6 +334,7 @@ internal fun PresenterTopControlBar(
                     text = "Target",
                     style = JewelTheme.typography.small,
                     color = presenterSecondaryTextColor(JewelTheme.isDark),
+                    modifier = Modifier.testTag("ciacola-presenter-target-label"),
                 )
 
                 PresenterToolbarButton(
@@ -376,6 +375,35 @@ internal fun PresenterTopControlBar(
         }
     }
 }
+
+/**
+ * Places the timer group at the start and the Target group at the end of one line when both fit at
+ * full width with [TimerRowMinGap] between them; otherwise the Target group takes its own line,
+ * still aligned to the end. Neither group is ever squeezed.
+ */
+@Composable
+private fun TimerRowLayout(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val (timer, target) = measurables.map { it.measure(loose) }
+        val width = constraints.maxWidth
+        val oneLine = timer.width + TimerRowMinGap.roundToPx() + target.width <= width
+        val lineGap = TimerRowLineGap.roundToPx()
+        val height = if (oneLine) maxOf(timer.height, target.height) else timer.height + lineGap + target.height
+        layout(width, height) {
+            if (oneLine) {
+                timer.placeRelative(0, (height - timer.height) / 2)
+                target.placeRelative(width - target.width, (height - target.height) / 2)
+            } else {
+                timer.placeRelative(0, 0)
+                target.placeRelative(width - target.width, timer.height + lineGap)
+            }
+        }
+    }
+}
+
+private val TimerRowMinGap = 16.dp
+private val TimerRowLineGap = 6.dp
 
 /** Plain dot plus single-line label; below [PresenterStatusCompactBreakpoint] only the dot shows, with the label in a tooltip. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -447,6 +475,8 @@ private fun PaceStatusPill(
                 fontWeight = FontWeight.SemiBold,
             ),
             color = ink,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

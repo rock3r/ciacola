@@ -325,6 +325,39 @@ class PresenterWindowAndStageAidsTest {
     }
 
     @Test
+    fun timerControlsNeverOverlapTheTargetGroupAt640And720dp() {
+        for (width in listOf(640.dp, 720.dp)) {
+            runComposeUiTest {
+                val storyboard = Storyboard.build(title = "Narrow timer") {
+                    scene(frameCount = 1) {}
+                }
+                setContent {
+                    val animatic = rememberAnimatic(storyboard = { storyboard })
+                    val controller = remember(animatic) {
+                        PresenterController(
+                            initialAnimatic = animatic,
+                            speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                        )
+                    }
+                    Box(Modifier.size(width, 480.dp)) {
+                        CiacolaJewelTheme(isDark = true) {
+                            PresenterDashboard(controller = controller)
+                        }
+                    }
+                }
+                waitForIdle()
+                val reset = onNodeWithTag("ciacola-presenter-timer-reset").getBoundsInRoot()
+                val target = onNodeWithTag("ciacola-presenter-target-label", useUnmergedTree = true).getBoundsInRoot()
+                // Side by side they keep a clear gap; otherwise the Target group sits on its own line.
+                val apart = reset.right + 12.dp <= target.left || reset.bottom <= target.top
+                assertTrue(apart, "Reset ($reset) must stay clear of the Target label ($target) at $width")
+                val pace = onNodeWithTag("ciacola-presenter-pace-pill").assertIsDisplayed().getBoundsInRoot()
+                assertTrue(pace.bottom - pace.top < 26.dp, "The pace pill must stay one line at $width, was $pace")
+            }
+        }
+    }
+
+    @Test
     fun emptySpeakerNotesStateIsShownWhenSlideHasNoNotes() = runComposeUiTest {
         val storyboard = Storyboard.build(title = "No Notes") {
             scene(frameCount = 1) {}
