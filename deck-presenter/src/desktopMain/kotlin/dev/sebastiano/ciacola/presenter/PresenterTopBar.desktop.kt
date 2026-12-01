@@ -134,53 +134,55 @@ internal fun PresenterTopControlBar(
                         )
 
                         val deckTitle = controller.animatic.storyboard.title.ifBlank { "Untitled Deck" }
-                        // Weighted, so it is measured after the slide label and the stage status and
-                        // ellipsizes before either of them is cut.
-                        Tooltip(
-                            tooltip = { Text("Active deck: $deckTitle") },
-                            modifier = Modifier.weight(1f, fill = false),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
+                        // Weighted, so the stage status is measured first and never cut. Inside, the
+                        // slide label shows in full, the deck chip keeps a readable minimum before the
+                        // scene title shrinks, and hides when even that minimum does not fit.
+                        PresenterTitleSlots(modifier = Modifier.weight(1f, fill = false)) {
+                            Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = deckTitle,
+                                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                        color = globalColors.text.normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .widthIn(max = deckTitleMaxWidth)
+                                            .testTag("ciacola-presenter-deck-title"),
+                                    )
+                                }
+                            }
+
+                            // The deck title is always reachable here, also when its chip is hidden.
+                            Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
                                 Text(
-                                    text = deckTitle,
-                                    style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                    text = slideLabel,
+                                    style = JewelTheme.typography.medium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = globalColors.text.normal,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .widthIn(max = deckTitleMaxWidth)
-                                        .testTag("ciacola-presenter-deck-title"),
+                                    softWrap = false,
+                                    modifier = Modifier.testTag("ciacola-presenter-slide-beat"),
                                 )
                             }
-                        }
 
-                        Text(
-                            text = slideLabel,
-                            style = JewelTheme.typography.medium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = globalColors.text.normal,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("ciacola-presenter-slide-beat"),
-                        )
-
-                        Tooltip(tooltip = { Text(sceneTitle) }) {
-                            Text(
-                                text = "· $sceneTitle",
-                                style = JewelTheme.typography.medium,
-                                color = globalColors.text.info,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .testTag("ciacola-presenter-scene-title"),
-                            )
+                            Tooltip(tooltip = { Text(sceneTitle) }) {
+                                Text(
+                                    text = "· $sceneTitle",
+                                    style = JewelTheme.typography.medium,
+                                    color = globalColors.text.info,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("ciacola-presenter-scene-title"),
+                                )
+                            }
                         }
 
                         StageStatusIndicator(
@@ -392,6 +394,47 @@ internal fun PresenterTopControlBar(
         }
     }
 }
+
+/**
+ * Lays out the deck chip, the slide label and the scene title on one line, [TitleSlotGap] apart.
+ * The slide label always shows in full. The deck chip then gets at least [DeckChipMinWidth] (or its
+ * own width, if smaller) before the scene title shrinks; when even that does not fit, the chip is
+ * left out and the scene title takes the rest.
+ */
+@Composable
+private fun PresenterTitleSlots(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val (chip, label, scene) = measurables
+        val gap = TitleSlotGap.roundToPx()
+        val available = constraints.maxWidth
+        val labelPlaceable = label.measure(constraints.copy(minWidth = 0, maxWidth = available))
+        var rest = (available - labelPlaceable.width).coerceAtLeast(0)
+        val chipNatural = chip.maxIntrinsicWidth(constraints.maxHeight)
+        val chipFloor = minOf(chipNatural, DeckChipMinWidth.roundToPx())
+        val sceneNatural = scene.maxIntrinsicWidth(constraints.maxHeight)
+        val showChip = rest >= chipFloor + gap
+        val chipPlaceable = if (showChip) {
+            val chipWidth = (rest - gap - sceneNatural - gap).coerceIn(chipFloor, chipNatural)
+            chip.measure(constraints.copy(minWidth = 0, maxWidth = chipWidth)).also { rest -= it.width + gap }
+        } else {
+            null
+        }
+        val scenePlaceable = if (rest > gap) scene.measure(constraints.copy(minWidth = 0, maxWidth = rest - gap)) else null
+        val height = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).maxOf { it.height }
+        val width = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).sumOf { it.width } +
+            gap * (listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).size - 1)
+        layout(width, height) {
+            var x = 0
+            for (placeable in listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable)) {
+                placeable.placeRelative(x, (height - placeable.height) / 2)
+                x += placeable.width + gap
+            }
+        }
+    }
+}
+
+private val TitleSlotGap = 6.dp
+private val DeckChipMinWidth = 76.dp
 
 /**
  * Places the timer group at the start and the Target group at the end of one line when both fit at

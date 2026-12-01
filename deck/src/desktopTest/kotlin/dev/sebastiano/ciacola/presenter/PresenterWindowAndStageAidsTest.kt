@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -322,6 +323,42 @@ class PresenterWindowAndStageAidsTest {
         val layouts = mutableListOf<TextLayoutResult>()
         statusText.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse(layouts.single().didOverflowWidth, "The stage status must show in full; the deck title shortens first")
+    }
+
+    @Test
+    fun deckTitleChipKeepsAReadableWidthOrHidesAt640And720dp() {
+        for (width in listOf(640.dp, 720.dp)) {
+            runComposeUiTest {
+                val storyboard = Storyboard.build(title = "Project Sparkles: How Compose Is Changing Android Studio") {
+                    scene(frameCount = 1) {}
+                }
+                setContent {
+                    val animatic = rememberAnimatic(storyboard = { storyboard })
+                    val controller = remember(animatic) {
+                        PresenterController(
+                            initialAnimatic = animatic,
+                            speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                        )
+                    }
+                    Box(Modifier.size(width, 480.dp)) {
+                        CiacolaJewelTheme(isDark = true) {
+                            PresenterDashboard(controller = controller)
+                        }
+                    }
+                }
+                waitForIdle()
+                val chips = onAllNodesWithTag("ciacola-presenter-deck-title", useUnmergedTree = true).fetchSemanticsNodes()
+                if (chips.isNotEmpty()) {
+                    val chipWidth = with(density) { chips.single().boundsInRoot.width.toDp() }
+                    assertTrue(chipWidth >= 60.dp, "A shown deck title must stay readable at $width, was $chipWidth")
+                }
+                val label = onNodeWithTag("ciacola-presenter-slide-beat", useUnmergedTree = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertFalse(layouts.single().didOverflowWidth, "The slide label must show in full at $width")
+                onNodeWithTag("ciacola-presenter-stage-status").assertIsDisplayed()
+            }
+        }
     }
 
     @Test
