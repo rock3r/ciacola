@@ -871,7 +871,9 @@ object DocumentMotionEvaluator {
 
         if (isTextPieceDelivery) {
             val durMs = track.textSpanMs(reducedMotion).coerceAtLeast(1)
-            val elapsedMs = (clock.t - startMs.toFloat()).coerceIn(0f, durMs.toFloat())
+            // Before the build starts (its delay) the elapsed time stays below 0, so an instant first
+            // piece (appear, or the first character after skipped whitespace) is not shown early (#307).
+            val elapsedMs = (clock.t - startMs.toFloat()).coerceIn(TEXT_BUILD_NOT_STARTED_MS, durMs.toFloat())
             val effectiveBy = if (effectId == BuildEffects.KEYBOARD && by == DeliveryBy.Whole) {
                 DeliveryBy.Character
             } else {
@@ -1087,3 +1089,6 @@ object DocumentMotionEvaluator {
     internal fun interpolatePadding(a: PaddingSpec?, b: PaddingSpec?, t: Double): PaddingSpec =
         interpolateDocumentPadding(a, b, t)
 }
+
+/** A text build's elapsed time before it starts: below every piece's start, including an instant first piece. */
+internal const val TEXT_BUILD_NOT_STARTED_MS: Float = -1f
