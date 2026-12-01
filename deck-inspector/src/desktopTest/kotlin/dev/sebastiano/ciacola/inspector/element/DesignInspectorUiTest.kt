@@ -70,10 +70,10 @@ class DesignInspectorUiTest {
             }
         }
         waitForIdle()
-        onNodeWithTag("ciacola-doc-frame-x-mixed", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-scrub-placeholder-ciacola-doc-frame-x", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-distribute-horizontal", useUnmergedTree = true).assertIsNotEnabled()
 
-        val input = onNodeWithTag("ciacola-doc-frame-x-input", useUnmergedTree = true)
+        val input = onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-x", useUnmergedTree = true)
         input.performClick()
         input.performTextReplacement("720")
         input.performKeyInput { pressKey(Key.Enter) }
@@ -129,7 +129,7 @@ class DesignInspectorUiTest {
             }
         }
         waitForIdle()
-        onNodeWithTag("ciacola-doc-frame-x-scrub", useUnmergedTree = true).performMouseInput {
+        onNodeWithTag("ciacola-scrub-label-ciacola-doc-frame-x", useUnmergedTree = true).performMouseInput {
             moveTo(center)
             press()
             repeat(6) { moveBy(Offset(5f, 0f)) }
@@ -141,7 +141,7 @@ class DesignInspectorUiTest {
         runOnIdle { store.undo() }
         assertEquals(400.0, store.document.slides.first().nodes.first { it.id == "b" }.frame?.x, "Scrub is one undo step")
 
-        val input = onNodeWithTag("ciacola-doc-frame-y-input", useUnmergedTree = true)
+        val input = onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-y", useUnmergedTree = true)
         input.performClick()
         input.performKeyInput { pressKey(Key.DirectionUp) }
         waitForIdle()
@@ -149,6 +149,38 @@ class DesignInspectorUiTest {
         input.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionDown) } }
         waitForIdle()
         assertEquals(291.0, store.document.slides.first().nodes.first { it.id == "b" }.frame?.y, "Shift steps ×10")
+    }
+
+    @Test
+    fun draggingAMixedFieldBodyMovesEveryElementByTheSameAmountInOneUndo() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectNodes(setOf("a", "b"), primaryId = "a")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-x", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            repeat(6) {
+                moveBy(Offset(10f, 0f))
+                advanceEventTime(30)
+            }
+            release()
+        }
+        waitForIdle()
+        val nodes = store.document.slides.first().nodes
+        val a = nodes.first { it.id == "a" }.frame!!.x!!
+        val b = nodes.first { it.id == "b" }.frame!!.x!!
+        assertTrue(a > 100.0, "Dragging the field body scrubs X upward (got $a)")
+        assertEquals(300.0, b - a, 1e-9, "Each element keeps its own X and moves by the same amount")
+        runOnIdle { store.undo() }
+        val after = store.document.slides.first().nodes
+        assertEquals(100.0, after.first { it.id == "a" }.frame?.x, "The drag is one undo step")
+        assertEquals(400.0, after.first { it.id == "b" }.frame?.x)
     }
 
     @Test

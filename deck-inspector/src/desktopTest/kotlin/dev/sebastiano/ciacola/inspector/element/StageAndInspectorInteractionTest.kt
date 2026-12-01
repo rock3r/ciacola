@@ -127,37 +127,6 @@ class StageAndInspectorInteractionTest {
     }
 
     @Test
-    fun numericFieldBlurWithoutTypingNeverCommitsTheRoundedDisplay() = runComposeUiTest {
-        var commits = 0
-        val other = FocusRequester()
-        setContent {
-            CiacolaJewelTheme(isDark = true) {
-                Column {
-                    NumericPropertyField(
-                        label = "X",
-                        value = 100.14,
-                        tag = "probe",
-                        format = { String.format(Locale.US, "%.1f", it) },
-                        onCommit = { commits++ },
-                        onStep = {},
-                        onScrubStart = {},
-                        onScrub = {},
-                        onScrubEnd = {},
-                        modifier = Modifier.width(200.dp),
-                    )
-                    Box(Modifier.size(20.dp).focusRequester(other).focusable().testTag("other"))
-                }
-            }
-        }
-        waitForIdle()
-        onNodeWithTag("probe-input", useUnmergedTree = true).performClick()
-        waitForIdle()
-        runOnIdle { other.requestFocus() }
-        waitForIdle()
-        assertEquals(0, commits, "Tabbing through a field must not round 100.14 to 100.1 and push an undo step")
-    }
-
-    @Test
     fun themeHeaderHidesOneOptionSelectorAndShowsBaseForCustomThemes() {
         val single = themeHeaderVisibility(listOf("dark"), "dark")
         assertFalse(single.showSelector, "A one-option Theme dropdown is noise")

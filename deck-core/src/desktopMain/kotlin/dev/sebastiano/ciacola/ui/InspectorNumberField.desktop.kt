@@ -34,8 +34,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -149,6 +152,12 @@ fun InspectorNumberField(
  *
  * [textInputModifier] goes on the text input, for hosts that track text focus (such as the timeline,
  * which yields its shortcuts while the user types).
+ *
+ * For a field that edits several elements at once, [onNudge] takes drags and arrow steps as a change
+ * from where the gesture started (`delta`), so each element moves by the same amount and keeps its
+ * own value; typed entries still set every element through [onValueChange]. [leading] goes before the
+ * label (a modified dot), [onReset] runs on a right-click, [placeholder] replaces `Mixed` and
+ * [trimTrailingZeros] shows `12.5` and `100` rather than `12.50` and `100.00`.
  */
 @Composable
 fun InspectorNumberField(
@@ -167,6 +176,13 @@ fun InspectorNumberField(
     textInputModifier: Modifier = Modifier,
     onBeginGesture: () -> Unit = {},
     onCommitGesture: () -> Unit = {},
+    onNudge: ((delta: Double, inGesture: Boolean) -> Unit)? = null,
+    placeholder: String = "Mixed",
+    trimTrailingZeros: Boolean = false,
+    tooltip: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    onReset: (() -> Unit)? = null,
+    onFocusChanged: (Boolean) -> Unit = {},
 ) {
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
@@ -176,14 +192,21 @@ fun InspectorNumberField(
     val latestMixed by rememberUpdatedState(mixed)
     val latestBegin by rememberUpdatedState(onBeginGesture)
     val latestCommit by rememberUpdatedState(onCommitGesture)
+    val latestNudge by rememberUpdatedState(onNudge)
+    val latestReset by rememberUpdatedState(onReset)
     // The scrub handler outlives recompositions, so it reads the bounds and step through these.
     val latestRange by rememberUpdatedState(range)
     val latestStep by rememberUpdatedState(step)
     val unit = 10.0.pow(-decimals)
     val latestUnit by rememberUpdatedState(unit)
 
-    fun snap(v: Double): Double = ((v / latestUnit).roundToLong() * latestUnit).coerceIn(latestRange.start, latestRange.endInclusive)
-    fun format(v: Double): String = if (decimals == 0) v.roundToLong().toString() else String.format(Locale.US, "%.${decimals}f", v)
+    fun round(v: Double): Double = (v / latestUnit).roundToLong() * latestUnit
+    fun snap(v: Double): Double = round(v).coerceIn(latestRange.start, latestRange.endInclusive)
+    fun format(v: Double): String = when {
+        decimals == 0 -> v.roundToLong().toString()
+        trimTrailingZeros -> String.format(Locale.US, "%.${decimals}f", v).trimEnd('0').trimEnd('.')
+        else -> String.format(Locale.US, "%.${decimals}f", v)
+    }
     fun shown(v: Double) = if (latestMixed) "" else format(v)
 
     var field by remember(tag) { mutableStateOf(TextFieldValue(shown(value))) }
@@ -192,14 +215,19 @@ fun InspectorNumberField(
     // The click that focuses the field moves the caret (on press and again on release); until the next
     // press, key or edit, a caret-only change after a pointer focus is turned back into select-all.
     var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
+    // Whether the text holds an edit that is not committed yet. Until it does, the field follows the
+    // value (an undo, a stage drag) even while focused, and leaving it commits nothing.
+    var edited by remember(tag) { mutableStateOf(false) }
     LaunchedEffect(value, mixed, focused) {
-        if (!focused) {
-            field = TextFieldValue(shown(value))
+        if (!focused || !edited) {
+            val text = shown(value)
+            if (field.text != text) field = TextFieldValue(text, selection = if (focused) TextRange(0, text.length) else TextRange(text.length))
             invalid = false
         }
     }
 
     fun revert() {
+        edited = false
         val text = shown(latestValue)
         field = TextFieldValue(text, selection = TextRange(0, text.length))
         invalid = false
@@ -211,11 +239,14 @@ fun InspectorNumberField(
     }
 
     /** Commits a valid entry; returns `false` (and flags the field) when the entry cannot be committed. */
-    fun commitTyped(): Boolean = if (latestMixed && field.text.isEmpty()) {
+    fun commitTyped(): Boolean = if (!edited || (latestMixed && field.text.isEmpty())) {
+        // Nothing typed: leaving must not round `100.14` to the `100.1` it shows and push an undo step.
+        edited = false
         invalid = false
         true
     } else when (val input = parseNumberInput(field.text, range)) {
         is NumberFieldInput.Valid -> {
+            edited = false
             invalid = false
             val next = snap(input.value)
             val text = format(next)
@@ -247,7 +278,8 @@ fun InspectorNumberField(
             },
             onDrag = { dxDp, multiplier ->
                 scrubAccum += dxDp * multiplier * max(latestStep / 4.0, latestUnit)
-                emit(snap(scrubBase + scrubAccum), inGesture = true)
+                val nudge = latestNudge
+                if (nudge != null) nudge(round(scrubAccum), true) else emit(snap(scrubBase + scrubAccum), inGesture = true)
             },
             onEnd = { latestCommit() },
         )
@@ -260,8 +292,9 @@ fun InspectorNumberField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        leading?.invoke()
         if (label.isNotEmpty()) {
-            Text(
+            val labelText: @Composable () -> Unit = { Text(
                 text = label,
                 style = inspectorBodyStyle(),
                 color = colors.text.normal,
@@ -272,7 +305,8 @@ fun InspectorNumberField(
                     .then(if (isEnabled) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
                     .scrub(scrubber, key = tag) { true }
                     .testTag("ciacola-scrub-label-$tag"),
-            )
+            ) }
+            if (tooltip != null) InspectorTooltip(tooltip, labelText) else labelText()
         }
         Row(
             modifier = Modifier
@@ -296,8 +330,15 @@ fun InspectorNumberField(
                 .scrub(scrubber, key = tag) { !focused }
                 .pointerInput(tag) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        selectAllOnNextCaret = !focused
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type != PointerEventType.Press) return@awaitEachGesture
+                        val reset = latestReset
+                        if (event.buttons.isSecondaryPressed && reset != null) {
+                            event.changes.forEach { it.consume() }
+                            reset()
+                        } else {
+                            selectAllOnNextCaret = !focused
+                        }
                     }
                 }
                 .testTag("ciacola-scrub-box-$tag")
@@ -306,7 +347,9 @@ fun InspectorNumberField(
         ) {
             BasicTextField(
                 value = field,
-                onValueChange = { next ->
+                onValueChange = { typed ->
+                    // A comma is a decimal point in much of the world.
+                    val next = if (',' in typed.text) typed.copy(text = typed.text.replace(',', '.')) else typed
                     if (selectAllOnNextCaret && next.text == field.text && next.selection.collapsed) {
                         field = next.copy(selection = TextRange(0, next.text.length))
                         return@BasicTextField
@@ -314,7 +357,10 @@ fun InspectorNumberField(
                     selectAllOnNextCaret = false
                     val text = sanitizeNumberEdit(field.text, next.text, allowNegative = range.start < 0.0, decimals = decimals)
                     if (text != next.text) return@BasicTextField
-                    if (text != field.text) invalid = false
+                    if (text != field.text) {
+                        invalid = false
+                        edited = true
+                    }
                     field = next
                 },
                 enabled = isEnabled,
@@ -328,7 +374,7 @@ fun InspectorNumberField(
                     Box(contentAlignment = Alignment.CenterEnd) {
                         if (mixed && field.text.isEmpty()) {
                             Text(
-                                "Mixed",
+                                placeholder,
                                 style = inspectorCaptionStyle(),
                                 color = colors.text.info,
                                 maxLines = 1,
@@ -350,6 +396,7 @@ fun InspectorNumberField(
                         }
                         if (focused && !state.isFocused && !commitTyped()) revert()
                         if (!state.isFocused) selectAllOnNextCaret = false
+                        if (focused != state.isFocused) onFocusChanged(state.isFocused)
                         focused = state.isFocused
                     }
                     .onPreviewKeyEvent { ev ->
@@ -357,12 +404,17 @@ fun InspectorNumberField(
                         selectAllOnNextCaret = false
                         when (ev.key) {
                             Key.DirectionUp, Key.DirectionDown -> {
-                                val delta = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
-                                val next = snap(latestValue + if (ev.key == Key.DirectionUp) delta else -delta)
-                                val text = format(next)
-                                field = TextFieldValue(text, selection = TextRange(text.length))
+                                val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
+                                val delta = round(if (ev.key == Key.DirectionUp) magnitude else -magnitude)
+                                val next = snap(latestValue + delta)
+                                if (!mixed) {
+                                    val text = format(next)
+                                    field = TextFieldValue(text, selection = TextRange(text.length))
+                                }
                                 invalid = false
-                                emit(next, inGesture = false)
+                                edited = false
+                                val nudge = latestNudge
+                                if (nudge != null) nudge(delta, false) else emit(next, inGesture = false)
                                 true
                             }
                             Key.Enter, Key.NumPadEnter -> {
@@ -416,7 +468,7 @@ private fun Modifier.scrub(scrubber: NumberScrubber, key: Any, active: () -> Boo
     if (!scrubber.enabled) this else pointerInput(key, scrubber) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (!active()) return@awaitEachGesture
+            if (!currentEvent.buttons.isPrimaryPressed || !active()) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             var started = false
             var pending = 0f

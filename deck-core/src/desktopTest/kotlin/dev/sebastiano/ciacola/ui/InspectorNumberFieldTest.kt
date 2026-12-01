@@ -1,7 +1,13 @@
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.test.rightClick
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -248,5 +254,158 @@ class InspectorNumberFieldTest {
         }
         waitForIdle()
         assertEquals(150, value, "the scrub stops at the current maximum")
+    }
+
+    @Test
+    fun leavingWithoutTypingNeverCommitsTheRoundedDisplay() = runComposeUiTest {
+        var commits = 0
+        val other = FocusRequester()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column {
+                    InspectorNumberField(
+                        label = "X",
+                        value = 100.14,
+                        onValueChange = { _, _ -> commits++ },
+                        tag = "x",
+                        range = -1e6..1e6,
+                        decimals = 1,
+                        modifier = Modifier.width(200.dp),
+                    )
+                    Box(Modifier.size(20.dp).focusRequester(other).focusable())
+                }
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-x", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        runOnIdle { other.requestFocus() }
+        waitForIdle()
+        input.performClick()
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(0, commits, "Tabbing through a field or pressing Enter must not round 100.14 to 100.1")
+    }
+
+    @Test
+    fun anUndoWhileFocusedShowsTheNewValueAndLeavingDoesNotCommitTheOldEntryAgain() = runComposeUiTest {
+        var value by mutableIntStateOf(100)
+        val commits = mutableListOf<Int>()
+        val other = FocusRequester()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column {
+                    InspectorNumberField(
+                        value = value,
+                        onValueChange = { next, _ ->
+                            commits += next
+                            value = next
+                        },
+                        tag = "x",
+                        modifier = Modifier.width(200.dp),
+                    )
+                    Box(Modifier.size(20.dp).focusRequester(other).focusable())
+                }
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-x", useUnmergedTree = true)
+        input.performClick()
+        input.performTextInput("720")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        // An undo puts the old value back while the field still has focus.
+        runOnIdle { value = 100 }
+        waitForIdle()
+        input.assertTextEquals("100")
+        runOnIdle { other.requestFocus() }
+        waitForIdle()
+        assertEquals(listOf(720), commits, "leaving must not commit the entry the undo took back")
+        assertEquals(100, value)
+    }
+
+    @Test
+    fun aCommaIsTypedAsADecimalPointAndTrailingZerosCanBeTrimmed() = runComposeUiTest {
+        var value by mutableDoubleStateOf(100.0)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    value = value,
+                    onValueChange = { next, _ -> value = next },
+                    tag = "x",
+                    range = -1e6..1e6,
+                    decimals = 1,
+                    trimTrailingZeros = true,
+                    modifier = Modifier.width(200.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-x", useUnmergedTree = true)
+        input.assertTextEquals("100")
+        input.performClick()
+        input.performTextInput("12,5")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(12.5, value, 1e-9)
+        input.assertTextEquals("12.5")
+    }
+
+    @Test
+    fun withOnNudgeDragsAndArrowsReportAChangeFromTheStartNotAValue() = runComposeUiTest {
+        val nudges = mutableListOf<Pair<Double, Boolean>>()
+        val values = mutableListOf<Double>()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "Y",
+                    value = 0.0,
+                    mixed = true,
+                    onValueChange = { next, _ -> values += next },
+                    onNudge = { delta, inGesture -> nudges += delta to inGesture },
+                    tag = "y",
+                    range = -1e6..1e6,
+                    modifier = Modifier.width(240.dp),
+                )
+            }
+        }
+        onNodeWithTag("ciacola-scrub-label-y", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            moveTo(center + Offset(80f, 0f))
+            advanceEventTime(50)
+            release()
+        }
+        waitForIdle()
+        assertTrue(nudges.isNotEmpty() && nudges.all { it.second }, "a drag nudges inside its gesture: $nudges")
+        assertTrue(nudges.last().first > 0.0, "dragging right nudges up from the start: $nudges")
+        val input = onNodeWithTag("ciacola-scrub-input-y", useUnmergedTree = true)
+        input.performClick()
+        input.performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        assertEquals(-1.0 to false, nudges.last())
+        assertTrue(values.isEmpty(), "relative edits never go through onValueChange: $values")
+    }
+
+    @Test
+    fun aRightClickResetsAndTheEmptyPlaceholderCanBeRenamed() = runComposeUiTest {
+        var resets = 0
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "Line height",
+                    value = 0.0,
+                    mixed = true,
+                    placeholder = "Auto",
+                    onValueChange = { _, _ -> },
+                    onReset = { resets++ },
+                    tag = "lh",
+                    modifier = Modifier.width(240.dp),
+                )
+            }
+        }
+        onNodeWithTag("ciacola-scrub-placeholder-lh", useUnmergedTree = true).assertTextEquals("Auto")
+        onNodeWithTag("ciacola-scrub-box-lh", useUnmergedTree = true).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertEquals(1, resets)
     }
 }

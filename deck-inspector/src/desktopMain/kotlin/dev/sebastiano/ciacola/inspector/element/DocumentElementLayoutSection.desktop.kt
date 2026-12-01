@@ -31,8 +31,10 @@ import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
+import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
@@ -84,7 +86,12 @@ internal class GridProperty(
     val labelWidth: Dp = 18.dp,
     val step: Double = 1.0,
     val tooltip: String? = null,
-    val format: (Double) -> String = { formatCompactNumber(it) },
+    /** Decimals the field shows (trailing zeros trimmed) and rounds typed and scrubbed values to. */
+    val decimals: Int = 1,
+    /** Unit shown after the value, such as `°` or `%`. */
+    val suffix: String = "",
+    /** Values a typed entry may take; anything outside is flagged instead of clamped. */
+    val range: ClosedFloatingPointRange<Double> = -1e6..1e6,
     val resetAtBase: Boolean = true,
     val defaultValue: Double? = null,
     /** Shown instead of "Mixed" when no target has a value (for example "Auto"); `null` keeps "Mixed". */
@@ -137,22 +144,22 @@ internal val LayoutYProperty = GridProperty(
 )
 internal val LayoutWProperty = GridProperty(
     label = "W", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
-    tooltip = "Width (stage units)",
+    tooltip = "Width (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.width?.toDouble() }, write = { framePatch("w", it, minimum = 1.0) },
 )
 internal val LayoutHProperty = GridProperty(
     label = "H", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"), resetAtBase = false,
-    tooltip = "Height (stage units)",
+    tooltip = "Height (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
 )
 internal val LayoutRotationProperty = GridProperty(
     label = "↻", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
-    tooltip = "Rotation in degrees", defaultValue = 0.0, format = { formatCompactNumber(it) + "°" },
+    tooltip = "Rotation in degrees", defaultValue = 0.0, suffix = "°",
     read = { _, t -> t.resolved.rotation }, write = { v -> buildJsonObject { put("rotation", snapHalfUnit(v)) } },
 )
 internal val LayoutScaleProperty = GridProperty(
     label = "⤢", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
-    tooltip = "Uniform scale in percent", defaultValue = 100.0, format = { formatCompactNumber(it, 0) + "%" },
+    tooltip = "Uniform scale in percent", defaultValue = 100.0, decimals = 0, suffix = "%", range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).scaleX * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
 )
@@ -251,22 +258,29 @@ internal fun GridPropertyField(
     editor.property = property
     val effectiveEnabled = enabled && !controller.store.isReadOnly
     val canReset = effectiveEnabled && (controller.activeBeat > 0 || property.resetAtBase)
-    NumericPropertyField(
+    val shared = editor.sharedValue()
+    val modified = canReset && editor.isModified()
+    val onReset: (() -> Unit)? = if (canReset) editor::reset else null
+    InspectorNumberField(
         label = property.label,
-        value = editor.sharedValue(),
+        value = shared ?: 0.0,
+        mixed = shared == null,
         placeholder = editor.placeholder(),
+        // A typed value sets every selected element; drags and arrows move each one by the same amount.
+        onValueChange = { v, _ -> editor.commit(v) },
+        onNudge = { delta, inGesture -> if (inGesture) editor.scrub(delta) else editor.step(delta) },
+        onBeginGesture = editor::scrubStart,
+        onCommitGesture = editor::scrubEnd,
         tag = property.tag,
-        format = property.format,
-        onCommit = editor::commit,
-        onStep = editor::step,
-        onScrubStart = editor::scrubStart,
-        onScrub = editor::scrub,
-        onScrubEnd = editor::scrubEnd,
         modifier = modifier,
         labelWidth = property.labelWidth,
         step = property.step,
-        modified = canReset && editor.isModified(),
-        onReset = if (canReset) editor::reset else null,
+        range = property.range,
+        decimals = property.decimals,
+        trimTrailingZeros = true,
+        suffix = property.suffix,
+        leading = { ModifiedDot(modified = modified, label = property.label, tag = property.tag, onReset = onReset) },
+        onReset = onReset,
         onFocusChanged = { controller.textInputHasFocus = it },
         tooltip = tooltipOverride ?: property.tooltip,
         enabled = effectiveEnabled,
@@ -442,7 +456,9 @@ private fun nonUniformScaleProperty(isX: Boolean) = GridProperty(
     keyPath = listOf("scale"),
     labelWidth = 20.dp,
     defaultValue = 100.0,
-    format = { formatCompactNumber(it, 0) + "%" },
+    decimals = 0,
+    suffix = "%",
+    range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).let { if (isX) it.scaleX else it.scaleY } * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
     // Editing SX keeps each node's own SY (and vice versa).
