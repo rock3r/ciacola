@@ -279,8 +279,9 @@ class DocumentTimelinePointerDragTest {
         }
         waitForIdle()
 
-        // Non-MagicMove transition must show explicit "Switch to Magic Move" opt-in rather than clobbering.
-        onNodeWithTag("ciacola-transition-switch-magic-move", useUnmergedTree = true).assertExists()
+        // A non-Magic-Move transition shows its own type, with no shortcut that replaces it (#172).
+        onNodeWithTag("ciacola-transition-switch-magic-move", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-transition-type-dropdown", useUnmergedTree = true).assertExists()
         assertEquals(null, store.document.slides[0].transition, "Inspecting transition header must not mutate document")
 
         // Dragging the restored Bezier curve editor updates the transition curve cleanly in 1 undo step.

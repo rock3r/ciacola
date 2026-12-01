@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -272,20 +273,11 @@ fun DocumentTimelineCurveEditor(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Preset",
-                style = studioLabelStyle(),
-                color = globalColors.text.normal,
-            )
+        InspectorRow("Preset", labelStyle = studioLabelStyle()) {
             Dropdown(
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier
-                    .width(172.dp)
+                    .weight(1f)
                     .studioActivatableFocus(focusRingColor)
                     .testTag("ciacola-inspector-curve-preset-dropdown"),
                 menuContent = {

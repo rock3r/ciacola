@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
+import dev.sebastiano.ciacola.ui.InspectorRow
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Dropdown
@@ -127,14 +128,9 @@ internal fun ZoomTransitionControls(
     val outward = transition.direction?.trim().equals("out", ignoreCase = true)
     val hub = doc.slides.firstOrNull { it.id == (if (outward) toSlideId else fromSlideId) } ?: return
     val nodes = ZoomNavigationEdits.zoomNodes(doc, hub)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Through", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+    InspectorRow("Through", labelStyle = studioLabelStyle()) {
         Dropdown(
-            modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-zoom-via"),
+            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-zoom-via"),
             menuContent = {
                 for (node in nodes) {
                     selectableItem(selected = transition.via == node.id, onClick = { controller.setTransitionVia(fromSlideId, node.id) }) {
