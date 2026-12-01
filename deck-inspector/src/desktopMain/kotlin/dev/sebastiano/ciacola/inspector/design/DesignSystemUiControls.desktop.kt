@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,11 +51,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
+import dev.sebastiano.ciacola.ui.inspectorAccent
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberCiacolaPrimaryButtonStyle
 import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
@@ -505,40 +508,6 @@ internal fun ModifiedDotBadge(
     }
 }
 
-/** Shared metrics for the flat, compact inspector chrome (Design, Theme, Issues). */
-internal object InspectorTokens {
-    val RowHeight: Dp = 24.dp
-    val RowGap: Dp = 4.dp
-    val Corner: Dp = 4.dp
-    val SectionHorizontalPadding: Dp = 12.dp
-    val SectionHeaderHeight: Dp = 30.dp
-    val Caption = 11.sp
-    val Body = 12.sp
-    val Title = 13.sp
-}
-
-/** Unified Jewel focus/accent colour used for every selection and active state. */
-@Composable
-internal fun inspectorAccent(): Color = JewelTheme.globalColors.outlines.focused
-
-/** WCAG AA secondary chrome label colour (≥ 4.5:1 on both dark and light inspector panels). */
-internal fun inspectorSecondaryTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
-
-@Composable
-internal fun inspectorSecondaryTextColor(): Color =
-    inspectorSecondaryTextColor(JewelTheme.isDark)
-
-/** Caption text style (11sp, secondary). */
-@Composable
-internal fun inspectorCaptionStyle(): TextStyle =
-    JewelTheme.typography.small.copy(fontSize = InspectorTokens.Caption, fontFeatureSettings = "tnum")
-
-/** Label / value text style (12sp, tabular figures). */
-@Composable
-internal fun inspectorBodyStyle(): TextStyle =
-    JewelTheme.typography.regular.copy(fontSize = InspectorTokens.Body, fontFeatureSettings = "tnum")
-
 /**
  * Flat collapsible inspector section: 12sp semibold header with chevron, optional trailing header
  * content, 12dp horizontal padding, and a 1dp divider rule underneath. No card fill or border.
@@ -728,13 +697,6 @@ internal fun <T> InspectorSegmented(
             }
         }
     }
-}
-
-/** Jewel [Tooltip] wrapper. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun InspectorTooltip(text: String, content: @Composable () -> Unit) {
-    Tooltip(tooltip = { Text(text) }, content = content)
 }
 
 /** `elevatedSurface` → `Elevated Surface`, `onAccent` → `On Accent`. */

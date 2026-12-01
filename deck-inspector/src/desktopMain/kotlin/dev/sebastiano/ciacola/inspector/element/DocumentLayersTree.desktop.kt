@@ -63,7 +63,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
+import dev.sebastiano.ciacola.ui.inspectorAccent
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -71,11 +76,6 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
-import dev.sebastiano.ciacola.inspector.design.InspectorTokens
-import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
-import dev.sebastiano.ciacola.inspector.design.inspectorAccent
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
-import dev.sebastiano.ciacola.inspector.design.inspectorCaptionStyle
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Text

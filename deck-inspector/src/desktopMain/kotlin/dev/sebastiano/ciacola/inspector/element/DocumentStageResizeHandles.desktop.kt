@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.FrameSpec
-import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.ui.inspectorAccent
 import java.awt.Cursor
 import java.util.Locale
 import kotlin.math.abs

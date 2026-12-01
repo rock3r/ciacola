@@ -67,9 +67,8 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.ColorSwatch
-import dev.sebastiano.ciacola.inspector.element.CompactSliderRow
 import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
-import dev.sebastiano.ciacola.inspector.element.ModifiedDot
+import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.syntax.SyntaxHighlighter
 import dev.sebastiano.ciacola.syntax.SyntaxLanguage
 import dev.sebastiano.ciacola.syntax.SyntaxTokenKind
@@ -77,6 +76,11 @@ import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.nio.file.Path
 import kotlin.math.roundToInt

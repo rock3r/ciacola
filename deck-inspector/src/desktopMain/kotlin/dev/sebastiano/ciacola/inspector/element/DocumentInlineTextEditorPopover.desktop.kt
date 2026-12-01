@@ -51,10 +51,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.TextRangeEdit
-import dev.sebastiano.ciacola.inspector.design.inspectorAccent
-import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
-import dev.sebastiano.ciacola.inspector.design.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.inspectorAccent
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus

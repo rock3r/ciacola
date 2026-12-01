@@ -11,7 +11,8 @@ import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
-import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
+import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.InspectorTooltip
 import java.nio.file.Path
 import java.util.Locale
 import kotlin.math.abs
