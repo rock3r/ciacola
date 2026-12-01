@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.max
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -483,23 +484,27 @@ private fun PhaseTimingGrid(
                     Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(phaseAccentColor(phase)))
                     Text(phase.name, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal, maxLines = 1)
                 }
-                ScrubbableMsField(
+                InspectorNumberField(
                     label = "",
                     value = delayMs,
                     tag = "$tagPrefix-phase-$key-delay",
-                    fieldWidth = PhaseFieldColumn,
                     onValueChange = { v, g -> onPhaseUpdated(phase, v, durationMs, timing.curve, g) },
                     onBeginGesture = { onBeginGesture(phase) },
                     onCommitGesture = onCommitGesture,
+                    suffix = "ms",
+                    modifier = Modifier.width(PhaseFieldColumn),
+                    textInputModifier = Modifier.studioTextInputFocus(),
                 )
-                ScrubbableMsField(
+                InspectorNumberField(
                     label = "",
                     value = durationMs,
                     tag = "$tagPrefix-phase-$key-duration",
-                    fieldWidth = PhaseFieldColumn,
                     onValueChange = { v, g -> onPhaseUpdated(phase, delayMs, v, timing.curve, g) },
                     onBeginGesture = { onBeginGesture(phase) },
                     onCommitGesture = onCommitGesture,
+                    suffix = "ms",
+                    modifier = Modifier.width(PhaseFieldColumn),
+                    textInputModifier = Modifier.studioTextInputFocus(),
                 )
                 Dropdown(
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),

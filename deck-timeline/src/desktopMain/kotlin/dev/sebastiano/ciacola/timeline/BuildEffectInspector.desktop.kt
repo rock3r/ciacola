@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.ParamRowEditor
@@ -240,7 +241,7 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
 internal fun BuildDelayField(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack, nodeName: String) {
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
-    ScrubbableMsField(
+    InspectorNumberField(
         label = "Delay",
         value = build.delayMs ?: 0,
         tag = "track-delay",
@@ -249,6 +250,9 @@ internal fun BuildDelayField(controller: DocumentTimelineController, ref: Docume
         },
         onBeginGesture = { controller.beginGesture("Set delay of $nodeName") },
         onCommitGesture = { controller.commitActiveGesture() },
+        suffix = "ms",
+        modifier = Modifier.fillMaxWidth(),
+        textInputModifier = Modifier.studioTextInputFocus(),
     )
 }
 

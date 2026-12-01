@@ -7,8 +7,10 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PathAlignment
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -166,7 +169,7 @@ internal fun BuildPathInspectorSection(
                 modifier = Modifier.testTag("ciacola-track-path-face"),
             )
             if (faces) {
-                ScrubbableMsField(
+                InspectorNumberField(
                     label = "Offset",
                     value = (build.alignOffset ?: 0.0).roundToInt(),
                     onValueChange = { v, g -> controller.setPathAlign(ref, true, v.toDouble(), useActiveGesture = g) },
@@ -177,6 +180,8 @@ internal fun BuildPathInspectorSection(
                     enabled = !readOnly,
                     onBeginGesture = { controller.beginGesture("Set path angle offset") },
                     onCommitGesture = { controller.commitActiveGesture() },
+                    modifier = Modifier.fillMaxWidth(),
+                    textInputModifier = Modifier.studioTextInputFocus(),
                 )
             }
         }
