@@ -3,12 +3,8 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -31,8 +27,14 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
+import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.LocalDeckClockProvider
+import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 
@@ -85,6 +87,9 @@ internal fun isTrackRefVisibleOnPresentedSlide(
             (presentedSlideId != null && ref.slideId == presentedSlideId)
 }
 
+/** Optional test observer invoked whenever [DocumentTimelineStageOverlay]'s Canvas draw block runs. */
+internal val LocalTimelineOverlayDrawObserver = compositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * Restored Stage Timeline Overlay bound to [DocumentTimelineController] and [LocalStageInspectionRegistry]:
  * draws the selected Timeline track's live bounding box + high-contrast label chip, plus a dashed
@@ -131,6 +136,10 @@ fun DocumentTimelineStageOverlay(
         gestureActive = controller.hasActiveGesture,
     )
     val inspectionRegistry = LocalStageInspectionRegistry.current
+    val dragPreview = LocalStageDragPreview.current
+    val clockProvider = LocalDeckClockProvider.current
+    val renderSession = LocalRenderSession.current
+    val drawObserver = LocalTimelineOverlayDrawObserver.current
     val stageBg = LocalDeckTheme.current.colors.background
     val isLightStage = wcagRelativeLuminance(stageBg) > 0.35f
     val accent = if (isLightStage) Color(0xFF0D5BD9) else Color(0xFF4CA8FF)
@@ -148,11 +157,6 @@ fun DocumentTimelineStageOverlay(
             is DocumentTimelineTrackRef.LoopTrackBar -> "Loop · ${selectedRef.label}"
             else -> TimelineDisplayNames.humanizeId(targetNodeId)
         }
-
-    var frameTick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(selectedRef.trackId) {
-        while (true) withFrameNanos { frameTick = it }
-    }
 
     // Resolve cross-slide start/end bounds when a TransitionTrackBar is selected.
     val motionEndpoints: Pair<Rect, Rect>? = remember(selectedRef, controller.store.document) {
@@ -185,7 +189,7 @@ fun DocumentTimelineStageOverlay(
             .testTag("ciacola-stage-selection-overlay")
             .semantics { contentDescription = "selected=${selectedRef.trackId} node=$targetNodeId" },
     ) {
-        frameTick
+        drawObserver?.invoke()
         val stageW = controller.store.document.stage.width.toFloat().coerceAtLeast(1f)
         val stageH = controller.store.document.stage.height.toFloat().coerceAtLeast(1f)
         val scaleX = size.width / stageW
@@ -216,6 +220,23 @@ fun DocumentTimelineStageOverlay(
         // 2. Highlight live stage bounds for the selected track's node — skipped when the stage
         //    selection chrome already outlines that node (one outline per selection).
         if (!decision.drawOutline) return@Canvas
+        @Suppress("UNUSED_VARIABLE")
+        val boundsRev = inspectionRegistry?.boundsVersion
+        @Suppress("UNUSED_VARIABLE")
+        val playhead = controller.playheadMs
+        @Suppress("UNUSED_VARIABLE")
+        val dragOffset = dragPreview?.offsetFor(targetNodeId)
+        val liveClock = clockProvider?.invoke()
+        val restSeg = liveClock?.segment as? DocSegment.Rest
+        if (restSeg != null && renderSession != null && renderSession.playsHeldLoops) {
+            val restSlide = controller.store.document.slides.firstOrNull { it.id == restSeg.slideId }
+            val hasLoopOnTarget = selectedRef is DocumentTimelineTrackRef.LoopTrackBar ||
+                (restSlide != null && nodeOrAncestorHasRestingLoop(restSlide.nodes, targetNodeId, restSeg.beat))
+            if (hasLoopOnTarget) {
+                @Suppress("UNUSED_VARIABLE")
+                val heldLoopMs = renderSession.heldRestMillis(restSeg)
+            }
+        }
         val rawStageBounds = inspectionRegistry?.liveStageBoundsOf(targetNodeId)
             ?: findFallbackNodeBounds(controller.store.document, selectedRef)
             ?: return@Canvas
@@ -318,12 +339,33 @@ private fun findFallbackNodeBounds(
         is DocumentTimelineTrackRef.LoopTrackBar -> ref.nodeId
     }
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return null
-    fun find(nodes: List<NodeSpec>): NodeSpec? {
-        for (n in nodes) {
-            if (n.id == nodeId) return n
-            find(n.children)?.let { return it }
-        }
-        return null
+    return findNodeRecursive(slide.nodes, nodeId)?.let(::rectFromFrame)
+}
+
+private fun findNodeRecursive(nodes: List<NodeSpec>, nodeId: String): NodeSpec? {
+    for (n in nodes) {
+        if (n.id == nodeId) return n
+        findNodeRecursive(n.children, nodeId)?.let { return it }
     }
-    return find(slide.nodes)?.let(::rectFromFrame)
+    return null
+}
+
+private fun nodeOrAncestorHasRestingLoop(
+    nodes: List<NodeSpec>,
+    targetNodeId: String,
+    beat: Int,
+    ancestorHasLoop: Boolean = false,
+): Boolean {
+    for (n in nodes) {
+        val selfOrAncestor = ancestorHasLoop || n.builds.any {
+            it is Build.Emphasis && it.beat == beat && it.repeat == BuildRepeat.Loop
+        }
+        if (n.id == targetNodeId) return selfOrAncestor
+        if (n.children.isNotEmpty() &&
+            nodeOrAncestorHasRestingLoop(n.children, targetNodeId, beat, selfOrAncestor)
+        ) {
+            return true
+        }
+    }
+    return false
 }

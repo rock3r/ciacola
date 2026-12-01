@@ -11,7 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
@@ -21,6 +23,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -42,10 +45,11 @@ internal enum class AppBarSlot(val collapseRank: Int) {
     Undo(3),
     Redo(2),
     Theme(1),
-    Hector(5),
-    Issues(7),
-    Timeline(6),
-    Presenter(8),
+    Insert(5),
+    Hector(6),
+    Issues(8),
+    Timeline(7),
+    Presenter(9),
     Inspector(4),
 }
 
@@ -65,6 +69,7 @@ internal class AppBarOverflowState {
  * [AppBarSlot.collapseRank] first. Nothing clips and nothing is subcomposed; [state] records the choice
  * for the `⋯` menu and for semantics.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun AppBarOverflowRow(
     state: AppBarOverflowState,
@@ -72,7 +77,7 @@ internal fun AppBarOverflowRow(
     spacing: Dp,
     hasLabel: (AppBarSlot) -> Boolean,
     modifier: Modifier = Modifier,
-    slotContent: @Composable (slot: AppBarSlot, labelled: Boolean) -> Unit,
+    slotContent: @Composable (slot: AppBarSlot, labelled: Boolean, visible: Boolean) -> Unit,
     overflow: @Composable () -> Unit,
 ) {
     val collapseOrder = remember(slots) { slots.indices.sortedBy { slots[it].collapseRank } }
@@ -80,14 +85,23 @@ internal fun AppBarOverflowRow(
 
     @Composable
     fun SlotForm(slot: AppBarSlot, labelled: Boolean, visible: Boolean) {
-        // An unplaced form keeps its semantics (at the row's origin), so hide it from accessibility
+        // An unplaced form keeps its semantics and focus targets unless suppressed, so hide both
         // explicitly; `⋯` lists the slot instead.
         Row(
-            modifier = if (visible) Modifier else Modifier.clearAndSetSemantics {},
+            modifier = if (visible) {
+                Modifier
+            } else {
+                Modifier
+                    .clearAndSetSemantics {}
+                    .focusProperties {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    }
+            },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            slotContent(slot, labelled)
+            slotContent(slot, labelled, visible)
         }
     }
 
@@ -251,6 +265,55 @@ internal fun MenuScope.hiddenSlotItems(
                 shortcut = keymap.shortcutText(StudioActions.DeckTheme),
                 onClick = actions.onToggleTheme,
             )
+            AppBarSlot.Insert -> {
+                val canInsert = model.mode == StudioMode.Edit &&
+                    model.saveState != StudioSaveState.ReadOnly &&
+                    (actions.onInsertElement != null || actions.onInsertSlide != null)
+                submenu(
+                    enabled = canInsert,
+                    submenu = {
+                        selectableItem(
+                            selected = false,
+                            enabled = canInsert && actions.onInsertElement != null,
+                            onClick = {
+                                onDone()
+                                actions.onInsertElement?.invoke(InsertElementKind.Text)
+                            },
+                        ) { Text("Text", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-text")) }
+                        selectableItem(
+                            selected = false,
+                            enabled = canInsert && actions.onInsertElement != null,
+                            onClick = {
+                                onDone()
+                                actions.onInsertElement?.invoke(InsertElementKind.Shape)
+                            },
+                        ) { Text("Shape", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-shape")) }
+                        selectableItem(
+                            selected = false,
+                            enabled = canInsert && actions.onInsertElement != null,
+                            onClick = {
+                                onDone()
+                                actions.onInsertElement?.invoke(InsertElementKind.Image)
+                            },
+                        ) { Text("Image\u2026", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-image")) }
+                        separator()
+                        selectableItem(
+                            selected = false,
+                            enabled = canInsert && actions.onInsertSlide != null,
+                            onClick = {
+                                onDone()
+                                actions.onInsertSlide?.invoke()
+                            },
+                        ) { Text("Slide", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-slide")) }
+                    },
+                ) {
+                    Text(
+                        text = "Insert",
+                        style = JewelTheme.typography.regular,
+                        modifier = Modifier.testTag("ciacola-overflow-insert"),
+                    )
+                }
+            }
             AppBarSlot.Hector -> {
                 item(slot, "Check Deck Insights", enabled = actions.onCheckDeckInsights != null && model.insightsLevel != InsightsLevel.Off) {
                     actions.onCheckDeckInsights?.invoke()

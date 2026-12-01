@@ -205,14 +205,7 @@ internal object DocumentAssetLoader {
     private fun isAnimatableSource(src: String): Boolean =
         src.endsWith(".gif", ignoreCase = true) || src.endsWith(".webp", ignoreCase = true)
 
-    fun parseContentScale(fit: String?): ContentScale = when (fit?.lowercase()) {
-        "cover" -> ContentScale.Crop
-        "fill" -> ContentScale.FillBounds
-        "fitwidth" -> ContentScale.FillWidth
-        "fitheight" -> ContentScale.FillHeight
-        "none" -> ContentScale.None
-        else -> ContentScale.Fit
-    }
+    fun parseContentScale(fit: String?): ContentScale = parseDocumentContentScale(fit)
 
     private fun readAssetBytes(deckId: String, src: String, assetsRootDir: String?): ByteArray? {
         val candidates = buildList {

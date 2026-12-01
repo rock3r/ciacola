@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -22,6 +24,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.bnorm.storyboard.text.magic.MorphBy as MagicMorphBy
@@ -77,6 +80,8 @@ actual fun DocumentTextPayloadView(
     assetsRootDir: String?,
     maxWidthPx: Int,
     modifier: Modifier,
+    surfaceProvider: (() -> SurfaceSpec?)?,
+    maxWidthPxProvider: (() -> Int)?,
 ) {
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
@@ -114,6 +119,8 @@ actual fun DocumentTextPayloadView(
         density = density,
         innerMaxWidthPx = innerMaxWidthPx,
         surfaceHorizontalPadPx = surfaceHorizontalPadPx,
+        maxWidthPxProvider = maxWidthPxProvider,
+        surfaceProvider = surfaceProvider,
         reducedMotion = reducedMotion,
     )
 
@@ -138,20 +145,41 @@ actual fun DocumentTextPayloadView(
         }
     }
 
-    if (surface != null) {
-        val imageFill = surface.fill as? Fill.Image
-        val padMod = surface.padding?.let { Modifier.padding(it.toPaddingValues(density)) } ?: Modifier
-        val isMorphing = renderState() is DocumentTextRenderState.Morph
-        Box(
-            modifier = modifier.applyDocumentSurfaceChrome(
+    if (surface != null || surfaceProvider != null) {
+        val imageFill = if (surfaceProvider == null) surface?.fill as? Fill.Image else null
+        val padMod = if (surfaceProvider != null) {
+            Modifier.deferredPadding(density) { surfaceProvider()?.padding }
+        } else {
+            surface?.padding?.let { Modifier.padding(it.toPaddingValues(density)) } ?: Modifier
+        }
+        val clipProvider: (() -> Boolean)? = if (imageFill != null) {
+            null
+        } else {
+            { renderState() !is DocumentTextRenderState.Morph }
+        }
+        val chromeMod = if (surfaceProvider != null) {
+            modifier.applyDocumentSurfaceChrome(
+                surfaceProvider = surfaceProvider,
+                fallbackSurface = surface,
+                colorResolver = colorResolver,
+                density = density,
+                clipToShapeProvider = clipProvider ?: { true },
+                deckId = deckId,
+                assetsRootDir = assetsRootDir,
+            )
+        } else {
+            modifier.applyDocumentSurfaceChrome(
                 surface = surface,
                 colorResolver = colorResolver,
                 density = density,
-                clipToShape = (imageFill != null) || !isMorphing,
-            ),
-            propagateMinConstraints = true,
-        ) {
-            if (imageFill != null) {
+                clipToShapeProvider = clipProvider,
+            )
+        }
+        if (imageFill != null) {
+            Box(
+                modifier = chromeMod.semantics(mergeDescendants = true) {},
+                propagateMinConstraints = true,
+            ) {
                 DocumentImageFillView(
                     deckId = deckId,
                     src = imageFill.image.src,
@@ -160,8 +188,12 @@ actual fun DocumentTextPayloadView(
                     assetsRootDir = assetsRootDir,
                     modifier = Modifier.matchParentSize(),
                 )
+                InvokeTextRenderer(padMod)
             }
-            InvokeTextRenderer(padMod)
+        } else {
+            // Apply surface chrome + deferred padding directly on the text node so `modifier`'s
+            // semantics tags remain attached to the `GetTextLayoutResult` node.
+            InvokeTextRenderer(chromeMod.then(padMod))
         }
     } else {
         InvokeTextRenderer(modifier)
@@ -188,6 +220,8 @@ private class DeferredTextPayloadHolder {
     private var density: Density = Density(1f)
     private var innerMaxWidthPx: Int = Int.MAX_VALUE
     private var surfaceHorizontalPadPx: Int = 0
+    private var maxWidthPxProvider: (() -> Int)? = null
+    private var surfaceProvider: (() -> SurfaceSpec?)? = null
     private var reducedMotion: Boolean = false
 
     // Structural cache for styled endpoints and schedules so per-frame `elapsedMs` ticks do not re-build styles.
@@ -233,6 +267,8 @@ private class DeferredTextPayloadHolder {
         density: Density,
         innerMaxWidthPx: Int,
         surfaceHorizontalPadPx: Int,
+        maxWidthPxProvider: (() -> Int)?,
+        surfaceProvider: (() -> SurfaceSpec?)?,
         reducedMotion: Boolean,
     ) {
         if (this.lastDocument !== document) {
@@ -248,6 +284,8 @@ private class DeferredTextPayloadHolder {
             this.density != density ||
             this.innerMaxWidthPx != innerMaxWidthPx ||
             this.surfaceHorizontalPadPx != surfaceHorizontalPadPx ||
+            this.maxWidthPxProvider !== maxWidthPxProvider ||
+            this.surfaceProvider !== surfaceProvider ||
             this.reducedMotion != reducedMotion
         this.renderStateProvider = renderStateProvider
         this.storyboardTransition = storyboardTransition
@@ -258,6 +296,8 @@ private class DeferredTextPayloadHolder {
         this.density = density
         this.innerMaxWidthPx = innerMaxWidthPx
         this.surfaceHorizontalPadPx = surfaceHorizontalPadPx
+        this.maxWidthPxProvider = maxWidthPxProvider
+        this.surfaceProvider = surfaceProvider
         this.reducedMotion = reducedMotion
         // Notify layout/draw observers without ever reading bindGeneration during composition.
         if (changed) {
@@ -355,16 +395,36 @@ private class DeferredTextPayloadHolder {
         return (liveClock.t - trackStartMs.toFloat()).coerceIn(0f, totalDurationMs.coerceAtLeast(1).toFloat())
     }
 
+    private fun livePadPx(): Int =
+        surfaceProvider?.invoke()?.padding?.let { (it.left + it.right).roundToInt() } ?: surfaceHorizontalPadPx
+
+    private fun liveInnerMaxWidthPx(padPx: Int): Int {
+        val rawMax = maxWidthPxProvider?.invoke()
+        return if (rawMax == null) {
+            if (surfaceProvider == null || innerMaxWidthPx == Int.MAX_VALUE) {
+                innerMaxWidthPx
+            } else {
+                (innerMaxWidthPx + surfaceHorizontalPadPx - padPx).coerceAtLeast(1)
+            }
+        } else if (rawMax == Int.MAX_VALUE) {
+            Int.MAX_VALUE
+        } else {
+            (rawMax - padPx).coerceAtLeast(1)
+        }
+    }
+
     fun resolveV2Content(): TextContentV2 {
         @Suppress("UNUSED_VARIABLE")
         val gen = bindGeneration.intValue
         // Subscribe layout/draw phases directly to the root Animatic Transition's frame clock so
         // stationary text morphs & builds redraw on the exact same frame as live Transition ticks!
         val state = checkNotNull(renderStateProvider).invoke()
+        val livePad = livePadPx()
+        val liveMaxW = liveInnerMaxWidthPx(livePad)
         return when (state) {
             is DocumentTextRenderState.Rest -> {
                 val isCharNode = state.characterDeliveryNode || state.payload.morph?.by == MorphBy.Character
-                val styled = getOrBuildStyledA(state.payload, innerMaxWidthPx, isCharNode)
+                val styled = getOrBuildStyledA(state.payload, liveMaxW, isCharNode)
                 TextContentV2.Rest(content = styled, characterDeliveryNode = isCharNode)
             }
 
@@ -375,13 +435,13 @@ private class DeferredTextPayloadHolder {
                     state.to.morph?.by == MorphBy.Character
                 val fromMaxW = when {
                     state.fromMaxWidthIsInner -> state.fromMaxWidthPx
-                    state.fromMaxWidthPx != Int.MAX_VALUE -> (state.fromMaxWidthPx - surfaceHorizontalPadPx).coerceAtLeast(1)
-                    else -> innerMaxWidthPx
+                    state.fromMaxWidthPx != Int.MAX_VALUE -> (state.fromMaxWidthPx - livePad).coerceAtLeast(1)
+                    else -> liveMaxW
                 }
                 val toMaxW = when {
                     state.toMaxWidthIsInner -> state.toMaxWidthPx
-                    state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - surfaceHorizontalPadPx).coerceAtLeast(1)
-                    else -> innerMaxWidthPx
+                    state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - livePad).coerceAtLeast(1)
+                    else -> liveMaxW
                 }
                 val fromStyled = getOrBuildStyledA(state.from, fromMaxW, isCharNode, minWidthPx = state.fromMinWidthPx)
                 val toStyled = getOrBuildStyledB(state.to, toMaxW, isCharNode, minWidthPx = state.toMinWidthPx)
@@ -423,7 +483,7 @@ private class DeferredTextPayloadHolder {
                 val isCharNode = state.characterDeliveryNode ||
                     state.by == DeliveryBy.Character ||
                     state.payload.morph?.by == MorphBy.Character
-                val styled = getOrBuildStyledA(state.payload, innerMaxWidthPx, isCharNode)
+                val styled = getOrBuildStyledA(state.payload, liveMaxW, isCharNode)
                 val granularity = when (state.by) {
                     DeliveryBy.Character -> PartitionGranularity.Character
                     DeliveryBy.Word -> PartitionGranularity.Word

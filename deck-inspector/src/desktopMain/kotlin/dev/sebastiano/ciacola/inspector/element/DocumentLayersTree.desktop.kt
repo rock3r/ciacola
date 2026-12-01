@@ -46,6 +46,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -59,6 +62,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -127,11 +131,12 @@ internal fun layerGlyph(node: NodeSpec): InspectorGlyph = when (node.kind) {
     else -> InspectorGlyph.LayerOther
 }
 
-/** Click handler that reports whether `Shift` was held (multi-select). */
+/** Click handler that reports whether `Shift` was held (multi-select), yielding secondary clicks. */
 internal fun Modifier.clickWithShift(key: Any, onClick: (shift: Boolean) -> Unit): Modifier =
     pointerInput(key) {
         awaitEachGesture {
-            awaitFirstDown()
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.isConsumed || currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
             val up = waitForUpOrCancellation()
             if (up != null) {
                 up.consume()
@@ -203,6 +208,16 @@ internal fun DocumentLayersTree(
                     val rowInteraction = remember(node.id) { MutableInteractionSource() }
                     val rowHovered by rowInteraction.collectIsHoveredAsState()
                     val rowFocused by rowInteraction.collectIsFocusedAsState()
+                    CiacolaContextMenuArea(
+                        entries = {
+                            val targetIds = if (node.id in controller.selectedNodeIds) {
+                                controller.selectedNodeIds
+                            } else {
+                                setOf(node.id)
+                            }
+                            DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds)
+                        },
+                    ) {
                     InspectorTooltip("${slide.id}/${node.id} · $typeLabel") {
                         Row(
                             modifier = Modifier
@@ -217,6 +232,19 @@ internal fun DocumentLayersTree(
                                         else -> Modifier
                                     },
                                 )
+                                .pointerInput(node.id) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (event.type == PointerEventType.Press &&
+                                                event.buttons.isSecondaryPressed &&
+                                                node.id !in controller.selectedNodeIds
+                                            ) {
+                                                controller.selectNode(node.id)
+                                            }
+                                        }
+                                    }
+                                }
                                 .padding(start = (4 + row.depth * 12).dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -314,6 +342,7 @@ internal fun DocumentLayersTree(
                                 GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${node.id}")
                             }
                         }
+                    }
                     }
                 }
             }

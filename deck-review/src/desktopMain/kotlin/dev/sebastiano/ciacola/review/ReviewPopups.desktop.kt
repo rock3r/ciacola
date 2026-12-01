@@ -22,10 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -138,6 +140,7 @@ internal fun AnchoredCommentComposerPopup(
     }
 
     val pushAvailable = store.agentPushAvailable()
+    val scope = rememberCoroutineScope()
     // Everything about a target conversation is push furniture; with nothing to push to it is a
     // field that cannot change any outcome.
     val convIdState = rememberTextFieldState(initialText = store.effectiveConversationId())
@@ -407,7 +410,7 @@ internal fun AnchoredCommentComposerPopup(
                             label = "Copy prompt",
                             onCopy = {
                                 val draft = buildCommentDraft(noteState.text.toString().trim())
-                                store.copyPromptToClipboard(listOf(draft))
+                                scope.launch { store.copyPromptToClipboardAsync(listOf(draft)) }
                             },
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

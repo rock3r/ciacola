@@ -3,6 +3,8 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -17,6 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.CrossSlideOwner
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -83,10 +87,10 @@ internal fun DocumentMagicMoveOverlayLayer(
     fromSlide: SlideSpec,
     toSlide: SlideSpec,
     transitionSpec: TransitionSpec,
-    composition: SlideTransitionComposition,
     plan: SegmentPlan,
     matchedPairs: List<MatchedPair>,
-    boundClock: DeckClock,
+    structuralClock: DeckClock,
+    clockProvider: () -> DeckClock,
     session: RenderSession,
     config: DocumentRenderConfig,
     theme: DeckTheme,
@@ -125,14 +129,16 @@ internal fun DocumentMagicMoveOverlayLayer(
         resolveEffectiveSolidBackground(toSlide, colorResolverB)
     }
     val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
-    val toSlideTransition = effectiveSlideTransition(toSlide, activeThemeSpec)
+    val toSlideTransition = remember(toSlide, activeThemeSpec) {
+        effectiveSlideTransition(toSlide, activeThemeSpec)
+    }
     val overlaySceneIdxA = nonSkipped.indexOfFirst { it.id == fromSlide.id }.coerceAtLeast(0)
     val overlaySceneIdxB = nonSkipped.indexOfFirst { it.id == toSlide.id }.coerceAtLeast(0)
 
-    val pairsById = matchedPairs.associateBy { it.nodeId }
+    val pairsById = remember(matchedPairs) { matchedPairs.associateBy { it.nodeId } }
     val matchedPairIds = pairsById.keys
-    val toIdByFromId = matchedPairs.associate { it.fromNodeId to it.nodeId }
-    val renamedPairIds = toIdByFromId.filter { (from, to) -> from != to }
+    val toIdByFromId = remember(matchedPairs) { matchedPairs.associate { it.fromNodeId to it.nodeId } }
+    val renamedPairIds = remember(toIdByFromId) { toIdByFromId.filter { (from, to) -> from != to } }
 
     fun buildOverlayCtx(
         targetSlide: SlideSpec,
@@ -147,7 +153,8 @@ internal fun DocumentMagicMoveOverlayLayer(
         slide = targetSlide,
         sceneIndex = sceneIdx,
         beatIndex = beatIdx,
-        clock = boundClock,
+        structuralClock = structuralClock,
+        clockProvider = clockProvider,
         segmentPlan = plan,
         frameTransition = null,
         session = session,
@@ -174,24 +181,87 @@ internal fun DocumentMagicMoveOverlayLayer(
         connectorEndpointRemap = if (targetSlide.id == fromSlide.id) renamedPairIds else emptyMap(),
     )
 
-    val overlayCtxA = buildOverlayCtx(
-        targetSlide = fromSlide,
-        sceneIdx = overlaySceneIdxA,
-        beatIdx = fromLastBeat,
-        palette = slidePaletteA,
-        solidBg = solidBgA,
-        resolver = colorResolverA,
-        incoming = renderCache.incomingTransitionForSlide(fromSlide.id),
-    )
-    val overlayCtxB = buildOverlayCtx(
-        targetSlide = toSlide,
-        sceneIdx = overlaySceneIdxB,
-        beatIdx = 0,
-        palette = slidePaletteB,
-        solidBg = solidBgB,
-        resolver = colorResolverB,
-        incoming = transitionSpec,
-    )
+    val overlayCtxA = remember(
+        doc, fromSlide, overlaySceneIdxA, fromLastBeat, slidePaletteA, solidBgA, colorResolverA,
+        structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
+        stageSize, toIdByFromId, renderCache, lookaheadStore, renamedPairIds,
+    ) {
+        buildOverlayCtx(
+            targetSlide = fromSlide,
+            sceneIdx = overlaySceneIdxA,
+            beatIdx = fromLastBeat,
+            palette = slidePaletteA,
+            solidBg = solidBgA,
+            resolver = colorResolverA,
+            incoming = renderCache.incomingTransitionForSlide(fromSlide.id),
+        )
+    }
+    val overlayCtxB = remember(
+        doc, toSlide, overlaySceneIdxB, slidePaletteB, solidBgB, colorResolverB,
+        structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
+        stageSize, matchedPairIds, renderCache, lookaheadStore, transitionSpec,
+    ) {
+        buildOverlayCtx(
+            targetSlide = toSlide,
+            sceneIdx = overlaySceneIdxB,
+            beatIdx = 0,
+            palette = slidePaletteB,
+            solidBg = solidBgB,
+            resolver = colorResolverB,
+            incoming = transitionSpec,
+        )
+    }
+
+    val currentOwner by remember(fromSlide.id, toSlide.id, clockProvider) {
+        derivedStateOf {
+            CrossSlideGeometry.owner(
+                fromSlideId = fromSlide.id,
+                toSlideId = toSlide.id,
+                clock = clockProvider(),
+            )
+        }
+    }
+
+    val trackIndex = remember(plan, transitionSpec) {
+        val exitTracks = HashMap<String, TrackPlan>()
+        val enterTracks = HashMap<String, TrackPlan>()
+        val moveTracks = HashMap<String, TrackPlan>()
+        for (track in plan.tracks) {
+            when (track.kind) {
+                TrackKind.TransitionExit -> exitTracks[track.nodeId] = track
+                TrackKind.TransitionEnter -> enterTracks[track.nodeId] = track
+                TrackKind.TransitionMove -> moveTracks.putIfAbsent(track.nodeId, track)
+                else -> Unit
+            }
+        }
+        Triple(exitTracks, enterTracks, moveTracks)
+    }
+    val exitTracksById = trackIndex.first
+    val enterTracksById = trackIndex.second
+    val moveTracksById = trackIndex.third
+    val unmatchedCutInMs = remember(plan, transitionSpec) {
+        SegmentPlanner.unmatchedCutInMs(plan.tracks, transitionSpec)
+    }
+    val resolveFromAfterBuild: (NodeSpec, Int) -> NodeSpec = remember(fromSlide.id, renderCache) {
+        { raw, idx -> renderCache.resolveNodeAfterBuild(fromSlide.id, raw, idx) }
+    }
+    val resolveToAfterBuild: (NodeSpec, Int) -> NodeSpec = remember(toSlide.id, renderCache) {
+        { raw, idx -> renderCache.resolveNodeAfterBuild(toSlide.id, raw, idx) }
+    }
+    val unmatchedEffectsCache = remember(
+        transitionSpec, plan, reducedMotion, fromSlide, toSlide, colorResolverB, stageSize, lookaheadStore,
+    ) {
+        UnmatchedEffectsEvalCache(
+            transitionSpec = transitionSpec,
+            plan = plan,
+            reducedMotion = reducedMotion,
+            fromSlide = fromSlide,
+            toSlide = toSlide,
+            colorResolver = colorResolverB,
+            stageSize = stageSize,
+            lookaheadStore = lookaheadStore,
+        )
+    }
 
     CompositionLocalProvider(
         LocalStageAnchorRegistry provides (LocalStageAnchorRegistry.current ?: overlayAnchorRegistry),
@@ -201,48 +271,8 @@ internal fun DocumentMagicMoveOverlayLayer(
         Layout(
             modifier = Modifier.fillMaxSize().testTag("doc-transition-overlay"),
             content = {
-                val currentOwner = CrossSlideGeometry.owner(
-                    fromSlideId = fromSlide.id,
-                    toSlideId = toSlide.id,
-                    clock = boundClock,
-                )
                 if (currentOwner == CrossSlideOwner.Overlay) {
-                    val exitAlphas = HashMap<String, Float>()
-                    val enterAlphas = HashMap<String, Float>()
-                    val moveTracksById = HashMap<String, TrackPlan>()
-                    val unmatchedCutInMs = SegmentPlanner.unmatchedCutInMs(plan.tracks, transitionSpec)
-                    for (track in plan.tracks) {
-                        when (track.kind) {
-                            TrackKind.TransitionExit -> {
-                                exitAlphas[track.nodeId] = 1f - track.progressAt(boundClock.t).coerceIn(0f, 1f)
-                            }
-                            TrackKind.TransitionEnter -> {
-                                enterAlphas[track.nodeId] = track.progressAt(boundClock.t).coerceIn(0f, 1f)
-                            }
-                            TrackKind.TransitionMove -> {
-                                moveTracksById.putIfAbsent(track.nodeId, track)
-                            }
-                            else -> Unit
-                        }
-                    }
-                    val unmatchedEffects = remember(transitionSpec, plan, boundClock.t, reducedMotion) {
-                        MagicMoveUnmatchedEffects.evaluate(
-                            transition = transitionSpec,
-                            plan = plan,
-                            tMs = boundClock.t,
-                            nodesById = { id -> fromSlide.nodes.firstOrNull { it.id == id } ?: toSlide.nodes.firstOrNull { it.id == id } },
-                            stageSize = stageSize,
-                            density = 1f,
-                            reducedMotion = reducedMotion,
-                            colorResolver = colorResolverB,
-                            measuredSizeOf = { id, exiting ->
-                                lookaheadStore?.get(if (exiting) fromSlide.id else toSlide.id, id)
-                                    ?.let { Size(it.widthPx.toFloat(), it.heightPx.toFloat()) }
-                            },
-                        )
-                    }
-                    val defaultExitAlpha = 1f - (composition.magicMove?.overlayProgress ?: boundClock.progress())
-                    val defaultEnterAlpha = composition.magicMove?.overlayProgress ?: boundClock.progress()
+                    val overlayCurve = transitionSpec.curve ?: Curve.EaseInOut
 
                     val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache) {
                         val presentFrom = fromSlide.nodes
@@ -321,24 +351,41 @@ internal fun DocumentMagicMoveOverlayLayer(
                         when (entry) {
                             is RootOverlayEntry.Matched -> key("overlay:${entry.pair.nodeId}") {
                                 val moveTrack = moveTracksById[entry.pair.nodeId]
-                                val eval = DocumentMotionEvaluator.evaluateTravellingNode(
-                                    pair = entry.pair,
-                                    moveTrack = moveTrack,
-                                    clock = boundClock,
-                                    transitionSpec = transitionSpec,
-                                    colorResolver = colorResolverB,
-                                    toSlideTransition = toSlideTransition,
-                                    fromSlideLastBeat = fromLastBeat,
-                                    resolveFromNodeAfterBuild = { raw, idx ->
-                                        renderCache.resolveNodeAfterBuild(fromSlide.id, raw, idx)
-                                    },
-                                    resolveToNodeAfterBuild = { raw, idx ->
-                                        renderCache.resolveNodeAfterBuild(toSlide.id, raw, idx)
-                                    },
-                                    unmatchedCutInMs = unmatchedCutInMs,
-                                )
+                                val evalHolder = remember(
+                                    entry.pair, moveTrack, transitionSpec, colorResolverB, toSlideTransition,
+                                    fromLastBeat, resolveFromAfterBuild, resolveToAfterBuild, unmatchedCutInMs, clockProvider,
+                                ) {
+                                    object {
+                                        var lastClock: DeckClock? = null
+                                        var lastEval: EvaluatedTravellingNode? = null
+                                        val read: () -> EvaluatedTravellingNode = {
+                                            val clk = clockProvider()
+                                            val prev = lastEval
+                                            if (prev != null && lastClock == clk) {
+                                                prev
+                                            } else {
+                                                DocumentMotionEvaluator.evaluateTravellingNode(
+                                                    pair = entry.pair,
+                                                    moveTrack = moveTrack,
+                                                    clock = clk,
+                                                    transitionSpec = transitionSpec,
+                                                    colorResolver = colorResolverB,
+                                                    toSlideTransition = toSlideTransition,
+                                                    fromSlideLastBeat = fromLastBeat,
+                                                    resolveFromNodeAfterBuild = resolveFromAfterBuild,
+                                                    resolveToNodeAfterBuild = resolveToAfterBuild,
+                                                    unmatchedCutInMs = unmatchedCutInMs,
+                                                ).also {
+                                                    lastClock = clk
+                                                    lastEval = it
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 DocumentTravellingOverlayNode(
-                                    eval = eval,
+                                    pair = entry.pair,
+                                    evalProvider = evalHolder.read,
                                     fromSlide = fromSlide,
                                     transitionSpec = transitionSpec,
                                     toSlideTransition = toSlideTransition,
@@ -347,19 +394,56 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 )
                             }
                             is RootOverlayEntry.Exiting -> key("overlay-exit:${entry.node.id}") {
-                                val exitLayer = unmatchedEffects.exits[entry.node.id]
-                                // A named exit effect carries its own visibility; the fade steps aside.
-                                val exitAlpha = if (exitLayer != null) exitLayer.alpha else (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f)
-                                val hooksOwned = if (entry.node.id in skeleton.collidingUnmatchedIds) {
-                                    unmatchedEffects.collidingHookOwners(
-                                        id = entry.node.id,
-                                        exitFadeAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f),
-                                        enterFadeAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f),
-                                        exitOpacity = entry.node.opacity.toFloat(),
-                                        enterOpacity = skeleton.enteringBaseOpacityById[entry.node.id] ?: 1f,
-                                    ).first
+                                val nodeId = entry.node.id
+                                val exitTrack = exitTracksById[nodeId]
+                                val enterTrack = enterTracksById[nodeId]
+                                val isColliding = nodeId in skeleton.collidingUnmatchedIds
+                                val exitAlphaProvider: () -> Float = remember(
+                                    nodeId, exitTrack, overlayCurve, clockProvider, unmatchedEffectsCache,
+                                ) {
+                                    {
+                                        val clk = clockProvider()
+                                        val exitLayer = unmatchedEffectsCache.evaluate(clk.t).exits[nodeId]
+                                        if (exitLayer != null) {
+                                            exitLayer.alpha
+                                        } else {
+                                            val trackAlpha = if (exitTrack != null) {
+                                                1f - exitTrack.progressAt(clk.t).coerceIn(0f, 1f)
+                                            } else {
+                                                1f - CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
+                                            }
+                                            trackAlpha.coerceIn(0f, 1f)
+                                        }
+                                    }
+                                }
+                                val hooksEnabled = if (isColliding) {
+                                    val enterBaseOpacity = skeleton.enteringBaseOpacityById[nodeId] ?: 1f
+                                    remember(
+                                        nodeId, exitTrack, enterTrack, overlayCurve,
+                                        clockProvider, unmatchedEffectsCache,
+                                        entry.node.opacity, enterBaseOpacity,
+                                    ) {
+                                        derivedStateOf {
+                                            val clk = clockProvider()
+                                            val defaultP = CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
+                                            val exitFade = (exitTrack?.let { 1f - it.progressAt(clk.t) } ?: (1f - defaultP)).coerceIn(0f, 1f)
+                                            val enterFade = (enterTrack?.progressAt(clk.t) ?: defaultP).coerceIn(0f, 1f)
+                                            unmatchedEffectsCache.evaluate(clk.t).collidingHookOwners(
+                                                id = nodeId,
+                                                exitFadeAlpha = exitFade,
+                                                enterFadeAlpha = enterFade,
+                                                exitOpacity = entry.node.opacity.toFloat(),
+                                                enterOpacity = enterBaseOpacity,
+                                            ).first
+                                        }
+                                    }.value
                                 } else {
                                     true
+                                }
+                                val effectLayerProvider: () -> LayerState? = remember(
+                                    nodeId, clockProvider, unmatchedEffectsCache,
+                                ) {
+                                    { unmatchedEffectsCache.evaluate(clockProvider().t).exits[nodeId]?.copy(alpha = 1f) }
                                 }
                                 DocumentStaticRootOverlayNode(
                                     node = entry.node,
@@ -367,27 +451,65 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     slide = fromSlide,
                                     restingBeat = fromLastBeat,
                                     isFromSide = true,
-                                    trackAlpha = exitAlpha,
+                                    trackAlphaProvider = exitAlphaProvider,
                                     transitionSpec = transitionSpec,
                                     toSlideTransition = toSlideTransition,
                                     ctx = overlayCtxA,
-                                    hooksEnabled = hooksOwned,
-                                    effectLayer = exitLayer?.copy(alpha = 1f),
+                                    hooksEnabled = hooksEnabled,
+                                    effectLayerProvider = effectLayerProvider,
                                 )
                             }
                             is RootOverlayEntry.Entering -> key("overlay-enter:${entry.node.id}") {
-                                val enterLayer = unmatchedEffects.enters[entry.node.id]
-                                val enterAlpha = if (enterLayer != null) enterLayer.alpha else (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f)
-                                val hooksOwned = if (entry.node.id in skeleton.collidingUnmatchedIds) {
-                                    unmatchedEffects.collidingHookOwners(
-                                        id = entry.node.id,
-                                        exitFadeAlpha = (exitAlphas[entry.node.id] ?: defaultExitAlpha).coerceIn(0f, 1f),
-                                        enterFadeAlpha = (enterAlphas[entry.node.id] ?: defaultEnterAlpha).coerceIn(0f, 1f),
-                                        exitOpacity = skeleton.exitingBaseOpacityById[entry.node.id] ?: 1f,
-                                        enterOpacity = entry.node.opacity.toFloat(),
-                                    ).second
+                                val nodeId = entry.node.id
+                                val exitTrack = exitTracksById[nodeId]
+                                val enterTrack = enterTracksById[nodeId]
+                                val isColliding = nodeId in skeleton.collidingUnmatchedIds
+                                val enterAlphaProvider: () -> Float = remember(
+                                    nodeId, enterTrack, overlayCurve, clockProvider, unmatchedEffectsCache,
+                                ) {
+                                    {
+                                        val clk = clockProvider()
+                                        val enterLayer = unmatchedEffectsCache.evaluate(clk.t).enters[nodeId]
+                                        if (enterLayer != null) {
+                                            enterLayer.alpha
+                                        } else {
+                                            val trackAlpha = if (enterTrack != null) {
+                                                enterTrack.progressAt(clk.t).coerceIn(0f, 1f)
+                                            } else {
+                                                CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
+                                            }
+                                            trackAlpha.coerceIn(0f, 1f)
+                                        }
+                                    }
+                                }
+                                val hooksEnabled = if (isColliding) {
+                                    val exitBaseOpacity = skeleton.exitingBaseOpacityById[nodeId] ?: 1f
+                                    remember(
+                                        nodeId, exitTrack, enterTrack, overlayCurve,
+                                        clockProvider, unmatchedEffectsCache,
+                                        exitBaseOpacity, entry.node.opacity,
+                                    ) {
+                                        derivedStateOf {
+                                            val clk = clockProvider()
+                                            val defaultP = CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
+                                            val exitFade = (exitTrack?.let { 1f - it.progressAt(clk.t) } ?: (1f - defaultP)).coerceIn(0f, 1f)
+                                            val enterFade = (enterTrack?.progressAt(clk.t) ?: defaultP).coerceIn(0f, 1f)
+                                            unmatchedEffectsCache.evaluate(clk.t).collidingHookOwners(
+                                                id = nodeId,
+                                                exitFadeAlpha = exitFade,
+                                                enterFadeAlpha = enterFade,
+                                                exitOpacity = exitBaseOpacity,
+                                                enterOpacity = entry.node.opacity.toFloat(),
+                                            ).second
+                                        }
+                                    }.value
                                 } else {
                                     true
+                                }
+                                val effectLayerProvider: () -> LayerState? = remember(
+                                    nodeId, clockProvider, unmatchedEffectsCache,
+                                ) {
+                                    { unmatchedEffectsCache.evaluate(clockProvider().t).enters[nodeId]?.copy(alpha = 1f) }
                                 }
                                 DocumentStaticRootOverlayNode(
                                     node = entry.node,
@@ -395,12 +517,12 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     slide = toSlide,
                                     restingBeat = -1,
                                     isFromSide = false,
-                                    trackAlpha = enterAlpha,
+                                    trackAlphaProvider = enterAlphaProvider,
                                     transitionSpec = transitionSpec,
                                     toSlideTransition = toSlideTransition,
                                     ctx = overlayCtxB,
-                                    hooksEnabled = hooksOwned,
-                                    effectLayer = enterLayer?.copy(alpha = 1f),
+                                    hooksEnabled = hooksEnabled,
+                                    effectLayerProvider = effectLayerProvider,
                                 )
                             }
                         }
@@ -503,389 +625,41 @@ internal inline fun <F, T> interleaveByAnchor(
  * `doc-transition-overlay` at its Lookahead-measured stage position and size, interleaved in
  * anchor Z-order with matched travelling nodes.
  */
-@Composable
-internal fun DocumentStaticRootOverlayNode(
-    node: NodeSpec,
-    slide: SlideSpec,
-    restingBeat: Int,
-    isFromSide: Boolean,
-    trackAlpha: Float,
-    transitionSpec: TransitionSpec,
-    toSlideTransition: TransitionSpec?,
-    ctx: DocumentNodeRenderContext,
-    hooksEnabled: Boolean = true,
-    rawNode: NodeSpec = node,
-    /** Build effect layer for an unmatched object (Magic Move `unmatchedExit` / `unmatchedEnter`); alpha comes from [trackAlpha]. */
-    effectLayer: LayerState? = null,
+
+internal class UnmatchedEffectsEvalCache(
+    private val transitionSpec: TransitionSpec,
+    private val plan: SegmentPlan,
+    private val reducedMotion: Boolean,
+    private val fromSlide: SlideSpec,
+    private val toSlide: SlideSpec,
+    private val colorResolver: DocumentColorResolver,
+    private val stageSize: Size,
+    private val lookaheadStore: CrossSlideLookaheadGeometryStore?,
 ) {
-    val lookaheadStore = ctx.lookaheadStore
-    val slotPool = LocalMovableSpecimenSlotPool.current
-    val slideId = slide.id
-    val stageW = ctx.stageSize.width.roundToInt().coerceAtLeast(1)
-    val stageH = ctx.stageSize.height.roundToInt().coerceAtLeast(1)
-    val rawEffectiveAlpha = (node.opacity.toFloat() * trackAlpha).coerceIn(0f, 1f)
-    val effectiveAlpha = if (rawEffectiveAlpha >= 0.9999f) 1f else rawEffectiveAlpha
-    val stageHooksMod = rememberStageNodeHooksModifier(
-        nodeId = node.id,
-        node = node,
-        sceneIndex = ctx.sceneIndex,
-        beatIndex = ctx.beatIndex,
-        effectiveAlphaProvider = { effectiveAlpha },
-        enabled = hooksEnabled,
-    )
-    val rootMod = Modifier
-        .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}")
-        .trackLookaheadGeometry(lookaheadStore)
-        .graphicsLayer {
-            val t = lookaheadStore?.get(slideId, node.id)?.decomposed
-                ?: CrossSlideGeometry.nodeLocalTransform(
-                    node = node,
-                    x = node.frame?.x ?: 0.0,
-                    y = node.frame?.y ?: 0.0,
-                    w = node.frame?.w ?: 0.0,
-                    h = node.frame?.h ?: 0.0,
-                ).decompose()
-                ?: DecomposedTransform(
-                    tx = node.frame?.x ?: 0.0,
-                    ty = node.frame?.y ?: 0.0,
-                    rotationDeg = 0.0,
-                    scaleX = 1.0,
-                    scaleY = 1.0,
-                )
-            transformOrigin = TransformOrigin(0f, 0f)
-            translationX = t.tx.toFloat()
-            translationY = t.ty.toFloat()
-            rotationZ = t.rotationDeg.toFloat()
-            scaleX = t.scaleX.toFloat()
-            scaleY = t.scaleY.toFloat()
-            alpha = effectiveAlpha
-        }
-        .then(if (effectLayer != null && !effectLayer.isIdentity) Modifier.applyDocumentLayerState(effectLayer) else Modifier)
-        .then(stageHooksMod)
-        .approachSlideConstraints(
-            store = lookaheadStore,
-            progressKey = trackAlpha,
-        ) { _ ->
-            val geo = lookaheadStore?.get(slideId, node.id)
-            val rawW = geo?.widthPx ?: node.frame?.w?.roundToInt()
-            val rawH = geo?.heightPx ?: node.frame?.h?.roundToInt()
-            val ignoreZeroW = rawW == 0 && node.frame?.w == null && containsUnsizedZeroSpecimen(node, slideId, slotPool)
-            val ignoreZeroH = rawH == 0 && node.frame?.h == null && containsUnsizedZeroSpecimen(node, slideId, slotPool)
-            val w = if (ignoreZeroW) null else rawW
-            val h = if (ignoreZeroH) null else rawH
-            when {
-                w != null && h != null -> Constraints.fixed(w, h)
-                w != null -> Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = stageH)
-                h != null -> Constraints(minWidth = 0, maxWidth = stageW, minHeight = h, maxHeight = h)
-                else -> Constraints(minWidth = 0, maxWidth = stageW, minHeight = 0, maxHeight = stageH)
-            }
-        }
+    private var lastT: Float = Float.NaN
+    private var lastLookaheadVersion: Long = Long.MIN_VALUE
+    private var lastValue: MagicMoveUnmatchedEffects = MagicMoveUnmatchedEffects.None
 
-    CompositionLocalProvider(
-        LocalSlidePalette provides ctx.slidePalette,
-        LocalEffectiveBackgroundColor provides (ctx.effectiveSolidBg ?: ctx.theme.colors.background),
-    ) {
-        RenderStaticOverlaySubtree(
-            node = node,
-            rawNode = rawNode,
-            slide = slide,
-            restingBeat = restingBeat,
-            isFromSide = isFromSide,
-            transitionSpec = transitionSpec,
-            toSlideTransition = toSlideTransition,
-            ctx = ctx,
-            maxWidthPx = resolveStackChildMaxWidthPx(node, ctx.stageSize.width.roundToInt()),
-            modifier = rootMod,
-            effectiveAlpha = trackAlpha.coerceIn(0f, 1f),
-            hooksEnabled = hooksEnabled,
-            attachSelfHooks = false,
+    fun evaluate(tMs: Float): MagicMoveUnmatchedEffects {
+        val lv = lookaheadStore?.version ?: 0L
+        if (tMs == lastT && lv == lastLookaheadVersion) return lastValue
+        val res = MagicMoveUnmatchedEffects.evaluate(
+            transition = transitionSpec,
+            plan = plan,
+            tMs = tMs,
+            nodesById = { id -> fromSlide.nodes.firstOrNull { it.id == id } ?: toSlide.nodes.firstOrNull { it.id == id } },
+            stageSize = stageSize,
+            density = 1f,
+            reducedMotion = reducedMotion,
+            colorResolver = colorResolver,
+            measuredSizeOf = { id, exiting ->
+                lookaheadStore?.get(if (exiting) fromSlide.id else toSlide.id, id)
+                    ?.let { Size(it.widthPx.toFloat(), it.heightPx.toFloat()) }
+            },
         )
-    }
-}
-
-/**
- * Renders a single travelling matched cross-slide `magicMove` node in the Root Transition Overlay
- * at stage origin `(0, 0)` transformed via [EvaluatedTravellingNode.transform] (`TransformOrigin(0, 0)`)
- * and completely unclipped.
- */
-@Composable
-internal fun DocumentTravellingOverlayNode(
-    eval: EvaluatedTravellingNode,
-    fromSlide: SlideSpec,
-    transitionSpec: TransitionSpec,
-    toSlideTransition: TransitionSpec?,
-    moveTrack: TrackPlan?,
-    ctx: DocumentNodeRenderContext,
-) {
-    val density = LocalDensity.current
-    val node = eval.resolvedNode
-    val pair = eval.pair
-    val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
-    val lookaheadStore = ctx.lookaheadStore
-    val fromSlideId = fromSlide.id
-    val toSlideId = ctx.slide.id
-    val p = eval.moveProgress.coerceIn(0f, 1f)
-    val slotPool = LocalMovableSpecimenSlotPool.current
-    val stageHooksMod = rememberStageNodeHooksModifier(
-        nodeId = pair.nodeId,
-        node = node,
-        sceneIndex = ctx.sceneIndex,
-        beatIndex = ctx.beatIndex,
-        effectiveAlphaProvider = { (node.opacity.toFloat() * eval.opacity).coerceIn(0f, 1f) },
-        enabled = true,
-    )
-
-    val overlayTransformMod = Modifier
-        .testTag("doc-overlay-node-${pair.nodeId}")
-        .trackLookaheadGeometry(lookaheadStore)
-        .graphicsLayer {
-            val fromT = lookaheadStore?.get(fromSlideId, pair.fromNodeId)?.decomposed ?: pair.fromTransform
-            val toT = lookaheadStore?.get(toSlideId, pair.nodeId)?.decomposed ?: pair.toTransform
-            val t = DecomposedTransform.lerp(fromT, toT, p.toDouble())
-            transformOrigin = TransformOrigin(0f, 0f)
-            translationX = t.tx.toFloat()
-            translationY = t.ty.toFloat()
-            rotationZ = t.rotationDeg.toFloat()
-            scaleX = t.scaleX.toFloat()
-            scaleY = t.scaleY.toFloat()
-            alpha = eval.opacity
-        }
-        .then(stageHooksMod)
-        .approachSlideConstraints(
-            store = lookaheadStore,
-            progressKey = p,
-        ) { _ ->
-            // Compose guarantees approachMeasure executes strictly after SceneA/SceneB Lookahead
-            // placements have populated lookaheadStore on the very same frame (zero 1-frame lag).
-            val stageW = ctx.stageSize.width.roundToInt().coerceAtLeast(1)
-            val stageH = ctx.stageSize.height.roundToInt().coerceAtLeast(1)
-            val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
-            val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
-            val rawFromW = fromGeo?.widthPx ?: pair.fromNode.frame?.w?.roundToInt()
-            val rawFromH = fromGeo?.heightPx ?: pair.fromNode.frame?.h?.roundToInt()
-            val rawToW = toGeo?.widthPx ?: pair.toNode.frame?.w?.roundToInt()
-            val rawToH = toGeo?.heightPx ?: pair.toNode.frame?.h?.roundToInt()
-            val fromW = if (rawFromW == 0 && pair.fromNode.frame?.w == null && containsUnsizedZeroSpecimen(pair.fromNode, fromSlideId, slotPool)) null else rawFromW
-            val fromH = if (rawFromH == 0 && pair.fromNode.frame?.h == null && containsUnsizedZeroSpecimen(pair.fromNode, fromSlideId, slotPool)) null else rawFromH
-            val toW = if (rawToW == 0 && pair.toNode.frame?.w == null && containsUnsizedZeroSpecimen(pair.toNode, toSlideId, slotPool)) null else rawToW
-            val toH = if (rawToH == 0 && pair.toNode.frame?.h == null && containsUnsizedZeroSpecimen(pair.toNode, toSlideId, slotPool)) null else rawToH
-            when {
-                fromW != null && toW != null && fromH != null && toH != null -> {
-                    val iw = (fromW + (toW - fromW) * p).roundToInt().coerceAtLeast(0)
-                    val ih = (fromH + (toH - fromH) * p).roundToInt().coerceAtLeast(0)
-                    Constraints.fixed(iw, ih)
-                }
-                fromW != null && toW != null -> {
-                    val iw = (fromW + (toW - fromW) * p).roundToInt().coerceAtLeast(0)
-                    Constraints(minWidth = iw, maxWidth = iw, minHeight = 0, maxHeight = stageH)
-                }
-                fromH != null && toH != null -> {
-                    val ih = (fromH + (toH - fromH) * p).roundToInt().coerceAtLeast(0)
-                    Constraints(minWidth = 0, maxWidth = stageW, minHeight = ih, maxHeight = ih)
-                }
-                else -> Constraints(minWidth = 0, maxWidth = stageW, minHeight = 0, maxHeight = stageH)
-            }
-        }
-
-    when (node.kind) {
-        NodeKind.Text -> {
-            val lazyTextRenderState: () -> DocumentTextRenderState = {
-                val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
-                val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
-                DocumentMotionEvaluator.resolveTravellingTextRenderState(
-                    fromNode = pair.fromNode,
-                    toNode = pair.toNode,
-                    nodeId = pair.nodeId,
-                    fromEndpointMinWidthPx = fromGeo?.measuredTextMinWidthPx,
-                    toEndpointMinWidthPx = toGeo?.measuredTextMinWidthPx,
-                    fromEndpointMaxWidthPx = fromGeo?.measuredTextMaxWidthPx,
-                    toEndpointMaxWidthPx = toGeo?.measuredTextMaxWidthPx,
-                    fromEndpointSurfacePadPx = fromGeo?.surfaceHorizontalPadPx,
-                    toEndpointSurfacePadPx = toGeo?.surfaceHorizontalPadPx,
-                    fallbackFromAvailableWidth = pair.fromAvailableWidth,
-                    fallbackToAvailableWidth = pair.toAvailableWidth,
-                    moveTrack = moveTrack,
-                    clock = ctx.clock,
-                    transitionSpec = transitionSpec,
-                    toSlideTransition = toSlideTransition,
-                    isDescendant = false,
-                    fromEndpointLayoutWidthPx = fromGeo?.measuredTextLayoutWidthPx,
-                    toEndpointLayoutWidthPx = toGeo?.measuredTextLayoutWidthPx,
-                ) ?: eval.textState ?: DocumentTextRenderState.Rest(
-                    payload = node.text ?: pair.toNode.text ?: pair.fromNode.text ?: TextPayload(RichTextValue.Plain("")),
-                )
-            }
-            val textSurface = node.text?.surface ?: pair.toNode.text?.surface ?: pair.fromNode.text?.surface
-            DocumentTextPayloadView(
-                renderState = lazyTextRenderState,
-                surface = textSurface,
-                document = ctx.document,
-                theme = ctx.theme,
-                colorResolver = ctx.colorResolver,
-                fontResolverHandle = ctx.fontResolverHandle,
-                density = density,
-                reducedMotion = ctx.reducedMotion,
-                deckId = ctx.document.id,
-                assetsRootDir = ctx.config.assetsRootDir,
-                maxWidthPx = node.frame?.w?.roundToInt() ?: Int.MAX_VALUE,
-                modifier = overlayTransformMod,
-            )
-        }
-        NodeKind.Shape -> {
-            DocumentShapePayloadView(
-                payload = node.shape!!,
-                colorResolver = ctx.colorResolver,
-                density = density,
-                deckId = ctx.document.id,
-                assetsRootDir = ctx.config.assetsRootDir,
-                pathTrim = null,
-                modifier = overlayTransformMod,
-                shapeReferenceSize = eval.shapeReferenceSize,
-            )
-        }
-        NodeKind.Image -> {
-            val img = node.image!!
-            DocumentImagePayloadView(
-                deckId = ctx.document.id,
-                src = img.src,
-                fit = img.fit ?: "contain",
-                tint = img.tint?.let { ctx.colorResolver.resolveOrNull(it) },
-                assetsRootDir = ctx.config.assetsRootDir,
-                modifier = overlayTransformMod,
-                playback = overlayImagePlayback(ctx, fromSlideId, pair.fromNodeId, img),
-            )
-        }
-        NodeKind.Specimen -> {
-            val payload = node.specimen!!
-            val decl = ctx.config.specimens.find(payload.ref)
-            DocumentSpecimenPayloadView(
-                nodeId = pair.nodeId,
-                interactive = node.interactive,
-                payload = payload,
-                fromParams = eval.specimenFromParams,
-                toParams = eval.specimenToParams,
-                paramProgress = eval.specimenParamProgress,
-                trackProgress = buildTravellingSpecimenTrackProgress(
-                    fromNode = pair.fromNode,
-                    toNode = pair.toNode,
-                    fromLastBeat = fromLastBeat,
-                    moveProgress = eval.moveProgress,
-                    specimenDecl = decl,
-                ),
-                ctx = ctx,
-                modifier = overlayTransformMod,
-                isTravelling = true,
-            )
-        }
-        NodeKind.Code -> {
-            WarpCodeAdapter(
-                rawNode = pair.toNode,
-                resolvedNode = node,
-                slide = ctx.slide,
-                frameTransition = null,
-                segmentPlan = SegmentPlan.Empty,
-                theme = ctx.theme,
-                colorResolver = ctx.colorResolver,
-                reducedMotion = ctx.reducedMotion,
-                modifier = overlayTransformMod,
-                fontResolverHandle = ctx.fontResolverHandle,
-            )
-        }
-        NodeKind.Stack -> {
-            TravellingStackContainer(
-                fromNode = pair.fromNode,
-                toNode = pair.toNode,
-                resolvedNode = node,
-                fromSlide = fromSlide,
-                moveProgress = eval.moveProgress,
-                exitAlpha = eval.exitAlpha,
-                enterAlpha = eval.enterAlpha,
-                transitionSpec = transitionSpec,
-                toSlideTransition = toSlideTransition,
-                moveTrack = moveTrack,
-                ctx = ctx,
-                modifier = overlayTransformMod,
-                rawFromNode = pair.rawFromNode,
-                rawToNode = pair.rawToNode,
-            )
-        }
-        NodeKind.Row, NodeKind.Column -> {
-            TravellingFlowContainer(
-                fromNode = pair.fromNode,
-                toNode = pair.toNode,
-                resolvedNode = node,
-                isRow = node.kind == NodeKind.Row,
-                fromSlide = fromSlide,
-                moveProgress = eval.moveProgress,
-                exitAlpha = eval.exitAlpha,
-                enterAlpha = eval.enterAlpha,
-                transitionSpec = transitionSpec,
-                toSlideTransition = toSlideTransition,
-                moveTrack = moveTrack,
-                ctx = ctx,
-                modifier = overlayTransformMod,
-                rawFromNode = pair.rawFromNode,
-                rawToNode = pair.rawToNode,
-            )
-        }
-        NodeKind.Connector -> {
-            DocumentConnectorPayloadView(
-                payload = ctx.connectorPayload(node.connector!!),
-                colorResolver = ctx.colorResolver,
-                density = density,
-                pathTrim = null,
-                modifier = overlayTransformMod,
-            )
-        }
-        NodeKind.Loupe -> {
-            TravellingLoupeContainer(
-                fromNode = pair.fromNode,
-                toNode = pair.toNode,
-                resolvedNode = node,
-                fromSlide = fromSlide,
-                moveProgress = eval.moveProgress,
-                exitAlpha = eval.exitAlpha,
-                enterAlpha = eval.enterAlpha,
-                transitionSpec = transitionSpec,
-                toSlideTransition = toSlideTransition,
-                moveTrack = moveTrack,
-                ctx = ctx,
-                modifier = overlayTransformMod,
-                rawFromNode = pair.rawFromNode,
-                rawToNode = pair.rawToNode,
-            )
-        }
-        NodeKind.Particles -> DocumentParticlesPayloadView(
-            rawNode = pair.rawToNode,
-            resolvedNode = node,
-            payload = node.particles!!,
-            ctx = ctx,
-            modifier = overlayTransformMod,
-        )
-        NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = ctx, modifier = overlayTransformMod)
-        NodeKind.Chart -> DocumentChartPayloadView(rawNode = node, payload = node.chart!!, ctx = ctx, modifier = overlayTransformMod)
-        null -> Unit
-    }
-}
-
-internal fun buildTravellingSpecimenTrackProgress(
-    fromNode: NodeSpec,
-    toNode: NodeSpec,
-    fromLastBeat: Int,
-    moveProgress: Float,
-    specimenDecl: SpecimenDeclaration?,
-): (TrackHandle) -> Float {
-    if (specimenDecl == null) return { 0f }
-    val fromOverrides = fromNode.specimen?.tracks.orEmpty()
-    val toOverrides = toNode.specimen?.tracks.orEmpty()
-    val p = moveProgress.coerceIn(0f, 1f)
-    return { handle ->
-        val decl = specimenDecl.tracks.firstOrNull { it.name == handle.name }
-        val fromBeat = fromOverrides[handle.name]?.beat ?: decl?.beat ?: 0
-        val toBeat = toOverrides[handle.name]?.beat ?: decl?.beat ?: 0
-        val fromVal = if (fromLastBeat >= fromBeat) 1f else 0f
-        // At slide B's Start (before Entrance(B)), beat-0 and later tracks are at 0f.
-        val toVal = if (toBeat < 0) 1f else 0f
-        fromVal + (toVal - fromVal) * p
+        lastT = tMs
+        lastLookaheadVersion = lv
+        lastValue = res
+        return res
     }
 }

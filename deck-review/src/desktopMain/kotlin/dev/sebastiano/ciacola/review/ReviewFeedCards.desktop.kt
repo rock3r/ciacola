@@ -362,7 +362,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                         },
                         onCopy = {
                             val targetItems = queuedItems.ifEmpty { store.comments.toList() }
-                            store.copyPromptToClipboard(targetItems)
+                            scope.launch { store.copyPromptToClipboardAsync(targetItems) }
                         },
                     )
                     Tooltip(tooltip = { Text("Remove all applied comments from the review feed") }) {
@@ -478,7 +478,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                                     windowController.openForAgentConfiguration()
                                 },
                                 onCopyPrompt = {
-                                    store.copyPromptToClipboard(listOf(item))
+                                    scope.launch { store.copyPromptToClipboardAsync(listOf(item)) }
                                 },
                                 onResolve = {
                                     store.deleteComment(item.id)

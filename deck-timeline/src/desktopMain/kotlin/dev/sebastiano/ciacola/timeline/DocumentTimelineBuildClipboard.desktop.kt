@@ -205,6 +205,11 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
     var report by remember { mutableStateOf<String?>(null) }
     val copied = controller.copiedBuilds
     val inspected = controller.inspectedNode()
+    val inspectedNode = inspected?.let { (slideId, nodeId) ->
+        DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
+    }
+    val hasCopyableBuilds = inspected != null && inspectedNode != null &&
+        DocumentTimelineBuildClipboard.copy(inspected.first, inspectedNode) != null
     val canPaste = copied != null && inspected != null && !controller.store.isReadOnly &&
         inspected != (copied.sourceSlideId to copied.sourceNodeId)
     Row(
@@ -213,12 +218,13 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompactTextButton(
-            label = "Copy builds",
+            label = "Copy Builds",
             onClick = { report = if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} builds." else "Nothing to copy." },
             tag = "ciacola-builds-copy",
+            enabled = hasCopyableBuilds,
         )
         CompactTextButton(
-            label = "Paste builds",
+            label = "Paste Builds",
             onClick = {
                 val result = controller.pasteBuildsOntoInspectedNode()
                 report = when {

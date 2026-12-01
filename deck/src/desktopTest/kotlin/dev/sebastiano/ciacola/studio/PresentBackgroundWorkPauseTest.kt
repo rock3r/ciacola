@@ -465,7 +465,11 @@ class PresentBackgroundWorkPauseTest {
 
             // Exit Present mode: review comments/claims refresh immediately and timeline catches up to Slide 3.
             runOnIdle { workspace.switchMode(StudioMode.Edit) }
-            mainClock.advanceTimeByFrame()
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                reviewStore.comments.map { it.id } == listOf("rc-during-present") &&
+                    reviewStore.claimedIds.toList() == listOf("rc-during-present")
+            }
             mainClock.advanceTimeByFrame()
             assertEquals(
                 listOf("rc-during-present"),

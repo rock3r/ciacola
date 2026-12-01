@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,11 +102,27 @@ class StageInspectionRegistry {
     val nodes = mutableStateMapOf<String, StageNodeSnapshot>()
     val metadata = mutableStateMapOf<String, StageElementMetadata>()
 
+    private var plainBoundsVersion: Long = 0L
+
+    /**
+     * Monotonic snapshot-backed revision counter incremented strictly when any registered node's
+     * `stageBounds` changes (or a node with bounds is removed/cleared). Read inside draw/layout
+     * scopes to react immediately to live bounds changes with 0 Hz idle overhead.
+     */
+    var boundsVersion: Long by mutableLongStateOf(0L)
+        private set
+
+    private val recordedBounds = HashMap<String, Rect>()
     private val nodeOwners = mutableMapOf<String, Any>()
     private val metadataOwners = mutableMapOf<String, Any>()
     private val alphaProviders = mutableMapOf<String, () -> Float>()
     private val coordinatesProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val stageRootProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
+
+    private fun bumpBoundsVersion() {
+        plainBoundsVersion += 1L
+        boundsVersion = plainBoundsVersion
+    }
 
     fun record(
         snapshot: StageNodeSnapshot,
@@ -130,6 +147,10 @@ class StageInspectionRegistry {
             if (nodes[snapshot.elementId] != snapshot) {
                 nodes[snapshot.elementId] = snapshot
             }
+            if (recordedBounds[snapshot.elementId] != snapshot.stageBounds) {
+                recordedBounds[snapshot.elementId] = snapshot.stageBounds
+                bumpBoundsVersion()
+            }
         }
     }
 
@@ -137,12 +158,14 @@ class StageInspectionRegistry {
         alphaProviders[elementId]?.invoke()?.coerceIn(0f, 1f) ?: nodes[elementId]?.effectiveAlpha ?: 1f
 
     fun liveStageBoundsOf(elementId: String): Rect? {
+        @Suppress("UNUSED_VARIABLE")
+        val version = boundsVersion
         val c = coordinatesProviders[elementId]?.invoke()?.takeIf { it.isAttached }
         val root = stageRootProviders[elementId]?.invoke()?.takeIf { it.isAttached }
         if (c != null && root != null) {
             runCatching { root.localBoundingBoxOf(c, clipBounds = false) }.getOrNull()?.let { return it }
         }
-        return nodes[elementId]?.stageBounds
+        return recordedBounds[elementId]
     }
 
     fun recordMetadata(meta: StageElementMetadata, owner: Any? = null) {
@@ -166,6 +189,9 @@ class StageInspectionRegistry {
         stageRootProviders.remove(elementId)
         nodes.remove(elementId)
         metadata.remove(elementId)
+        if (recordedBounds.remove(elementId) != null) {
+            bumpBoundsVersion()
+        }
     }
 
     fun remove(elementId: String, owner: Any) {
@@ -175,6 +201,9 @@ class StageInspectionRegistry {
             coordinatesProviders.remove(elementId)
             stageRootProviders.remove(elementId)
             nodes.remove(elementId)
+            if (recordedBounds.remove(elementId) != null) {
+                bumpBoundsVersion()
+            }
         }
         if (metadataOwners[elementId] === owner) {
             metadataOwners.remove(elementId)
@@ -203,6 +232,10 @@ class StageInspectionRegistry {
         stageRootProviders.clear()
         nodes.clear()
         metadata.clear()
+        if (recordedBounds.isNotEmpty()) {
+            recordedBounds.clear()
+            bumpBoundsVersion()
+        }
     }
 }
 

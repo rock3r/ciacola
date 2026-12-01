@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
+import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DocumentSpecimenScope
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.SpecimenPayload
@@ -98,6 +99,9 @@ internal fun DocumentSpecimenPayloadView(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
     isTravelling: Boolean = false,
+    clockProvider: (() -> DeckClock)? = null,
+    evalParamProvider: (() -> Triple<Map<String, JsonElement>, Map<String, JsonElement>?, Float>)? = null,
+    trackProgressProvider: (() -> (TrackHandle) -> Float)? = null,
 ) {
     val entry = ctx.config.specimens.find(payload.ref)
     if (entry == null) {
@@ -123,12 +127,16 @@ internal fun DocumentSpecimenPayloadView(
         nodeId = nodeId,
         specimenRef = payload.ref,
         session = ctx.session,
-        clock = ctx.clock,
+        clock = ctx.structuralClock,
         beatsCount = ctx.slide.beats.size.coerceAtLeast(1),
         fromParams = fromParams,
         toParams = toParams,
         paramProgress = paramProgress,
-        trackProgressProvider = trackProgress,
+        trackProgressProvider = if (trackProgressProvider != null) {
+            { handle -> trackProgressProvider().invoke(handle) }
+        } else {
+            trackProgress
+        },
         emittedFrameIndex = emitted,
         exportFps = fps,
         theme = ctx.theme,
@@ -138,6 +146,8 @@ internal fun DocumentSpecimenPayloadView(
         reducedMotion = ctx.reducedMotion,
         resolveColorToken = { token -> ctx.colorResolver.resolveOrNull(token) },
         retainedNamespace = retainedNamespace,
+        clockProvider = clockProvider ?: ctx.clockProvider,
+        evalParamProvider = evalParamProvider,
     )
 
     val slotPool = LocalMovableSpecimenSlotPool.current

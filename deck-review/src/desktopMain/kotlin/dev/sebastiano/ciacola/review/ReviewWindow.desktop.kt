@@ -7,7 +7,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +35,6 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -289,23 +288,27 @@ private fun ReviewOuterWindowOverlay(
         coordinator.dismissActivePopups(fromEscapeKey = fromEscapeKey)
     }
 
-    val isPollingPaused = LocalPresentingFullscreen.current ||
+    val isWatchingPaused = LocalPresentingFullscreen.current ||
         LocalAudiencePresenting.current ||
         coordinator.isAudiencePresentingProvider()
-    LaunchedEffect(windowController, store, isPollingPaused) {
-        if (isPollingPaused) {
+    DisposableEffect(store) {
+        onDispose {
+            store.stopWatching()
+        }
+    }
+    DisposableEffect(windowController, store, isWatchingPaused) {
+        if (isWatchingPaused) {
             windowController.pollingWasPausedForPresenting = true
-            return@LaunchedEffect
+            store.pauseWatching()
+        } else {
+            store.startWatching()
+            if (windowController.pollingWasPausedForPresenting) {
+                windowController.pollingWasPausedForPresenting = false
+                store.triggerImmediateRefresh()
+            }
         }
-        if (windowController.pollingWasPausedForPresenting) {
-            windowController.pollingWasPausedForPresenting = false
-            store.reloadFromDisk()
-            store.reloadClaims()
-        }
-        while (true) {
-            delay(250)
-            store.reloadFromDisk()
-            store.reloadClaims()
+        onDispose {
+            store.pauseWatching()
         }
     }
 
@@ -561,7 +564,7 @@ private fun ReviewOuterWindowOverlay(
                             windowController.openForAgentConfiguration()
                         },
                         onCopyPrompt = {
-                            store.copyPromptToClipboard(listOf(activePinComment))
+                            scope.launch { store.copyPromptToClipboardAsync(listOf(activePinComment)) }
                         },
                     )
                 }

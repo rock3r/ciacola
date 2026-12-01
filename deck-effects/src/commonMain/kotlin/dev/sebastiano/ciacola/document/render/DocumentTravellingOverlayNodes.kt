@@ -1,0 +1,504 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Constraints
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
+import dev.sebastiano.ciacola.document.CrossSlideOwner
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.DeckClock
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DecomposedTransform
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MatchedPair
+import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.SegmentPlanner
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenDeclaration
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TrackHandle
+import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TrackPlan
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.StageAnchorRegistry
+import dev.sebastiano.ciacola.effects.v2.LayerState
+import dev.sebastiano.ciacola.effects.v2.SlideTransitionComposition
+import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
+import dev.sebastiano.ciacola.theme.DeckTheme
+import dev.sebastiano.ciacola.theme.LocalSlidePalette
+import dev.sebastiano.ciacola.theme.SlidePalette
+import kotlin.math.roundToInt
+
+@Composable
+internal fun DocumentStaticRootOverlayNode(
+    node: NodeSpec,
+    slide: SlideSpec,
+    restingBeat: Int,
+    isFromSide: Boolean,
+    trackAlphaProvider: () -> Float,
+    transitionSpec: TransitionSpec,
+    toSlideTransition: TransitionSpec?,
+    ctx: DocumentNodeRenderContext,
+    hooksEnabled: Boolean = true,
+    rawNode: NodeSpec = node,
+    /** Deferred build effect layer for an unmatched object (Magic Move `unmatchedExit` / `unmatchedEnter`). */
+    effectLayerProvider: () -> LayerState? = { null },
+) {
+    val lookaheadStore = ctx.lookaheadStore
+    LocalNodeRecompositionObserver.current?.invoke("overlay-static:${node.id}")
+    val slotPool = LocalMovableSpecimenSlotPool.current
+    val slideId = slide.id
+    val stageW = ctx.stageSize.width.roundToInt().coerceAtLeast(1)
+    val stageH = ctx.stageSize.height.roundToInt().coerceAtLeast(1)
+    val effectiveAlphaProvider: () -> Float = remember(node.opacity, trackAlphaProvider) {
+        {
+            val raw = (node.opacity.toFloat() * trackAlphaProvider()).coerceIn(0f, 1f)
+            if (raw >= 0.9999f) 1f else raw
+        }
+    }
+    val stageHooksMod = rememberStageNodeHooksModifier(
+        nodeId = node.id,
+        node = node,
+        sceneIndex = ctx.sceneIndex,
+        beatIndex = ctx.beatIndex,
+        effectiveAlphaProvider = effectiveAlphaProvider,
+        enabled = hooksEnabled,
+    )
+    val rootMod = Modifier
+        .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}")
+        .trackLookaheadGeometry(lookaheadStore)
+        .graphicsLayer {
+            val t = lookaheadStore?.get(slideId, node.id)?.decomposed
+                ?: CrossSlideGeometry.nodeLocalTransform(
+                    node = node,
+                    x = node.frame?.x ?: 0.0,
+                    y = node.frame?.y ?: 0.0,
+                    w = node.frame?.w ?: 0.0,
+                    h = node.frame?.h ?: 0.0,
+                ).decompose()
+                ?: DecomposedTransform(
+                    tx = node.frame?.x ?: 0.0,
+                    ty = node.frame?.y ?: 0.0,
+                    rotationDeg = 0.0,
+                    scaleX = 1.0,
+                    scaleY = 1.0,
+                )
+            transformOrigin = TransformOrigin(0f, 0f)
+            translationX = t.tx.toFloat()
+            translationY = t.ty.toFloat()
+            rotationZ = t.rotationDeg.toFloat()
+            scaleX = t.scaleX.toFloat()
+            scaleY = t.scaleY.toFloat()
+            alpha = effectiveAlphaProvider()
+        }
+        .applyDocumentLayerState { effectLayerProvider() ?: LayerState.Identity }
+        .then(stageHooksMod)
+        .approachSlideConstraints(
+            store = lookaheadStore,
+            progressKeyProvider = { 1f },
+        ) { _ ->
+            val geo = lookaheadStore?.get(slideId, node.id)
+            val rawW = geo?.widthPx ?: node.frame?.w?.roundToInt()
+            val rawH = geo?.heightPx ?: node.frame?.h?.roundToInt()
+            val ignoreZeroW = rawW == 0 && node.frame?.w == null && containsUnsizedZeroSpecimen(node, slideId, slotPool)
+            val ignoreZeroH = rawH == 0 && node.frame?.h == null && containsUnsizedZeroSpecimen(node, slideId, slotPool)
+            val w = if (ignoreZeroW) null else rawW
+            val h = if (ignoreZeroH) null else rawH
+            when {
+                w != null && h != null -> Constraints.fixed(w, h)
+                w != null -> Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = stageH)
+                h != null -> Constraints(minWidth = 0, maxWidth = stageW, minHeight = h, maxHeight = h)
+                else -> Constraints(minWidth = 0, maxWidth = stageW, minHeight = 0, maxHeight = stageH)
+            }
+        }
+
+    CompositionLocalProvider(
+        LocalSlidePalette provides ctx.slidePalette,
+        LocalEffectiveBackgroundColor provides (ctx.effectiveSolidBg ?: ctx.theme.colors.background),
+    ) {
+        RenderStaticOverlaySubtree(
+            node = node,
+            rawNode = rawNode,
+            slide = slide,
+            restingBeat = restingBeat,
+            isFromSide = isFromSide,
+            transitionSpec = transitionSpec,
+            toSlideTransition = toSlideTransition,
+            ctx = ctx,
+            maxWidthPx = resolveStackChildMaxWidthPx(node, ctx.stageSize.width.roundToInt()),
+            modifier = rootMod,
+            effectiveAlpha = 1f,
+            hooksEnabled = hooksEnabled,
+            attachSelfHooks = false,
+            effectiveAlphaProvider = trackAlphaProvider,
+        )
+    }
+}
+
+/**
+ * Renders a single travelling matched cross-slide `magicMove` node in the Root Transition Overlay
+ * at stage origin `(0, 0)` transformed via [EvaluatedTravellingNode.transform] (`TransformOrigin(0, 0)`)
+ * and completely unclipped.
+ */
+@Composable
+internal fun DocumentTravellingOverlayNode(
+    pair: MatchedPair,
+    evalProvider: () -> EvaluatedTravellingNode,
+    fromSlide: SlideSpec,
+    transitionSpec: TransitionSpec,
+    toSlideTransition: TransitionSpec?,
+    moveTrack: TrackPlan?,
+    ctx: DocumentNodeRenderContext,
+) {
+    val density = LocalDensity.current
+    val baseNode = pair.toNode
+    val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
+    val lookaheadStore = ctx.lookaheadStore
+    LocalNodeRecompositionObserver.current?.invoke("overlay-matched:${pair.nodeId}")
+    val fromSlideId = fromSlide.id
+    val toSlideId = ctx.slide.id
+    val slotPool = LocalMovableSpecimenSlotPool.current
+    val stageHooksMod = rememberStageNodeHooksModifier(
+        nodeId = pair.nodeId,
+        node = baseNode,
+        sceneIndex = ctx.sceneIndex,
+        beatIndex = ctx.beatIndex,
+        effectiveAlphaProvider = {
+            val eval = evalProvider()
+            (eval.resolvedNode.opacity.toFloat() * eval.opacity).coerceIn(0f, 1f)
+        },
+        enabled = true,
+    )
+
+    val overlayTransformMod = Modifier
+        .testTag("doc-overlay-node-${pair.nodeId}")
+        .trackLookaheadGeometry(lookaheadStore)
+        .graphicsLayer {
+            val eval = evalProvider()
+            val p = eval.moveProgress.coerceIn(0f, 1f)
+            val fromT = lookaheadStore?.get(fromSlideId, pair.fromNodeId)?.decomposed ?: pair.fromTransform
+            val toT = lookaheadStore?.get(toSlideId, pair.nodeId)?.decomposed ?: pair.toTransform
+            val t = DecomposedTransform.lerp(fromT, toT, p.toDouble())
+            transformOrigin = TransformOrigin(0f, 0f)
+            translationX = t.tx.toFloat()
+            translationY = t.ty.toFloat()
+            rotationZ = t.rotationDeg.toFloat()
+            scaleX = t.scaleX.toFloat()
+            scaleY = t.scaleY.toFloat()
+            alpha = eval.opacity
+        }
+        .then(stageHooksMod)
+        .approachSlideConstraints(
+            store = lookaheadStore,
+            progressKeyProvider = { evalProvider().moveProgress.coerceIn(0f, 1f) },
+        ) { _ ->
+            // Compose guarantees approachMeasure executes strictly after SceneA/SceneB Lookahead
+            // placements have populated lookaheadStore on the very same frame (zero 1-frame lag).
+            val p = evalProvider().moveProgress.coerceIn(0f, 1f)
+            val stageW = ctx.stageSize.width.roundToInt().coerceAtLeast(1)
+            val stageH = ctx.stageSize.height.roundToInt().coerceAtLeast(1)
+            val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
+            val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
+            val rawFromW = fromGeo?.widthPx ?: pair.fromNode.frame?.w?.roundToInt()
+            val rawFromH = fromGeo?.heightPx ?: pair.fromNode.frame?.h?.roundToInt()
+            val rawToW = toGeo?.widthPx ?: pair.toNode.frame?.w?.roundToInt()
+            val rawToH = toGeo?.heightPx ?: pair.toNode.frame?.h?.roundToInt()
+            val fromW = if (rawFromW == 0 && pair.fromNode.frame?.w == null && containsUnsizedZeroSpecimen(pair.fromNode, fromSlideId, slotPool)) null else rawFromW
+            val fromH = if (rawFromH == 0 && pair.fromNode.frame?.h == null && containsUnsizedZeroSpecimen(pair.fromNode, fromSlideId, slotPool)) null else rawFromH
+            val toW = if (rawToW == 0 && pair.toNode.frame?.w == null && containsUnsizedZeroSpecimen(pair.toNode, toSlideId, slotPool)) null else rawToW
+            val toH = if (rawToH == 0 && pair.toNode.frame?.h == null && containsUnsizedZeroSpecimen(pair.toNode, toSlideId, slotPool)) null else rawToH
+            when {
+                fromW != null && toW != null && fromH != null && toH != null -> {
+                    val iw = (fromW + (toW - fromW) * p).roundToInt().coerceAtLeast(0)
+                    val ih = (fromH + (toH - fromH) * p).roundToInt().coerceAtLeast(0)
+                    Constraints.fixed(iw, ih)
+                }
+                fromW != null && toW != null -> {
+                    val iw = (fromW + (toW - fromW) * p).roundToInt().coerceAtLeast(0)
+                    Constraints(minWidth = iw, maxWidth = iw, minHeight = 0, maxHeight = stageH)
+                }
+                fromH != null && toH != null -> {
+                    val ih = (fromH + (toH - fromH) * p).roundToInt().coerceAtLeast(0)
+                    Constraints(minWidth = 0, maxWidth = stageW, minHeight = ih, maxHeight = ih)
+                }
+                else -> Constraints(minWidth = 0, maxWidth = stageW, minHeight = 0, maxHeight = stageH)
+            }
+        }
+
+    when (baseNode.kind) {
+        NodeKind.Text -> {
+            val lazyTextRenderState: () -> DocumentTextRenderState = remember(
+                lookaheadStore, fromSlideId, toSlideId, pair, moveTrack, ctx.clockProvider,
+                transitionSpec, toSlideTransition, evalProvider,
+            ) {
+                {
+                    val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
+                    val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
+                    DocumentMotionEvaluator.resolveTravellingTextRenderState(
+                        fromNode = pair.fromNode,
+                        toNode = pair.toNode,
+                        nodeId = pair.nodeId,
+                        fromEndpointMinWidthPx = fromGeo?.measuredTextMinWidthPx,
+                        toEndpointMinWidthPx = toGeo?.measuredTextMinWidthPx,
+                        fromEndpointMaxWidthPx = fromGeo?.measuredTextMaxWidthPx,
+                        toEndpointMaxWidthPx = toGeo?.measuredTextMaxWidthPx,
+                        fromEndpointSurfacePadPx = fromGeo?.surfaceHorizontalPadPx,
+                        toEndpointSurfacePadPx = toGeo?.surfaceHorizontalPadPx,
+                        fallbackFromAvailableWidth = pair.fromAvailableWidth,
+                        fallbackToAvailableWidth = pair.toAvailableWidth,
+                        moveTrack = moveTrack,
+                        clock = ctx.clockProvider(),
+                        transitionSpec = transitionSpec,
+                        toSlideTransition = toSlideTransition,
+                        isDescendant = false,
+                        fromEndpointLayoutWidthPx = fromGeo?.measuredTextLayoutWidthPx,
+                        toEndpointLayoutWidthPx = toGeo?.measuredTextLayoutWidthPx,
+                    ) ?: evalProvider().textState ?: DocumentTextRenderState.Rest(
+                        payload = pair.toNode.text ?: pair.fromNode.text ?: TextPayload(RichTextValue.Plain("")),
+                    )
+                }
+            }
+            val textSurface = pair.toNode.text?.surface ?: pair.fromNode.text?.surface
+            DocumentTextPayloadView(
+                renderState = lazyTextRenderState,
+                surface = textSurface,
+                document = ctx.document,
+                theme = ctx.theme,
+                colorResolver = ctx.colorResolver,
+                fontResolverHandle = ctx.fontResolverHandle,
+                density = density,
+                reducedMotion = ctx.reducedMotion,
+                deckId = ctx.document.id,
+                assetsRootDir = ctx.config.assetsRootDir,
+                maxWidthPx = baseNode.frame?.w?.roundToInt() ?: Int.MAX_VALUE,
+                modifier = overlayTransformMod,
+                surfaceProvider = if (pair.fromNode.text?.surface != null || pair.toNode.text?.surface != null) {
+                    { evalProvider().resolvedNode.text?.surface }
+                } else {
+                    null
+                },
+            )
+        }
+        NodeKind.Shape -> {
+            val baseShape = baseNode.shape!!
+            DocumentShapePayloadView(
+                payload = baseShape,
+                colorResolver = ctx.colorResolver,
+                density = density,
+                deckId = ctx.document.id,
+                assetsRootDir = ctx.config.assetsRootDir,
+                pathTrim = null,
+                modifier = overlayTransformMod,
+                shapeReferenceSize = null,
+                payloadProvider = { evalProvider().resolvedNode.shape ?: baseShape },
+                shapeReferenceSizeProvider = { evalProvider().shapeReferenceSize },
+            )
+        }
+        NodeKind.Image -> {
+            val img = baseNode.image!!
+            DocumentImagePayloadView(
+                deckId = ctx.document.id,
+                src = img.src,
+                fit = img.fit ?: "contain",
+                tint = img.tint?.let { ctx.colorResolver.resolveOrNull(it) },
+                assetsRootDir = ctx.config.assetsRootDir,
+                modifier = overlayTransformMod,
+                playback = overlayImagePlayback(ctx, fromSlideId, pair.fromNodeId, img),
+                payloadProvider = if (pair.fromNode.image != pair.toNode.image) {
+                    { evalProvider().resolvedNode.image ?: img }
+                } else {
+                    null
+                },
+                colorResolver = ctx.colorResolver,
+            )
+        }
+        NodeKind.Specimen -> {
+            val payload = baseNode.specimen!!
+            val decl = ctx.config.specimens.find(payload.ref)
+            DocumentSpecimenPayloadView(
+                nodeId = pair.nodeId,
+                interactive = baseNode.interactive,
+                payload = payload,
+                fromParams = pair.fromNode.specimen?.params.orEmpty(),
+                toParams = pair.toNode.specimen?.params,
+                paramProgress = 0f,
+                trackProgress = { 0f },
+                ctx = ctx,
+                modifier = overlayTransformMod,
+                isTravelling = true,
+                clockProvider = ctx.clockProvider,
+                evalParamProvider = {
+                    val eval = evalProvider()
+                    Triple(eval.specimenFromParams, eval.specimenToParams, eval.specimenParamProgress)
+                },
+                trackProgressProvider = {
+                    val eval = evalProvider()
+                    buildTravellingSpecimenTrackProgress(
+                        fromNode = pair.fromNode,
+                        toNode = pair.toNode,
+                        fromLastBeat = fromLastBeat,
+                        moveProgress = eval.moveProgress,
+                        specimenDecl = decl,
+                    )
+                },
+            )
+        }
+        NodeKind.Code -> {
+            WarpCodeAdapter(
+                rawNode = pair.toNode,
+                resolvedNode = baseNode,
+                slide = ctx.slide,
+                frameTransition = null,
+                segmentPlan = SegmentPlan.Empty,
+                theme = ctx.theme,
+                colorResolver = ctx.colorResolver,
+                reducedMotion = ctx.reducedMotion,
+                modifier = overlayTransformMod,
+                fontResolverHandle = ctx.fontResolverHandle,
+            )
+        }
+        NodeKind.Stack -> {
+            val resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } }
+            val moveProgressProvider = remember(evalProvider) { { evalProvider().moveProgress } }
+            val exitAlphaProvider = remember(evalProvider) { { evalProvider().exitAlpha } }
+            val enterAlphaProvider = remember(evalProvider) { { evalProvider().enterAlpha } }
+            TravellingStackContainer(
+                fromNode = pair.fromNode,
+                toNode = pair.toNode,
+                settledNode = baseNode,
+                fromSlide = fromSlide,
+                resolvedNodeProvider = resolvedNodeProvider,
+                moveProgressProvider = moveProgressProvider,
+                exitAlphaProvider = exitAlphaProvider,
+                enterAlphaProvider = enterAlphaProvider,
+                transitionSpec = transitionSpec,
+                toSlideTransition = toSlideTransition,
+                moveTrack = moveTrack,
+                ctx = ctx,
+                modifier = overlayTransformMod,
+                rawFromNode = pair.rawFromNode,
+                rawToNode = pair.rawToNode,
+            )
+        }
+        NodeKind.Row, NodeKind.Column -> {
+            val resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } }
+            val moveProgressProvider = remember(evalProvider) { { evalProvider().moveProgress } }
+            val exitAlphaProvider = remember(evalProvider) { { evalProvider().exitAlpha } }
+            val enterAlphaProvider = remember(evalProvider) { { evalProvider().enterAlpha } }
+            TravellingFlowContainer(
+                fromNode = pair.fromNode,
+                toNode = pair.toNode,
+                settledNode = baseNode,
+                isRow = baseNode.kind == NodeKind.Row,
+                fromSlide = fromSlide,
+                resolvedNodeProvider = resolvedNodeProvider,
+                moveProgressProvider = moveProgressProvider,
+                exitAlphaProvider = exitAlphaProvider,
+                enterAlphaProvider = enterAlphaProvider,
+                transitionSpec = transitionSpec,
+                toSlideTransition = toSlideTransition,
+                moveTrack = moveTrack,
+                ctx = ctx,
+                modifier = overlayTransformMod,
+                rawFromNode = pair.rawFromNode,
+                rawToNode = pair.rawToNode,
+            )
+        }
+        NodeKind.Connector -> {
+            val baseConn = ctx.connectorPayload(baseNode.connector!!)
+            DocumentConnectorPayloadView(
+                payload = baseConn,
+                colorResolver = ctx.colorResolver,
+                density = density,
+                pathTrim = null,
+                modifier = overlayTransformMod,
+                payloadProvider = if (pair.fromNode.connector != pair.toNode.connector) {
+                    { evalProvider().resolvedNode.connector?.let { ctx.connectorPayload(it) } ?: baseConn }
+                } else {
+                    null
+                },
+            )
+        }
+        NodeKind.Loupe -> {
+            val resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } }
+            val moveProgressProvider = remember(evalProvider) { { evalProvider().moveProgress } }
+            val exitAlphaProvider = remember(evalProvider) { { evalProvider().exitAlpha } }
+            val enterAlphaProvider = remember(evalProvider) { { evalProvider().enterAlpha } }
+            TravellingLoupeContainer(
+                fromNode = pair.fromNode,
+                toNode = pair.toNode,
+                settledNode = baseNode,
+                fromSlide = fromSlide,
+                resolvedNodeProvider = resolvedNodeProvider,
+                moveProgressProvider = moveProgressProvider,
+                exitAlphaProvider = exitAlphaProvider,
+                enterAlphaProvider = enterAlphaProvider,
+                transitionSpec = transitionSpec,
+                toSlideTransition = toSlideTransition,
+                moveTrack = moveTrack,
+                ctx = ctx,
+                modifier = overlayTransformMod,
+                rawFromNode = pair.rawFromNode,
+                rawToNode = pair.rawToNode,
+            )
+        }
+        NodeKind.Particles -> DocumentParticlesPayloadView(
+            rawNode = pair.rawToNode,
+            resolvedNode = baseNode,
+            payload = baseNode.particles!!,
+            ctx = ctx,
+            modifier = overlayTransformMod,
+        )
+        NodeKind.Zoom -> DocumentZoomPayloadView(payload = baseNode.zoom!!, ctx = ctx, modifier = overlayTransformMod)
+        NodeKind.Chart -> DocumentChartPayloadView(rawNode = pair.rawToNode, payload = baseNode.chart!!, ctx = ctx, modifier = overlayTransformMod)
+        null -> Unit
+    }
+}
+
+internal fun buildTravellingSpecimenTrackProgress(
+    fromNode: NodeSpec,
+    toNode: NodeSpec,
+    fromLastBeat: Int,
+    moveProgress: Float,
+    specimenDecl: SpecimenDeclaration?,
+): (TrackHandle) -> Float {
+    if (specimenDecl == null) return { 0f }
+    val fromOverrides = fromNode.specimen?.tracks.orEmpty()
+    val toOverrides = toNode.specimen?.tracks.orEmpty()
+    val p = moveProgress.coerceIn(0f, 1f)
+    return { handle ->
+        val decl = specimenDecl.tracks.firstOrNull { it.name == handle.name }
+        val fromBeat = fromOverrides[handle.name]?.beat ?: decl?.beat ?: 0
+        val toBeat = toOverrides[handle.name]?.beat ?: decl?.beat ?: 0
+        val fromVal = if (fromLastBeat >= fromBeat) 1f else 0f
+        // At slide B's Start (before Entrance(B)), beat-0 and later tracks are at 0f.
+        val toVal = if (toBeat < 0) 1f else 0f
+        fromVal + (toVal - fromVal) * p
+    }
+}
+
+/**
+ * Memoizes [MagicMoveUnmatchedEffects.evaluate] per segment timestamp and lookahead geometry
+ * revision so cross-slide unmatched effect layer states stay crisp once lookahead sizes arrive.
+ */

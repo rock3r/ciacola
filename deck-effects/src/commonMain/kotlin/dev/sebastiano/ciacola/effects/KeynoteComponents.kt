@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.modifier.modifierLocalConsumer
 import androidx.compose.ui.platform.testTag
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.layout.decorated.Decoration
 import dev.bnorm.storyboard.layout.decorated.DecorationLayout
@@ -132,7 +135,7 @@ fun DottedLeaderRow(
     val effectiveTrailingColor = trailingHighlightColor(
         base = theme.colors.foreground,
         accent = theme.colors.accent,
-        progress = highlightProgress?.invoke() ?: if (highlightTrailing) 1f else 0f,
+        progress = Snapshot.withoutReadObservation { highlightProgress?.invoke() } ?: if (highlightTrailing) 1f else 0f,
     )
     CompositionLocalProvider(LocalStageParentElementId provides childParentId) {
         RecordStageTextInspection(
@@ -405,11 +408,14 @@ fun MagnifierLoupeStage(
     decorations: List<Decoration> = emptyList(),
     zoom: Float = LocalDeckTheme.current.styles.loupe.defaultZoom,
     lensBackgroundColor: Color = Color.Unspecified,
+    zoomProvider: (() -> Float)? = null,
+    loupeDiameterProvider: (() -> Dp)? = null,
+    loupeAlignmentProvider: (() -> Alignment)? = null,
+    lensBackgroundColorProvider: (() -> Color)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val theme = LocalDeckTheme.current
     val effectiveBg = effectiveBackgroundColor()
-    val resolvedLensBg = lensBackgroundColor.takeOrElse { effectiveBg }
     val rootHolder = dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates.current
     val geometryObserver = LocalLoupeGeometryObserver.current
     val loupeStyle = theme.styles.loupe
@@ -496,6 +502,7 @@ fun MagnifierLoupeStage(
                         lensPoint = b.lensPoint + stageOrigin,
                     )
                 }
+                val resolvedLensBg = (lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor).takeOrElse { effectiveBg }
                 geometryObserver(
                     LoupeStageGeometrySnapshot(
                         targetKey = targetKey,
@@ -536,77 +543,123 @@ fun MagnifierLoupeStage(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .align(loupeAlignment)
-                .padding(loupePadding)
-                .size(loupeDiameter)
-                .testTag("ciacola-magnifier-loupe")
-                .onPlaced { coords ->
-                    stageCoords?.let { root ->
-                        loupeRect = root.localBoundingBoxOf(coords)
-                    }
-                }
-                .graphicsLayer {
-                    val p = progress().coerceIn(0f, 1f)
-                    val a = (p / 0.18f).coerceIn(0f, 1f)
-                    alpha = a
-                    compositingStrategy = if (a < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                }
-                .drawWithContent {
-                    val p = progress().coerceIn(0f, 1f)
-                    val src = targetRect ?: return@drawWithContent
-                    if (p <= 0f) return@drawWithContent
-
-                    val edgeAlpha = (p / 0.18f).coerceIn(0f, 1f)
-                    val iris = LoupeIrisEasing.transform(p)
-                    val radius = (size.minDimension / 2f) * iris
-                    if (radius <= 0.5f) return@drawWithContent
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val circle = Path().apply {
-                        addOval(Rect(center = center, radius = radius))
-                    }
-                    val padXPx = 5.dp.toPx()
-                    val padYPx = 4.dp.toPx()
-                    val usableRadius = (radius - loupeStyle.ringWidth.toPx() - 3.dp.toPx()).coerceAtLeast(1f)
-                    val effectiveZoom = computeFittedLoupeZoom(
-                        targetSize = src.size,
-                        requestedZoom = zoom,
-                        usableLensRadiusPx = usableRadius,
-                        padXPx = padXPx,
-                        padYPx = padYPx,
-                    )
-                    clipPath(circle) {
-                        drawRect(color = effectiveBg)
-                        if (lensBackgroundColor != Color.Unspecified) {
-                            drawRect(color = lensBackgroundColor)
+        @Composable
+        fun LoupeLensBox(boxModifier: Modifier) {
+            Box(
+                modifier = boxModifier
+                    .testTag("ciacola-magnifier-loupe")
+                    .onPlaced { coords ->
+                        stageCoords?.let { root ->
+                            loupeRect = root.localBoundingBoxOf(coords)
                         }
-                        val sample = Rect(
-                            left = center.x + (src.left - padXPx - src.center.x) * effectiveZoom,
-                            top = center.y + (src.top - padYPx - src.center.y) * effectiveZoom,
-                            right = center.x + (src.right + padXPx - src.center.x) * effectiveZoom,
-                            bottom = center.y + (src.bottom + padYPx - src.center.y) * effectiveZoom,
+                    }
+                    .graphicsLayer {
+                        val p = progress().coerceIn(0f, 1f)
+                        val a = (p / 0.18f).coerceIn(0f, 1f)
+                        alpha = a
+                        compositingStrategy = if (a < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    }
+                    .drawWithContent {
+                        val p = progress().coerceIn(0f, 1f)
+                        val src = targetRect ?: return@drawWithContent
+                        if (p <= 0f) return@drawWithContent
+
+                        val edgeAlpha = (p / 0.18f).coerceIn(0f, 1f)
+                        val iris = LoupeIrisEasing.transform(p)
+                        val radius = (size.minDimension / 2f) * iris
+                        if (radius <= 0.5f) return@drawWithContent
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val circle = Path().apply {
+                            addOval(Rect(center = center, radius = radius))
+                        }
+                        val padXPx = 5.dp.toPx()
+                        val padYPx = 4.dp.toPx()
+                        val usableRadius = (radius - loupeStyle.ringWidth.toPx() - 3.dp.toPx()).coerceAtLeast(1f)
+                        val effectiveZoom = computeFittedLoupeZoom(
+                            targetSize = src.size,
+                            requestedZoom = zoomProvider?.invoke() ?: zoom,
+                            usableLensRadiusPx = usableRadius,
+                            padXPx = padXPx,
+                            padYPx = padYPx,
                         )
-                        clipRect(sample.left, sample.top, sample.right, sample.bottom) {
-                            withTransform({
-                                // Translate so src.center inside specimenLayer lands at loupe center, scaled by effectiveZoom
-                                translate(
-                                    left = center.x - src.center.x * effectiveZoom,
-                                    top = center.y - src.center.y * effectiveZoom,
-                                )
-                                scale(scaleX = effectiveZoom, scaleY = effectiveZoom, pivot = Offset.Zero)
-                            }) {
-                                drawLayer(specimenLayer)
+                        val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
+                        clipPath(circle) {
+                            drawRect(color = effectiveBg)
+                            if (activeLensBg != Color.Unspecified) {
+                                drawRect(color = activeLensBg)
+                            }
+                            val sample = Rect(
+                                left = center.x + (src.left - padXPx - src.center.x) * effectiveZoom,
+                                top = center.y + (src.top - padYPx - src.center.y) * effectiveZoom,
+                                right = center.x + (src.right + padXPx - src.center.x) * effectiveZoom,
+                                bottom = center.y + (src.bottom + padYPx - src.center.y) * effectiveZoom,
+                            )
+                            clipRect(sample.left, sample.top, sample.right, sample.bottom) {
+                                withTransform({
+                                    // Translate so src.center inside specimenLayer lands at loupe center, scaled by effectiveZoom
+                                    translate(
+                                        left = center.x - src.center.x * effectiveZoom,
+                                        top = center.y - src.center.y * effectiveZoom,
+                                    )
+                                    scale(scaleX = effectiveZoom, scaleY = effectiveZoom, pivot = Offset.Zero)
+                                }) {
+                                    drawLayer(specimenLayer)
+                                }
                             }
                         }
-                    }
-                    drawCircle(
-                        color = theme.colors.accent.copy(alpha = theme.colors.accent.alpha * edgeAlpha),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = loupeStyle.ringWidth.toPx()),
+                        drawCircle(
+                            color = theme.colors.accent.copy(alpha = theme.colors.accent.alpha * edgeAlpha),
+                            radius = radius,
+                            center = center,
+                            style = Stroke(width = loupeStyle.ringWidth.toPx()),
+                        )
+                    },
+            )
+        }
+
+        if (loupeDiameterProvider != null || loupeAlignmentProvider != null) {
+            Layout(
+                modifier = Modifier.fillMaxSize(),
+                content = {
+                    LoupeLensBox(
+                        Modifier
+                            .padding(loupePadding)
+                            .layout { measurable, _ ->
+                                val dPx = (loupeDiameterProvider?.invoke() ?: loupeDiameter).roundToPx().coerceAtLeast(0)
+                                val p = measurable.measure(Constraints.fixed(dPx, dPx))
+                                layout(p.width, p.height) { p.place(0, 0) }
+                            },
                     )
                 },
-        )
+            ) { measurables, constraints ->
+                val p = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+                val outWidth = if (constraints.hasBoundedWidth) {
+                    constraints.maxWidth
+                } else {
+                    p.width.coerceAtLeast(constraints.minWidth)
+                }
+                val outHeight = if (constraints.hasBoundedHeight) {
+                    constraints.maxHeight
+                } else {
+                    p.height.coerceAtLeast(constraints.minHeight)
+                }
+                val space = IntSize(outWidth, outHeight)
+                val pos = (loupeAlignmentProvider?.invoke() ?: loupeAlignment).align(
+                    size = IntSize(p.width, p.height),
+                    space = space,
+                    layoutDirection = layoutDirection,
+                )
+                layout(outWidth, outHeight) {
+                    p.place(pos.x, pos.y)
+                }
+            }
+        } else {
+            LoupeLensBox(
+                Modifier
+                    .align(loupeAlignment)
+                    .padding(loupePadding)
+                    .size(loupeDiameter),
+            )
+        }
     }
 }

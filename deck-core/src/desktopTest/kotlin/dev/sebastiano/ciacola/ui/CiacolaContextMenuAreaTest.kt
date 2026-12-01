@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
+import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -143,6 +146,57 @@ class CiacolaContextMenuAreaTest {
             release(MouseButton.Secondary)
         }
         waitForIdle()
+        assertEquals(ContextMenuState.Status.Closed, state.status)
+    }
+
+    @Test
+    fun structuredEntriesRenderDividersAndShortcutHintsAndRunOnClick() = runComposeUiTest {
+        val state = ContextMenuState()
+        var picked = ""
+        val copyHint = shortcutText(StageEditingShortcuts.Copy)
+        val addAnimHint = shortcutText(StageEditingShortcuts.AddAnimation)
+
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                CiacolaContextMenuArea(
+                    entries = {
+                        joinContextMenuSections(
+                            listOf(
+                                listOf(
+                                    CiacolaContextMenuEntry.Action("Copy", shortcutHint = copyHint) { picked = "copy" },
+                                ),
+                                listOf(
+                                    CiacolaContextMenuEntry.Action("Add Animation…", shortcutHint = addAnimHint) {
+                                        picked = "add-anim"
+                                    },
+                                ),
+                            ),
+                        )
+                    },
+                    state = state,
+                ) {
+                    Box(Modifier.size(240.dp, 40.dp).testTag("row"))
+                }
+            }
+        }
+        waitForIdle()
+
+        onNodeWithTag("row").performMouseInput { press(MouseButton.Secondary) }
+        waitForIdle()
+        assertEquals(ContextMenuState.Status.Closed, state.status)
+
+        onNodeWithTag("row").performMouseInput { release(MouseButton.Secondary) }
+        waitForIdle()
+        assertIs<ContextMenuState.Status.Open>(state.status)
+
+        onNodeWithText("Copy", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText(copyHint, useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("Add Animation…", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText(addAnimHint, useUnmergedTree = true).assertIsDisplayed()
+
+        onNodeWithText("Add Animation…", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("add-anim", picked)
         assertEquals(ContextMenuState.Status.Closed, state.status)
     }
 }

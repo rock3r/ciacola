@@ -63,6 +63,7 @@ internal fun RenderStaticOverlaySubtree(
     hooksEnabled: Boolean = true,
     attachSelfHooks: Boolean = false,
     rawNode: NodeSpec = node,
+    effectiveAlphaProvider: (() -> Float)? = null,
 ) {
     val density = LocalDensity.current
     if (node.id in ctx.suppressedNodeIds) {
@@ -146,6 +147,11 @@ internal fun RenderStaticOverlaySubtree(
     }
     val rawNodeAlpha = (effectiveAlpha * node.opacity.toFloat()).coerceIn(0f, 1f)
     val nodeAlpha = if (rawNodeAlpha >= 0.9999f) 1f else rawNodeAlpha
+    val childEffectiveAlphaProvider: (() -> Float)? = if (effectiveAlphaProvider != null) {
+        { (effectiveAlphaProvider() * node.opacity.toFloat()).coerceIn(0f, 1f) }
+    } else {
+        null
+    }
     val effectiveMod = if (attachSelfHooks && hooksEnabled) {
         modifier.then(
             rememberStageNodeHooksModifier(
@@ -153,7 +159,7 @@ internal fun RenderStaticOverlaySubtree(
                 node = node,
                 sceneIndex = ctx.sceneIndex,
                 beatIndex = ctx.beatIndex,
-                effectiveAlphaProvider = { nodeAlpha },
+                effectiveAlphaProvider = childEffectiveAlphaProvider ?: { nodeAlpha },
                 enabled = true,
             ),
         )
@@ -285,6 +291,7 @@ internal fun RenderStaticOverlaySubtree(
                         parentPadTopPx = pad.top,
                         effectiveAlpha = nodeAlpha,
                         hooksEnabled = hooksEnabled,
+                        effectiveAlphaProvider = childEffectiveAlphaProvider,
                     )
                 }
             }
@@ -347,6 +354,7 @@ internal fun RenderStaticOverlaySubtree(
                                         effectiveAlpha = nodeAlpha,
                                         hooksEnabled = hooksEnabled,
                                         attachSelfHooks = hooksEnabled,
+                                        effectiveAlphaProvider = childEffectiveAlphaProvider,
                                     )
                                 }
                             }
@@ -381,6 +389,7 @@ internal fun RenderStaticOverlaySubtree(
                                         effectiveAlpha = nodeAlpha,
                                         hooksEnabled = hooksEnabled,
                                         attachSelfHooks = hooksEnabled,
+                                        effectiveAlphaProvider = childEffectiveAlphaProvider,
                                     )
                                 }
                             }
@@ -421,6 +430,7 @@ internal fun RenderStaticOverlaySubtree(
                         modifier = Modifier.fillMaxSize(),
                         effectiveAlpha = nodeAlpha,
                         hooksEnabled = hooksEnabled,
+                        effectiveAlphaProvider = childEffectiveAlphaProvider,
                     )
                 }
             }
@@ -456,6 +466,7 @@ private fun StaticOverlayStackChildren(
     parentPadTopPx: Double = 0.0,
     effectiveAlpha: Float = 1f,
     hooksEnabled: Boolean = true,
+    effectiveAlphaProvider: (() -> Float)? = null,
 ) {
     val density = LocalDensity.current
     Layout(
@@ -482,6 +493,7 @@ private fun StaticOverlayStackChildren(
                         effectiveAlpha = effectiveAlpha,
                         hooksEnabled = hooksEnabled,
                         attachSelfHooks = hooksEnabled,
+                        effectiveAlphaProvider = effectiveAlphaProvider,
                     )
                 }
             }

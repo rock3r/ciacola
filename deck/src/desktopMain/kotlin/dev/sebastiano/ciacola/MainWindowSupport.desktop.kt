@@ -1,0 +1,434 @@
+package dev.sebastiano.ciacola
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.Colors
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.ApplicationScope
+import dev.bnorm.storyboard.ContentDecorator
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.DesktopEasel
+import dev.bnorm.storyboard.easel.DesktopExportActions
+import dev.bnorm.storyboard.easel.EaselWindow
+import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
+import dev.bnorm.storyboard.plus
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.holdDurationForState
+import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
+import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
+import dev.sebastiano.ciacola.inspector.StageDragPreview
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageInteractiveRegistry
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentStageDirectEditOverlay
+import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.studio.OverviewSlideProviders
+import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
+import dev.sebastiano.ciacola.studio.StageShortcutToastOverlay
+import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
+import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
+import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
+import dev.sebastiano.ciacola.studio.StudioMenus
+import dev.sebastiano.ciacola.studio.StudioMenuActions
+import dev.sebastiano.ciacola.studio.StudioMode
+import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
+import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
+import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
+import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
+import dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig
+import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
+import dev.sebastiano.ciacola.studio.selectLintIssueOnStage
+import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
+import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineStageOverlay
+import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineScope
+
+internal class MainRenderPipelines(
+    val liveSession: RenderSession,
+    val liveStoryboard: Storyboard,
+    val overviewStoryboard: Storyboard,
+    val overviewProviders: OverviewSlideProviders,
+    val presenterCurrentStoryboard: Storyboard?,
+    val presenterNextStoryboard: Storyboard?,
+    val pdfExportStoryboardProvider: () -> Storyboard,
+    val videoExportStoryboardProvider: () -> Storyboard,
+    val videoHoldDurationForState: (Storyboard.Index) -> Duration,
+    val windowMinimizedHolder: BooleanArray,
+    val animaticBox: PlaybackAnimaticBox,
+)
+
+@Composable
+internal fun rememberDirectEditStageDecorator(
+    store: DeckDocumentStore,
+    elementController: DocumentElementInspectorController,
+    timelineController: DocumentTimelineController,
+    lintController: DocumentDeckLintController,
+    studioWorkspace: StudioWorkspaceController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    keyboardController: DocumentKeyboardCaptureController,
+    animaticRef: Array<Animatic?>,
+    appScope: CoroutineScope,
+): ContentDecorator = remember(
+    elementController,
+    timelineController,
+    lintController,
+    studioWorkspace,
+    reviewStageCoordinator,
+) {
+    ContentDecorator { content ->
+        val reviewOwnsClick = reviewStageCoordinator.inspectModeEnabled ||
+            reviewStageCoordinator.pendingSelection != null ||
+            reviewStageCoordinator.selectedPinCommentId != null
+        val stageSpec = store.document.stage
+        DocumentStageDirectEditOverlay(
+            controller = elementController,
+            enabled = studioWorkspace.isElementPickingEnabled && !reviewOwnsClick,
+            keyboardCapturedProvider = { keyboardController.isCaptured },
+            inlineEditBlockedProvider = { studioWorkspace.inlineEditBlockedProvider() },
+            onRestoreStageFocus = { studioWorkspace.onRestoreStageFocus?.invoke() },
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                content()
+                DocumentTimelineStageOverlay(
+                    controller = timelineController,
+                    enabled = studioWorkspace.isStudioOpen,
+                    stageSelectedNodeIds = elementController.selectedNodeIds,
+                )
+                DocumentDeckLintStageOverlay(
+                    controller = lintController,
+                    activeSlideId = timelineController.currentPresentedSlideId ?: elementController.activeSlideId,
+                    activeBeatIndex = timelineController.currentPresentedBeatIndex,
+                    isInspectionVisible = studioWorkspace.isLinterVisible,
+                    stageFormatSize = IntSize(stageSpec.width, stageSpec.height),
+                    onSelectIssue = { issue ->
+                        selectLintIssueOnStage(issue, animaticRef[0], studioWorkspace, store.document, appScope)
+                    },
+                )
+                StageShortcutToastOverlay(
+                    toast = studioWorkspace.lastShortcutToast,
+                    enabled = studioWorkspace.mode != StudioMode.Present,
+                    onDismissed = studioWorkspace::clearShortcutToast,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberMainRenderPipelines(
+    activeDeck: DeckEntry,
+    store: DeckDocumentStore,
+    currentDoc: DeckDocument,
+    activeSpecimens: DeckSpecimenRegistry,
+    resolvedThemeName: String,
+    effectiveReducedMotion: Boolean,
+    assetsRootDir: String?,
+    deckFontsDir: String?,
+    freeClockState: LongState,
+    presenterVisible: Boolean,
+    studioWorkspace: StudioWorkspaceController,
+    elementController: DocumentElementInspectorController,
+    timelineController: DocumentTimelineController,
+    lintController: DocumentDeckLintController,
+    insightsController: StudioInsightsController,
+    keyboardController: DocumentKeyboardCaptureController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    directEditStageDecorator: ContentDecorator,
+): MainRenderPipelines {
+    // Isolated RenderSessions #1 (Live Stage) and #2a/#2b (Presenter Current & Next previews).
+    // Keyed only on (store, activeDeck.id) so mid-drag tx.update frames never rebuild them.
+    fun newPresentSession(): RenderSession = RenderSession.forPresent(
+        store = store,
+        freeClockMillis = { freeClockState.longValue },
+        masterPlayheadMillis = {
+            if (isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)) {
+                null
+            } else if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
+                timelineController.playheadMs.toLong()
+            } else {
+                null
+            }
+        },
+        subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
+        loopActivationOriginMillis = { loopId, rawMs ->
+            timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
+        },
+    )
+    val liveSession = remember(store, activeDeck.id) { newPresentSession() }
+    val presenterCurrentSession = remember(store, activeDeck.id, presenterVisible, liveSession) {
+        if (presenterVisible) {
+            newPresentSession().also {
+                it.clipMirrorSource = liveSession
+                it.playsHeldLoops = false
+            }
+        } else {
+            null
+        }
+    }
+    val presenterNextSession = remember(store, activeDeck.id, presenterVisible) {
+        if (presenterVisible) newPresentSession().also { it.playsHeldLoops = false } else null
+    }
+    // Committed document snapshot for Overview so mid-drag tx.update frames never rebuild Overview thumbnails.
+    var committedOverviewDoc by remember(activeDeck.id) { mutableStateOf(currentDoc) }
+    LaunchedEffect(currentDoc, store.hasOpenTransaction) {
+        if (!store.hasOpenTransaction) {
+            committedOverviewDoc = currentDoc
+        }
+    }
+    val committedOverviewSlides = remember(committedOverviewDoc) { committedOverviewDoc.slides.filterNot { it.skipped } }
+    val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
+    // Isolated RenderSession #6 holder: Video Export (Video @ 60 fps).
+    val videoExportSessionHolder = remember(activeDeck.id) { VideoExportSessionHolder() }
+
+    val liveConfig = DocumentRenderConfig(
+        themeName = resolvedThemeName,
+        specimens = activeSpecimens,
+        reducedMotion = effectiveReducedMotion,
+        assetsRootDir = assetsRootDir,
+        fontsDir = deckFontsDir,
+        isEditMode = studioWorkspace.isStudioOpen,
+        clipScrubbing = studioWorkspace.mode == StudioMode.Present,
+        keyboardController = keyboardController,
+        onNodeClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.selectNode(nodeId) },
+        onNodeDoubleClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.startInlineTextEdit(nodeId) },
+        stageDecorator = reviewStageCoordinator.stageDecorator + directEditStageDecorator,
+    )
+
+    val stillConfig = DocumentRenderConfig(
+        themeName = resolvedThemeName,
+        specimens = activeSpecimens,
+        reducedMotion = effectiveReducedMotion,
+        assetsRootDir = assetsRootDir,
+        fontsDir = deckFontsDir,
+        isEditMode = false,
+        keyboardController = null,
+        stageDecorator = ContentDecorator.None,
+    )
+
+    val windowMinimizedHolder = remember { booleanArrayOf(false) }
+    val animaticBox = remember { PlaybackAnimaticBox() }
+    val effectiveLiveConfig = rememberPlaybackTrackedLiveConfig(
+        activeDeck.id, currentDoc, activeSpecimens, resolvedThemeName, studioWorkspace, timelineController,
+        lintController, insightsController, liveConfig, liveSession, animaticBox, { windowMinimizedHolder[0] },
+    )
+    val liveStoryboard = rememberDocumentStoryboard(session = liveSession, config = effectiveLiveConfig)
+    // Isolated RenderSession #3: Overview thumbnails each receive their own Still RenderSession.
+    val overviewStoryboard = remember(committedOverviewDoc, stillConfig) {
+        buildPerThumbnailOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
+    }
+    val presenterCurrentStoryboard = if (presenterVisible && presenterCurrentSession != null) {
+        rememberDocumentStoryboard(session = presenterCurrentSession, config = stillConfig)
+    } else null
+    val presenterNextStoryboard = if (presenterVisible && presenterNextSession != null) {
+        rememberDocumentStoryboard(session = presenterNextSession, config = stillConfig)
+    } else null
+
+    // Isolated RenderSession #5 (PDF Export, Still) & #6a/#6b (Video Export measurement vs render pass).
+    val pdfExportStoryboardProvider: () -> Storyboard = remember(store, activeDeck, stillConfig) {
+        { buildPdfExportStoryboard(store.document, stillConfig) }
+    }
+    val videoExportStoryboardProvider: () -> Storyboard = remember(store, activeDeck, stillConfig, videoExportSessionHolder) {
+        { buildVideoExportStoryboard(store.document, stillConfig, videoExportSessionHolder) }
+    }
+    val videoHoldDurationForState = remember(videoExportSessionHolder, liveSession) {
+        { index: Storyboard.Index ->
+            holdDurationForState(videoExportSessionHolder.session ?: liveSession, defaultHoldMs = 400L)(index)
+        }
+    }
+
+    return MainRenderPipelines(
+        liveSession = liveSession,
+        liveStoryboard = liveStoryboard,
+        overviewStoryboard = overviewStoryboard,
+        overviewProviders = overviewProviders,
+        presenterCurrentStoryboard = presenterCurrentStoryboard,
+        presenterNextStoryboard = presenterNextStoryboard,
+        pdfExportStoryboardProvider = pdfExportStoryboardProvider,
+        videoExportStoryboardProvider = videoExportStoryboardProvider,
+        videoHoldDurationForState = videoHoldDurationForState,
+        windowMinimizedHolder = windowMinimizedHolder,
+        animaticBox = animaticBox,
+    )
+}
+
+@Composable
+internal fun rememberMainTimelineWindow(
+    studioWorkspace: StudioWorkspaceController,
+    timelineController: DocumentTimelineController,
+    lintController: DocumentDeckLintController,
+    currentPreset: DeckThemePreset,
+    isAnyTextInputActive: () -> Boolean,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    onGoToSlide: () -> Unit,
+    animatic: Animatic,
+    appScope: CoroutineScope,
+    onSendToReview: (DocumentLintIssue, Boolean) -> Unit,
+): DocumentTimelineWindow {
+    val hoistedTrailingPane: @Composable () -> Unit = remember(studioWorkspace, animatic, appScope) {
+        {
+            StudioUnifiedInspectorPane(
+                workspace = studioWorkspace,
+                animatic = animatic,
+                scope = appScope,
+            )
+        }
+    }
+
+    var timelineWindowHolder by remember { mutableStateOf<DocumentTimelineWindow?>(null) }
+    val showBottomDockTabs = studioWorkspace.issuesDockOpen || timelineWindowHolder?.timelineExpanded == true
+    val bottomDockTabs: (@Composable () -> Unit)? = if (showBottomDockTabs) {
+        {
+            StudioBottomDockTabStrip(
+                issuesActive = studioWorkspace.issuesDockOpen,
+                errorCount = lintController.errorCount,
+                warningCount = lintController.warningCount,
+                onSelectTimeline = {
+                    studioWorkspace.issuesDockOpen = false
+                    timelineWindowHolder?.timelineExpanded = true
+                },
+                onSelectIssues = {
+                    studioWorkspace.issuesDockOpen = true
+                },
+            )
+        }
+    } else {
+        null
+    }
+    return rememberDocumentTimelineWindow(
+        controller = timelineController,
+        currentPresetProvider = { currentPreset },
+        suppressShortcutsProvider = isAnyTextInputActive,
+        onReturnFocusToStage = {
+            runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
+        },
+        onGoToSlide = onGoToSlide,
+        trailingPane = hoistedTrailingPane,
+        // The deck switcher lives in the App Bar now, never in the timeline transport bar.
+        leadingToolbarContent = null,
+        extraPreviewKeyHandler = { ev, _ ->
+            studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false)
+        },
+        // Studio opens in Edit mode: timeline docked under the stage, collapsed to the header band.
+        initialDocked = true,
+        initialExpanded = false,
+        bottomDockHeaderLeading = bottomDockTabs,
+        bottomDockHeaderTrailing = if (studioWorkspace.issuesDockOpen) {
+            { StudioBottomIssuesDockHeaderTrailing(studioWorkspace) }
+        } else {
+            null
+        },
+        alternateBottomContent = if (studioWorkspace.issuesDockOpen) {
+            { StudioBottomIssuesDockBody(studioWorkspace, animatic, appScope, onSendToReview = onSendToReview) }
+        } else {
+            null
+        },
+        showStudioChrome = studioWorkspace.isAppBarActive,
+    ).also {
+        timelineWindowHolder = it
+        studioWorkspace.timelineWindow = it
+        it.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
+    }
+}
+
+@Composable
+internal fun ApplicationScope.MainDesktopEaselHost(
+    animatic: Animatic,
+    decoratedWindows: List<EaselWindow>,
+    onCloseRequest: () -> Unit,
+    renderPipelines: MainRenderPipelines,
+    studioWorkspace: StudioWorkspaceController,
+    studioCommands: StudioMenuActions,
+    isDarkTheme: Boolean,
+    ambientLoopsPaused: Boolean,
+    textInputTracker: AuthoringTextInputFocusTracker,
+    stageDragPreview: StageDragPreview,
+    stageInspectionRegistry: StageInspectionRegistry,
+    stageInteractiveRegistry: StageInteractiveRegistry,
+    overviewProviders: OverviewSlideProviders,
+    materialColors: Colors,
+    materialTypography: Typography,
+    onRegisterExportActions: (DesktopExportActions) -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalAmbientLoopsPaused provides ambientLoopsPaused,
+        LocalAuthoringTextInputTracker provides textInputTracker,
+        LocalStageDragPreview provides stageDragPreview,
+        LocalStageInspectionRegistry provides stageInspectionRegistry,
+        LocalStageInteractiveRegistry provides stageInteractiveRegistry,
+        LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
+        LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
+        LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
+    ) {
+        CiacolaJewelTheme(isDark = isDarkTheme) {
+            CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
+                MaterialTheme(
+                    colors = materialColors,
+                    typography = materialTypography,
+                ) {
+                    DesktopEasel(
+                        animatic = animatic,
+                        windows = decoratedWindows,
+                        onCloseRequest = onCloseRequest,
+                        overviewStoryboard = renderPipelines.overviewStoryboard,
+                        overview = studioWorkspace.overview,
+                        pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
+                        videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
+                        holdDurationForState = renderPipelines.videoHoldDurationForState,
+                        onRegisterExportActions = onRegisterExportActions,
+                        leadingMenus = { StudioMenus(studioWorkspace, studioCommands) },
+                        fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
+                        windowHost = { onClose, state, title, content ->
+                            SideEffect { renderPipelines.windowMinimizedHolder[0] = state.isMinimized }
+                            CiacolaJewelWindow(
+                                onCloseRequest = onClose,
+                                state = state,
+                                title = title,
+                                content = content,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}

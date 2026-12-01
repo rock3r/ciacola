@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.CloseFlushResult
+import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.ExternalReloadNotice
@@ -33,6 +34,19 @@ data class RecoveryCopyEntry(
     val canDismiss: Boolean
         get() = quarantineEntry != null && quarantineEntry.kind != QuarantineKind.Base
 }
+
+@Immutable
+enum class SyncStatusSeverity {
+    Info,
+    Success,
+    Error,
+}
+
+@Immutable
+data class SyncStatusNotice(
+    val message: String,
+    val severity: SyncStatusSeverity,
+)
 
 @Immutable
 sealed interface CloseGuardState {
@@ -64,8 +78,11 @@ class DocumentSyncController(
     var closeGuard: CloseGuardState by mutableStateOf(CloseGuardState.Idle)
         private set
 
-    var statusMessage: String? by mutableStateOf(null)
+    var statusNotice: SyncStatusNotice? by mutableStateOf(null)
         private set
+
+    val statusMessage: String?
+        get() = statusNotice?.message
 
     var isBusy: Boolean by mutableStateOf(false)
         private set
@@ -92,19 +109,30 @@ class DocumentSyncController(
         }
 
     fun clearStatusMessage() {
-        statusMessage = null
+        statusNotice = null
+    }
+
+    internal fun setStatusNotice(message: String, severity: SyncStatusSeverity) {
+        statusNotice = SyncStatusNotice(message = message, severity = severity)
+    }
+
+    internal fun setBusyForTest(busy: Boolean) {
+        isBusy = busy
     }
 
     /** Restores Studio's pre-reload document when disk changed externally over local undo history. */
     suspend fun keepStudioVersionAfterExternalReload(): SyncState {
         isBusy = true
-        statusMessage = null
+        statusNotice = null
         return try {
             val result = fileSync.keepStudioVersionAfterExternalReload()
             refreshRecoveryEntries()
             result
         } catch (t: Throwable) {
-            statusMessage = "Keep Studio Version failed: ${t.message ?: t::class.simpleName}"
+            setStatusNotice(
+                "Keep Studio Version failed: ${t.message ?: t::class.simpleName}",
+                SyncStatusSeverity.Error,
+            )
             store.sync
         } finally {
             isBusy = false
@@ -116,17 +144,20 @@ class DocumentSyncController(
     }
 
     /**
-     * Resolves an active conflict with **Keep mine**.
+     * Resolves an active conflict with **Keep Studio Version**.
      */
     suspend fun keepMine(): SyncState {
         isBusy = true
-        statusMessage = null
+        statusNotice = null
         return try {
             val result = fileSync.keepMine()
             refreshRecoveryEntries()
             result
         } catch (t: Throwable) {
-            statusMessage = "Keep mine failed: ${t.message ?: t::class.simpleName}"
+            setStatusNotice(
+                "Keep Studio Version failed: ${t.message ?: t::class.simpleName}",
+                SyncStatusSeverity.Error,
+            )
             store.sync
         } finally {
             isBusy = false
@@ -134,20 +165,31 @@ class DocumentSyncController(
     }
 
     /**
-     * Resolves an active conflict with **Take theirs**.
+     * Resolves an active conflict with **Reload from Disk** (`Unwritten`) or **Load External Version**
+     * (`Overwrote`).
      *
      * [DeckFileSync.takeTheirs] writes a recovery copy of Studio's current document first and
      * refuses the action (keeping the conflict open) if writing that recovery copy fails.
      */
     suspend fun takeTheirs(): Result<Path> {
         isBusy = true
-        statusMessage = null
+        statusNotice = null
+        val actionLabel = when ((store.sync as? SyncState.Conflict)?.info?.kind) {
+            ConflictKind.Overwrote -> "Load External Version"
+            ConflictKind.Unwritten, null -> "Reload from Disk"
+        }
         return try {
             val result = fileSync.takeTheirs()
             result.onSuccess { recoveryPath ->
-                statusMessage = "Loaded external version. Previous Studio copy saved to ${recoveryPath.fileName}."
+                setStatusNotice(
+                    "Loaded external version. Previous Studio copy saved to ${recoveryPath.fileName}.",
+                    SyncStatusSeverity.Success,
+                )
             }.onFailure { err ->
-                statusMessage = "Take theirs refused: ${err.message ?: err::class.simpleName}"
+                setStatusNotice(
+                    "$actionLabel failed: ${err.message ?: err::class.simpleName}",
+                    SyncStatusSeverity.Error,
+                )
             }
             refreshRecoveryEntries()
             result
@@ -162,13 +204,19 @@ class DocumentSyncController(
      */
     suspend fun overwriteExternalInvalid(): Result<Path> {
         isBusy = true
-        statusMessage = null
+        statusNotice = null
         return try {
             val result = fileSync.overwriteExternalInvalid()
             result.onSuccess { recoveryPath ->
-                statusMessage = "Overwrote invalid disk file. Invalid bytes saved to ${recoveryPath.fileName}."
+                setStatusNotice(
+                    "Overwrote invalid disk file. Invalid bytes saved to ${recoveryPath.fileName}.",
+                    SyncStatusSeverity.Success,
+                )
             }.onFailure { err ->
-                statusMessage = "Overwrite refused: ${err.message ?: err::class.simpleName}"
+                setStatusNotice(
+                    "Overwrite with Studio\u2019s Version failed: ${err.message ?: err::class.simpleName}",
+                    SyncStatusSeverity.Error,
+                )
             }
             refreshRecoveryEntries()
             result
@@ -182,7 +230,7 @@ class DocumentSyncController(
      */
     suspend fun retryWrite(): SyncState {
         isBusy = true
-        statusMessage = null
+        statusNotice = null
         return try {
             fileSync.retryUnresolvedTransaction()
             val after = if (store.sync == SyncState.Dirty && store.isDirty) {
@@ -193,7 +241,10 @@ class DocumentSyncController(
             refreshRecoveryEntries()
             after
         } catch (t: Throwable) {
-            statusMessage = "Retry failed: ${t.message ?: t::class.simpleName}"
+            setStatusNotice(
+                "Retry failed: ${t.message ?: t::class.simpleName}",
+                SyncStatusSeverity.Error,
+            )
             store.sync
         } finally {
             isBusy = false

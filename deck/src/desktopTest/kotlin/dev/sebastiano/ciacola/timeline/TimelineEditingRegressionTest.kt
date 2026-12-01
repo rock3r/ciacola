@@ -112,28 +112,30 @@ class TimelineEditingRegressionTest {
         waitForIdle()
         assertEquals(7_500L, store.document.loopPeriodsMs[loopId])
 
-        // 2. Keyboard Cmd+Z undoes, Cmd+Shift+Z redoes!
+        // 2. Keyboard Cmd/Ctrl+Z undoes, Cmd/Ctrl+Shift+Z redoes!
+        val isMac = System.getProperty("os.name").orEmpty().lowercase().let { "mac" in it || "darwin" in it }
+        val primaryModifier = if (isMac) Key.MetaLeft else Key.CtrlLeft
         onNodeWithTag("ciacola-doc-timeline-zoom-in", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-doc-timeline-panel").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(primaryModifier)
             keyDown(Key.Z)
             keyUp(Key.Z)
-            keyUp(Key.MetaLeft)
+            keyUp(primaryModifier)
         }
         waitForIdle()
-        assertEquals(initialPeriod, store.document.loopPeriodsMs[loopId], "Cmd+Z must undo")
+        assertEquals(initialPeriod, store.document.loopPeriodsMs[loopId], "Cmd/Ctrl+Z must undo")
 
         onNodeWithTag("ciacola-doc-timeline-panel").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(primaryModifier)
             keyDown(Key.ShiftLeft)
             keyDown(Key.Z)
             keyUp(Key.Z)
             keyUp(Key.ShiftLeft)
-            keyUp(Key.MetaLeft)
+            keyUp(primaryModifier)
         }
         waitForIdle()
-        assertEquals(7_500L, store.document.loopPeriodsMs[loopId], "Cmd+Shift+Z must redo")
+        assertEquals(7_500L, store.document.loopPeriodsMs[loopId], "Cmd/Ctrl+Shift+Z must redo")
     }
 
     @Test

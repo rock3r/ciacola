@@ -9,29 +9,20 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
-import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.EditTransaction
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
-import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
-import dev.sebastiano.ciacola.timeline.DocumentTimelineMutationSupport.pruneIfDefault
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 
@@ -276,11 +267,36 @@ class DocumentTimelineController(
     /** Builds held by "Copy builds" for pasting onto other nodes (see [DocumentTimelineBuildClipboard]). */
     var copiedBuilds: CopiedBuilds? by mutableStateOf(null)
     var highlightedNodeId: String? by mutableStateOf(null)
-        private set
+        internal set
+
+    internal fun clearTrackSelectionForBuildDelete() {
+        selection = DocumentTimelineSelection.None
+        expandedTextTrackId = null
+        selectedFragmentAddress = null
+    }
 
     /** Bumped whenever the current selection should be scrolled into view (rows + time bar). */
     var revealRequestNonce: Int by mutableIntStateOf(0)
         private set
+
+    /** Bumped when an external shortcut or context menu asks the Animate tab to open the Add Animation menu. */
+    var addAnimationMenuRequestNonce: Int by mutableIntStateOf(0)
+        private set
+
+    /** True while an Add Animation menu open request has not yet been consumed by the Animate inspector. */
+    var pendingAddAnimationMenuRequest: Boolean by mutableStateOf(false)
+        private set
+
+    fun requestOpenAddAnimationMenu() {
+        pendingAddAnimationMenuRequest = true
+        addAnimationMenuRequestNonce++
+    }
+
+    fun consumeAddAnimationMenuRequest(): Boolean {
+        if (!pendingAddAnimationMenuRequest) return false
+        pendingAddAnimationMenuRequest = false
+        return true
+    }
 
     /**
      * Track row currently under the pointer in the timeline (null at rest). The stage overlay only
@@ -294,6 +310,7 @@ class DocumentTimelineController(
      * into view. Does NOT fire [onSelectedNodeChanged], so the two selections never ping-pong.
      */
     fun selectTracksForNode(slideId: String, nodeId: String?) {
+        pendingAddAnimationMenuRequest = false
         if (nodeId == null) {
             highlightedNodeId = null
             clearNodeScopedSelection()
@@ -303,9 +320,14 @@ class DocumentTimelineController(
         val beat = if (slideId == currentPresentedSlideId) currentPresentedBeatIndex else 0
         val primary = DocumentTimelineSelectionSupport.trackIdsForNode(snapshot, slideId, nodeId, beat).firstOrNull()
         if (primary == null) {
-            // No track or loop of its own: drop the previous node's track *or* loop selection so the
-            // Animate inspector and stage loop outline never keep editing an unselected node.
-            clearNodeScopedSelection()
+            // A stage element was selected with no track or loop of its own: drop any prior
+            // Track, Loop, BeatHeader, or TransitionHeader selection so the Animate inspector
+            // shows this element's own animations/empty state rather than a stale selection.
+            if (selection != DocumentTimelineSelection.None) {
+                selection = DocumentTimelineSelection.None
+                expandedTextTrackId = null
+                selectedFragmentAddress = null
+            }
             return
         }
         val ref = snapshot.trackRefsByTrackId[primary]
@@ -551,6 +573,7 @@ class DocumentTimelineController(
     }
 
     fun selectTrack(trackId: String, blockId: String? = null) {
+        pendingAddAnimationMenuRequest = false
         val previous = selection
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Track(trackId, blockId)
@@ -572,6 +595,7 @@ class DocumentTimelineController(
     }
 
     fun selectBeatHeader(slideId: String, beatIndex: Int) {
+        pendingAddAnimationMenuRequest = false
         selection = DocumentTimelineSelection.BeatHeader(slideId, beatIndex)
         expandedTextTrackId = null
         selectedFragmentAddress = null
@@ -582,6 +606,7 @@ class DocumentTimelineController(
     }
 
     fun selectTransitionHeader(fromSlideId: String, toSlideId: String) {
+        pendingAddAnimationMenuRequest = false
         selection = DocumentTimelineSelection.TransitionHeader(fromSlideId, toSlideId)
         expandedTextTrackId = null
         selectedFragmentAddress = null
@@ -592,6 +617,7 @@ class DocumentTimelineController(
     }
 
     fun selectLoop(loopId: String) {
+        pendingAddAnimationMenuRequest = false
         val previous = selection
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Loop(loopId)
@@ -601,6 +627,7 @@ class DocumentTimelineController(
     }
 
     fun clearSelection() {
+        pendingAddAnimationMenuRequest = false
         selection = DocumentTimelineSelection.None
         expandedTextTrackId = null
         selectedFragmentAddress = null
@@ -725,18 +752,7 @@ class DocumentTimelineController(
         order: StaggerOrder? = null,
         reverse: Boolean? = null,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update beat stagger", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
-            val prev = beat.stagger ?: Stagger()
-            beat.copy(
-                stagger = prev.copy(
-                    ms = (ms ?: prev.ms).coerceAtLeast(0),
-                    order = order ?: prev.order,
-                    reverse = reverse ?: prev.reverse,
-                ),
-            )
-        }
-    }
+    ): Boolean = updateBeatStaggerImpl(slideId, beatIndex, ms, order, reverse, useActiveGesture)
 
     fun updateBeatPhaseTiming(
         slideId: String,
@@ -749,22 +765,18 @@ class DocumentTimelineController(
         keepExistingDuration: Boolean = true,
         keepExistingCurve: Boolean = true,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update beat ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
-            beat.copy(
-                phases = DocumentTimelineMutationSupport.updatePhases(
-                    phases = beat.phases,
-                    phase = phase,
-                    delayMs = delayMs,
-                    durationMs = durationMs,
-                    curve = curve,
-                    keepExistingDelay = keepExistingDelay,
-                    keepExistingDuration = keepExistingDuration,
-                    keepExistingCurve = keepExistingCurve,
-                ),
-            )
-        }
-    }
+    ): Boolean = updateBeatPhaseTimingImpl(
+        slideId,
+        beatIndex,
+        phase,
+        delayMs,
+        durationMs,
+        curve,
+        keepExistingDelay,
+        keepExistingDuration,
+        keepExistingCurve,
+        useActiveGesture,
+    )
 
     fun setBeatNodeManualDelay(
         slideId: String,
@@ -772,57 +784,31 @@ class DocumentTimelineController(
         nodeId: String,
         delayMs: Int,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Set manual stagger for $nodeId", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
-            val prev = beat.stagger ?: Stagger()
-            val nextManual = LinkedHashMap(prev.manual)
-            nextManual[nodeId] = delayMs.coerceAtLeast(0)
-            beat.copy(stagger = prev.copy(manual = nextManual))
-        }
-    }
+    ): Boolean = setBeatNodeManualDelayImpl(slideId, beatIndex, nodeId, delayMs, useActiveGesture)
 
     fun resetBeatNodeManualDelay(
         slideId: String,
         beatIndex: Int,
         nodeId: String,
-    ): Boolean = applyDocumentMutation("Reset manual stagger for $nodeId", useActiveGesture = false) { doc ->
-        DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
-            val prev = beat.stagger ?: return@updateBeatSpec beat
-            if (nodeId !in prev.manual) return@updateBeatSpec beat
-            val nextManual = LinkedHashMap(prev.manual).apply { remove(nodeId) }
-            beat.copy(stagger = prev.copy(manual = nextManual).pruneIfDefault())
-        }
-    }
+    ): Boolean = resetBeatNodeManualDelayImpl(slideId, beatIndex, nodeId)
 
     // ── Transition Header Motion Stagger & Phases ─────────────────────────────────────────────────
 
     fun updateTransitionType(
         fromSlideId: String,
         type: TransitionType,
-    ): Boolean = applyDocumentMutation("Change transition type", useActiveGesture = false) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            tr.copy(type = type)
-        }
-    }
+    ): Boolean = updateTransitionTypeImpl(fromSlideId, type)
 
     fun updateTransitionDirection(
         fromSlideId: String,
         direction: String?,
-    ): Boolean = applyDocumentMutation("Change transition direction", useActiveGesture = false) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            tr.copy(direction = direction)
-        }
-    }
+    ): Boolean = updateTransitionDirectionImpl(fromSlideId, direction)
 
     fun updateTransitionDuration(
         fromSlideId: String,
         durationMs: Int,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update transition duration", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            tr.copy(durationMs = durationMs.coerceIn(0, 10_000))
-        }
-    }
+    ): Boolean = updateTransitionDurationImpl(fromSlideId, durationMs, useActiveGesture)
 
     fun updateTransitionStagger(
         fromSlideId: String,
@@ -830,18 +816,7 @@ class DocumentTimelineController(
         order: StaggerOrder? = null,
         reverse: Boolean? = null,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update transition stagger", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            val prev = tr.stagger ?: Stagger()
-            tr.copy(
-                stagger = prev.copy(
-                    ms = (ms ?: prev.ms).coerceAtLeast(0),
-                    order = order ?: prev.order,
-                    reverse = reverse ?: prev.reverse,
-                ),
-            )
-        }
-    }
+    ): Boolean = updateTransitionStaggerImpl(fromSlideId, ms, order, reverse, useActiveGesture)
 
     fun updateTransitionPhaseTiming(
         fromSlideId: String,
@@ -853,48 +828,29 @@ class DocumentTimelineController(
         keepExistingDuration: Boolean = true,
         keepExistingCurve: Boolean = true,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update transition ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            tr.copy(
-                phases = DocumentTimelineMutationSupport.updatePhases(
-                    phases = tr.phases,
-                    phase = phase,
-                    delayMs = delayMs,
-                    durationMs = durationMs,
-                    curve = curve,
-                    keepExistingDelay = keepExistingDelay,
-                    keepExistingDuration = keepExistingDuration,
-                    keepExistingCurve = keepExistingCurve,
-                ),
-            )
-        }
-    }
+    ): Boolean = updateTransitionPhaseTimingImpl(
+        fromSlideId,
+        phase,
+        delayMs,
+        durationMs,
+        curve,
+        keepExistingDelay,
+        keepExistingDuration,
+        keepExistingCurve,
+        useActiveGesture,
+    )
 
     fun setTransitionNodeManualDelay(
         fromSlideId: String,
         nodeId: String,
         delayMs: Int,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Set transition manual stagger for $nodeId", useActiveGesture) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            val prev = tr.stagger ?: Stagger()
-            val nextManual = LinkedHashMap(prev.manual)
-            nextManual[nodeId] = delayMs.coerceAtLeast(0)
-            tr.copy(stagger = prev.copy(manual = nextManual))
-        }
-    }
+    ): Boolean = setTransitionNodeManualDelayImpl(fromSlideId, nodeId, delayMs, useActiveGesture)
 
     fun resetTransitionNodeManualDelay(
         fromSlideId: String,
         nodeId: String,
-    ): Boolean = applyDocumentMutation("Reset transition manual stagger for $nodeId", useActiveGesture = false) { doc ->
-        DocumentTimelineMutationSupport.updateSlideTransition(doc, themeNameProvider(), fromSlideId) { tr ->
-            val prev = tr.stagger ?: return@updateSlideTransition tr
-            if (nodeId !in prev.manual) return@updateSlideTransition tr
-            val nextManual = LinkedHashMap(prev.manual).apply { remove(nodeId) }
-            tr.copy(stagger = prev.copy(manual = nextManual).pruneIfDefault())
-        }
-    }
+    ): Boolean = resetTransitionNodeManualDelayImpl(fromSlideId, nodeId)
 
     // ── Track Bar Direct Manipulation (Move Start, Resize Duration, Curve) ───────────────────────
 
@@ -955,31 +911,12 @@ class DocumentTimelineController(
         fragmentAddress: String,
         delayMs: Int,
         useActiveGesture: Boolean = false,
-    ): Boolean {
-        val clamped = delayMs.coerceAtLeast(0)
-        return mutateTextTrackStagger(
-            ref = ref,
-            label = "Set fragment delay $fragmentAddress",
-            useActiveGesture = useActiveGesture,
-        ) { prev ->
-            val nextManual = LinkedHashMap(prev.manual)
-            nextManual[fragmentAddress] = clamped
-            prev.copy(manual = nextManual)
-        }
-    }
+    ): Boolean = setFragmentManualDelayImpl(ref, fragmentAddress, delayMs, useActiveGesture)
 
     fun resetFragmentManualDelay(
         ref: DocumentTimelineTrackRef,
         fragmentAddress: String,
-    ): Boolean = mutateTextTrackStagger(
-        ref = ref,
-        label = "Reset fragment delay $fragmentAddress",
-        useActiveGesture = false,
-    ) { prev ->
-        if (fragmentAddress !in prev.manual) return@mutateTextTrackStagger prev
-        val nextManual = LinkedHashMap(prev.manual).apply { remove(fragmentAddress) }
-        prev.copy(manual = nextManual).pruneIfDefault()
-    }
+    ): Boolean = resetFragmentManualDelayImpl(ref, fragmentAddress)
 
     fun updateTextMorphStagger(
         ref: DocumentTimelineTrackRef,
@@ -987,17 +924,7 @@ class DocumentTimelineController(
         order: StaggerOrder? = null,
         reverse: Boolean? = null,
         useActiveGesture: Boolean = false,
-    ): Boolean = mutateTextTrackStagger(
-        ref = ref,
-        label = "Update text fragment stagger",
-        useActiveGesture = useActiveGesture,
-    ) { prev ->
-        prev.copy(
-            ms = (ms ?: prev.ms).coerceAtLeast(0),
-            order = order ?: prev.order,
-            reverse = reverse ?: prev.reverse,
-        )
-    }
+    ): Boolean = updateTextMorphStaggerImpl(ref, ms, order, reverse, useActiveGesture)
 
     fun updateTextMorphPhaseTiming(
         ref: DocumentTimelineTrackRef,
@@ -1006,40 +933,7 @@ class DocumentTimelineController(
         durationMs: Int? = null,
         curve: Curve? = null,
         useActiveGesture: Boolean = false,
-    ): Boolean {
-        val isMorph = when (ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.isTextMorph
-            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.isTextMorph
-            else -> false
-        }
-        if (!isMorph) return false
-        val label = if (ref is DocumentTimelineTrackRef.TransitionTrackBar) {
-            "Update transition text morph ${phase.name.lowercase()} phase"
-        } else {
-            "Update text morph ${phase.name.lowercase()} phase"
-        }
-        return applyDocumentMutation(label, useActiveGesture) { doc ->
-            DocumentTimelineMutationSupport.updateTextMorphPhaseTimingDoc(
-                doc, themeNameProvider(), ref, phase, delayMs, durationMs, curve,
-            )
-        }
-    }
-
-    private fun mutateTextTrackStagger(
-        ref: DocumentTimelineTrackRef,
-        label: String,
-        useActiveGesture: Boolean,
-        transform: (Stagger) -> Stagger?,
-    ): Boolean {
-        if (ref !is DocumentTimelineTrackRef.SlideBuildTrack &&
-            ref !is DocumentTimelineTrackRef.TransitionTrackBar
-        ) {
-            return false
-        }
-        return applyDocumentMutation(label, useActiveGesture) { doc ->
-            DocumentTimelineMutationSupport.mutateTextTrackStaggerDoc(doc, themeNameProvider(), ref, transform)
-        }
-    }
+    ): Boolean = updateTextMorphPhaseTimingImpl(ref, phase, delayMs, durationMs, curve, useActiveGesture)
 
     fun setLoopPeriodMs(loopId: String, periodMs: Long, useActiveGesture: Boolean = false): Boolean =
         DocumentTimelineTrackEdits.setLoopPeriodMs(this, loopId, periodMs, useActiveGesture)
@@ -1056,34 +950,40 @@ class DocumentTimelineController(
     fun resetLoopConfig(loopId: String): Boolean =
         DocumentTimelineTrackEdits.resetLoopConfig(this, loopId)
 
-    fun insertBeat(slideId: String, atBeat: Int): Boolean {
-        val ok = applyDocumentMutation("Insert beat", useActiveGesture = false) { doc ->
-            DeckStructureEdits.insertBeat(doc, slideId, atBeat)
-        }
-        if (ok) {
-            store.document.slides.firstOrNull { it.id == slideId }?.let { s ->
-                selectBeatHeader(slideId, atBeat.coerceIn(0, s.beats.lastIndex.coerceAtLeast(0)))
-            }
-        }
-        return ok
-    }
+    fun insertBeat(slideId: String, atBeat: Int): Boolean = insertBeatImpl(slideId, atBeat)
 
-    fun deleteBeat(slideId: String, beatIndex: Int): Boolean {
-        val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return false
-        if (beatIndex !in 1..slide.beats.lastIndex) return false
-        return applyDocumentMutation("Delete beat", useActiveGesture = false) { doc ->
-            DeckStructureEdits.deleteBeat(doc, slideId, beatIndex)
-        }
-    }
+    fun deleteBeat(slideId: String, beatIndex: Int): Boolean = deleteBeatImpl(slideId, beatIndex)
 
     fun deleteBuild(slideId: String, nodeId: String, buildIndex: Int): Boolean =
-        applyDocumentMutation("Delete build", useActiveGesture = false) { doc ->
-            DeckStructureEdits.deleteBuild(doc, slideId, nodeId, buildIndex)
-        }
+        deleteBuildImpl(slideId, nodeId, buildIndex)
 
-    fun handleKeyEvent(ev: KeyEvent, textInputHasFocus: Boolean = false): Boolean =
-        ev.type == KeyEventType.KeyDown && !ev.isAltPressed &&
-            handleShortcut(ev.key, ev.isMetaPressed || ev.isCtrlPressed, ev.isShiftPressed, textInputHasFocus)
+    fun addBuild(
+        slideId: String,
+        nodeId: String,
+        build: Build,
+        insertBeatIfNeeded: Boolean = false,
+    ): Boolean = addBuildImpl(slideId, nodeId, build, insertBeatIfNeeded)
+
+    fun moveBuild(
+        slideId: String,
+        nodeId: String,
+        fromIndex: Int,
+        toIndex: Int,
+        targetBeat: Int? = null,
+    ): Boolean = moveBuildImpl(slideId, nodeId, fromIndex, toIndex, targetBeat)
+
+    fun duplicateBuild(
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        targetBeat: Int? = null,
+    ): Boolean = duplicateBuildImpl(slideId, nodeId, buildIndex, targetBeat)
+
+    fun handleKeyEvent(
+        ev: KeyEvent,
+        textInputHasFocus: Boolean = false,
+        osName: String = System.getProperty("os.name").orEmpty(),
+    ): Boolean = handleTimelineKeyEventImpl(ev, textInputHasFocus, osName)
 
     fun handleShortcut(
         key: Key,

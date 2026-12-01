@@ -73,6 +73,24 @@ object TimelineShortcuts {
 }
 
 /**
+ * Keys handled for stage-focused authoring (`DocumentElementArrangeOps.handleShortcut` and
+ * `DocumentElementInspectorKeys`), shared by the shortcut reference, Animate inspector, and
+ * Stage/Layers context menus.
+ */
+object StageEditingShortcuts {
+    val Cut: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.X, primary = true)
+    val Copy: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.C, primary = true)
+    val Paste: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.V, primary = true)
+    val Duplicate: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.D, primary = true)
+    val Delete: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.Delete)
+    val Backspace: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.Backspace)
+    val BringForward: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.RightBracket, primary = true)
+    val SendBackward: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.LeftBracket, primary = true)
+    val EditText: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.Enter)
+    val AddAnimation: ShortcutKeys.Stroke = ShortcutKeys.Stroke(Key.A, primary = true, shift = true)
+}
+
+/**
  * Every Studio shortcut, for the Keyboard Shortcuts dialog and the user guide: the [StudioKeymap]
  * actions grouped by category, followed by [StudioShortcutReference.localEntries].
  */
@@ -153,7 +171,15 @@ object StudioShortcutReference {
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),
             entry("Stage editing", "Nudge the selection by 25", ShortcutKeys.Label("⌥⇧ Arrow", "Alt+Shift+Arrow")),
             entry("Stage editing", "Select everything on the slide", key(Key.A, primary = true)),
-            entry("Stage editing", "Edit the selected text", key(Key.Enter)),
+            entry("Stage editing", "Cut the selected elements", StageEditingShortcuts.Cut),
+            entry("Stage editing", "Copy the selected elements", StageEditingShortcuts.Copy),
+            entry("Stage editing", "Paste elements", StageEditingShortcuts.Paste),
+            entry("Stage editing", "Duplicate the selected elements", StageEditingShortcuts.Duplicate),
+            entry("Stage editing", "Delete the selected elements", StageEditingShortcuts.Delete, StageEditingShortcuts.Backspace),
+            entry("Stage editing", "Bring the selected elements forward", StageEditingShortcuts.BringForward),
+            entry("Stage editing", "Send the selected elements backward", StageEditingShortcuts.SendBackward),
+            entry("Stage editing", "Edit the selected text", StageEditingShortcuts.EditText),
+            entry("Stage editing", "Add an animation to the selected element", StageEditingShortcuts.AddAnimation),
             entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
             // StudioWorkspace.handleStudioPreviewKey: Edit-mode Space on the stage.
             entry("Stage editing", "Play or pause the timeline (Edit mode)", key(Key.Spacebar)),

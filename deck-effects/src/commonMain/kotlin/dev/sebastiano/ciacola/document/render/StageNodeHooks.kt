@@ -48,6 +48,7 @@ internal fun rememberStageNodeHooksModifier(
     beatIndex: Int,
     effectiveAlphaProvider: () -> Float,
     enabled: Boolean,
+    nodeProvider: (() -> NodeSpec)? = null,
 ): Modifier {
     if (!enabled) return Modifier
     val ownerToken = remember(nodeId) { Any() }
@@ -111,26 +112,27 @@ internal fun rememberStageNodeHooksModifier(
         if (inspectionRegistry != null) {
             val bounds = resolveStageBounds(coords, stageRootHolder)
             if (bounds != null) {
+                val activeNode = nodeProvider?.invoke() ?: node
                 inspectionRegistry.recordMetadata(
                     meta = StageElementMetadata(
                         elementId = nodeId,
-                        supportsText = node.text != null,
-                        supportsBoxStyle = node.stack != null || node.row != null || node.column != null || node.shape != null,
-                        defaultText = node.text?.value?.plainText.orEmpty(),
+                        supportsText = activeNode.text != null,
+                        supportsBoxStyle = activeNode.stack != null || activeNode.row != null || activeNode.column != null || activeNode.shape != null,
+                        defaultText = activeNode.text?.value?.plainText.orEmpty(),
                     ),
                     owner = ownerToken,
                 )
                 inspectionRegistry.record(
                     snapshot = StageNodeSnapshot(
                         elementId = nodeId,
-                        kind = node.kind?.payloadKey ?: "node",
-                        label = node.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
-                            ?: node.specimen?.ref
-                            ?: node.id,
+                        kind = activeNode.kind?.payloadKey ?: "node",
+                        label = activeNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
+                            ?: activeNode.specimen?.ref
+                            ?: activeNode.id,
                         sceneIndex = sceneIndex,
                         beatIndex = beatIndex,
                         stageBounds = bounds,
-                        resolvedText = node.text?.value?.plainText.orEmpty(),
+                        resolvedText = activeNode.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),
                         parentElementId = parentElementId,
                     ),
@@ -225,19 +227,29 @@ internal fun Modifier.approachSlideConstraints(
     store: CrossSlideLookaheadGeometryStore?,
     progressKey: Float,
     resolveConstraints: (Constraints) -> Constraints,
-): Modifier = this.then(ApproachSlideConstraintsElement(store, progressKey, resolveConstraints))
+): Modifier = approachSlideConstraints(
+    store = store,
+    progressKeyProvider = { progressKey },
+    resolveConstraints = resolveConstraints,
+)
+
+internal fun Modifier.approachSlideConstraints(
+    store: CrossSlideLookaheadGeometryStore?,
+    progressKeyProvider: () -> Float,
+    resolveConstraints: (Constraints) -> Constraints,
+): Modifier = this.then(ApproachSlideConstraintsElement(store, progressKeyProvider, resolveConstraints))
 
 private data class ApproachSlideConstraintsElement(
     val store: CrossSlideLookaheadGeometryStore?,
-    val progressKey: Float,
+    val progressKeyProvider: () -> Float,
     val resolveConstraints: (Constraints) -> Constraints,
 ) : ModifierNodeElement<ApproachSlideConstraintsNode>() {
     override fun create(): ApproachSlideConstraintsNode =
-        ApproachSlideConstraintsNode(store, progressKey, resolveConstraints)
+        ApproachSlideConstraintsNode(store, progressKeyProvider, resolveConstraints)
 
     override fun update(node: ApproachSlideConstraintsNode) {
         node.store = store
-        node.progressKey = progressKey
+        node.progressKeyProvider = progressKeyProvider
         node.resolveConstraints = resolveConstraints
     }
 
@@ -248,7 +260,7 @@ private data class ApproachSlideConstraintsElement(
 
 private class ApproachSlideConstraintsNode(
     var store: CrossSlideLookaheadGeometryStore?,
-    var progressKey: Float,
+    var progressKeyProvider: () -> Float,
     var resolveConstraints: (Constraints) -> Constraints,
 ) : Modifier.Node(), ApproachLayoutModifierNode {
     private var appliedVersion: Long = Long.MIN_VALUE
@@ -258,8 +270,9 @@ private class ApproachSlideConstraintsNode(
 
     override fun isMeasurementApproachInProgress(lookaheadSize: IntSize): Boolean {
         val ver = store?.version ?: -1L
+        val curProgress = progressKeyProvider()
         return ver != appliedVersion ||
-            progressKey != appliedProgress ||
+            curProgress != appliedProgress ||
             lookaheadSize.width != appliedWidth ||
             lookaheadSize.height != appliedHeight
     }
@@ -279,10 +292,11 @@ private class ApproachSlideConstraintsNode(
         measurable: Measurable,
         constraints: Constraints,
     ): MeasureResult {
+        val curProgress = progressKeyProvider()
         val resolved = resolveConstraints(constraints)
         val placeable = measurable.measure(resolved)
         appliedVersion = store?.version ?: -1L
-        appliedProgress = progressKey
+        appliedProgress = curProgress
         appliedWidth = placeable.width
         appliedHeight = placeable.height
         return layout(placeable.width, placeable.height) {

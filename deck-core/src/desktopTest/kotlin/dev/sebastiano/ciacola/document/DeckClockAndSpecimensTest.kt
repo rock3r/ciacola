@@ -35,6 +35,7 @@ import dev.bnorm.storyboard.easel.ScenePreview
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.theme.DeckTheme
+import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -959,6 +960,110 @@ class DeckClockAndSpecimensTest {
         runOnIdle {
             val fallbackClock = session.currentClock(fallbackSlide = doc.slides[0], fallbackFrame = Frame.Value(0))
             assertEquals(DocSegment.Rest("s0", 0), fallbackClock.segment)
+        }
+    }
+
+    @Test
+    fun specimenScopeReadsRestingStructuralClockWithoutInvokingLiveClockProvider() {
+        val doc = DeckDocument(
+            id = "specimen-scope-resting",
+            slides = listOf(SlideSpec(id = "s0", beats = listOf(BeatSpec(), BeatSpec()))),
+        )
+        val session = RenderSession.forStill(doc)
+        val paramHandle = ParamHandle(
+            ParamSpec.FloatParam(
+                name = "scale",
+                label = "Scale",
+                defaultValue = 1f,
+                range = 0f..10f,
+                step = null,
+                isUniform = false,
+            ),
+        )
+        val trackHandle = TrackHandle(name = "reveal", beat = 0, durationMs = 500)
+        var liveClockCalls = 0
+        var evalCalls = 0
+        var trackCalls = 0
+
+        val restingScope = DocumentSpecimenScope(
+            slideId = "s0",
+            nodeId = "spec-1",
+            specimenRef = "test-specimen",
+            session = session,
+            clock = DeckClock(DocSegment.Rest("s0", 0), t = 0f, effMs = 0f),
+            beatsCount = 2,
+            fromParams = mapOf("scale" to JsonPrimitive(2.0)),
+            toParams = mapOf("scale" to JsonPrimitive(6.0)),
+            paramProgress = 0.5f,
+            trackProgressProvider = { _ ->
+                trackCalls++
+                0.25f
+            },
+            emittedFrameIndex = null,
+            exportFps = null,
+            theme = DeckThemes.stageDark(),
+            palette = null,
+            effectiveBackground = null,
+            fontScale = 1f,
+            reducedMotion = false,
+            resolveColorToken = { null },
+            retainedNamespace = "specimen:s0/spec-1/test-specimen",
+            clockProvider = {
+                liveClockCalls++
+                DeckClock(DocSegment.Beat("s0", 0), t = 250f, effMs = 500f)
+            },
+            evalParamProvider = {
+                evalCalls++
+                Triple(mapOf("scale" to JsonPrimitive(2.0)), mapOf("scale" to JsonPrimitive(6.0)), 0.5f)
+            },
+        )
+
+        with(restingScope) {
+            assertEquals(
+                2.0f,
+                paramHandle(),
+                0.001f,
+                "Resting DocumentSpecimenScope must return curFrom when structural clock is resting even if evalParamProvider carries curTo/progress",
+            )
+            assertEquals(0, liveClockCalls, "Resting DocumentSpecimenScope param() must not touch clockProvider")
+            assertEquals(1, evalCalls, "ParamHandle.invoke() reads evalParamProvider once for curFrom")
+            assertEquals(0.25f, trackHandle(), 0.001f)
+            assertEquals(1, trackCalls)
+        }
+
+        val activeScope = DocumentSpecimenScope(
+            slideId = "s0",
+            nodeId = "spec-1",
+            specimenRef = "test-specimen",
+            session = session,
+            clock = DeckClock(DocSegment.Beat("s0", 0), t = 250f, effMs = 500f),
+            beatsCount = 2,
+            fromParams = mapOf("scale" to JsonPrimitive(2.0)),
+            toParams = mapOf("scale" to JsonPrimitive(2.0)),
+            paramProgress = 0f,
+            trackProgressProvider = { _ -> 0.5f },
+            emittedFrameIndex = null,
+            exportFps = null,
+            theme = DeckThemes.stageDark(),
+            palette = null,
+            effectiveBackground = null,
+            fontScale = 1f,
+            reducedMotion = false,
+            resolveColorToken = { null },
+            retainedNamespace = "specimen:s0/spec-1/test-specimen",
+            clockProvider = {
+                liveClockCalls++
+                DeckClock(DocSegment.Beat("s0", 0), t = 250f, effMs = 500f)
+            },
+            evalParamProvider = {
+                evalCalls++
+                Triple(mapOf("scale" to JsonPrimitive(2.0)), mapOf("scale" to JsonPrimitive(6.0)), 0.5f)
+            },
+        )
+
+        with(activeScope) {
+            assertEquals(4.0f, paramHandle(), 0.001f, "Active DocumentSpecimenScope must interpolate from evalParamProvider")
+            assertEquals(2, evalCalls)
         }
     }
 }

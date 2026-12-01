@@ -20,6 +20,7 @@ import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
@@ -177,7 +178,8 @@ class StudioPlaybackPerformanceTracker(
         isWindowMinimizedProvider: () -> Boolean = { false },
         isPlayableClip: PlayableClipProbe = PlayableClipProbe { _, _, _ -> null },
     ): ContentDecorator = ContentDecorator { content ->
-        val clock = LocalDeckClock.current
+        val structuralClock = LocalDeckClock.current
+        val clockProvider = LocalDeckClockProvider.current
         val reducedMotion = LocalReducedMotion.current
         val ambientLoopsPaused = LocalAmbientLoopsPaused.current
         val isWindowFocused = LocalWindowInfo.current.isWindowFocused
@@ -193,8 +195,8 @@ class StudioPlaybackPerformanceTracker(
         // never start the ticker, so idle slides stay at 0 Hz.
         val frameTick = remember { mutableLongStateOf(0L) }
         val restingLoopCandidate = sessionActiveState.value && currentInsightsEnabled &&
-            clock?.isActive != true &&
-            DocumentDeckPlaybackInsights.activeLocationForSegment(clock?.segment, 1f)?.let { loc ->
+            structuralClock?.isActive != true &&
+            DocumentDeckPlaybackInsights.activeLocationForSegment(structuralClock?.segment, 1f)?.let { loc ->
                 session.document.slides.firstOrNull { it.id == loc.slideId }?.let { slide ->
                     DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
                         slide = slide,
@@ -218,6 +220,7 @@ class StudioPlaybackPerformanceTracker(
             modifier = Modifier.drawWithContent {
                 // Read so the ticker above invalidates this draw block once per produced frame.
                 frameTick.longValue
+                val clock = clockProvider?.invoke() ?: structuralClock
                 val activeRecording = sessionActiveState.value
                 if (!activeRecording || !currentInsightsEnabled) {
                     drawContent()

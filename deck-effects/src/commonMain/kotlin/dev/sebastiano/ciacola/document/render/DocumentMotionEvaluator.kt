@@ -772,14 +772,14 @@ object DocumentMotionEvaluator {
         )
     }
 
-    private data class SlideBeatContext(
+    internal data class SlideBeatContext(
         val fromBeat: Int,
         val toBeat: Int,
         val activeBuildBeat: Int?,
         val isRestingOnSlide: Boolean,
     )
 
-    private fun resolveSlideBeatsForClock(
+    internal fun resolveSlideBeatsForClock(
         slide: SlideSpec,
         clock: DeckClock,
         lastBeat: Int,

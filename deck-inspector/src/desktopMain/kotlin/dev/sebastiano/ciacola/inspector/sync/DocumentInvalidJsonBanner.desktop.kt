@@ -1,18 +1,12 @@
 package dev.sebastiano.ciacola.inspector.sync
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,7 +23,9 @@ import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.DocumentIssue
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.InlineErrorBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -72,9 +68,10 @@ fun formatInvalidJsonAgentReport(filePath: String, errors: List<DocumentIssue>):
 
 /**
  * Actionable banner shown when an agent (or any editor) writes invalid JSON to the deck file:
- * the exact error location and message, `Copy error for agent`, `Retry`, and the existing
+ * the exact error location and message, `Copy Error for Agent`, `Retry`, and the existing
  * overwrite / recovery actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentInvalidJsonBanner(
     filePath: String,
@@ -86,8 +83,10 @@ fun DocumentInvalidJsonBanner(
     onCopyText: (String) -> Boolean,
     modifier: Modifier = Modifier,
     statusMessage: String? = null,
+    statusSeverity: SyncStatusSeverity = SyncStatusSeverity.Info,
 ) {
-    val colors = JewelTheme.globalColors
+    val palette = rememberSyncBannerPalette()
+    val baseTextStyle = JewelTheme.defaultTextStyle
     val first = errors.firstOrNull()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -96,83 +95,129 @@ fun DocumentInvalidJsonBanner(
             copied = false
         }
     }
-    Row(
+
+    InlineErrorBanner(
         modifier = modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .background(colors.panelBackground)
-            .border(1.dp, colors.borders.normal)
             .testTag(InvalidJsonBannerTestTags.BANNER),
+        title = "Deck file has invalid JSON",
+        style = palette.errorBannerStyle,
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(colors.outlines.error))
         Column(
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(AllIconsKeys.General.Error, contentDescription = "Error", modifier = Modifier.size(14.dp))
-                Text(
-                    text = "The deck file has invalid JSON. Showing the last valid version; saving is paused.",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.text.normal,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Showing the last valid version; saving is paused.",
+                style = baseTextStyle.copy(
+                    fontSize = 12.sp,
+                    color = palette.textNormal,
+                ),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = invalidJsonLocation(first),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = colors.text.normal,
+                    style = baseTextStyle.copy(
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = palette.textNormal,
+                    ),
                     modifier = Modifier.testTag(InvalidJsonBannerTestTags.LOCATION),
                 )
                 Text(
                     text = first?.message ?: "The file could not be parsed.",
-                    fontSize = 12.sp,
-                    color = colors.text.normal,
-                    modifier = Modifier.weight(1f).testTag(InvalidJsonBannerTestTags.MESSAGE),
+                    style = baseTextStyle.copy(
+                        fontSize = 12.sp,
+                        color = palette.textNormal,
+                    ),
+                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.MESSAGE),
                 )
             }
             val extra = errors.size - 1
             Text(
                 text = if (extra > 0) "$filePath · $extra more ${if (extra == 1) "error" else "errors"}" else filePath,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                color = colors.text.info,
-                maxLines = 1,
+                style = baseTextStyle.copy(
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.textSecondary,
+                ),
             )
-            statusMessage?.let { Text(it, fontSize = 11.sp, color = colors.text.info) }
-        }
-        Row(
-            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (copied) {
-                Text("Copied", fontSize = 12.sp, color = colors.text.info, modifier = Modifier.testTag(InvalidJsonBannerTestTags.COPIED))
+            if (statusMessage != null) {
+                val statusIcon = when (statusSeverity) {
+                    SyncStatusSeverity.Error -> AllIconsKeys.General.Error
+                    SyncStatusSeverity.Success -> AllIconsKeys.General.GreenCheckmark
+                    SyncStatusSeverity.Info -> AllIconsKeys.General.Information
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        key = statusIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = statusMessage,
+                        style = baseTextStyle.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textNormal,
+                        ),
+                    )
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    // Only confirm when the clipboard write actually succeeded.
-                    copied = onCopyText(formatInvalidJsonAgentReport(filePath, errors))
-                },
-                modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_COPY_FOR_AGENT),
-            ) { Text("Copy error for agent", fontSize = 12.sp) }
-            OutlinedButton(
-                onClick = onRetry,
-                enabled = !isBusy,
-                modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_RETRY),
-            ) { Text("Retry", fontSize = 12.sp) }
-            OutlinedButton(
-                onClick = onOverwrite,
-                enabled = !isBusy,
-                modifier = Modifier.testTag(SyncUiTestTags.BTN_OVERWRITE_INVALID),
-            ) { Text("Overwrite with Studio\u2019s version", fontSize = 12.sp) }
-            OutlinedButton(
-                onClick = onOpenRecovery,
-                enabled = !isBusy,
-                modifier = Modifier.testTag(SyncUiTestTags.BTN_OPEN_RECOVERY),
-            ) { Text("Recovery…", fontSize = 12.sp) }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                DefaultButton(
+                    onClick = onRetry,
+                    enabled = !isBusy,
+                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_RETRY),
+                ) {
+                    Text("Retry", style = baseTextStyle.copy(fontSize = 11.sp))
+                }
+                OutlinedButton(
+                    onClick = {
+                        // Only confirm when the clipboard write actually succeeded.
+                        copied = onCopyText(formatInvalidJsonAgentReport(filePath, errors))
+                    },
+                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_COPY_FOR_AGENT),
+                ) {
+                    Text("Copy Error for Agent", style = baseTextStyle.copy(fontSize = 11.sp))
+                }
+                OutlinedButton(
+                    onClick = onOverwrite,
+                    enabled = !isBusy,
+                    modifier = Modifier.testTag(SyncUiTestTags.BTN_OVERWRITE_INVALID),
+                ) {
+                    Text("Overwrite with Studio\u2019s Version", style = baseTextStyle.copy(fontSize = 11.sp))
+                }
+                OutlinedButton(
+                    onClick = onOpenRecovery,
+                    enabled = !isBusy,
+                    modifier = Modifier.testTag(SyncUiTestTags.BTN_OPEN_RECOVERY),
+                ) {
+                    Text("Open Recovery Copy\u2026", style = baseTextStyle.copy(fontSize = 11.sp))
+                }
+                if (copied) {
+                    Text(
+                        text = "Copied",
+                        style = baseTextStyle.copy(
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                        ),
+                        modifier = Modifier.testTag(InvalidJsonBannerTestTags.COPIED),
+                    )
+                }
+            }
         }
     }
 }

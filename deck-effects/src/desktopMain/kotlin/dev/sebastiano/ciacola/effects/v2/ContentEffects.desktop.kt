@@ -4,9 +4,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.DefaultCameraDistance
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -27,44 +30,115 @@ import org.jetbrains.skia.Surface
  * Applies a full [LayerState] on Desktop Skia, including Skia [ImageFilter.makeBlur],
  * 4×5 [ColorMatrix] filters (`fromDarkness`), and 8-way `Wipe` / `Iris` clipping.
  */
-fun Modifier.applyLayerState(state: LayerState): Modifier {
-    if (state.isIdentity) return this
-    val skiaRenderEffect = buildSkiaImageFilter(state)?.asComposeRenderEffect()
-    val layerBlock: GraphicsLayerScope.() -> Unit = {
-        alpha = state.alpha.coerceIn(0f, 1f)
-        translationX = state.translationX
-        translationY = state.translationY
-        scaleX = state.scaleX
-        scaleY = state.scaleY
-        transformOrigin = state.transformOrigin
-        rotationZ = state.rotationZ
-        rotationX = state.rotationX
-        rotationY = state.rotationY
-        if (state.cameraDistance > 0f) cameraDistance = state.cameraDistance
-        renderEffect = skiaRenderEffect
+fun Modifier.applyLayerState(state: LayerState): Modifier =
+    if (state.isIdentity) this else applyLayerState { state }
+
+/**
+ * Deferred [applyLayerState] that reads [stateProvider] strictly inside `graphicsLayer` and
+ * `drawWithContent` so animated layer frames never trigger recomposition.
+ */
+fun Modifier.applyLayerState(stateProvider: () -> LayerState): Modifier {
+    val filterCache = object {
+        var hasCached: Boolean = false
+        var blurRadiusPx: Float = 0f
+        var colorMatrix: FloatArray? = null
+        var distortion: LiquidDistortion? = null
+        var renderEffect: RenderEffect? = null
+
+        fun resolve(state: LayerState): RenderEffect? {
+            if (hasCached &&
+                blurRadiusPx == state.blurRadiusPx &&
+                distortion == state.distortion &&
+                ((colorMatrix == null && state.colorMatrix == null) ||
+                    (colorMatrix != null && state.colorMatrix != null && colorMatrix.contentEquals(state.colorMatrix)))
+            ) {
+                return renderEffect
+            }
+            hasCached = true
+            blurRadiusPx = state.blurRadiusPx
+            colorMatrix = state.colorMatrix
+            distortion = state.distortion
+            renderEffect = buildSkiaImageFilter(state)?.asComposeRenderEffect()
+            return renderEffect
+        }
     }
-    val transformed = this.graphicsLayer(layerBlock).perspective(state)
-    return when (val clip = state.clip) {
-        EffectClip.None -> transformed
-        is EffectClip.Wipe -> transformed.drawWithContent {
-            val path = LayerEffects.buildWipeClipPath(size, clip)
-            clipPath(path) {
-                this@drawWithContent.drawContent()
+
+    return this
+        .drawWithContent {
+            val state = stateProvider()
+            val clip = state.clip
+            if (clip is EffectClip.RestBounds) {
+                clipRect(
+                    left = -clip.padLeft,
+                    top = -clip.padTop,
+                    right = size.width + clip.padRight,
+                    bottom = size.height + clip.padBottom,
+                ) {
+                    this@drawWithContent.drawContent()
+                }
+            } else {
+                drawContent()
             }
         }
-        is EffectClip.Iris -> transformed.drawWithContent {
-            val path = LayerEffects.buildIrisClipPath(size, clip)
-            clipPath(path) {
-                this@drawWithContent.drawContent()
+        .graphicsLayer {
+            val state = stateProvider()
+            alpha = state.alpha.coerceIn(0f, 1f)
+            translationX = state.translationX
+            translationY = state.translationY
+            scaleX = state.scaleX
+            scaleY = state.scaleY
+            transformOrigin = state.transformOrigin
+            rotationZ = state.rotationZ
+            rotationX = state.rotationX
+            rotationY = state.rotationY
+            cameraDistance = if (state.cameraDistance > 0f) state.cameraDistance else DefaultCameraDistance
+            renderEffect = filterCache.resolve(state)
+        }
+        .drawWithContent {
+            val state = stateProvider()
+            val perspective = state.perspective
+            val drawClipped: () -> Unit = {
+                when (val clip = state.clip) {
+                    EffectClip.None, is EffectClip.RestBounds -> drawContent()
+                    is EffectClip.Wipe -> {
+                        val path = LayerEffects.buildWipeClipPath(size, clip)
+                        clipPath(path) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    is EffectClip.Iris -> {
+                        val path = LayerEffects.buildIrisClipPath(size, clip)
+                        clipPath(path) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    is EffectClip.Mask -> {
+                        clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                }
+            }
+            if (perspective != null) {
+                val matrix = perspective.skiaMatrix(0f, 0f)
+                val pivotX = size.width * state.transformOrigin.pivotFractionX
+                val pivotY = size.height * state.transformOrigin.pivotFractionY
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.translate(pivotX, pivotY)
+                    native.concat(matrix)
+                    native.translate(-pivotX, -pivotY)
+                }
+                try {
+                    drawClipped()
+                } finally {
+                    drawIntoCanvas { it.nativeCanvas.restore() }
+                }
+            } else {
+                drawClipped()
             }
         }
-        is EffectClip.Mask -> transformed.drawWithContent {
-            clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
-                this@drawWithContent.drawContent()
-            }
-        }
-        is EffectClip.RestBounds -> this.restBoundsClip(clip).graphicsLayer(layerBlock).perspective(state)
-    }
 }
 
 /** [Perspective3D.homography] as a Skia matrix. */
@@ -504,6 +578,119 @@ fun Modifier.applyContentEffect(
         } finally {
             builder.close()
         }
+    }
+}
+
+/**
+ * Deferred [applyContentEffect] reading [progress] inside `graphicsLayer` so animated frames do
+ * not trigger recomposition.
+ */
+fun Modifier.applyContentEffect(
+    effectId: String,
+    kind: EffectBuildKind,
+    progress: () -> Float,
+    args: EffectArgs = EffectArgs.Empty,
+    reducedMotion: Boolean = false,
+    curve: CurveV2? = null,
+): Modifier = applyContentEffectDynamic(
+    effectIdProvider = { effectId },
+    kindProvider = { kind },
+    progressProvider = progress,
+    argsProvider = { args },
+    reducedMotion = reducedMotion,
+    curveProvider = { curve },
+)
+
+/**
+ * Deferred [applyContentEffect] evaluating all effect parameters inside `graphicsLayer`.
+ * When [effectIdProvider] returns `null`, the modifier acts as an identity pass-through.
+ */
+fun Modifier.applyContentEffectDynamic(
+    effectIdProvider: () -> String?,
+    kindProvider: () -> EffectBuildKind,
+    progressProvider: () -> Float,
+    argsProvider: () -> EffectArgs,
+    reducedMotion: Boolean = false,
+    curveProvider: () -> CurveV2? = { null },
+): Modifier = this.graphicsLayer {
+    val effectId = effectIdProvider()
+    if (effectId == null) {
+        alpha = 1f
+        renderEffect = null
+        return@graphicsLayer
+    }
+    val kind = kindProvider()
+    val rawP = progressProvider().coerceIn(0f, 1f)
+    val curve = curveProvider()
+    if (reducedMotion) {
+        val dissolved = LayerEffects.evaluateDissolve(kind, rawP, curve)
+        alpha = dissolved.alpha.coerceIn(0f, 1f)
+        renderEffect = null
+        return@graphicsLayer
+    }
+    when (kind) {
+        EffectBuildKind.Enter -> {
+            if (rawP <= 0f) {
+                alpha = 0f
+                renderEffect = null
+                return@graphicsLayer
+            }
+            if (rawP >= 1f) {
+                alpha = 1f
+                renderEffect = null
+                return@graphicsLayer
+            }
+        }
+        EffectBuildKind.Exit -> {
+            if (rawP <= 0f) {
+                alpha = 1f
+                renderEffect = null
+                return@graphicsLayer
+            }
+            if (rawP >= 1f) {
+                alpha = 0f
+                renderEffect = null
+                return@graphicsLayer
+            }
+        }
+        EffectBuildKind.Emphasis -> {
+            if (rawP <= 0f || rawP >= 1f) {
+                alpha = 1f
+                renderEffect = null
+                return@graphicsLayer
+            }
+        }
+    }
+
+    val p = if (curve != null) curve.sample(rawP).coerceIn(0f, 1f) else rawP
+    val sksl = ContentEffectShaders.skslFor(effectId)
+    val effect = sksl?.let { compileOrGetSkslEffect(it).getOrNull() }
+    if (effect == null) {
+        alpha = 1f
+        renderEffect = null
+        return@graphicsLayer
+    }
+    alpha = 1f
+    val w = size.width.coerceAtLeast(1f)
+    val h = size.height.coerceAtLeast(1f)
+    val builder = RuntimeShaderBuilder(effect)
+    try {
+        bindContentEffectUniforms(
+            builder = builder,
+            effectId = effectId,
+            kind = kind,
+            progress = p,
+            width = w,
+            height = h,
+            args = argsProvider(),
+        )
+        renderEffect = ImageFilter.makeRuntimeShader(
+            runtimeShaderBuilder = builder,
+            shaderName = "content",
+            input = null,
+        ).asComposeRenderEffect()
+    } finally {
+        builder.close()
     }
 }
 

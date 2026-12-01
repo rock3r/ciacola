@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
@@ -183,14 +184,17 @@ internal fun DocumentZoomPayloadView(
     // particles keep their own canonical simulation, clips stay on their poster frame.
     val stillSession = remember(doc) { RenderSession.forStill(documentSnapshot = doc) }
     val stillClock = remember(target.id, beat) { DeckClock(DocSegment.Rest(target.id, beat), 0f, 0f) }
+    val stillClockProvider = remember(stillClock) { { stillClock } }
     val targetCtx = ctx.copy(
         slide = target,
         beatIndex = beat,
-        clock = stillClock,
+        structuralClock = stillClock,
+        clockProvider = stillClockProvider,
         session = stillSession,
         config = stillConfig,
         segmentPlan = SegmentPlan.Empty,
-        heldLoop = null,
+        hasPotentialHeldLoop = false,
+        heldLoopProvider = { null },
         frameTransition = null,
         colorResolver = resolver,
         slidePalette = palette,
@@ -208,7 +212,8 @@ internal fun DocumentZoomPayloadView(
         parentContentCoordsHolder = null,
         connectorEndpointRemap = emptyMap(),
         suppressedNodeIds = emptySet(),
-        unmatchedAlphaByNodeId = emptyMap(),
+        unmatchedFadingNodeIds = emptySet(),
+        unmatchedAlphaProvider = { 1f },
         incomingTransition = null,
         resolveNodeAtBeat = JsonMergePatch::resolveNodeAtBeat,
         resolveNodeAfterBuild = JsonMergePatch::resolveNodeAfterBuild,
@@ -226,6 +231,7 @@ internal fun DocumentZoomPayloadView(
                 LocalMovableSpecimenSlotPool provides null,
                 LocalRenderSession provides stillSession,
                 LocalDeckClock provides stillClock,
+                LocalDeckClockProvider provides stillClockProvider,
                 LocalDocumentRenderConfig provides stillConfig,
                 LocalDocumentKeyboardController provides null,
                 // The target's own slide context, and none of the hub's stage, transition or Studio

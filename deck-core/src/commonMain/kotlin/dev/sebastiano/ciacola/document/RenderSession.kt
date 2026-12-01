@@ -144,6 +144,27 @@ class RenderSession private constructor(
     }
 
     /**
+     * Computes this mount's structural [DeckClock] from the bound root transition without reading
+     * per-frame `playTimeNanos` (or falls back to [fallbackSlide]/[fallbackFrame] on a still mount).
+     */
+    private fun currentStructuralClock(
+        fallbackSlide: SlideSpec? = null,
+        fallbackFrame: Frame<Int> = Frame.Value(0),
+    ): DeckClock {
+        val nonSkipped = document.slides.filterNot { it.skipped }
+        val root = boundRootTransition?.rootSegmentStructure()
+        if (root != null) {
+            return DeckClock.fromRootSegment(root, nonSkipped)
+        }
+        val slide = fallbackSlide ?: nonSkipped.firstOrNull()
+        return if (slide != null) {
+            DeckClock.fromStillFrame(slide, fallbackFrame)
+        } else {
+            DeckClock(DocSegment.Rest("", 0), 0f, 0f)
+        }
+    }
+
+    /**
      * Non-composable `sceneZIndex` callback suitable for `Storyboard.build(sceneZIndex = ...)` or
      * `Easel(..., sceneZIndex = ...)`. Reads this session's mount-local bound root transition on
      * demand and honors theme default transitions plus [reducedMotion] collapse so sibling
@@ -157,7 +178,7 @@ class RenderSession private constructor(
         val doc = document
         val nonSkipped = doc.slides.filterNot { it.skipped }
         val slide = nonSkipped.getOrNull(index.sceneIndex) ?: return index.sceneIndex.toFloat()
-        val clock = currentClock(fallbackSlide = slide, fallbackFrame = Frame.Value(index.frameIndex.coerceAtLeast(0)))
+        val clock = currentStructuralClock(fallbackSlide = slide, fallbackFrame = Frame.Value(index.frameIndex.coerceAtLeast(0)))
         val effectiveThemeName = themeName ?: doc.defaultTheme
         val themeTransition = (effectiveThemeName?.let { doc.themes[it] } ?: doc.themes.values.firstOrNull())
             ?.motion?.transition
@@ -580,13 +601,17 @@ class DocumentSpecimenScope(
     override val reducedMotion: Boolean = false,
     private val resolveColorToken: (String) -> Color? = { null },
     private val retainedNamespace: String = "specimen:$slideId/$nodeId/$specimenRef",
+    private val clockProvider: (() -> DeckClock)? = null,
+    private val evalParamProvider: (() -> Triple<Map<String, JsonElement>, Map<String, JsonElement>?, Float>)? = null,
 ) : SpecimenScope {
+
+    private fun currentClock(): DeckClock = clockProvider?.invoke() ?: clock
 
     override val purpose: RenderPurpose
         get() = session.purpose
 
     override val fromBeat: Int
-        get() = when (val seg = clock.segment) {
+        get() = when (val seg = currentClock().segment) {
             is DocSegment.Rest -> seg.beat
             is DocSegment.AtStart -> 0
             is DocSegment.Entrance -> 0
@@ -595,7 +620,7 @@ class DocumentSpecimenScope(
         }
 
     override val toBeat: Int
-        get() = when (val seg = clock.segment) {
+        get() = when (val seg = currentClock().segment) {
             is DocSegment.Rest -> seg.beat
             is DocSegment.AtStart -> 0
             is DocSegment.Entrance -> 0
@@ -604,19 +629,20 @@ class DocumentSpecimenScope(
         }
 
     override val segmentFraction: Float
-        get() = clock.progress()
+        get() = currentClock().progress()
 
     /** Presented beat: switches at the segment midpoint (`segmentFraction >= 0.5f`). */
     override val beat: Int
-        get() = if (clock.isResting || segmentFraction >= 0.5f) toBeat else fromBeat
+        get() = if (currentClock().isResting || segmentFraction >= 0.5f) toBeat else fromBeat
 
     override operator fun <T> ParamHandle<T>.invoke(): T {
-        val fromVal = ParamResolver.resolve(spec, fromParams[spec.name], resolveColorToken).value
-        if (toParams == null || clock.isResting) {
+        val (curFrom, curTo, curProgress) = evalParamProvider?.invoke() ?: Triple(fromParams, toParams, paramProgress)
+        val fromVal = ParamResolver.resolve(spec, curFrom[spec.name], resolveColorToken).value
+        if (curTo == null || clock.isResting) {
             return fromVal
         }
-        val toVal = ParamResolver.resolve(spec, toParams[spec.name], resolveColorToken).value
-        return ParamResolver.interpolate(spec, fromVal, toVal, paramProgress)
+        val toVal = ParamResolver.resolve(spec, curTo[spec.name], resolveColorToken).value
+        return ParamResolver.interpolate(spec, fromVal, toVal, curProgress)
     }
 
     override operator fun TrackHandle.invoke(): Float = trackProgressProvider(this)

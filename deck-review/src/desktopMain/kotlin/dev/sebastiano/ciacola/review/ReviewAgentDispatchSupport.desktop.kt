@@ -1,0 +1,441 @@
+package dev.sebastiano.ciacola.review
+
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.exists
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color4f
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.Surface
+
+enum class ConversationIdSource {
+    None,
+    Config,
+    Environment,
+}
+
+data class ResolvedConversationId(
+    val id: String,
+    val source: ConversationIdSource,
+    val sourceName: String = "",
+) {
+    val isConfigured: Boolean get() = id.isNotBlank()
+    val isAutoDetected: Boolean get() = source == ConversationIdSource.Environment && id.isNotBlank()
+}
+
+internal val CONVERSATION_ID_ENV_VARS = listOf(
+    "CIACOLA_CONVERSATION_ID",
+    "AGENT_CONVERSATION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CONVERSATION_ID",
+)
+
+internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
+    items: List<SlideReviewComment>,
+): List<SlideReviewComment> = withContext(Dispatchers.IO) {
+    val convId = effectiveConversationId()
+    if (convId.isBlank()) {
+        postNotice(
+            kind = ReviewNoticeKind.NothingToPushTo,
+            text = queuedNotice(numbers = displayNumbersOf(items), agentConfigured = false),
+            autoDismissMillis = STICKY_NOTICE_MILLIS,
+        )
+        return@withContext markDeliveryFailure(
+            items = items,
+            fallbackStatus = ReviewCommentStatus.Queued,
+            reason = "No Conversation ID configured. Open Review -> Panel (F4) to paste your Conversation ID, then click Send Queued.",
+        )
+    }
+
+    val bin = effectiveAgentApiBin()
+    // Retry Send stays live while a comment is Applying, so a second push can start on top of
+    // the first. Reserving has to be one step, or two dispatches both see the id unreserved;
+    // and the message has to be built from what this dispatch actually owns, not from what it
+    // was asked for, or the push describes comments another one is already sending.
+    val mine = synchronized(deliveryLock) {
+        val free = items.filterNot { it.id in deliveringIds }
+        if (free.isNotEmpty()) {
+            Snapshot.withMutableSnapshot {
+                deliveringIds.addAll(free.map { it.id })
+            }
+        }
+        free
+    }
+    if (mine.isEmpty()) return@withContext items
+    // Every notice from here on describes what this dispatch actually owns: another one may
+    // already be sending the rest, and naming those would report its progress as ours.
+    val numbers = displayNumbersOf(mine)
+    val message = formatAgentMessage(mine)
+    postNotice(
+        kind = ReviewNoticeKind.Sending,
+        text = sendingNotice(numbers),
+        autoDismissMillis = null,
+    )
+    val result = runCatching {
+        val pb = ProcessBuilder(
+            bin,
+            "send-message",
+            "--title=Ciacola Slide Review",
+            convId,
+            message,
+        )
+        pb.environment().remove("ANTIGRAVITY_SOURCE_METADATA")
+        pb.directory(workspaceRoot.toFile())
+        val proc = pb.start()
+        val finished = proc.waitFor(15, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            error("Timed out invoking agentapi after 15s")
+        }
+        val stderr = proc.errorStream.bufferedReader().readText().trim()
+        val stdout = proc.inputStream.bufferedReader().readText().trim()
+        if (proc.exitValue() != 0) {
+            error("agentapi exited with ${proc.exitValue()}: ${stderr.ifBlank { stdout }}")
+        }
+    }
+
+    synchronized(deliveryLock) {
+        val mineIds = mine.map { it.id }.toSet()
+        Snapshot.withMutableSnapshot {
+            deliveringIds.removeAll(mineIds)
+        }
+    }
+
+    if (result.isFailure) {
+        val cause = result.exceptionOrNull()
+        val err = cause?.message ?: "Unknown agentapi error"
+        // Having no agent binary on PATH is not a delivery failure. There is simply nothing
+        // listening to push to, and the comment is perfectly well served by staying queued for
+        // an agent that polls (`:deck:reviewWait`). Reporting it in red trains the author to
+        // ignore the one signal that should mean something went wrong.
+        // Ask the filesystem rather than the exception text: ProcessBuilder says "Cannot run
+        // program" for a command that is present but not executable, or whose interpreter is
+        // missing, and reporting those as "nothing installed" hides a fault the author can fix.
+        // Absent is the only case that means "nothing to push to"; present-but-unrunnable
+        // keeps its diagnostic, because that one the author can act on.
+        withContext(ioDispatcher) {
+            refreshPushAvailabilityInternal()
+        }
+        val noAgentInstalled = isAgentBinaryMissing(cause) &&
+            !commandExistsAnywhere(
+                bin = effectiveAgentApiBin(),
+                path = envProvider("PATH"),
+                baseDir = workspaceRoot,
+                pathExt = envProvider("PATHEXT"),
+            )
+        postNotice(
+            kind = if (noAgentInstalled) ReviewNoticeKind.NothingToPushTo else ReviewNoticeKind.Failed,
+            text = if (noAgentInstalled) {
+                nothingToPushToNotice(numbers)
+            } else {
+                deliveryFailedNotice(numbers, err.take(300))
+            },
+            autoDismissMillis = STICKY_NOTICE_MILLIS,
+        )
+        markDeliveryFailure(
+            // Only what this dispatch reserved: another dispatch may own the rest, and
+            // marking its comments failed would offer them to a waiter mid-flight.
+            items = mine,
+            fallbackStatus = if (noAgentInstalled) ReviewCommentStatus.Queued else ReviewCommentStatus.Failed,
+            reason = if (noAgentInstalled) "" else err.take(300),
+        )
+    } else {
+        postNotice(
+            kind = ReviewNoticeKind.Delivered,
+            text = deliveredNotice(numbers),
+            autoDismissMillis = QUEUED_NOTICE_MILLIS,
+        )
+        items
+    }
+}
+
+internal suspend fun ReviewCommentStore.markDeliveryFailure(
+    items: List<SlideReviewComment>,
+    fallbackStatus: ReviewCommentStatus,
+    reason: String,
+): List<SlideReviewComment> = inQueueTransactionOrNotify {
+    val ids = items.map { it.id }.toSet()
+    // The transaction has already synced `comments` from disk, so this reads the live status.
+    // A push can time out after 15 seconds, by which time the agent may already have written
+    // Applied through :deck:reviewResolve; transitioning on a stale copy would merge that
+    // verdict away. Only a comment still being pushed is a delivery failure.
+    val updated = comments.map { existing ->
+        if (existing.id in ids && existing.status == ReviewCommentStatus.Applying) {
+            existing.copy(status = fallbackStatus, deliveryError = reason)
+        } else {
+            existing
+        }
+    }
+    persistCommentsInternal(updated)
+    updated.filter { it.id in ids }
+} ?: items
+
+internal fun ReviewCommentStore.warmAgentMessagePathCacheInternal(items: List<SlideReviewComment>) {
+    val absWorkspace = workspaceRoot.toAbsolutePath()
+    cachedGradleHomeExists = absWorkspace.resolve(".gradle-agent-home").exists()
+    val candidates = buildSet {
+        defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
+        for (item in items) {
+            item.deckFilePath?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
+        }
+    }
+    for (pathText in candidates) {
+        val candidate = runCatching { Path.of(pathText) }.getOrNull() ?: continue
+        val resolved = (if (candidate.isAbsolute) candidate else absWorkspace.resolve(candidate)).normalize()
+        existingDeckFileCache[resolved] = Files.isRegularFile(resolved)
+    }
+}
+
+internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideReviewComment>): String {
+    val absWorkspace = workspaceRoot.toAbsolutePath()
+    val absComments = commentsFile.toAbsolutePath()
+    val isolatedGradleHome = absWorkspace.resolve(".gradle-agent-home")
+    fun isExistingFile(pathText: String): Boolean {
+        val candidate = runCatching { Path.of(pathText) }.getOrNull() ?: return false
+        val resolved = (if (candidate.isAbsolute) candidate else absWorkspace.resolve(candidate)).normalize()
+        return existingDeckFileCache[resolved] ?: Files.isRegularFile(resolved).also {
+            existingDeckFileCache[resolved] = it
+        }
+    }
+    val resolvedDeckIds = items.mapNotNull { it.deckId?.trim()?.takeIf(String::isNotEmpty) }.distinct()
+    val primaryDeckId = resolvedDeckIds.firstOrNull()
+        ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
+        ?: "<deckId>"
+    val primaryDeckFile = (
+        items.firstNotNullOfOrNull { it.deckFilePath?.trim()?.takeIf(String::isNotEmpty) }
+            ?: defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)
+        )?.takeIf(::isExistingFile)
+    val distinctTargets = items.map { c ->
+        val itemDeckId = c.deckId?.trim()?.takeIf(String::isNotEmpty)
+            ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
+            ?: "<deckId>"
+        val itemDeckFile = (
+            c.deckFilePath?.trim()?.takeIf(String::isNotEmpty)
+                ?: defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)
+            )?.takeIf(::isExistingFile)
+        val itemEditPath = itemDeckFile ?: "deck/src/desktopMain/resources/decks/$itemDeckId.deck.json"
+        val itemLintArg = itemDeckFile ?: itemDeckId
+        itemEditPath to itemLintArg
+    }.distinct()
+    val editDeckPaths = if (distinctTargets.isNotEmpty()) {
+        distinctTargets.map { it.first }.distinct()
+    } else {
+        listOf(primaryDeckFile ?: "deck/src/desktopMain/resources/decks/$primaryDeckId.deck.json")
+    }
+    val lintDeckArgs = if (distinctTargets.isNotEmpty()) {
+        distinctTargets.map { it.second }.distinct()
+    } else {
+        listOf(primaryDeckFile ?: primaryDeckId)
+    }
+    val hasGradleHome = cachedGradleHomeExists ?: isolatedGradleHome.exists().also {
+        cachedGradleHomeExists = it
+    }
+    val gradlePrefix = if (hasGradleHome) {
+        "./gradlew --gradle-user-home \"$isolatedGradleHome\" " +
+            "\"-Dkotlin.daemon.options=runFilesPath=$isolatedGradleHome/kotlin-daemon\""
+    } else {
+        "./gradlew"
+    }
+    val lintCommand = lintDeckArgs.joinToString(" && ") { arg ->
+        "$gradlePrefix :deck:lintDeck -Pciacola.deck=${shellQuote(arg)}"
+    }
+
+    return buildString {
+        appendLine(
+            "The user submitted ${items.size} interactive slide review comment" +
+                "${if (items.size == 1) "" else "s"} from the live Ciacola viewer ($absWorkspace):"
+        )
+        appendLine()
+        for (c in items) {
+            val itemDeckId = c.deckId?.trim()?.takeIf(String::isNotEmpty)
+                ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
+            val itemDeckFile = (
+                c.deckFilePath?.trim()?.takeIf(String::isNotEmpty)
+                    ?: defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)
+                )?.takeIf(::isExistingFile)
+            val itemNodeId = c.nodeId?.trim()?.takeIf(String::isNotEmpty)
+                ?: c.target.nodeId?.trim()?.takeIf(String::isNotEmpty)
+
+            appendLine("- Comment ID: `${c.id}`")
+            if (itemDeckId != null) {
+                appendLine("  Deck ID: `$itemDeckId`")
+            }
+            if (itemDeckFile != null) {
+                appendLine("  Deck file: `$itemDeckFile`")
+            }
+            appendLine(
+                buildString {
+                    append("  Slide: Slide ${c.sceneIndex + 1}/${c.sceneCount}")
+                    if (!c.slideId.isNullOrBlank()) {
+                        append(" (slideId=${c.slideId})")
+                    }
+                    if (c.sceneTitle.isNotBlank()) {
+                        append(" \"${c.sceneTitle}\"")
+                    }
+                    append(", Beat ${c.frameIndex + 1}/${c.frameCount} (beatIndex=${c.frameIndex})")
+                    if (c.sceneHeader.isNotBlank()) {
+                        append(" · Header: \"${c.sceneHeader}\"")
+                    }
+                }
+            )
+            appendLine("  Theme preset: `${c.themePreset}`")
+            appendLine(
+                "  Stage position (1920x1080): (${c.stageX.toInt()}, ${c.stageY.toInt()})" +
+                    (c.selectionBounds?.let { b ->
+                        " · Bounds: [${b.left.toInt()}, ${b.top.toInt()} -> ${b.right.toInt()}, ${b.bottom.toInt()}]"
+                    } ?: "")
+            )
+            appendLine(
+                "  Target element: [${c.target.kind}] ${c.target.label}" +
+                    if (itemNodeId != null) " (nodeId=$itemNodeId)" else ""
+            )
+            if (c.target.clickedToken.isNotBlank()) {
+                appendLine("  Clicked word/token: \"${c.target.clickedToken}\"")
+            }
+            if (c.target.textSnippet.isNotBlank()) {
+                appendLine("  Element text: \"${c.target.textSnippet}\"")
+            }
+            if (!c.screenshotPath.isNullOrBlank()) {
+                appendLine("  Annotated slide PNG: `${c.screenshotPath}`")
+            }
+            appendLine("  Instruction / feedback: ${c.note}")
+            appendLine()
+        }
+        appendLine("Please:")
+        if (editDeckPaths.size <= 1) {
+            appendLine(
+                "1. Edit `${editDeckPaths.single()}` directly in `$absWorkspace` " +
+                    "(Ciacola's `DeckFileSync` auto-reloads changes live)."
+            )
+        } else {
+            appendLine(
+                "1. Edit each target deck file (${editDeckPaths.joinToString(", ") { "`$it`" }}) directly in `$absWorkspace` " +
+                    "(Ciacola's `DeckFileSync` auto-reloads changes live)."
+            )
+        }
+        val deckNoun = if (lintDeckArgs.size <= 1) "deck" else "decks"
+        appendLine("2. Validate the updated $deckNoun via `$lintCommand`.")
+        // Never tell an agent to edit the queue by hand. That write would miss
+        // review-queue.lock, and the author queueing a comment at the same moment would lose
+        // it — the race this whole file's locking exists to close.
+        appendLine(
+            "3. Close each comment with `$gradlePrefix :deck:reviewResolve " +
+                "-Pciacola.deck=${shellQuote(primaryDeckId)} -Pciacola.comment=<commentId> " +
+                "-Pciacola.resolution=\"<what you changed>\"`, which takes the queue lock and " +
+                "turns the live viewer's pin green. Do not edit `$absComments` by hand: that " +
+                "bypasses the lock and can erase a comment queued at the same moment."
+        )
+    }
+}
+
+private val SAFE_SHELL_ARG_REGEX = Regex("^[A-Za-z0-9_./:@%+=,-]+$")
+
+private fun shellQuote(value: String): String {
+    if (value.isNotEmpty() && SAFE_SHELL_ARG_REGEX.matches(value)) {
+        return value
+    }
+    return "'" + value.replace("'", "'\"'\"'") + "'"
+}
+
+fun generateReviewCommentId(): String {
+    val ts = java.lang.Long.toString(Instant.now().toEpochMilli(), 36)
+    val rand = java.lang.Integer.toString((Math.random() * 1_679_616).toInt(), 36).padStart(4, '0')
+    return "rc-$ts-$rand"
+}
+
+fun encodeAnnotatedStagePng(
+    stageBitmap: ImageBitmap?,
+    stageWidth: Float,
+    stageHeight: Float,
+    stageX: Float,
+    stageY: Float,
+    highlightRect: StageRectDto?,
+): ByteArray {
+    val width = (stageBitmap?.width ?: 960).coerceAtLeast(64)
+    val height = (stageBitmap?.height ?: 540).coerceAtLeast(64)
+    val surface = Surface.makeRasterN32Premul(width, height)
+    val canvas: Canvas = surface.canvas
+    canvas.clear(0xFF0B0D12.toInt())
+
+    if (stageBitmap != null && stageBitmap.width > 0 && stageBitmap.height > 0) {
+        runCatching {
+            val skiaImage = Image.makeFromBitmap(stageBitmap.asSkiaBitmap())
+            canvas.drawImage(skiaImage, 0f, 0f)
+        }
+    }
+
+    val scaleX = width / stageWidth.coerceAtLeast(1f)
+    val scaleY = height / stageHeight.coerceAtLeast(1f)
+
+    if (highlightRect != null) {
+        val r = SkiaRect.makeLTRB(
+            highlightRect.left * scaleX,
+            highlightRect.top * scaleY,
+            highlightRect.right * scaleX,
+            highlightRect.bottom * scaleY,
+        )
+        val fillPaint = Paint().apply {
+            color4f = Color4f(1f, 0.42f, 0.37f, 0.14f)
+            mode = PaintMode.FILL
+            isAntiAlias = true
+        }
+        val strokePaint = Paint().apply {
+            color4f = Color4f(1f, 0.42f, 0.37f, 0.95f)
+            mode = PaintMode.STROKE
+            strokeWidth = (3f * scaleX).coerceAtLeast(2f)
+            isAntiAlias = true
+        }
+        canvas.drawRRect(r.inflate(4f * scaleX).withRadii(8f * scaleX), fillPaint)
+        canvas.drawRRect(r.inflate(4f * scaleX).withRadii(8f * scaleX), strokePaint)
+    }
+
+    val px = stageX * scaleX
+    val py = stageY * scaleY
+    val pinOuter = Paint().apply {
+        color4f = Color4f(1f, 0.42f, 0.37f, 1f)
+        mode = PaintMode.FILL
+        isAntiAlias = true
+    }
+    val pinInner = Paint().apply {
+        color4f = Color4f(1f, 1f, 1f, 1f)
+        mode = PaintMode.FILL
+        isAntiAlias = true
+    }
+    val radius = (12f * scaleX).coerceAtLeast(8f)
+    canvas.drawCircle(px, py, radius, pinOuter)
+    canvas.drawCircle(px, py, radius * 0.42f, pinInner)
+
+    return surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)?.bytes ?: ByteArray(0)
+}
+
+private fun SkiaRect.withRadii(radius: Float): org.jetbrains.skia.RRect =
+    org.jetbrains.skia.RRect.makeLTRB(left, top, right, bottom, radius)
+
+internal fun writeTextToSystemClipboard(text: String) {
+    runCatching {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+    }
+}
+
+/**
+ * Whether a dispatch failed only because the configured agent command is not installed.
+ *
+ * That is the ordinary state for an author whose agent polls the queue instead of being pushed to,
+ * so it should leave the comment queued rather than marked as a delivery failure.
+ */
+internal fun isAgentBinaryMissing(cause: Throwable?): Boolean =
+    cause is IOException && (cause.message ?: "").contains("Cannot run program")

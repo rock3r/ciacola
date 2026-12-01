@@ -201,7 +201,7 @@ private fun ParticlesCanvas(
             while (true) withFrameNanos { frameNanos.longValue = it }
         }
     }
-    val clock = ctx.clock
+    val clockProvider = ctx.clockProvider
     // A reprise simulates as its hub rests on the last beat, including while it arrives.
     val settledBeat = slide.settledFromBeat
     val lastBeat = settledBeat ?: slide.beats.lastIndex.coerceAtLeast(0)
@@ -213,6 +213,7 @@ private fun ParticlesCanvas(
         val shown = if (source != null) {
             source to source.simulation.stateAtMs(source.clock.simMs)
         } else {
+            val clock = clockProvider()
             val segment = SimulationSegments.of(clock, slide.id, lastBeat)
                 ?.let { if (settledBeat != null && it !is SimSegment.Leaving) SimSegment.Rest(settledBeat) else it }
                 ?: return@Canvas

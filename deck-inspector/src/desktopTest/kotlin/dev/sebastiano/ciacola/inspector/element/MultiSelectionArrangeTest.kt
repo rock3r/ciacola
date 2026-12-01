@@ -78,8 +78,8 @@ private fun frameOf(store: DeckDocumentStore, id: String, beat: Int = 0): FrameS
 }
 
 @OptIn(InternalComposeUiApi::class)
-private fun key(k: Key, type: KeyEventType = KeyEventType.KeyDown, alt: Boolean = false, shift: Boolean = false, meta: Boolean = false): KeyEvent =
-    KeyEvent(key = k, type = type, isAltPressed = alt, isShiftPressed = shift, isMetaPressed = meta)
+private fun key(k: Key, type: KeyEventType = KeyEventType.KeyDown, alt: Boolean = false, shift: Boolean = false, ctrl: Boolean = false, meta: Boolean = false): KeyEvent =
+    KeyEvent(key = k, type = type, isAltPressed = alt, isShiftPressed = shift, isCtrlPressed = ctrl, isMetaPressed = meta)
 
 class MultiSelectionArrangeTest {
 
@@ -120,7 +120,9 @@ class MultiSelectionArrangeTest {
     @Test
     fun cmdASelectsTopLevelNodesPresentOnTheCurrentBeat() {
         val (_, c) = controller()
-        assertTrue(c.handleKeyEvent(key(Key.A, meta = true)))
+        val isMac = DocumentElementArrangeOps.isMacOs()
+        val primarySelectAll = key(Key.A, ctrl = !isMac, meta = isMac)
+        assertTrue(c.handleKeyEvent(primarySelectAll))
         assertEquals(setOf("a", "b", "c"), c.selectedNodeIds)
 
         c.selectLocation("s1", 1)
@@ -129,7 +131,7 @@ class MultiSelectionArrangeTest {
 
         c.textInputHasFocus = true
         c.selectNode(null)
-        assertFalse(c.handleKeyEvent(key(Key.A, meta = true)), "Cmd+A must stay with a focused text field")
+        assertFalse(c.handleKeyEvent(primarySelectAll), "Cmd/Ctrl+A must stay with a focused text field")
     }
 
     @Test

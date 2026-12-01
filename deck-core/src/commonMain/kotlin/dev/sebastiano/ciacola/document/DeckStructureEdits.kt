@@ -3,6 +3,13 @@ package dev.sebastiano.ciacola.document
 import androidx.compose.runtime.Immutable
 
 @Immutable
+enum class InsertElementKind {
+    Text,
+    Shape,
+    Image,
+}
+
+@Immutable
 data class NodeReferenceReport(
     val nodeId: String,
     val connectorIds: List<String>,
@@ -156,32 +163,215 @@ object DeckStructureEdits {
     }
 
     /**
-     * Reports all connectors, loupes, and `after` build references pointing to [nodeId] on [slide].
+     * Adds [build] to node [nodeId] on slide [slideId] (inserting at [insertIndex] when provided,
+     * otherwise immediately after the last existing build with `beat <= build.beat`).
      */
-    fun findNodeReferences(slide: SlideSpec, nodeId: String): NodeReferenceReport {
-        val connectors = mutableListOf<String>()
-        val loupes = mutableListOf<String>()
-        val afterOwners = mutableListOf<String>()
+    fun addBuild(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        build: Build,
+        insertIndex: Int? = null,
+    ): DeckDocument = addBuildWithIndex(document, slideId, nodeId, build, insertIndex).first
 
-        fun visit(nodes: List<NodeSpec>) {
-            for (n in nodes) {
-                if (n.id != nodeId) {
-                    n.connector?.let { conn ->
-                        if (conn.from == nodeId || conn.to == nodeId) connectors += n.id
-                    }
-                    n.loupe?.let { loupe ->
-                        if (loupe.target == nodeId) loupes += n.id
-                    }
-                    if (n.builds.any { b -> b.after == nodeId || b.after?.startsWith("$nodeId#") == true }) {
-                        afterOwners += n.id
+    /**
+     * Variant of [addBuild] that also returns the inserted build index in `node.builds`.
+     */
+    fun addBuildWithIndex(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        build: Build,
+        insertIndex: Int? = null,
+    ): Pair<DeckDocument, Int> {
+        var insertedAt = 0
+        val updated = updateSlide(document, slideId) { slide ->
+            require(build.beat in slide.beats.indices) {
+                "Build beat ${build.beat} out of bounds for slide '$slideId' (beats 0..${slide.beats.lastIndex})."
+            }
+            val targetNode = findNode(slide.nodes, nodeId)
+                ?: error("Node '$nodeId' not found on slide '$slideId'.")
+            val usedIds = targetNode.builds.mapNotNullTo(HashSet()) { it.id }
+            val normalizedBuild = if (build.id != null && build.id in usedIds) {
+                build.withId(null)
+            } else {
+                build
+            }
+            val newNodes = slide.nodes.map { root ->
+                rewriteNodeTree(root) { n ->
+                    if (n.id != nodeId) return@rewriteNodeTree n
+                    val idx = insertIndex?.coerceIn(0, n.builds.size)
+                        ?: (n.builds.indexOfLast { it.beat <= normalizedBuild.beat } + 1)
+                    insertedAt = idx
+                    val nextBuilds = n.builds.toMutableList().apply { add(idx, normalizedBuild) }
+                    n.copy(builds = nextBuilds)
+                }
+            }
+            slide.copy(nodes = newNodes)
+        }
+        return updated to insertedAt
+    }
+
+    /**
+     * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId], optionally updating
+     * its `beat` to [targetBeat]. Reordering without [targetBeat] stays within the same beat; moves
+     * across beats keep `node.builds` ordered by `beat` and clear invalid `after` references.
+     */
+    fun moveBuild(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        fromIndex: Int,
+        toIndex: Int,
+        targetBeat: Int? = null,
+    ): DeckDocument = moveBuildWithIndex(document, slideId, nodeId, fromIndex, toIndex, targetBeat).first
+
+    /** Variant of [moveBuild] returning `(updatedDocument, finalBuildIndex)`. */
+    fun moveBuildWithIndex(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        fromIndex: Int,
+        toIndex: Int,
+        targetBeat: Int? = null,
+    ): Pair<DeckDocument, Int> {
+        var finalIndex = toIndex
+        val updated = updateSlide(document, slideId) { slide ->
+            val targetNode = findNode(slide.nodes, nodeId)
+                ?: error("Node '$nodeId' not found on slide '$slideId'.")
+            require(fromIndex in targetNode.builds.indices) {
+                "Build index $fromIndex out of bounds for node '$nodeId'."
+            }
+            require(toIndex in targetNode.builds.indices) {
+                "Target build index $toIndex out of bounds for node '$nodeId'."
+            }
+            if (targetBeat != null) {
+                require(targetBeat in slide.beats.indices) {
+                    "Target beat $targetBeat out of bounds for slide '$slideId'."
+                }
+            }
+            val orig = targetNode.builds[fromIndex]
+            val nextBeat = targetBeat ?: orig.beat
+            val beatChanged = nextBeat != orig.beat
+            if (!beatChanged) {
+                require(targetNode.builds[toIndex].beat == orig.beat) {
+                    "Cannot move build across beats ($fromIndex -> $toIndex) without specifying targetBeat."
+                }
+            }
+            if (fromIndex == toIndex && !beatChanged) {
+                finalIndex = fromIndex
+                return@updateSlide slide
+            }
+
+            val moved = if (beatChanged) orig.withBeat(nextBeat).withAfter(null) else orig
+            val reordered = targetNode.builds.toMutableList()
+            reordered.removeAt(fromIndex)
+            val insertAt = if (!beatChanged) {
+                toIndex.coerceIn(0, reordered.size)
+            } else {
+                val minBeatIdx = reordered.indexOfFirst { it.beat >= nextBeat }.let { if (it < 0) reordered.size else it }
+                val maxBeatIdx = reordered.indexOfLast { it.beat <= nextBeat }.let { if (it < 0) 0 else it + 1 }
+                toIndex.coerceIn(minBeatIdx, maxBeatIdx)
+            }
+            reordered.add(insertAt, moved)
+            finalIndex = insertAt
+
+            // Clear any same-node `after` pointing to self or a later build on the same node/beat.
+            val idToIndex = HashMap<String, Int>()
+            for ((idx, b) in reordered.withIndex()) {
+                b.id?.let { idToIndex[it] = idx }
+            }
+            val sanitizedSelf = reordered.mapIndexed { idx, b ->
+                val after = b.after ?: return@mapIndexed b
+                if (after == nodeId) return@mapIndexed b.withAfter(null)
+                if (after.startsWith("$nodeId#")) {
+                    val targetId = after.substringAfter('#')
+                    val targetIdx = idToIndex[targetId]
+                    if (targetIdx == null || targetIdx >= idx || reordered[targetIdx].beat != b.beat) {
+                        return@mapIndexed b.withAfter(null)
                     }
                 }
-                visit(n.children)
+                b
             }
+
+            val movedExactRef = orig.id?.let { "$nodeId#$it" }
+            val newNodes = slide.nodes.map { root ->
+                rewriteNodeTree(root) { n ->
+                    if (n.id == nodeId) {
+                        n.copy(builds = sanitizedSelf)
+                    } else if (beatChanged) {
+                        val cleanedOthers = n.builds.map { b ->
+                            val matchesOldBeat = b.beat == orig.beat &&
+                                ((movedExactRef != null && b.after == movedExactRef) || b.after == nodeId)
+                            if (matchesOldBeat) b.withAfter(null) else b
+                        }
+                        n.copy(builds = cleanedOthers)
+                    } else {
+                        n
+                    }
+                }
+            }
+            slide.copy(nodes = newNodes)
         }
-        visit(slide.nodes)
-        return NodeReferenceReport(nodeId, connectors, loupes, afterOwners)
+        return updated to finalIndex
     }
+
+    /**
+     * Duplicates build [buildIndex] on node [nodeId] in slide [slideId] (clearing `id` and `after`,
+     * optionally targeting [targetBeat]), returning the updated [DeckDocument].
+     */
+    fun duplicateBuild(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        targetBeat: Int? = null,
+    ): DeckDocument = duplicateBuildWithIndex(document, slideId, nodeId, buildIndex, targetBeat).first
+
+    /** Variant of [duplicateBuild] that also returns the duplicated build index. */
+    fun duplicateBuildWithIndex(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        targetBeat: Int? = null,
+    ): Pair<DeckDocument, Int> {
+        var insertedAt = 0
+        val updated = updateSlide(document, slideId) { slide ->
+            val targetNode = findNode(slide.nodes, nodeId)
+                ?: error("Node '$nodeId' not found on slide '$slideId'.")
+            require(buildIndex in targetNode.builds.indices) {
+                "Build index $buildIndex out of bounds for node '$nodeId'."
+            }
+            val orig = targetNode.builds[buildIndex]
+            val nextBeat = targetBeat ?: orig.beat
+            require(nextBeat in slide.beats.indices) {
+                "Target beat $nextBeat out of bounds for slide '$slideId'."
+            }
+            val copy = orig.withId(null).withAfter(null).withBeat(nextBeat)
+            val newNodes = slide.nodes.map { root ->
+                rewriteNodeTree(root) { n ->
+                    if (n.id != nodeId) return@rewriteNodeTree n
+                    val idx = if (targetBeat == null || targetBeat == orig.beat) {
+                        buildIndex + 1
+                    } else {
+                        n.builds.indexOfLast { it.beat <= nextBeat } + 1
+                    }
+                    insertedAt = idx
+                    val nextBuilds = n.builds.toMutableList().apply { add(idx, copy) }
+                    n.copy(builds = nextBuilds)
+                }
+            }
+            slide.copy(nodes = newNodes)
+        }
+        return updated to insertedAt
+    }
+
+    /**
+     * Reports all connectors, loupes, and `after` build references pointing to [nodeId] on [slide].
+     */
+    fun findNodeReferences(slide: SlideSpec, nodeId: String): NodeReferenceReport =
+        DeckStructureAuthoringEdits.findNodeReferences(slide, nodeId)
 
     /**
      * Deletes node [nodeId] from slide [slideId]. When [removeReferences] is `true`,
@@ -193,27 +383,100 @@ object DeckStructureEdits {
         slideId: String,
         nodeId: String,
         removeReferences: Boolean = false,
-    ): DeckDocument = updateSlide(document, slideId) { slide ->
-        fun filterTree(nodes: List<NodeSpec>): List<NodeSpec> = nodes.mapNotNull { n ->
-            if (n.id == nodeId) return@mapNotNull null
-            if (removeReferences && n.connector != null && (n.connector.from == nodeId || n.connector.to == nodeId)) {
-                return@mapNotNull null
-            }
-            if (removeReferences && n.loupe != null && n.loupe.target == nodeId) {
-                return@mapNotNull null
-            }
-            val cleanedBuilds = if (removeReferences) {
-                n.builds.map { b ->
-                    if (b.after == nodeId || b.after?.startsWith("$nodeId#") == true) b.withAfter(null) else b
-                }
-            } else {
-                n.builds
-            }
-            val cleaned = n.copy(builds = cleanedBuilds)
-            cleaned.withChildren(filterTree(cleaned.children))
-        }
-        slide.copy(nodes = filterTree(slide.nodes))
+    ): DeckDocument = DeckStructureAuthoringEdits.deleteNode(document, slideId, nodeId, removeReferences)
+
+    /**
+     * Duplicates [nodeId] on [slideId], assigning fresh unique IDs to the node and its subtree,
+     * offsetting its frame by `(offsetX, offsetY)`, and inserting it directly after the original.
+     */
+    fun duplicateNode(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        offsetX: Double = 24.0,
+        offsetY: Double = 24.0,
+    ): Pair<DeckDocument, String> {
+        val (doc, ids) = duplicateNodes(document, slideId, listOf(nodeId), offsetX, offsetY)
+        return doc to ids.first()
     }
+
+    /**
+     * Duplicates every node in [nodeIds] on [slideId] in one edit, returning `(updatedDoc, newNodeIds)`.
+     */
+    fun duplicateNodes(
+        document: DeckDocument,
+        slideId: String,
+        nodeIds: List<String>,
+        offsetX: Double = 24.0,
+        offsetY: Double = 24.0,
+    ): Pair<DeckDocument, List<String>> =
+        DeckStructureAuthoringEdits.duplicateNodes(document, slideId, nodeIds, offsetX, offsetY)
+
+    /**
+     * Inserts a new default element of [kind] on [slideId], centered around `(centerX, centerY)`
+     * (defaulting to the stage center), returning `(updatedDoc, newNodeId)`.
+     *
+     * When [kind] is [InsertElementKind.Image], [imageSrc] must be a non-blank resolved asset path.
+     */
+    fun insertNode(
+        document: DeckDocument,
+        slideId: String,
+        kind: InsertElementKind,
+        centerX: Double? = null,
+        centerY: Double? = null,
+        imageSrc: String? = null,
+    ): Pair<DeckDocument, String> =
+        DeckStructureAuthoringEdits.insertNode(document, slideId, kind, centerX, centerY, imageSrc)
+
+    /**
+     * Inserts an explicit [node] into [slideId] (at [index] when provided, else at the top of z-order).
+     */
+    fun insertNode(
+        document: DeckDocument,
+        slideId: String,
+        node: NodeSpec,
+        index: Int? = null,
+    ): DeckDocument = DeckStructureAuthoringEdits.insertNode(document, slideId, node, index)
+
+    /**
+     * Pastes [nodes] onto [slideId], assigning fresh unique IDs and offsetting frames by
+     * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided).
+     */
+    fun insertCopiedNodes(
+        document: DeckDocument,
+        slideId: String,
+        nodes: List<NodeSpec>,
+        offsetX: Double = 0.0,
+        offsetY: Double = 0.0,
+        targetStagePoint: Pair<Double, Double>? = null,
+    ): Pair<DeckDocument, List<String>> =
+        DeckStructureAuthoringEdits.insertCopiedNodes(document, slideId, nodes, offsetX, offsetY, targetStagePoint)
+
+    /**
+     * Inserts a clean new slide after [afterSlideId] (or at the end when `null`), returning
+     * `(updatedDoc, newSlideId)`.
+     */
+    fun insertSlide(
+        document: DeckDocument,
+        afterSlideId: String? = null,
+        title: String? = null,
+    ): Pair<DeckDocument, String> = DeckStructureAuthoringEdits.insertSlide(document, afterSlideId, title)
+
+    /** Brings [nodeId] one step forward (higher z-order / later in list) in its parent node list. */
+    fun bringNodeForward(document: DeckDocument, slideId: String, nodeId: String): DeckDocument =
+        bringNodesForward(document, slideId, setOf(nodeId))
+
+    /** Sends [nodeId] one step backward (lower z-order / earlier in list) in its parent node list. */
+    fun sendNodeBackward(document: DeckDocument, slideId: String, nodeId: String): DeckDocument =
+        sendNodesBackward(document, slideId, setOf(nodeId))
+
+    /** Brings every node in [nodeIds] one step forward in its parent node list. */
+    fun bringNodesForward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
+        DeckStructureAuthoringEdits.bringNodesForward(document, slideId, nodeIds)
+
+    /** Sends every node in [nodeIds] one step backward in its parent node list. */
+    fun sendNodesBackward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
+        DeckStructureAuthoringEdits.sendNodesBackward(document, slideId, nodeIds)
 
     /**
      * Applies an inline range edit to a text node at [beat] and remaps its `stagger.manual`
@@ -432,7 +695,7 @@ object DeckStructureEdits {
         return updated.withChildren(updated.children.map { shiftNodeBeatsOnDelete(it, deletedBeat, pinning) })
     }
 
-    private fun updateSlide(
+    internal fun updateSlide(
         document: DeckDocument,
         slideId: String,
         transform: (SlideSpec) -> SlideSpec,
@@ -456,38 +719,38 @@ object DeckStructureEdits {
         val rewrittenChildren = node.children.map { rewriteNodeTree(it, transform) }
         return transform(node.withChildren(rewrittenChildren))
     }
+}
 
-    private fun NodeSpec.withChildren(newChildren: List<NodeSpec>): NodeSpec = when {
-        stack != null -> copy(stack = stack.copy(children = newChildren))
-        row != null -> copy(row = row.copy(children = newChildren))
-        column != null -> copy(column = column.copy(children = newChildren))
-        loupe != null -> copy(loupe = loupe.copy(children = newChildren))
-        else -> this
-    }
+internal fun NodeSpec.withChildren(newChildren: List<NodeSpec>): NodeSpec = when {
+    stack != null -> copy(stack = stack.copy(children = newChildren))
+    row != null -> copy(row = row.copy(children = newChildren))
+    column != null -> copy(column = column.copy(children = newChildren))
+    loupe != null -> copy(loupe = loupe.copy(children = newChildren))
+    else -> this
+}
 
-    private fun Build.withBeat(newBeat: Int): Build = when (this) {
-        is Build.Enter -> copy(beat = newBeat)
-        is Build.Exit -> copy(beat = newBeat)
-        is Build.Emphasis -> copy(beat = newBeat)
-        is Build.Change -> copy(beat = newBeat)
-        is Build.Playback -> copy(beat = newBeat)
-        is Build.Sim -> copy(beat = newBeat)
-    }
+internal fun Build.withBeat(newBeat: Int): Build = when (this) {
+    is Build.Enter -> copy(beat = newBeat)
+    is Build.Exit -> copy(beat = newBeat)
+    is Build.Emphasis -> copy(beat = newBeat)
+    is Build.Change -> copy(beat = newBeat)
+    is Build.Playback -> copy(beat = newBeat)
+    is Build.Sim -> copy(beat = newBeat)
+}
 
-    private fun Build.withAfter(newAfter: String?): Build = when (this) {
-        is Build.Enter -> copy(after = newAfter)
-        is Build.Exit -> copy(after = newAfter)
-        is Build.Emphasis -> copy(after = newAfter)
-        is Build.Change -> copy(after = newAfter)
-        is Build.Playback, is Build.Sim -> this
-    }
+internal fun Build.withAfter(newAfter: String?): Build = when (this) {
+    is Build.Enter -> copy(after = newAfter)
+    is Build.Exit -> copy(after = newAfter)
+    is Build.Emphasis -> copy(after = newAfter)
+    is Build.Change -> copy(after = newAfter)
+    is Build.Playback, is Build.Sim -> this
+}
 
-    private fun Build.withId(newId: String?): Build = when (this) {
-        is Build.Enter -> copy(id = newId)
-        is Build.Exit -> copy(id = newId)
-        is Build.Emphasis -> copy(id = newId)
-        is Build.Change -> copy(id = newId)
-        is Build.Playback -> copy(id = newId)
-        is Build.Sim -> copy(id = newId)
-    }
+internal fun Build.withId(newId: String?): Build = when (this) {
+    is Build.Enter -> copy(id = newId)
+    is Build.Exit -> copy(id = newId)
+    is Build.Emphasis -> copy(id = newId)
+    is Build.Change -> copy(id = newId)
+    is Build.Playback -> copy(id = newId)
+    is Build.Sim -> copy(id = newId)
 }

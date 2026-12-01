@@ -53,7 +53,7 @@ class ReviewAgentMessageTest {
                 nodeId = "s03:heading",
             )
 
-            val prompt = store.copyPromptToClipboard(listOf(comment))
+            val prompt = runBlocking { store.copyPromptToClipboardAsync(listOf(comment)) }
             assertEquals(listOf(prompt), copied)
             assertFalse(prompt.contains("Apply the requested Kotlin changes"), prompt)
             assertFalse(prompt.contains("Trigger Compose Hot Reload"), prompt)

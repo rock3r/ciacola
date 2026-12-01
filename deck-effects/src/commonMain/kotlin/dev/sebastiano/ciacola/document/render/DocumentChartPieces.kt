@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 
@@ -24,18 +25,18 @@ import dev.sebastiano.ciacola.effects.v2.BuildEffects
  * delivery `by: series` and an exit `by: set` mask each other mark by mark.
  */
 internal class ChartPieces private constructor(val arrival: PieceArrival, private val parts: List<Part>) {
-    private class Part(val unit: DeliveryBy, val progress: (String) -> Float)
+    private class Part(val unit: DeliveryBy, val progress: (String, Float) -> Float)
 
     /** The delivery units of the parts, which decide how marks group ([keyOf]). */
     val units: List<DeliveryBy> get() = parts.map { it.unit }
 
-    /** A mark's progress: the lowest its parts give it. */
-    fun progressOf(node: Node): Float = parts.minOf { it.progress(chartPieceOf(node, it.unit)) }
+    /** A mark's progress at clock time [t]: the lowest its parts give it. */
+    fun progressOf(node: Node, t: Float = 0f): Float = parts.minOf { it.progress(chartPieceOf(node, it.unit), t) }
 
-    /** The progress of the marks grouped under [key] ([keyOf]). */
-    fun progressOfKey(key: String): Float {
+    /** The progress of the marks grouped under [key] ([keyOf]) at clock time [t]. */
+    fun progressOfKey(key: String, t: Float): Float {
         val pieces = key.split(KEY_SEPARATOR)
-        return parts.indices.minOf { parts[it].progress(pieces[it]) }
+        return parts.indices.minOf { parts[it].progress(pieces[it], t) }
     }
 
     /** These pieces drawn no further in than [other] allows, mark by mark. */
@@ -53,7 +54,11 @@ internal class ChartPieces private constructor(val arrival: PieceArrival, privat
          * in place.
          */
         fun of(unit: DeliveryBy, arrival: PieceArrival, map: Map<String, Float>, planned: Set<String>? = null) =
-            ChartPieces(arrival, listOf(Part(unit) { piece -> map[piece] ?: if (planned != null && piece !in planned) 1f else 0f }))
+            ChartPieces(arrival, listOf(Part(unit) { piece, _ -> map[piece] ?: if (planned != null && piece !in planned) 1f else 0f }))
+
+        /** Pieces whose progress is evaluated lazily at draw time for clock time `t`. */
+        fun dynamic(unit: DeliveryBy, arrival: PieceArrival, progress: (String, Float) -> Float) =
+            ChartPieces(arrival, listOf(Part(unit, progress)))
     }
 }
 
@@ -92,19 +97,35 @@ internal class ChartPieceBuild(
     private val planned: Set<String> = data.toSet() + ChartDelivery.AXES
 
     /** Pieces while [track] plays on [beat]: its slots, and for `perBeat` every piece of an earlier beat in place. */
-    fun entering(track: TrackPlan, beat: Int, ctx: DocumentNodeRenderContext): ChartPieces {
-        val progress = HashMap<String, Float>()
-        if (perBeat && beat > buildBeat) {
-            progress[ChartDelivery.AXES] = 1f
-            for (i in 0 until (beat - buildBeat).coerceAtMost(data.size)) progress[data[i]] = 1f
+    fun entering(track: TrackPlan, beat: Int, reducedMotion: Boolean): ChartPieces {
+        val preDelivered = if (perBeat && beat > buildBeat) {
+            buildSet {
+                add(ChartDelivery.AXES)
+                for (i in 0 until (beat - buildBeat).coerceAtMost(data.size)) add(data[i])
+            }
+        } else {
+            emptySet()
         }
-        progress += track.pieceProgress(ctx)
-        return ChartPieces.of(unit, arrival, progress, planned)
+        val slotsByAddress = track.pieces!!.slots.associateBy { it.address }
+        return ChartPieces.dynamic(unit, arrival) { piece, t ->
+            val slot = slotsByAddress[piece]
+            when {
+                slot != null -> slot.progressAt(track, t, reducedMotion)
+                piece in preDelivered -> 1f
+                piece !in planned -> 1f
+                else -> 0f
+            }
+        }
     }
 
     /** Pieces as [track] takes them away. */
-    fun exiting(track: TrackPlan, ctx: DocumentNodeRenderContext): ChartPieces =
-        ChartPieces.of(unit, arrival, track.pieceProgress(ctx).mapValues { 1f - it.value })
+    fun exiting(track: TrackPlan, reducedMotion: Boolean): ChartPieces {
+        val slotsByAddress = track.pieces!!.slots.associateBy { it.address }
+        return ChartPieces.dynamic(unit, arrival) { piece, t ->
+            val slot = slotsByAddress[piece]
+            if (slot != null) 1f - slot.progressAt(track, t, reducedMotion) else 0f
+        }
+    }
 
     /** For a `perBeat` build that has not delivered every piece by [beat], the pieces at rest there. */
     fun partial(beat: Int, lastBeat: Int): ChartPieces? {
@@ -145,9 +166,8 @@ internal fun chartPieceBuild(rawNode: NodeSpec, index: Int, build: Build, ctx: D
     )
 }
 
-/** Each slot's progress at the clock, shaped by its curve. */
-private fun TrackPlan.pieceProgress(ctx: DocumentNodeRenderContext): Map<String, Float> =
-    pieces!!.slots.associate { slot ->
-        val raw = progressFor(ctx.clock.t, slot.startMs, slot.durationMs, ctx.reducedMotion)
-        slot.address to slot.curve.toCurveV2().sample(raw, slot.durationMs.toFloat())
-    }
+/** This slot's progress at clock time [t], shaped by its curve. */
+private fun Slot.progressAt(track: TrackPlan, t: Float, reducedMotion: Boolean): Float {
+    val raw = track.progressFor(t, startMs, durationMs, reducedMotion)
+    return curve.toCurveV2().sample(raw, durationMs.toFloat())
+}

@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import dev.sebastiano.ciacola.document.Build
@@ -122,12 +123,21 @@ expect fun documentFontAxisDefaults(
 /** Applies a full [LayerState] (including blur, colorMatrix, Wipe/Iris clip). */
 expect fun Modifier.applyDocumentLayerState(state: LayerState): Modifier
 
+/** Deferred [applyDocumentLayerState] reading [stateProvider] inside layer/draw scopes. */
+expect fun Modifier.applyDocumentLayerState(stateProvider: () -> LayerState): Modifier
+
 /** Applies a Content-tier SkSL shader (`trace`, `sparkle`, `shimmer`) on platforms that support it. */
 expect fun Modifier.applyDocumentContentEffect(
     effectId: String,
     kind: EffectBuildKind,
     progress: Float,
     args: EffectArgs,
+    reducedMotion: Boolean,
+): Modifier
+
+/** Deferred [applyDocumentContentEffect] reading [effectProvider] inside `graphicsLayer`. */
+expect fun Modifier.applyDocumentContentEffect(
+    effectProvider: () -> ContentEffectInvocation?,
     reducedMotion: Boolean,
 ): Modifier
 
@@ -146,6 +156,8 @@ expect fun DocumentTextPayloadView(
     assetsRootDir: String?,
     maxWidthPx: Int,
     modifier: Modifier,
+    surfaceProvider: (() -> SurfaceSpec?)? = null,
+    maxWidthPxProvider: (() -> Int)? = null,
 )
 
 /** Renders a document `shape` node (`rect`, `ellipse`, `line`, `path`) with optional Path-tier `lineDraw`. */
@@ -159,6 +171,9 @@ expect fun DocumentShapePayloadView(
     pathTrim: PathTrimState?,
     modifier: Modifier,
     shapeReferenceSize: Size? = null,
+    payloadProvider: (() -> ShapePayload)? = null,
+    pathTrimProvider: (() -> PathTrimState?)? = null,
+    shapeReferenceSizeProvider: (() -> Size?)? = null,
 )
 
 /**
@@ -201,6 +216,8 @@ expect fun DocumentImagePayloadView(
     assetsRootDir: String?,
     modifier: Modifier,
     playback: DocumentImagePlayback? = null,
+    payloadProvider: (() -> ImagePayload)? = null,
+    colorResolver: DocumentColorResolver? = null,
 )
 
 /** Renders a `Fill.Image` background fill inside a slide, container, or shape. */
@@ -214,6 +231,13 @@ expect fun DocumentImageFillView(
     modifier: Modifier,
 )
 
+/** Resolves a cached [Painter] (raster or SVG) for [src] inside a draw scope without recomposing. */
+internal expect fun loadDocumentImagePainter(
+    deckId: String,
+    src: String,
+    assetsRootDir: String?,
+): Painter?
+
 /** Renders a document `connector` node between registered anchors with optional Path-tier `lineDraw`. */
 @Composable
 expect fun DocumentConnectorPayloadView(
@@ -222,4 +246,6 @@ expect fun DocumentConnectorPayloadView(
     density: Density,
     pathTrim: PathTrimState?,
     modifier: Modifier,
+    pathTrimProvider: (() -> PathTrimState?)? = null,
+    payloadProvider: (() -> ConnectorPayload)? = null,
 )
