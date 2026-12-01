@@ -386,7 +386,7 @@ private fun OriginAndScaleRow(
                         controller.applyPatchesToNodes("Edit scale", targets.associate { it.id to scaleModePatch(it, separate) })
                     },
                 )
-                Text("Scale X/Y separately", style = inspectorBodyStyle(), color = colors.text.normal)
+                Text("Scale X/Y separately", style = inspectorBodyStyle(), color = if (LocalInspectorEnabled.current) colors.text.normal else colors.text.disabled)
             }
             if (nonUniform) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
