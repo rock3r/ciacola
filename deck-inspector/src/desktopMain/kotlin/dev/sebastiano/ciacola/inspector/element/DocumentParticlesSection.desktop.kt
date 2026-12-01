@@ -102,7 +102,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
 
     FlatCollapsibleSection(title = "Particles", testTag = "ciacola-doc-particles-section") {
         Text(
-            "Simulation settings apply to the whole slide; use sim builds to change them on a beat.",
+            "Simulation settings apply to the whole slide; use sim animations to change them on a build step.",
             style = inspectorBodyStyle(),
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.padding(start = 9.dp, bottom = 4.dp).testTag("ciacola-particles-slide-note"),

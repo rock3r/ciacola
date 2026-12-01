@@ -61,7 +61,7 @@ enum class StudioInspectorTab(
     ),
     Animate(
         label = "Animate",
-        tooltip = "Builds, timing, and stagger for the selected element, build, or transition",
+        tooltip = "Animations, timing, and stagger for the selected element, build step, or transition",
     ),
     ;
 

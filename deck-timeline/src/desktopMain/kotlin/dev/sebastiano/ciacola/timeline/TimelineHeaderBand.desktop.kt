@@ -778,13 +778,13 @@ internal fun TimelineHeaderBand(
         // 4. `+` at the end of the active slide segment appends a beat (hidden while a transition seam is selected).
         if (activeSlide != null && activeAddButtonLeft != null) {
             Tooltip(
-                tooltip = { Text("Add a build to ${activeSlide.title}") },
+                tooltip = { Text("Add Build Step to ${activeSlide.title}") },
                 modifier = Modifier
                     .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) },
             ) {
                 IconActionButton(
                     key = AllIconsKeys.General.Add,
-                    contentDescription = "Add beat to ${activeSlide.title}",
+                    contentDescription = "Add Build Step to ${activeSlide.title}",
                     onClick = { controller.insertBeat(activeSlide.slideId, activeSlide.beatCount) },
                     modifier = Modifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
                 )

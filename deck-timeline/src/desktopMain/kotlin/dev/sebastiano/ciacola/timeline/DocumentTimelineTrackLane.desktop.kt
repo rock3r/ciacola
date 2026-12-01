@@ -129,7 +129,7 @@ internal fun DocumentTrackRowItem(
     val isNodeHighlighted = !isSelected && controller.highlightedNodeId != null &&
         ref?.referencedNodeId() == controller.highlightedNodeId
     val rawId = when (ref) {
-        is DocumentTimelineTrackRef.SlideBuildTrack -> "${ref.slideId}/${ref.nodeId} · build ${ref.buildIndex}"
+        is DocumentTimelineTrackRef.SlideBuildTrack -> "${ref.slideId}/${ref.nodeId} · animation ${ref.buildIndex}"
         is DocumentTimelineTrackRef.SpecimenTrackBar -> "${ref.slideId}/${ref.nodeId} · ${ref.trackName}"
         is DocumentTimelineTrackRef.TransitionTrackBar -> "${ref.fromSlideId} → ${ref.toSlideId} / ${ref.nodeId}"
         is DocumentTimelineTrackRef.LoopTrackBar -> ref.loopId

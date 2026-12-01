@@ -69,11 +69,11 @@ class TimelineRemoveAnimationTest {
         val (controller, ref) = proseController()
         val beats = { controller.store.document.slides.first { it.id == ref.slideId }.beats.size }
         val first = beatTickMenuEntries(controller, ref.slideId, beatIndex = 0)
-        assertEquals(listOf("Add Beat After"), first.labels())
+        assertEquals(listOf("Add Build Step After"), first.labels())
         val before = beats()
-        first.action("Add Beat After").onClick()
+        first.action("Add Build Step After").onClick()
         assertEquals(before + 1, beats())
-        assertEquals(listOf("Add Beat After", "—", "Delete Beat"), beatTickMenuEntries(controller, ref.slideId, beatIndex = 1).labels())
+        assertEquals(listOf("Add Build Step After", "—", "Delete Build Step"), beatTickMenuEntries(controller, ref.slideId, beatIndex = 1).labels())
     }
 
     @Test

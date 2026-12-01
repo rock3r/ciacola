@@ -98,8 +98,8 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
 
 | Key | Action |
 |---|---|
-| `→` `↓` `PgDn` `Space` `Enter` | Next beat (respecting `"interactive": "keyboard"` specimen capture) |
-| `←` `↑` `PgUp` `Backspace` | Previous beat |
+| `→` `↓` `PgDn` `Space` `Enter` | Next Build Step (respecting `"interactive": "keyboard"` specimen capture) |
+| `←` `↑` `PgUp` `Backspace` | Previous Build Step |
 | `B` / `W` | Toggle blackout / whiteout curtain in Show Mode (`Esc`, `B`/`W`, click, or advancing clears it) |
 | `⌘G` | Jump to slide (`1..N`) |
 | `⌘⌥1`..`⌘⌥4` | Switch active catalog deck (`foundation`, `shaders-quickie-2025`, `jewel-talk-2024`, `not-just-plain-text-2024`) |
@@ -141,13 +141,13 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
   `Easel`'s fixed-stage and freeze boundary, including single-instance `movableContentOf` specimen
   continuity).
 - **Unified Studio (`Motion | Element | Theme | Lint`):**
-  - **Motion (`DocumentTimelineStudioPanel`):** Master time ruler scrubbing, slide minimap, beat &
+  - **Motion (`DocumentTimelineStudioPanel`):** Master time ruler scrubbing, slide minimap, Build Step &
     transition stagger/phase sculpting, intra-text fragment ticks, draggable/resizable track bars,
-    `+ Beat` / `- Beat`, and loop period sliders — all transactional on `DeckDocumentStore`.
+    `+ Build Step` / `- Build Step`, and loop period sliders — all transactional on `DeckDocumentStore`.
   - **Element (`DocumentElementInspectorUi` + `DocumentStageDirectEditOverlay`):** Stage picking
     (yielding cleanly to interactive specimens while supporting `Alt+Click` container selection),
-    placement-only drag preview snapping to `0.5` stage units on release, beat-aware RFC 7386 merge
-    patches (`Beat 0` base vs `Beat k > 0` `change` builds), inline text editing with UTF-16
+    placement-only drag preview snapping to `0.5` stage units on release, Build-Step-aware RFC 7386 merge
+    patches (base `beat` 0 vs `change` animations on `beat` k > 0; a Build Step is stored as `beat`), inline text editing with UTF-16
     edit-range fragment provenance (`FragmentProvenance`), and declared specimen parameter controls.
   - **Theme (`DocumentThemeInspectorUi`):** Live theme color tokens, typography role editors, motion
     defaults, slide palettes, and cross-deck theme copying.

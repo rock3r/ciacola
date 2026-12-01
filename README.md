@@ -36,8 +36,8 @@ For live Kotlin specimen editing without restarting the app:
 
 - **Present like Keynote:** Clean audience Show Mode, companion **Presenter View** (`F2`) with speaker notes, timer, Quick Jump, display routing, **Blackout / Whiteout** stage curtains (`B` / `W`), and an **Overview** grid (`Esc`, filterable via `⌘K` / `Ctrl+K`).
 - **Visual Studio authoring:** Centered **`Edit` | `Review` | `Present`** modes with direct stage drag/snap/nudge, inline text editing, **`Design | Animate`** inspector tabs, after-effects-style **Timeline** (`F5` / `F6`), live **Deck Theme** editor (`F7`), full-deck **Issues** linter (`F8`), and unified Undo/Redo (`⌘Z` / `⇧⌘Z`) synced atomically to `.deck.json`.
-- **Single-canvas text & code motion:** Paragraph-measured **`MagicText v2`** behind the application-level `DeckTextRenderer` boundary (emoji/grapheme-safe morphs and builds, zero per-token composables) alongside animated Heckel-diff code morphs built on Rahul Ravikumar's **[Warp](https://github.com/tikurahul/warp)** (`storyboard-warp`) and **`:syntax-highlight`** (pure-KMP ANTLR4 lexers across 32 languages with zero extra runtime dependencies).
-- **Shaders & Keynote effects:** 3-tier build effects (Layer, multi-contour SVG Path trimming, SkSL Content shaders), 9 slide transitions including cross-slide Magic Move, interactive SkSL specimens, and reduced-motion / paused-loop modes.
+- **Single-canvas text & code motion:** Paragraph-measured **`MagicText v2`** behind the application-level `DeckTextRenderer` boundary (emoji/grapheme-safe morphs and animations, zero per-token composables) alongside animated Heckel-diff code morphs built on Rahul Ravikumar's **[Warp](https://github.com/tikurahul/warp)** (`storyboard-warp`) and **`:syntax-highlight`** (pure-KMP ANTLR4 lexers across 32 languages with zero extra runtime dependencies).
+- **Shaders & Keynote effects:** 3-tier animation effects (Layer, multi-contour SVG Path trimming, SkSL Content shaders), 9 slide transitions including cross-slide Magic Move, interactive SkSL specimens, and reduced-motion / paused-loop modes.
 - **Export & CLI workflows:** Interactive and headless export to **selectable-text PDF** and **60 fps H.264 MP4 video** (via `ffmpeg`), headless deck linting/still rendering, and a zero-dependency Python 3 Apple Keynote (`.kpf`) converter (`tools/kpf_to_deck_json.py`).
 
 ## Screenshots
@@ -57,7 +57,7 @@ For live Kotlin specimen editing without restarting the app:
 | Guide | Audience & Contents |
 |---|---|
 | [User Guide](docs/USER-GUIDE.md) | Presenting, Studio controls, keyboard shortcuts, review workflow, PDF/MP4 export, CLI tasks, and Keynote `.kpf` import |
-| [Deck Schema Reference](docs/DECK-SCHEMA.md) | Authoritative `<deckId>.deck.json` v1 schema, builds, transitions, curves, and specimen payloads |
+| [Deck Schema Reference](docs/DECK-SCHEMA.md) | Authoritative `<deckId>.deck.json` v1 schema, animations (`builds`), transitions, curves, and specimen payloads |
 | [Architecture & Foundation Notes](docs/DECK-FOUNDATION.md) | Module DAG, `DeckDocumentStore` & atomic sync, isolated `RenderSession`s, source attribution, and verification record |
 | [MagicText v2 Seam](docs/MAGIC-TEXT-V2-SEAM.md) | `DeckTextRenderer` contract, `MagicTextDiff`, and Two-Condition Admission character-safety design |
 
@@ -70,7 +70,7 @@ For live Kotlin specimen editing without restarting the app:
 | [`syntax-highlight/`](syntax-highlight/) | Standalone zero-extra-dependency KMP ANTLR4 lexers (`commonMain`: JVM, JS, WasmJs) covering 32 languages, including 1-level sub-highlighting for Diff and Markdown |
 | [`deck/`](deck/) | Desktop application root (`Main.kt`, `DeckCatalog`, `AllDocumentDecks`), 4 tracked `.deck.json` talks + live `@Composable`/SkSL specimens, headless CLI (`lintDeck`, `verifyRewrite`, `insightsIgnore*`, `renderSlides`, `exportVideo`), and Spectre E2E tests |
 | [`deck-core/`](deck-core/) | `.deck.json` schema & validation, `CanonicalJson`, `DeckDocumentStore`, atomic file sync, analytical `SegmentPlanner`, `DeckClock`, `DeckTheme`, `DeckFontResolver` |
-| [`deck-effects/`](deck-effects/) | `MagicText v2` behind `DeckTextRenderer`, 3-tier build effects & transitions, SkSL shaders, animated mesh backdrop, `WarpCodeAdapter`, Skia path trimming |
+| [`deck-effects/`](deck-effects/) | `MagicText v2` behind `DeckTextRenderer`, 3-tier animation effects & transitions, SkSL shaders, animated mesh backdrop, `WarpCodeAdapter`, Skia path trimming |
 | [`deck-presenter/`](deck-presenter/) | Jewel Presenter View window, speaker notes, timer, display routing, Quick Jump, and stage curtains |
 | [`deck-review/`](deck-review/) | `Ctrl+Click` slide review overlay, comment store, and `agentapi` dispatch |
 | [`deck-timeline/`](deck-timeline/) | Docked/detached Timeline Studio, analytical track planner cache, stagger and phase sculpting |

@@ -213,7 +213,7 @@ class CiacolaStudioSpectreTest {
                 openTimeline()
                 capture("08-master-timeline.png")
 
-                // 0-ms "+" insert beat & right-click "Delete Beat" structural beat editing on DeckDocumentStore.
+                // 0-ms "+" insert beat & right-click "Delete Build Step" structural beat editing on DeckDocumentStore.
                 assertEquals(3, store.document.slides[0].beats.size)
                 automator.click(automator.waitForNode(tag = "ciacola-doc-timeline-insert-beat", timeout = 5.seconds))
                 automator.waitUntil(description = "Slide 1 beat count 4", timeout = 5.seconds) {
@@ -222,7 +222,7 @@ class CiacolaStudioSpectreTest {
                 settle()
                 val addedBeatTick = automator.waitForNode(tag = "ciacola-header-beat-beats-3", timeout = 5.seconds)
                 awtClick(addedBeatTick.centerOnScreen, buttonMask = InputEvent.BUTTON3_DOWN_MASK)
-                automator.click(automator.waitForNode(text = "Delete Beat", timeout = 5.seconds))
+                automator.click(automator.waitForNode(text = "Delete Build Step", timeout = 5.seconds))
                 automator.waitUntil(description = "Slide 1 beat count 3", timeout = 5.seconds) {
                     store.document.slides[0].beats.size == 3
                 }

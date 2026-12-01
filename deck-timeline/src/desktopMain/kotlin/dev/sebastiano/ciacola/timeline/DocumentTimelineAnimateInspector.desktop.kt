@@ -490,10 +490,10 @@ private fun ElementBuildsList(
                     )
                 }
                 Box {
-                    Tooltip(tooltip = { Text("Build actions") }) {
+                    Tooltip(tooltip = { Text("Animation actions") }) {
                         IconActionButton(
                             key = AllIconsKeys.General.Ellipsis,
-                            contentDescription = "Build actions",
+                            contentDescription = "Animation actions",
                             enabled = !readOnly,
                             onClick = { rowMenuOpen = !rowMenuOpen },
                             modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-menu-$idx"),
@@ -908,7 +908,7 @@ private fun SelectedTrackInspectorSection(
         add(Triple("Copy ID", "ciacola-track-overflow-copy-id") { controller.clipboardWriter(plan.nodeId) })
         if (ref is DocumentTimelineTrackRef.SlideBuildTrack && !controller.store.isReadOnly) {
             add(
-                Triple("Delete build", "ciacola-doc-track-delete-build") {
+                Triple("Delete animation", "ciacola-doc-track-delete-build") {
                     controller.deleteBuild(ref.slideId, ref.nodeId, ref.buildIndex)
                     Unit
                 },

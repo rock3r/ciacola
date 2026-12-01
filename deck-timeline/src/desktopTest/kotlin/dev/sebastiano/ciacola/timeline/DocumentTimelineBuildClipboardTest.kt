@@ -249,11 +249,11 @@ class DocumentTimelineBuildClipboardTest {
         assertTrue(JsonMergePatch.isNodePresentAtBeat(solo, 0), "the node stays shown")
         assertEquals(2, result.skipped.size, "${result.skipped}")
         assertTrue(result.skipped.any { "'pulse' emphasis" in it } && result.skipped.any { "'dissolve' exit" in it }, "${result.skipped}")
-        assertTrue(result.skipped.all { "beat after the first" in it }, "${result.skipped}")
+        assertTrue(result.skipped.all { "build step after the first" in it }, "${result.skipped}")
         // An exit already on the first beat of the source is left out too.
         val atZero = CopiedBuilds("s0", "title", listOf(Build.Exit(beat = 0, effect = "dissolve")))
         val (_, zero) = DocumentTimelineBuildClipboard.paste(doc(), "s0", "caption", atZero)
         assertEquals(0, zero.pasted)
-        assertTrue(zero.skipped.single().contains("first beat never plays"), "${zero.skipped}")
+        assertTrue(zero.skipped.single().contains("first build step never plays"), "${zero.skipped}")
     }
 }

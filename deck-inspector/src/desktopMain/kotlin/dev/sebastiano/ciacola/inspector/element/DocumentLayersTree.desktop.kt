@@ -314,7 +314,7 @@ internal fun DocumentLayersTree(
                                         selected = isSelected
                                         contentDescription = "$name, $typeLabel"
                                         val rowState = buildList {
-                                            if (!row.presentOnBeat) add("hidden on current beat")
+                                            if (!row.presentOnBeat) add("hidden on current build step")
                                             if (row.hasChildren) add(if (collapsed[node.id] == true) "collapsed" else "expanded")
                                         }.joinToString(", ")
                                         if (rowState.isNotEmpty()) {

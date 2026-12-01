@@ -71,14 +71,14 @@ internal fun beatTickMenuEntries(
     return joinContextMenuSections(
         listOf(
             listOf(
-                CiacolaContextMenuEntry.Action(label = "Add Beat After", testTag = "ciacola-beat-menu-add-after") {
+                CiacolaContextMenuEntry.Action(label = "Add Build Step After", testTag = "ciacola-beat-menu-add-after") {
                     controller.insertBeat(slideId, beatIndex + 1)
                 },
             ),
             listOfNotNull(
                 if (beatIndex >= 1) {
                     CiacolaContextMenuEntry.Action(
-                        label = "Delete Beat",
+                        label = "Delete Build Step",
                         shortcutHint = shortcutText(StageEditingShortcuts.Delete),
                         testTag = "ciacola-beat-menu-delete",
                     ) { controller.deleteBeat(slideId, beatIndex) }

@@ -83,7 +83,7 @@ internal fun BuildRepeatInspectorSection(
             onCommitGesture = { controller.commitActiveGesture() },
         )
         CheckboxRow(
-            text = "Loop while the beat is held",
+            text = "Loop while the build step is held",
             checked = loops,
             onCheckedChange = { on -> if (!readOnly) controller.setBuildRepeat(ref, if (on) BuildRepeat.Loop else null) },
             textStyle = studioLabelStyle(),
@@ -98,7 +98,7 @@ internal fun BuildRepeatInspectorSection(
         )
         Text(
             text = if (loops) {
-                "Counts as one iteration for timing and export; keeps playing while the beat is held live."
+                "Counts as one iteration for timing and export; keeps playing while the build step is held live."
             } else {
                 "Auto-reverse plays each iteration forward, then mirrored back."
             },

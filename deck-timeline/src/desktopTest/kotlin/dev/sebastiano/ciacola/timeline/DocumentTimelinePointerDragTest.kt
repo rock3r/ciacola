@@ -252,7 +252,7 @@ class DocumentTimelinePointerDragTest {
         // Right-click the slide 2 / build 1 tick on the header band, then choose `Delete Beat`.
         onNodeWithTag("ciacola-header-beat-s2-1", useUnmergedTree = true).performMouseInput { rightClick(center) }
         waitForIdle()
-        onNodeWithText("Delete Beat", useUnmergedTree = true).performClick()
+        onNodeWithText("Delete Build Step", useUnmergedTree = true).performClick()
         waitForIdle()
 
         // Slide 1 MUST remain untouched (2 beats), while slide 2 lost beat 1 (3 -> 2 beats)!

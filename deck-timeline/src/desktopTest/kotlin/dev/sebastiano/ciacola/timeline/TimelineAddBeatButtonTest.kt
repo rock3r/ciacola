@@ -60,7 +60,7 @@ class TimelineAddBeatButtonTest {
         // The icon's description merges into the button.
         val config = onNodeWithTag(addBeat).fetchSemanticsNode().config
         assertEquals(Role.Button, config[SemanticsProperties.Role])
-        assertEquals("Add beat to Intro", config[SemanticsProperties.ContentDescription].single())
+        assertEquals("Add Build Step to Intro", config[SemanticsProperties.ContentDescription].single())
         // The same size as the Add Transition squircle.
         assertEquals(18f, bounds(addBeat).width / density.density, 0.5f)
 
@@ -68,7 +68,7 @@ class TimelineAddBeatButtonTest {
         button.assertIsFocused()
 
         hover(addBeat)
-        onNodeWithText("Add a build to Intro", useUnmergedTree = true).fetchSemanticsNode()
+        onNodeWithText("Add Build Step to Intro", useUnmergedTree = true).fetchSemanticsNode()
 
         val beats = controller.store.document.slides.first().beats.size
         button.performClick()
