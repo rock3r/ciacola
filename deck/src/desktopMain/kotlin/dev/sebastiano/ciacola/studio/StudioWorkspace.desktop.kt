@@ -322,6 +322,9 @@ class StudioWorkspaceController(
         tl.onUndoRequest = { undo() }
         tl.onRedoRequest = { redo() }
         tl.onBeforeBeginGesture = { commitOtherActiveGestures(except = tl) }
+        // A build, beat or transition clicked in the timeline is edited in Animate; stage
+        // selections leave the tab alone (#171).
+        tl.onPointerSelection = { if (mode == StudioMode.Edit) activeTab = StudioInspectorTab.Animate }
         tl.onAddAnimationRequest = { nodeId -> openAddAnimationForNode(nodeId) }
         el.onUndoRequest = { undo() }
         el.onRedoRequest = { redo() }
