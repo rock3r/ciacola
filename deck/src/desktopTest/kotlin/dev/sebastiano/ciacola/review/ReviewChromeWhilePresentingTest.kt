@@ -15,6 +15,7 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
 
@@ -34,7 +35,7 @@ class ReviewChromeWhilePresentingTest {
             val animatic = rememberAnimatic(storyboard = { deck })
             val window = rememberSlideReviewWindow(animatic = animatic, store = store, stageCoordinator = coordinator)
             CompositionLocalProvider(LocalPresentingFullscreen provides fullscreen) {
-                window.decorator.decorate {
+                window.decorator.decorateInTheme(isDark = true) {
                     Box(Modifier.fillMaxSize()) { Easel(animatic) }
                 }
             }

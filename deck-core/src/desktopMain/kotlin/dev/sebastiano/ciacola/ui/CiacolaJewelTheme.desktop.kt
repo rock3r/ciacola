@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
+import dev.bnorm.storyboard.ContentDecorator
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.theme.contrastRatio
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -43,9 +44,10 @@ import org.jetbrains.jewel.ui.theme.colorPalette
 
 /**
  * Opens a Compose Desktop window backed by Jewel's standalone [JewelStandaloneWindow], which
- * provides `LocalComponent` and `JDialogRenderer` (`LocalPopupRenderer`) per window, and enables
- * [JewelFlags.useCustomPopupRenderer] so Jewel `PopupMenu`, `Dropdown`, and `Tooltip` popups
- * render in native `JDialog` surfaces instead of being clipped to the parent window's Skiko canvas.
+ * provides `LocalComponent` and `JDialogRenderer` (`LocalPopupRenderer`) per window. With
+ * [JewelFlags.useCustomPopupRenderer], which `main()` sets once at startup, Jewel `PopupMenu`,
+ * `Dropdown`, and `Tooltip` popups render in native `JDialog` surfaces instead of being clipped to
+ * the parent window's Skiko canvas.
  *
  * Headless Compose UI tests (`runComposeUiTest` / `runDesktopComposeUiTest`) do not open a
  * [CiacolaJewelWindow], so `LocalPopupRenderer` remains Jewel's default in-canvas renderer there.
@@ -59,10 +61,6 @@ fun CiacolaJewelWindow(
     title: String = "Untitled",
     content: @Composable FrameWindowScope.() -> Unit,
 ) {
-    remember {
-        JewelFlags.useCustomPopupRenderer = true
-        true
-    }
     JewelStandaloneWindow(
         onCloseRequest = onCloseRequest,
         state = state,
@@ -85,10 +83,8 @@ fun CiacolaJewelTheme(
     isDark: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val themeDefinition = if (isDark) {
-        JewelTheme.darkThemeDefinition()
-    } else {
-        JewelTheme.lightThemeDefinition()
+    val themeDefinition = remember(isDark) {
+        if (isDark) JewelTheme.darkThemeDefinition() else JewelTheme.lightThemeDefinition()
     }
     IntUiTheme(
         theme = themeDefinition,
@@ -96,6 +92,18 @@ fun CiacolaJewelTheme(
         swingCompatMode = false,
         content = content,
     )
+}
+
+/**
+ * Applies a Story-window [ContentDecorator] under [CiacolaJewelTheme], as the Studio root does.
+ *
+ * Ciacola's window decorators (Timeline, Review, Presenter) read Jewel's theme from their host
+ * instead of re-applying it; this is how a host or a test that composes one outside the Studio root
+ * gives it that theme.
+ */
+@Composable
+fun ContentDecorator.decorateInTheme(isDark: Boolean, content: @Composable () -> Unit) {
+    CiacolaJewelTheme(isDark = isDark) { decorate(content) }
 }
 
 @Immutable

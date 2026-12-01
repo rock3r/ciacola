@@ -50,6 +50,7 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import org.jetbrains.jewel.ui.component.Text
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -153,7 +154,7 @@ class TimelineUiTest {
 
         setContent {
             Box(Modifier.size(1_100.dp, 720.dp)) {
-                window.decorator.decorate { Box(Modifier.fillMaxSize().testTag("stage-content")) }
+                window.decorator.decorateInTheme(isDark = true) { Box(Modifier.fillMaxSize().testTag("stage-content")) }
             }
         }
         waitForIdle()
@@ -201,7 +202,7 @@ class TimelineUiTest {
         setContent {
             CompositionLocalProvider(LocalOverviewOpen provides overview, LocalPresentingFullscreen provides fullscreen) {
                 Box(Modifier.size(1_100.dp, 720.dp)) {
-                    window.decorator.decorate { Box(Modifier.fillMaxSize().testTag("stage-content")) }
+                    window.decorator.decorateInTheme(isDark = true) { Box(Modifier.fillMaxSize().testTag("stage-content")) }
                 }
             }
         }
@@ -244,7 +245,7 @@ class TimelineUiTest {
         )
         setContent {
             Box(Modifier.size(1_100.dp, 720.dp)) {
-                window.decorator.decorate { Box(Modifier.fillMaxSize().testTag("stage-content")) }
+                window.decorator.decorateInTheme(isDark = true) { Box(Modifier.fillMaxSize().testTag("stage-content")) }
             }
         }
         waitForIdle()

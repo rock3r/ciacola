@@ -35,6 +35,7 @@ import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.readText
@@ -120,7 +121,7 @@ class ReviewLifecycleAndClampingTest {
             )
             CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
                 Box(Modifier.size(960.dp, 540.dp)) {
-                    reviewWindow.decorator.decorate {
+                    reviewWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
                             Easel(animatic)
                         }
@@ -209,7 +210,7 @@ class ReviewLifecycleAndClampingTest {
             )
             Column {
                 Box(Modifier.size(960.dp, 540.dp)) {
-                    reviewWindow.decorator.decorate {
+                    reviewWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animaticRef) {
                             Easel(animaticRef)
                         }
@@ -322,7 +323,7 @@ class ReviewLifecycleAndClampingTest {
             reviewWindow.visible = true
             Row {
                 Box(Modifier.size(540.dp, 360.dp)) {
-                    reviewWindow.decorator.decorate {
+                    reviewWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic) {
                             Easel(animatic)
                         }

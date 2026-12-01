@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
@@ -89,7 +90,7 @@ class ReviewErgonomicsTest {
                 stageCoordinator = coordinator,
             )
             Box(Modifier.size(960.dp, 540.dp)) {
-                reviewWindow.decorator.decorate {
+                reviewWindow.decorator.decorateInTheme(isDark = true) {
                     EaselOverview(animatic) {
                         Easel(animatic)
                     }
@@ -252,7 +253,7 @@ class ReviewErgonomicsTest {
                 stageCoordinator = coordinator,
             )
             Box(Modifier.size(960.dp, 540.dp)) {
-                reviewWindow.decorator.decorate {
+                reviewWindow.decorator.decorateInTheme(isDark = true) {
                     EaselOverview(animatic) {
                         Easel(animatic)
                     }

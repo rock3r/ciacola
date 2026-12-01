@@ -78,7 +78,6 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.LocalStoryboard
 import dev.bnorm.storyboard.easel.SceneMode
-import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import java.awt.Window as AwtWindow
 import kotlin.math.roundToInt
@@ -177,7 +176,6 @@ class ReviewStageCoordinator : ReviewStageBridge {
     }
     internal var currentSlideContextProvider: () -> SlideCaptureContext = { SlideCaptureContext() }
     internal var hudBoundsInRoot by mutableStateOf<Rect?>(null)
-    internal var isDarkThemeProvider: () -> Boolean = { true }
     internal var stagePinsVisible by mutableStateOf(false)
     internal var stagePinRadiusPx: Float = 12f
 
@@ -776,12 +774,10 @@ private fun ReviewStageLayer(
             }
         }
 
-        CiacolaJewelTheme(isDark = coordinator.isDarkThemeProvider()) {
-            ReviewStageHighlightsAndPins(
-                coordinator = coordinator,
-                isInspectActive = isInspectActive,
-            )
-        }
+        ReviewStageHighlightsAndPins(
+            coordinator = coordinator,
+            isInspectActive = isInspectActive,
+        )
     }
 }
 

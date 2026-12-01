@@ -46,6 +46,7 @@ import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Rectangle
@@ -454,7 +455,7 @@ class PresenterWindowAndStageAidsTest {
             )
             Box(Modifier.size(960.dp, 540.dp)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
-                    presenterWindow.decorator.decorate {
+                    presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
                             Easel(animatic)
                         }
@@ -800,7 +801,7 @@ class PresenterWindowAndStageAidsTest {
             presenterWindow = rememberPresenterWindow(animatic = animatic)
             Box(Modifier.size(960.dp, 540.dp)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
-                    presenterWindow.decorator.decorate {
+                    presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
                             Easel(animatic)
                         }
@@ -829,7 +830,7 @@ class PresenterWindowAndStageAidsTest {
             presenterWindow = rememberPresenterWindow(animatic = animatic)
             Box(Modifier.size(960.dp, 540.dp)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
-                    presenterWindow.decorator.decorate {
+                    presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
                             Easel(animatic)
                         }
@@ -859,7 +860,7 @@ class PresenterWindowAndStageAidsTest {
             presenterWindow = rememberPresenterWindow(animatic = animatic, isExternalTextInputActiveProvider = { capturing })
             Box(Modifier.size(960.dp, 540.dp)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
-                    presenterWindow.decorator.decorate {
+                    presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
                             Easel(animatic)
                         }

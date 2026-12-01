@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
+import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,7 +72,7 @@ class ReviewPromptUiIntegrationTest {
 
                 Row {
                     Box(Modifier.size(520.dp, 540.dp)) {
-                        reviewWindow.decorator.decorate {
+                        reviewWindow.decorator.decorateInTheme(isDark = true) {
                             EaselOverview(animatic) {
                                 Easel(animatic)
                             }
