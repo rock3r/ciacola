@@ -43,6 +43,7 @@ import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorCaptionStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -127,11 +128,10 @@ private fun ElementInspectorContent(
                 DocumentLayersTree(controller)
 
                 when {
-                    resolvedNode == null -> Text(
-                        text = "Select an element on the stage or in Layers. Shift-click or drag a marquee to select several.",
-                        style = inspectorBodyStyle(),
-                        color = inspectorSecondaryTextColor(),
-                        modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 12.dp),
+                    resolvedNode == null -> InspectorEmptyState(
+                        message = "Select an element on the stage or in Layers. Shift-click or drag a marquee to select several.",
+                        testTag = "ciacola-doc-inspector-empty",
+                        modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
                     )
 
                     !isPresent -> NotPresentBanner(controller, resolvedNode.id)
