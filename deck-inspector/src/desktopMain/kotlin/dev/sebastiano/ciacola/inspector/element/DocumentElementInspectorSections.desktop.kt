@@ -100,6 +100,7 @@ private fun textProperty(
     step: Double,
     decimals: Int,
     emptyPlaceholder: String? = null,
+    range: ClosedFloatingPointRange<Double> = -1e6..1e6,
     read: (EditTarget) -> Double?,
 ) = GridProperty(
     label = label,
@@ -108,7 +109,8 @@ private fun textProperty(
     keyPath = listOf("text", field),
     labelWidth = 72.dp,
     step = step,
-    format = { formatCompactNumber(it, decimals) },
+    decimals = decimals,
+    range = range,
     emptyPlaceholder = emptyPlaceholder,
     read = { _, t -> read(t) },
     write = { v -> buildJsonObject { put("text", buildJsonObject { put(field, (v * 10).roundToInt() / 10.0) }) } },
@@ -319,7 +321,7 @@ internal fun DocumentTextSection(
         }
 
         val sizeProperty = remember(themeSpec, deckTheme) {
-            textProperty("Size", "ciacola-doc-text-size", "size", step = 1.0, decimals = 1) { t ->
+            textProperty("Size", "ciacola-doc-text-size", "size", step = 1.0, decimals = 1, range = 0.0..1e6) { t ->
                 t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).size }
             }
         }
@@ -327,7 +329,7 @@ internal fun DocumentTextSection(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val lineHeight = remember(themeSpec, deckTheme) {
                 // `null` is the font's natural line height, shown as Auto.
-                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, decimals = 1, emptyPlaceholder = "Auto") { t ->
+                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, decimals = 1, emptyPlaceholder = "Auto", range = 0.0..1e6) { t ->
                     t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).lineHeight }
                 }
             }
@@ -490,6 +492,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                         keyPath = listOf("shape", "stroke"),
                         labelWidth = 72.dp,
                         step = 0.5,
+                        range = 0.0..1e6,
                         read = { _, t -> t.resolved.shape?.stroke?.width },
                         write = { v ->
                             buildJsonObject {
@@ -531,6 +534,8 @@ internal fun DocumentFillStrokeSurfaceSection(
                     undoLabel = "Edit padding",
                     keyPath = listOf(kind.payloadKey, "surface", "padding"),
                     labelWidth = 72.dp,
+                    decimals = 0,
+                    range = 0.0..1e6,
                     read = { _, t ->
                         val r = t.resolved
                         (r.text?.surface ?: r.code?.surface ?: r.stack?.surface ?: r.row?.surface ?: r.column?.surface)?.padding?.left ?: 0.0

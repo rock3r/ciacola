@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 class LiveDragLayoutFieldsTest {
 
     private fun ComposeUiTest.field(tag: String): Double? =
-        onNodeWithTag("$tag-input", useUnmergedTree = true).fetchSemanticsNode()
+        onNodeWithTag("ciacola-scrub-input-$tag", useUnmergedTree = true).fetchSemanticsNode()
             .config.getOrNull(SemanticsProperties.EditableText)?.text?.toDoubleOrNull()
 
     @Test

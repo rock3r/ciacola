@@ -109,7 +109,7 @@ class HumanRealisticInteractionSpectreTest {
                 val scrubNode = scrollIntoViewIfNeeded(
                     input = storyIn,
                     scrollContainerTag = "ciacola-doc-element-inspector",
-                    targetTag = "ciacola-doc-text-size-scrub",
+                    targetTag = "ciacola-scrub-label-ciacola-doc-text-size",
                     viewportBoundsProvider = { window.screenBounds() },
                 )
                 val scrubBounds = checkNotNull(scrubNode.boundsOnScreen)

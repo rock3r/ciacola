@@ -84,8 +84,8 @@ class TextSectionResolvedValuesTest {
     @Test
     fun `a node styled by the theme shows the theme's line height and weight`() = runComposeUiTest {
         showInspectorFor("themed")
-        onNodeWithTag("ciacola-doc-text-size-input", useUnmergedTree = true).assertTextEquals("60")
-        onNodeWithTag("ciacola-doc-text-line-height-input", useUnmergedTree = true).assertTextEquals("80")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-size", useUnmergedTree = true).assertTextEquals("60")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("80")
         weightShown("600")
     }
 
@@ -93,16 +93,16 @@ class TextSectionResolvedValuesTest {
     fun `a node with only the preset style shows the preset's values in document units`() = runComposeUiTest {
         showInspectorFor("preset")
         // stageDark subheading: 36sp / 44sp, Medium; the stage renders at density 2.
-        onNodeWithTag("ciacola-doc-text-size-input", useUnmergedTree = true).assertTextEquals("72")
-        onNodeWithTag("ciacola-doc-text-line-height-input", useUnmergedTree = true).assertTextEquals("88")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-size", useUnmergedTree = true).assertTextEquals("72")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("88")
         weightShown("500")
     }
 
     @Test
     fun `a node with its own size and no line height shows Auto`() = runComposeUiTest {
         showInspectorFor("sized")
-        onNodeWithTag("ciacola-doc-text-size-input", useUnmergedTree = true).assertTextEquals("50")
-        onNodeWithTag("ciacola-doc-text-line-height-mixed", useUnmergedTree = true).assertTextEquals("Auto")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-size", useUnmergedTree = true).assertTextEquals("50")
+        onNodeWithTag("ciacola-scrub-placeholder-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("Auto")
     }
 
     @Test

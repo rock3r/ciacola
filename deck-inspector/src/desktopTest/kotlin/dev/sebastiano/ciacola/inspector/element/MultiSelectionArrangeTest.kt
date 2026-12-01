@@ -445,11 +445,8 @@ class MultiSelectionArrangeTest {
         assertEquals("Row · 2 items", InspectorDisplayNames.nodeDisplayName(populatedRow))
         assertEquals(null, sharedValueOrMixed(listOf(1.0, 2.0)))
         assertEquals(3.0, sharedValueOrMixed(listOf(3.0, 3.0)))
-        assertEquals(12.5, parseNumericInput("12,5°"))
         assertEquals("12.5", formatCompactNumber(12.5))
         assertEquals("12", formatCompactNumber(12.0))
-        assertEquals(10.0, scrubMultiplier(isShiftPressed = true, isAltPressed = false))
-        assertEquals(0.1, scrubMultiplier(isShiftPressed = false, isAltPressed = true))
     }
 
     @Test
