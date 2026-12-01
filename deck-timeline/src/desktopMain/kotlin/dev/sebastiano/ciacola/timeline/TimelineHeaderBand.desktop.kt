@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,7 +90,7 @@ private val TRANSITION_LEFT_TITLE_BUMP = 3.dp
 
 /**
  * One crisp 22dp time-aligned header band drawn in the same time coordinates as the tracks:
- * slides as labelled segments, beats as clickable ticks (right-click → `Delete Beat`),
+ * slides as labelled segments, beats as clickable ticks (right-click → `Add Beat After` / `Delete Beat`),
  * transitions as hatched joins, a `+` at the end of the active slide segment, and — when zoomed
  * in — a draggable viewport scrubber so the author always sees where they are in the deck.
  *
@@ -601,7 +600,7 @@ internal fun TimelineHeaderBand(
             }
         }
 
-        // 2. Beat ticks (only visible ones are composed) with select/seek + `Delete Beat` menu.
+        // 2. Beat ticks (only visible ones are composed) with select/seek + `Add Beat After` / `Delete Beat` menu.
         val tickHalfPx = with(density) { (BEAT_TICK_HIT_WIDTH / 2).toPx() }
         for (beat in beats) {
             val x = viewport.xForTime(beat.startMs.toFloat(), surface)
@@ -609,7 +608,6 @@ internal fun TimelineHeaderBand(
             val info = beat.info
             val isSel = selectedBeat?.slideId == info.slideId && selectedBeat.beatIndex == info.beatIndex
             val slideTitle = slides.firstOrNull { it.sceneIndex == info.sceneIndex }?.title ?: "Slide ${info.sceneIndex + 1}"
-            val canDelete = info.beatIndex >= 1 && !controller.store.isReadOnly
             // When beat 0 shares a 0 ms seam with a popping `+` add-transition squircle, or when a
             // beat tick's visual bar overlaps an adjacent active transition pill (including beat 0 at
             // `inTr.endMs` and narrow-zoom `minHitWidth`-clamped pills), hide the bottom tick bar
@@ -630,13 +628,7 @@ internal fun TimelineHeaderBand(
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             Box(Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)) {
             CiacolaContextMenuArea(
-                items = {
-                    if (canDelete) {
-                        listOf(ContextMenuItem("Delete Beat") { controller.deleteBeat(info.slideId, info.beatIndex) })
-                    } else {
-                        emptyList()
-                    }
-                },
+                entries = { beatTickMenuEntries(controller, info.slideId, info.beatIndex) },
             ) {
                 Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }) {
                     Box(

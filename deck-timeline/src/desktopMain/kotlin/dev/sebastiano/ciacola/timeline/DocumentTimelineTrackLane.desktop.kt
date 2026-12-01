@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,22 +137,7 @@ internal fun DocumentTrackRowItem(
     }
 
     CiacolaContextMenuArea(
-        items = {
-            buildList {
-                if (ref is DocumentTimelineTrackRef.SlideBuildTrack && !controller.store.isReadOnly) {
-                    add(
-                        ContextMenuItem("Delete Build") {
-                            controller.deleteBuild(ref.slideId, ref.nodeId, ref.buildIndex)
-                            controller.clearSelection()
-                        },
-                    )
-                }
-                if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
-                    add(ContextMenuItem("Open Loop Timeline") { controller.enterLoopSubComp(ref.loopId) })
-                }
-                add(ContextMenuItem("Copy ID") { controller.clipboardWriter(rawId) })
-            }
-        },
+        entries = { trackRowMenuEntries(controller, ref, rawId) },
     ) {
     Row(
         modifier = Modifier

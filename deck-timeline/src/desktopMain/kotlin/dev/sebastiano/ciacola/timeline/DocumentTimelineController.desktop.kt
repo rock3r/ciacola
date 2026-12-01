@@ -263,6 +263,12 @@ class DocumentTimelineController(
     /** Fired with the node id when the user selects a node's track or loop in the timeline. */
     var onSelectedNodeChanged: ((String?) -> Unit)? = null
 
+    /**
+     * Opens the Add Animation menu for a node, as `⇧⌘A` does: the Studio wires it to switch to the
+     * Animate inspector first. Timeline menus offer "Add Animation…" only while it is set (#170).
+     */
+    var onAddAnimationRequest: ((nodeId: String) -> Unit)? = null
+
     /** Node whose tracks are highlighted (from stage/Design selection or a track click). */
     /** Builds held by "Copy builds" for pasting onto other nodes (see [DocumentTimelineBuildClipboard]). */
     var copiedBuilds: CopiedBuilds? by mutableStateOf(null)
