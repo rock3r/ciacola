@@ -7,7 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -28,7 +28,6 @@ import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
@@ -165,9 +164,12 @@ private fun <T> ChoiceRow(
                                 label(option),
                                 maxLines = 1,
                                 softWrap = false,
-                                // Jewel segments cannot be disabled one by one: an unavailable one is dimmed and inert.
-                                color = if (isAvailable(option)) Color.Unspecified else JewelTheme.globalColors.text.disabled,
-                                modifier = Modifier.semantics { contentDescription = description(option) }.testTag(tag(option)),
+                                // Jewel segments cannot be disabled one by one (and impose their own text colour):
+                                // an unavailable one is faded and inert.
+                                modifier = Modifier
+                                    .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
+                                    .semantics { contentDescription = description(option) }
+                                    .testTag(tag(option)),
                             )
                         },
                         onSelect = { if (option != selected && isAvailable(option)) onSelect(option) },
@@ -195,6 +197,7 @@ private fun <T> ChoiceRow(
 }
 
 private const val MAX_SEGMENTS = 4
+private const val UNAVAILABLE_ALPHA = 0.4f
 
 /**
  * `Start`: On click, With previous or After previous ([BuildStartEdits]). The first build of step 0
