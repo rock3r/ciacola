@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.DefaultCameraDistance
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -828,48 +829,72 @@ private fun fullStageShift(direction: EffectDirection8, stageSize: Size): Offset
 /**
  * Applies a [SlideLayerComposition]'s transform, alpha, and clip (`Wipe`/`Iris`) to a slide box.
  */
-fun Modifier.slideLayerTransform(layer: LayerState): Modifier {
-    val clampedAlpha = layer.alpha.coerceIn(0f, 1f)
-    val layerBlock: GraphicsLayerScope.() -> Unit = {
+fun Modifier.slideLayerTransform(layer: LayerState): Modifier =
+    if (layer.isIdentity) this else slideLayerTransform { layer }
+
+/**
+ * Deferred [slideLayerTransform] that evaluates [layer] strictly inside `graphicsLayer` and
+ * `drawWithContent` so per-frame transition ticks never recompose the slide subtree.
+ */
+fun Modifier.slideLayerTransform(layer: () -> LayerState): Modifier = this
+    .drawWithContent {
+        val state = layer()
+        val clip = state.clip
+        if (clip is EffectClip.RestBounds) {
+            clipRect(
+                left = -clip.padLeft,
+                top = -clip.padTop,
+                right = size.width + clip.padRight,
+                bottom = size.height + clip.padBottom,
+            ) {
+                this@drawWithContent.drawContent()
+            }
+        } else {
+            drawContent()
+        }
+    }
+    .graphicsLayer {
+        val state = layer()
+        val clampedAlpha = state.alpha.coerceIn(0f, 1f)
         alpha = clampedAlpha
-        translationX = layer.translationX
-        translationY = layer.translationY
-        scaleX = layer.scaleX
-        scaleY = layer.scaleY
-        transformOrigin = layer.transformOrigin
-        rotationZ = layer.rotationZ
-        rotationX = layer.rotationX
-        rotationY = layer.rotationY
-        if (layer.cameraDistance > 0f) cameraDistance = layer.cameraDistance
-        compositingStrategy = if (clampedAlpha < 1f || layer.clip != EffectClip.None) {
+        translationX = state.translationX
+        translationY = state.translationY
+        scaleX = state.scaleX
+        scaleY = state.scaleY
+        transformOrigin = state.transformOrigin
+        rotationZ = state.rotationZ
+        rotationX = state.rotationX
+        rotationY = state.rotationY
+        cameraDistance = if (state.cameraDistance > 0f) state.cameraDistance else DefaultCameraDistance
+        compositingStrategy = if (clampedAlpha < 1f || state.clip != EffectClip.None) {
             CompositingStrategy.Offscreen
         } else {
             CompositingStrategy.Auto
         }
     }
-    val transformed = this.graphicsLayer(layerBlock)
-    return when (val clip = layer.clip) {
-        EffectClip.None -> transformed
-        is EffectClip.Wipe -> transformed.drawWithContent {
-            val path = LayerEffects.buildWipeClipPath(size, clip)
-            clipPath(path) {
-                this@drawWithContent.drawContent()
+    .drawWithContent {
+        val state = layer()
+        when (val clip = state.clip) {
+            EffectClip.None, is EffectClip.RestBounds -> drawContent()
+            is EffectClip.Wipe -> {
+                val path = LayerEffects.buildWipeClipPath(size, clip)
+                clipPath(path) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+            is EffectClip.Iris -> {
+                val path = LayerEffects.buildIrisClipPath(size, clip)
+                clipPath(path) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+            is EffectClip.Mask -> {
+                clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
+                    this@drawWithContent.drawContent()
+                }
             }
         }
-        is EffectClip.Iris -> transformed.drawWithContent {
-            val path = LayerEffects.buildIrisClipPath(size, clip)
-            clipPath(path) {
-                this@drawWithContent.drawContent()
-            }
-        }
-        is EffectClip.Mask -> transformed.drawWithContent {
-            clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
-                this@drawWithContent.drawContent()
-            }
-        }
-        is EffectClip.RestBounds -> this.restBoundsClip(clip).graphicsLayer(layerBlock)
     }
-}
 
 /** Clips to the untransformed layout box grown by [clip]'s padding (applied outside the layer). */
 fun Modifier.restBoundsClip(clip: EffectClip.RestBounds): Modifier = this.drawWithContent {

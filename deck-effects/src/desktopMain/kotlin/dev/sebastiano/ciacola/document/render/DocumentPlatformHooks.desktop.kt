@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -35,8 +36,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.ScaleFactor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -47,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -60,6 +67,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.PieceSchedule
@@ -83,6 +91,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.PathTrimState
 import dev.sebastiano.ciacola.effects.v2.applyContentEffect
+import dev.sebastiano.ciacola.effects.v2.applyContentEffectDynamic
 import dev.sebastiano.ciacola.effects.v2.applyLayerState
 import dev.sebastiano.ciacola.effects.v2.drawLineDrawPath
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
@@ -203,6 +212,9 @@ fun createDocumentFontResolver(
 actual fun Modifier.applyDocumentLayerState(state: LayerState): Modifier =
     this.applyLayerState(state)
 
+actual fun Modifier.applyDocumentLayerState(stateProvider: () -> LayerState): Modifier =
+    this.applyLayerState(stateProvider)
+
 actual fun Modifier.applyDocumentContentEffect(
     effectId: String,
     kind: EffectBuildKind,
@@ -217,6 +229,17 @@ actual fun Modifier.applyDocumentContentEffect(
     reducedMotion = reducedMotion,
 )
 
+actual fun Modifier.applyDocumentContentEffect(
+    effectProvider: () -> ContentEffectInvocation?,
+    reducedMotion: Boolean,
+): Modifier = this.applyContentEffectDynamic(
+    effectIdProvider = { effectProvider()?.effectId },
+    kindProvider = { effectProvider()?.kind ?: EffectBuildKind.Enter },
+    progressProvider = { effectProvider()?.progress ?: 1f },
+    argsProvider = { effectProvider()?.args ?: EffectArgs.Empty },
+    reducedMotion = reducedMotion,
+)
+
 @Composable
 actual fun DocumentShapePayloadView(
     payload: ShapePayload,
@@ -227,18 +250,39 @@ actual fun DocumentShapePayloadView(
     pathTrim: PathTrimState?,
     modifier: Modifier,
     shapeReferenceSize: Size?,
+    payloadProvider: (() -> ShapePayload)?,
+    pathTrimProvider: (() -> PathTrimState?)?,
+    shapeReferenceSizeProvider: (() -> Size?)?,
 ) {
-    val imageFill = payload.fill as? Fill.Image
-    val imageBitmap = if (imageFill != null) {
-        remember(deckId, imageFill.image.src, assetsRootDir) {
-            DocumentAssetLoader.loadImageBitmap(deckId, imageFill.image.src, assetsRootDir)
+    val imageBitmapCache = remember(deckId, assetsRootDir) {
+        object {
+            var lastSrc: String? = null
+            var bitmap: ImageBitmap? = null
+            fun resolve(targetSrc: String): ImageBitmap? {
+                if (targetSrc == lastSrc) return bitmap
+                lastSrc = targetSrc
+                bitmap = DocumentAssetLoader.loadImageBitmap(deckId, targetSrc, assetsRootDir)
+                return bitmap
+            }
         }
-    } else {
-        null
     }
-    val customSvgPath = remember(payload.geometry) {
+    val initialSvgPath = remember(payload.geometry) {
         (payload.geometry as? ShapeGeometry.Path)?.let { geom ->
             runCatching { PathParser().parsePathString(geom.path).toPath() }.getOrNull()
+        }
+    }
+    val svgCache = remember(payload.geometry) {
+        object {
+            var geom: ShapeGeometry = payload.geometry
+            var path: Path? = initialSvgPath
+            fun resolve(geometry: ShapeGeometry): Path? {
+                if (geometry == geom) return path
+                geom = geometry
+                path = (geometry as? ShapeGeometry.Path)?.let { g ->
+                    runCatching { PathParser().parsePathString(g.path).toPath() }.getOrNull()
+                }
+                return path
+            }
         }
     }
 
@@ -246,34 +290,39 @@ actual fun DocumentShapePayloadView(
     val scratchMatrix = remember { Matrix() }
 
     Canvas(modifier = modifier) {
+        val activePayload = payloadProvider?.invoke() ?: payload
+        val activePathTrim = pathTrimProvider?.invoke() ?: pathTrim
+        val activeRefSize = shapeReferenceSizeProvider?.invoke() ?: shapeReferenceSize
+        val customSvgPath = svgCache.resolve(activePayload.geometry)
+
         val shapePath = buildShapePath(
-            geometry = payload.geometry,
+            geometry = activePayload.geometry,
             customSvgPath = customSvgPath,
-            cornerRadiusPx = (payload.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f),
-            strokeWidthPx = (payload.stroke?.width ?: 2.0).toFloat(),
+            cornerRadiusPx = (activePayload.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f),
+            strokeWidthPx = (activePayload.stroke?.width ?: 2.0).toFloat(),
             size = size,
-            referenceSize = shapeReferenceSize,
+            referenceSize = activeRefSize,
             outPath = scratchPath,
             scratchMatrix = scratchMatrix,
         )
 
-        val stroke = payload.stroke
+        val stroke = activePayload.stroke
         val hasVisibleStroke = stroke != null && stroke.width > 0.0
         val fillAlpha = when {
-            pathTrim == null -> 1f
+            activePathTrim == null -> 1f
             hasVisibleStroke -> {
-                val t = ((pathTrim.visibleFraction - 0.75f) / 0.25f).coerceIn(0f, 1f)
+                val t = ((activePathTrim.visibleFraction - 0.75f) / 0.25f).coerceIn(0f, 1f)
                 val smooth = t * t * (3f - 2f * t)
-                (smooth * pathTrim.alpha).coerceIn(0f, 1f)
+                (smooth * activePathTrim.alpha).coerceIn(0f, 1f)
             }
-            pathTrim.visibleFraction <= 1e-4f -> 0f
-            else -> pathTrim.alpha.coerceIn(0f, 1f)
+            activePathTrim.visibleFraction <= 1e-4f -> 0f
+            else -> activePathTrim.alpha.coerceIn(0f, 1f)
         }
 
         // 1. Fill (with late smoothstep fade when bordered, or progressive clip-reveal when stroke-less)
-        if (payload.fill != null && fillAlpha > 0f) {
+        if (activePayload.fill != null && fillAlpha > 0f) {
             val drawFillContent: DrawScope.() -> Unit = {
-                when (val fill = payload.fill) {
+                when (val fill = activePayload.fill) {
                     is Fill.Solid -> {
                         val c = colorResolver.resolve(fill.color, Color.Transparent)
                         if (c.alpha > 0f) {
@@ -285,11 +334,12 @@ actual fun DocumentShapePayloadView(
                         drawPath(path = shapePath, brush = brush, alpha = fillAlpha)
                     }
                     is Fill.Image -> {
-                        if (imageBitmap != null) {
+                        val activeBitmap = imageBitmapCache.resolve(fill.image.src)
+                        if (activeBitmap != null) {
                             val tintColor = fill.image.tint?.let { colorResolver.resolveOrNull(it) }
                             clipPath(shapePath) {
                                 drawImage(
-                                    image = imageBitmap,
+                                    image = activeBitmap,
                                     dstSize = IntSize(
                                         size.width.roundToInt().coerceAtLeast(1),
                                         size.height.roundToInt().coerceAtLeast(1),
@@ -304,11 +354,11 @@ actual fun DocumentShapePayloadView(
                 }
             }
 
-            val needsClipReveal = pathTrim != null && !hasVisibleStroke &&
-                (pathTrim.startFraction > 1e-4f || pathTrim.endFraction < 1f - 1e-4f)
+            val needsClipReveal = activePathTrim != null && !hasVisibleStroke &&
+                (activePathTrim.startFraction > 1e-4f || activePathTrim.endFraction < 1f - 1e-4f)
             if (needsClipReveal) {
-                val startF = pathTrim!!.startFraction.coerceIn(0f, 1f)
-                val endF = pathTrim.endFraction.coerceIn(startF, 1f)
+                val startF = activePathTrim!!.startFraction.coerceIn(0f, 1f)
+                val endF = activePathTrim.endFraction.coerceIn(startF, 1f)
                 if (size.height > size.width * 1.5f) {
                     clipRect(
                         left = 0f,
@@ -338,8 +388,8 @@ actual fun DocumentShapePayloadView(
                     strokeSpec = stroke,
                     strokeColor = strokeColor,
                     minStrokePx = 0.5f,
-                    heads = payload.heads,
-                    pathTrim = pathTrim,
+                    heads = activePayload.heads,
+                    pathTrim = activePathTrim,
                 )
             }
         }
@@ -355,6 +405,8 @@ actual fun DocumentImagePayloadView(
     assetsRootDir: String?,
     modifier: Modifier,
     playback: DocumentImagePlayback?,
+    payloadProvider: (() -> ImagePayload)?,
+    colorResolver: DocumentColorResolver?,
 ) {
     if (playback != null && DocumentClipView(
             deckId = deckId,
@@ -366,6 +418,103 @@ actual fun DocumentImagePayloadView(
             modifier = modifier,
         )
     ) {
+        return
+    }
+    if (payloadProvider != null) {
+        val painterCache = remember(deckId, assetsRootDir) {
+            object {
+                var lastSrc: String? = null
+                var painter: Painter? = null
+                fun resolve(targetSrc: String): Painter? {
+                    if (targetSrc == lastSrc) return painter
+                    lastSrc = targetSrc
+                    painter = DocumentAssetLoader.loadPainter(deckId, targetSrc, assetsRootDir)
+                    return painter
+                }
+            }
+        }
+        val initialTint = tint
+        val lensBitmap = if (LocalLoupeBitmapRegistry.current != null) {
+            remember(deckId, src, assetsRootDir) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
+        } else {
+            null
+        }
+        val baseMod = if (lensBitmap != null) {
+            modifier.loupeBitmapSource(
+                lensBitmap,
+                DocumentAssetLoader.parseContentScale(fit),
+                initialTint?.let { ColorFilter.tint(it) },
+            )
+        } else {
+            modifier
+        }
+        val sizedMod = baseMod.layout { measurable, constraints ->
+            if (constraints.hasFixedWidth && constraints.hasFixedHeight) {
+                val p = measurable.measure(constraints)
+                layout(p.width, p.height) { p.place(0, 0) }
+            } else {
+                val active = payloadProvider()
+                val painter = painterCache.resolve(active.src)
+                val srcSize = painter?.intrinsicSize ?: Size.Unspecified
+                val target = if (srcSize.width.isFinite() && srcSize.height.isFinite() && srcSize.width > 0f && srcSize.height > 0f) {
+                    val contentScale = DocumentAssetLoader.parseContentScale(active.fit ?: fit)
+                    val bounded = Size(
+                        width = if (constraints.hasBoundedWidth) minOf(srcSize.width, constraints.maxWidth.toFloat()) else srcSize.width,
+                        height = if (constraints.hasBoundedHeight) minOf(srcSize.height, constraints.maxHeight.toFloat()) else srcSize.height,
+                    )
+                    val sf = if (bounded.width < srcSize.width || bounded.height < srcSize.height) {
+                        contentScale.computeScaleFactor(srcSize, bounded)
+                    } else {
+                        ScaleFactor(1f, 1f)
+                    }
+                    IntSize(
+                        (srcSize.width * sf.scaleX).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth),
+                        (srcSize.height * sf.scaleY).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight),
+                    )
+                } else {
+                    IntSize(constraints.minWidth, constraints.minHeight)
+                }
+                val p = measurable.measure(Constraints.fixed(target.width, target.height))
+                layout(p.width, p.height) { p.place(0, 0) }
+            }
+        }
+        Canvas(modifier = sizedMod) {
+            val active = payloadProvider()
+            val painter = painterCache.resolve(active.src)
+            if (painter == null) {
+                drawRoundRect(
+                    color = Color(0x3322222A),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(0x88FF9F1C),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                return@Canvas
+            }
+            val contentScale = DocumentAssetLoader.parseContentScale(active.fit ?: fit)
+            val resolvedTint = active.tint?.let { token ->
+                colorResolver?.resolveOrNull(token)
+            } ?: if (active.tint == null) null else initialTint
+            val colorFilter = resolvedTint?.let { ColorFilter.tint(it) }
+            val srcSize = painter.intrinsicSize
+            val dstSize = if (srcSize.width.isFinite() && srcSize.height.isFinite() && srcSize.width > 0f && srcSize.height > 0f) {
+                val sf = contentScale.computeScaleFactor(srcSize, size)
+                Size(srcSize.width * sf.scaleX, srcSize.height * sf.scaleY)
+            } else {
+                size
+            }
+            val dx = (size.width - dstSize.width) * 0.5f
+            val dy = (size.height - dstSize.height) * 0.5f
+            clipRect {
+                translate(dx, dy) {
+                    with(painter) {
+                        draw(dstSize, alpha = 1f, colorFilter = colorFilter)
+                    }
+                }
+            }
+        }
         return
     }
     val painter = remember(deckId, src, assetsRootDir) {
@@ -423,6 +572,12 @@ actual fun DocumentImageFillView(
     }
 }
 
+internal actual fun loadDocumentImagePainter(
+    deckId: String,
+    src: String,
+    assetsRootDir: String?,
+): Painter? = DocumentAssetLoader.loadPainter(deckId, src, assetsRootDir)
+
 @Composable
 actual fun DocumentConnectorPayloadView(
     payload: ConnectorPayload,
@@ -430,6 +585,8 @@ actual fun DocumentConnectorPayloadView(
     density: Density,
     pathTrim: PathTrimState?,
     modifier: Modifier,
+    pathTrimProvider: (() -> PathTrimState?)?,
+    payloadProvider: (() -> ConnectorPayload)?,
 ) {
     val anchorRegistry = LocalStageAnchorRegistry.current
     val overlayAnchorRegistry = LocalOverlayStageAnchorRegistry.current
@@ -440,38 +597,39 @@ actual fun DocumentConnectorPayloadView(
     val canvasCoordsHolder = remember { object { var coords: LayoutCoordinates? = null } }
     val sourcePath = remember { Path() }
 
-    val fromAnchor = parseConnectorAnchor(payload.fromAnchor)
-    val toAnchor = parseConnectorAnchor(payload.toAnchor)
-    val style = parseConnectorStyle(payload.style)
-    val strokeSpec = payload.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
-    val strokeColor = colorResolver.resolve(payload.stroke?.color, colorResolver.baseTheme.colors.accent)
-    val gapPx = (payload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
-    val effectiveHeads = payload.heads ?: if (style == ConnectorStyle.Line || style == ConnectorStyle.TreeEdge) {
-        LineHeads(HeadStyle.None, HeadStyle.None)
-    } else {
-        LineHeads(HeadStyle.None, HeadStyle.Filled)
-    }
-
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoordsHolder.coords = it }) {
+        val activePayload = payloadProvider?.invoke() ?: payload
+        val fromAnchor = parseConnectorAnchor(activePayload.fromAnchor)
+        val toAnchor = parseConnectorAnchor(activePayload.toAnchor)
+        val style = parseConnectorStyle(activePayload.style)
+        val strokeSpec = activePayload.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
+        val strokeColor = colorResolver.resolve(activePayload.stroke?.color, colorResolver.baseTheme.colors.accent)
+        val gapPx = (activePayload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
+        val effectiveHeads = activePayload.heads ?: if (style == ConnectorStyle.Line || style == ConnectorStyle.TreeEdge) {
+            LineHeads(HeadStyle.None, HeadStyle.None)
+        } else {
+            LineHeads(HeadStyle.None, HeadStyle.Filled)
+        }
+
         val canvasCoords = canvasCoordsHolder.coords
-        overlayAnchorRegistry?.versionOf(payload.from)
-        overlayAnchorRegistry?.versionOf(payload.to)
-        anchorRegistry?.versionOf(payload.from)
-        anchorRegistry?.versionOf(payload.to)
-        dragPreview?.offsetFor(payload.from)
-        dragPreview?.offsetFor(payload.to)
+        overlayAnchorRegistry?.versionOf(activePayload.from)
+        overlayAnchorRegistry?.versionOf(activePayload.to)
+        anchorRegistry?.versionOf(activePayload.from)
+        anchorRegistry?.versionOf(activePayload.to)
+        dragPreview?.offsetFor(activePayload.from)
+        dragPreview?.offsetFor(activePayload.to)
 
         val origin by lazy(LazyThreadSafetyMode.NONE) {
             resolveStageBounds(canvasCoords, rootHolder)?.topLeft ?: Offset.Zero
         }
-        val fromLocal = overlayAnchorRegistry?.boundsRelativeTo(payload.from, canvasCoords)
-            ?: anchorRegistry?.boundsRelativeTo(payload.from, canvasCoords)
-            ?: (inspectionRegistry?.liveStageBoundsOf(payload.from) ?: inspectionRegistry?.nodes?.get(payload.from)?.stageBounds)
+        val fromLocal = overlayAnchorRegistry?.boundsRelativeTo(activePayload.from, canvasCoords)
+            ?: anchorRegistry?.boundsRelativeTo(activePayload.from, canvasCoords)
+            ?: (inspectionRegistry?.liveStageBoundsOf(activePayload.from) ?: inspectionRegistry?.nodes?.get(activePayload.from)?.stageBounds)
                 ?.translate(-origin.x, -origin.y)
             ?: return@Canvas
-        val toLocal = overlayAnchorRegistry?.boundsRelativeTo(payload.to, canvasCoords)
-            ?: anchorRegistry?.boundsRelativeTo(payload.to, canvasCoords)
-            ?: (inspectionRegistry?.liveStageBoundsOf(payload.to) ?: inspectionRegistry?.nodes?.get(payload.to)?.stageBounds)
+        val toLocal = overlayAnchorRegistry?.boundsRelativeTo(activePayload.to, canvasCoords)
+            ?: anchorRegistry?.boundsRelativeTo(activePayload.to, canvasCoords)
+            ?: (inspectionRegistry?.liveStageBoundsOf(activePayload.to) ?: inspectionRegistry?.nodes?.get(activePayload.to)?.stageBounds)
                 ?.translate(-origin.x, -origin.y)
             ?: return@Canvas
 
@@ -490,7 +648,7 @@ actual fun DocumentConnectorPayloadView(
             strokeColor = strokeColor,
             minStrokePx = 1f,
             heads = effectiveHeads,
-            pathTrim = pathTrim,
+            pathTrim = pathTrimProvider?.invoke() ?: pathTrim,
         )
     }
 }

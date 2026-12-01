@@ -1,6 +1,9 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,60 +36,69 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 
-/**
- * What a chart node shows at the current clock: [to], on its way from [from] at [progress]. A null
- * [from] is the entrance: the marks grow in from the baseline.
- */
-internal data class ChartMoment(val from: ChartPayload?, val to: ChartPayload, val progress: Float)
+private fun activeChartBeat(segment: DocSegment, slideId: String): Int? = when {
+    segment is DocSegment.Beat && segment.slideId == slideId -> segment.fromBeat + 1
+    segment is DocSegment.Entrance && segment.slideId == slideId -> 0
+    else -> null
+}
 
-/**
- * What a chart node draws now: the whole chart at a [ChartMoment] with only the pieces [mask] shows
- * (all of them without one), or [chart] in [pieces].
- */
-internal sealed interface ChartState {
-    data class Whole(val moment: ChartMoment, val mask: ChartPieces? = null) : ChartState
+private const val PHASE_REST = 0
+private const val PHASE_WHOLE_ANIM = 1
+private const val PHASE_PIECEWISE = 2
+private const val PHASE_HIDDEN = 3
 
-    data class Piecewise(val chart: ChartPayload, val pieces: ChartPieces) : ChartState
+@Immutable
+private data class ChartPhaseKey(
+    val kind: Int,
+    val buildIndex: Int = -1,
+    val subPhase: Int = 0,
+    val pastMidpoint: Boolean = false,
+)
 
-    /** Between an exit that has finished and the next enter: nothing is drawn. */
-    data object Hidden : ChartState
+private sealed interface ChartPhase {
+    data class Whole(
+        val from: ChartPayload?,
+        val to: ChartPayload,
+        val mask: ChartPieces? = null,
+        val activeTrack: TrackPlan? = null,
+        val staticProgress: Float = 1f,
+        val styleChart: ChartPayload = to,
+    ) : ChartPhase
+
+    data class Piecewise(val chart: ChartPayload, val pieces: ChartPieces) : ChartPhase
+
+    data object Hidden : ChartPhase
 }
 
 /**
- * What [rawNode] (resolved now as [resolved]) draws on the deck timeline. A node's builds on one
- * beat run in order (the planner starts each after the node's previous one), so the chart shows the
- * first build still in progress, every earlier one complete, whether it plays on the whole chart or
- * in pieces:
+ * Evaluates what [rawNode] (settled at [resolved]) draws on the deck timeline for [activeBeat].
  *
- * - an `enter` grows the chart in (whole), or delivers its pieces;
- * - a `change` that sets `chart` tweens from the data before it to the data after it;
- * - an `exit` in pieces takes them away; a whole `exit` is the node's own effect over the chart at rest.
- *
- * Once an exit has finished, the chart stays hidden until a later enter on the beat starts; a change
- * in between moves the data unseen.
- *
- * A `perBeat` enter that has not delivered every piece masks the rest, at rest and through later
- * builds, in its own unit; its later beats deliver the chart as it is then, changes included, in the order planned
- * when it started. Pure function of the clock and the plan, so scrubbing, stepping back and export
- * repeat the same frames.
+ * When [stopAt] is `null`, inspects [t] to return both the discrete [ChartPhaseKey] and the
+ * corresponding [ChartPhase]. When [stopAt] is non-null, materializes that exact [ChartPhase]
+ * without reading per-frame time, keeping chart playback free of per-frame recompositions.
  */
-internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: DocumentNodeRenderContext): ChartState {
-    val segment = ctx.clock.segment
-    val activeBeat = when {
-        segment is DocSegment.Beat && segment.slideId == ctx.slide.id -> segment.fromBeat + 1
-        segment is DocSegment.Entrance && segment.slideId == ctx.slide.id -> 0
-        else -> null
-    }
+private fun evaluateChartPhase(
+    rawNode: NodeSpec,
+    resolved: ChartPayload,
+    ctx: DocumentNodeRenderContext,
+    activeBeat: Int?,
+    t: Float,
+    stopAt: ChartPhaseKey?,
+): Pair<ChartPhaseKey, ChartPhase> {
     val beat = activeBeat ?: ctx.beatIndex
     // Every build already over: all before this beat, and at rest the beat's own builds too. The
     // segment's builds continue from that state below, so a segment ends where the beat rests.
     val visibility = ChartVisibility(rawNode, ctx)
     visibility.settle(throughBeat = if (activeBeat == null) beat else beat - 1)
-    if (activeBeat == null) return visibility.rest(resolved)
+    fun restPhase(chart: ChartPayload): ChartPhase =
+        if (visibility.hidden) ChartPhase.Hidden else ChartPhase.Whole(null, chart, visibility.mask(), styleChart = chart)
+    if (activeBeat == null) {
+        val key = ChartPhaseKey(if (visibility.hidden) PHASE_HIDDEN else PHASE_REST)
+        return key to restPhase(resolved)
+    }
 
-    val t = ctx.clock.t
     // A patch that does not decode is a load error; the chart then keeps its data.
-    fun chartAt(beat: Int) = runCatching { ctx.resolveNodeAtBeat(rawNode, beat).chart }.getOrNull()
+    fun chartAt(targetBeat: Int) = runCatching { ctx.resolveNodeAtBeat(rawNode, targetBeat).chart }.getOrNull()
     fun chartAfter(index: Int) = runCatching { ctx.resolveNodeAfterBuild(rawNode, index).chart }.getOrNull()
     fun progressOf(track: TrackPlan) = if (ctx.reducedMotion) 1f else track.progressAt(t).coerceIn(0f, 1f)
 
@@ -107,48 +119,81 @@ internal fun chartState(rawNode: NodeSpec, resolved: ChartPayload, ctx: Document
             is Build.Enter -> {
                 // A later beat of a `perBeat` enter delivers the chart as it is now, not as it started.
                 val to = if (build.beat == beat) chartAfter(index) ?: before else before
-                if (pieces != null && !done) {
-                    return ChartState.Piecewise(to, pieces.entering(track, beat, ctx).within(visibility.mask(except = index)))
-                }
-                if (pieces == null) {
-                    val p = progressOf(track)
-                    if (p < 1f) return ChartState.Whole(ChartMoment(null, to, p), visibility.mask())
+                if (pieces != null) {
+                    val key = ChartPhaseKey(PHASE_PIECEWISE, index, 0)
+                    if (stopAt == key || (stopAt == null && !done)) {
+                        return key to ChartPhase.Piecewise(
+                            chart = to,
+                            pieces = pieces.entering(track, beat, ctx.reducedMotion).within(visibility.mask(except = index)),
+                        )
+                    }
+                } else {
+                    val key = ChartPhaseKey(PHASE_WHOLE_ANIM, index, 0)
+                    if (stopAt == key || (stopAt == null && progressOf(track) < 1f)) {
+                        return key to ChartPhase.Whole(null, to, visibility.mask(), activeTrack = track, styleChart = to)
+                    }
                 }
                 visibility.complete(index, build, beat)
                 before = to
             }
             is Build.Change -> {
                 val after = chartAfter(index) ?: continue
-                val p = progressOf(track)
-                if (p < 1f) {
-                    return when {
-                        visibility.hidden -> ChartState.Hidden
-                        p <= 0f -> visibility.rest(before)
-                        else -> ChartState.Whole(ChartMoment(before, after, p), visibility.mask())
+                val styleChanged = before.colors != after.colors || before.labelSize != after.labelSize
+                if (visibility.hidden) {
+                    val key = ChartPhaseKey(PHASE_HIDDEN, index, 0)
+                    if (stopAt == key || (stopAt == null && progressOf(track) < 1f)) {
+                        return key to ChartPhase.Hidden
+                    }
+                } else {
+                    val restKey = ChartPhaseKey(PHASE_REST, index, 0)
+                    if (stopAt == restKey) return restKey to restPhase(before)
+                    if (stopAt != null && stopAt.kind == PHASE_WHOLE_ANIM && stopAt.buildIndex == index && stopAt.subPhase == 1) {
+                        val styleChart = if (stopAt.pastMidpoint) after else before
+                        return stopAt to ChartPhase.Whole(before, after, visibility.mask(), activeTrack = track, styleChart = styleChart)
+                    }
+                    if (stopAt == null) {
+                        val p = progressOf(track)
+                        if (p <= 0f) return restKey to restPhase(before)
+                        if (p < 1f) {
+                            val pastMidpoint = styleChanged && p >= 0.5f
+                            val animKey = ChartPhaseKey(PHASE_WHOLE_ANIM, index, 1, pastMidpoint = pastMidpoint)
+                            val styleChart = if (pastMidpoint) after else before
+                            return animKey to ChartPhase.Whole(before, after, visibility.mask(), activeTrack = track, styleChart = styleChart)
+                        }
                     }
                 }
                 before = after
             }
             is Build.Exit -> {
                 if (visibility.hidden) continue
-                if (!started) return visibility.rest(before)
-                if (!done) {
-                    return if (pieces == null) visibility.rest(before) else ChartState.Piecewise(before, pieces.exiting(track, ctx).within(visibility.mask()))
+                val beforeKey = ChartPhaseKey(PHASE_REST, index, 0)
+                if (stopAt == beforeKey || (stopAt == null && !started)) {
+                    return beforeKey to restPhase(before)
+                }
+                val activeKey = ChartPhaseKey(if (pieces == null) PHASE_REST else PHASE_PIECEWISE, index, 1)
+                if (stopAt == activeKey || (stopAt == null && !done)) {
+                    val phase = if (pieces == null) {
+                        restPhase(before)
+                    } else {
+                        ChartPhase.Piecewise(before, pieces.exiting(track, ctx.reducedMotion).within(visibility.mask()))
+                    }
+                    return activeKey to phase
                 }
                 visibility.complete(index, build, beat)
             }
             else -> Unit
         }
     }
-    return visibility.rest(resolved)
+    val endKey = ChartPhaseKey(if (visibility.hidden) PHASE_HIDDEN else PHASE_REST)
+    return endKey to restPhase(before)
 }
 
 /**
  * Which parts of a chart node show once its enter and exit builds are over, followed in play order
  * (by beat, then list order): an exit hides the chart until a later enter brings it back, and a
- * `perBeat` enter masks what it has not delivered yet until an exit ends it. [chartState] uses it
- * both to settle the builds before a segment and to finish the segment's own, so a beat at rest
- * (settled, jumped to or exported) shows what the segment into it ends on.
+ * `perBeat` enter masks what it has not delivered yet until an exit ends it. [evaluateChartPhase]
+ * uses it both to settle the builds before a segment and to finish the segment's own, so a beat
+ * at rest (settled, jumped to or exported) shows what the segment into it ends on.
  */
 private class ChartVisibility(private val rawNode: NodeSpec, private val ctx: DocumentNodeRenderContext) {
     private val lastBeat = ctx.slide.beats.lastIndex
@@ -185,9 +230,6 @@ private class ChartVisibility(private val rawNode: NodeSpec, private val ctx: Do
     /** Every delivery mask but [except]'s, applied together mark by mark, or `null` when none masks. */
     fun mask(except: Int? = null): ChartPieces? =
         masks.filterKeys { it != except }.values.fold(null as ChartPieces?) { acc, m -> m.within(acc) }
-
-    /** [chart] at rest as these builds leave it. */
-    fun rest(chart: ChartPayload): ChartState = if (hidden) ChartState.Hidden else ChartState.Whole(ChartMoment(null, chart, 1f), mask())
 }
 
 /** The compose-charts spec for this payload, or `null` when there is nothing to plot. */
@@ -227,7 +269,7 @@ internal fun deckChartStyle(ink: Color, surface: Color, palette: List<Color>, la
     )
 }
 
-/** Draws a `chart` node at its [ChartMoment] on the deck timeline. */
+/** Draws a `chart` node on the deck timeline without recomposing per frame. */
 @Composable
 internal fun DocumentChartPayloadView(
     rawNode: NodeSpec,
@@ -235,48 +277,111 @@ internal fun DocumentChartPayloadView(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
 ) {
-    val state = chartState(rawNode, payload, ctx)
-    val shown = when (state) {
-        is ChartState.Whole -> state.moment.to
-        is ChartState.Piecewise -> state.chart
-        ChartState.Hidden -> payload
+    val activeBeat = activeChartBeat(ctx.structuralClock.segment, ctx.slide.id)
+    val hasChartTracksOnBeat = remember(rawNode, ctx.segmentPlan, activeBeat) {
+        activeBeat != null && rawNode.builds.withIndex().any { (index, build) ->
+            val kind = when {
+                build is Build.Enter -> TrackKind.Enter
+                build is Build.Exit -> TrackKind.Exit
+                build is Build.Change && build.set.containsKey("chart") -> TrackKind.Change
+                else -> null
+            } ?: return@any false
+            ctx.segmentPlan.tracks.any { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index }
+        }
+    }
+    val beatsLastIndex = ctx.slide.beats.lastIndex
+    val phaseKey by remember(
+        rawNode,
+        payload,
+        ctx.slide.id,
+        beatsLastIndex,
+        activeBeat,
+        ctx.beatIndex,
+        ctx.segmentPlan,
+        ctx.reducedMotion,
+        ctx.resolveNodeAtBeat,
+        ctx.resolveNodeAfterBuild,
+        hasChartTracksOnBeat,
+        ctx.clockProvider,
+    ) {
+        derivedStateOf {
+            val t = if (hasChartTracksOnBeat) ctx.clockProvider().t else 0f
+            evaluateChartPhase(rawNode, payload, ctx, activeBeat, t, stopAt = null).first
+        }
+    }
+    val phase = remember(
+        phaseKey,
+        rawNode,
+        payload,
+        ctx.slide.id,
+        beatsLastIndex,
+        activeBeat,
+        ctx.beatIndex,
+        ctx.segmentPlan,
+        ctx.reducedMotion,
+        ctx.resolveNodeAtBeat,
+        ctx.resolveNodeAfterBuild,
+    ) {
+        evaluateChartPhase(rawNode, payload, ctx, activeBeat, t = 0f, stopAt = phaseKey).second
+    }
+    val shown = when (phase) {
+        is ChartPhase.Whole -> phase.to
+        is ChartPhase.Piecewise -> phase.chart
+        ChartPhase.Hidden -> payload
+    }
+    val stylePayload = when (phase) {
+        is ChartPhase.Whole -> phase.styleChart
+        is ChartPhase.Piecewise -> phase.chart
+        ChartPhase.Hidden -> payload
     }
     val to = remember(shown) { shown.toChartSpec() }
-    val fromPayload = (state as? ChartState.Whole)?.moment?.from
+    val fromPayload = (phase as? ChartPhase.Whole)?.from
     val from = remember(fromPayload) { fromPayload?.toChartSpec() }
     val colors = ctx.theme.colors
     val ink = colors.foreground
     val surface = ctx.effectiveSolidBg ?: colors.background
-    val palette = remember(payload.colors, ctx.colorResolver) {
-        payload.colors.map { ctx.colorResolver.resolve(it, colors.accent) }.ifEmpty {
+    val palette = remember(stylePayload.colors, ctx.colorResolver) {
+        stylePayload.colors.map { ctx.colorResolver.resolve(it, colors.accent) }.ifEmpty {
             listOf(colors.accent, colors.secondary, colors.positive, colors.warning, colors.danger, colors.muted)
         }
     }
     val density = LocalDensity.current
-    val style = remember(ink, surface, palette, payload.labelSize, density) { deckChartStyle(ink, surface, palette, payload.labelSize ?: 24.0, density) }
+    val style = remember(ink, surface, palette, stylePayload.labelSize, density) {
+        deckChartStyle(ink, surface, palette, stylePayload.labelSize ?: 24.0, density)
+    }
     if (to == null) return
-    if (state is ChartState.Hidden) return
-    if (state is ChartState.Piecewise) {
-        val pieces = state.pieces
+    if (phase is ChartPhase.Hidden) return
+    if (phase is ChartPhase.Piecewise) {
+        val pieces = phase.pieces
         val units = pieces.units
         val pieceOf = remember(units) { { node: Node -> ChartPieces.keyOf(node, units) } }
+        val progressOf = remember(pieces, ctx.clockProvider) {
+            { key: String -> pieces.progressOfKey(key, ctx.clockProvider().t) }
+        }
         ChartPiecesFrame(
             spec = to,
             pieceOf = pieceOf,
-            progressOf = pieces::progressOfKey,
+            progressOf = progressOf,
             arrival = pieces.arrival,
             style = style,
             modifier = modifier.testTag("doc-chart-${rawNode.id}"),
         )
         return
     }
-    val whole = state as ChartState.Whole
-    val progress = whole.moment.progress
+    val whole = phase as ChartPhase.Whole
+    val track = whole.activeTrack
+    val progressLambda = remember(track, whole.staticProgress, ctx.clockProvider, ctx.reducedMotion) {
+        if (track == null) {
+            { whole.staticProgress }
+        } else {
+            { if (ctx.reducedMotion) 1f else track.progressAt(ctx.clockProvider().t).coerceIn(0f, 1f) }
+        }
+    }
     val mask = whole.mask
-    val visible = mask?.let { m -> { node: Node -> m.progressOf(node) > 0f } }
+    val visible = remember(mask) { mask?.let { m -> { node: Node -> m.progressOf(node) > 0f } } }
     ChartFrame(
         spec = to,
-        progress = { progress },
+        progress = progressLambda,
         from = from,
         style = style,
         visible = visible,

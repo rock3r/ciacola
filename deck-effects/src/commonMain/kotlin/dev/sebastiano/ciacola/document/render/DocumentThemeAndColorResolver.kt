@@ -12,17 +12,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -31,6 +42,7 @@ import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.GradientType
 import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
@@ -699,6 +711,27 @@ fun Modifier.applyDocumentSurfaceChrome(
     clipToShape: Boolean = true,
 ): Modifier {
     if (surface == null) return this
+    return applyDocumentSurfaceChrome(
+        surface = surface,
+        colorResolver = colorResolver,
+        density = density,
+        clipToShapeProvider = if (clipToShape) null else ({ false }),
+        eagerClipToShape = clipToShape,
+    )
+}
+
+/**
+ * Deferred [applyDocumentSurfaceChrome] evaluating [clipToShapeProvider] inside `graphicsLayer`
+ * so changing clip state (e.g. during text morphs) never forces recomposition.
+ */
+fun Modifier.applyDocumentSurfaceChrome(
+    surface: SurfaceSpec?,
+    colorResolver: DocumentColorResolver,
+    density: Density,
+    clipToShapeProvider: (() -> Boolean)?,
+    eagerClipToShape: Boolean = true,
+): Modifier {
+    if (surface == null) return this
     val radiusDp = (surface.cornerRadius ?: 0.0).toStageDp(density)
     val shape: Shape = RoundedCornerShape(radiusDp)
     val fill = surface.fill
@@ -733,8 +766,157 @@ fun Modifier.applyDocumentSurfaceChrome(
             }
         }
     }
-    if (clipToShape && radiusDp > 0.dp) {
-        mod = mod.loupeClipBoundary(shape).clip(shape)
+    if (radiusDp > 0.dp) {
+        if (clipToShapeProvider != null) {
+            mod = mod.loupeClipBoundary(shape).graphicsLayer {
+                if (clipToShapeProvider()) {
+                    this.shape = shape
+                    this.clip = true
+                } else {
+                    this.clip = false
+                }
+            }
+        } else if (eagerClipToShape) {
+            mod = mod.loupeClipBoundary(shape).clip(shape)
+        }
     }
     return mod
+}
+
+internal fun parseDocumentContentScale(fit: String?): ContentScale = when (fit?.lowercase()) {
+    "cover" -> ContentScale.Crop
+    "fill" -> ContentScale.FillBounds
+    "fitwidth" -> ContentScale.FillWidth
+    "fitheight" -> ContentScale.FillHeight
+    "none" -> ContentScale.None
+    else -> ContentScale.Fit
+}
+
+/**
+ * Applies deferred padding inside layout phase without reading animated [PaddingSpec] values in composition.
+ */
+internal fun Modifier.deferredPadding(
+    density: Density,
+    padProvider: () -> PaddingSpec?,
+): Modifier = layout { measurable, constraints ->
+    val pad = padProvider()
+    if (pad == null) {
+        val p = measurable.measure(constraints)
+        layout(p.width, p.height) { p.place(0, 0) }
+    } else {
+        val l = with(density) { pad.left.toStageDp(density).roundToPx() }.coerceAtLeast(0)
+        val t = with(density) { pad.top.toStageDp(density).roundToPx() }.coerceAtLeast(0)
+        val r = with(density) { pad.right.toStageDp(density).roundToPx() }.coerceAtLeast(0)
+        val b = with(density) { pad.bottom.toStageDp(density).roundToPx() }.coerceAtLeast(0)
+        val inner = constraints.offset(-(l + r), -(t + b))
+        val p = measurable.measure(inner)
+        val outW = (p.width + l + r).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val outH = (p.height + t + b).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(outW, outH) { p.place(l, t) }
+    }
+}
+
+/**
+ * Fully deferred [applyDocumentSurfaceChrome] reading [surfaceProvider] inside `drawBehind` and
+ * `graphicsLayer` so animated surface fills (solid, gradient, and image), strokes, and corner
+ * radii never recompose.
+ */
+fun Modifier.applyDocumentSurfaceChrome(
+    surfaceProvider: () -> SurfaceSpec?,
+    fallbackSurface: SurfaceSpec?,
+    colorResolver: DocumentColorResolver,
+    density: Density,
+    clipToShapeProvider: () -> Boolean = { true },
+    deckId: String? = null,
+    assetsRootDir: String? = null,
+): Modifier {
+    val initialRadiusDp = (fallbackSurface?.cornerRadius ?: 0.0).toStageDp(density)
+    val initialShape: Shape = RoundedCornerShape(initialRadiusDp)
+    val imageClipPath = Path()
+    var cachedImageSrc: String? = null
+    var cachedImagePainter: Painter? = null
+    return this
+        .drawBehind {
+            val s = surfaceProvider() ?: return@drawBehind
+            val radiusPx = (s.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
+            when (val fill = s.fill) {
+                is Fill.Image -> if (deckId != null) {
+                    val src = fill.image.src
+                    val painter = if (src == cachedImageSrc) {
+                        cachedImagePainter
+                    } else {
+                        cachedImageSrc = src
+                        loadDocumentImagePainter(deckId, src, assetsRootDir).also { cachedImagePainter = it }
+                    }
+                    if (painter != null) {
+                        val contentScale = parseDocumentContentScale(fill.image.fit ?: "cover")
+                        val tintColor = fill.image.tint?.let { colorResolver.resolveOrNull(it) }
+                        val colorFilter = tintColor?.let { ColorFilter.tint(it) }
+                        val srcSize = painter.intrinsicSize
+                        val dstSize = if (srcSize.width.isFinite() && srcSize.height.isFinite() && srcSize.width > 0f && srcSize.height > 0f) {
+                            val sf = contentScale.computeScaleFactor(srcSize, size)
+                            Size(srcSize.width * sf.scaleX, srcSize.height * sf.scaleY)
+                        } else {
+                            size
+                        }
+                        val dx = (size.width - dstSize.width) * 0.5f
+                        val dy = (size.height - dstSize.height) * 0.5f
+                        val drawBody: DrawScope.() -> Unit = {
+                            translate(dx, dy) {
+                                with(painter) {
+                                    draw(dstSize, alpha = 1f, colorFilter = colorFilter)
+                                }
+                            }
+                        }
+                        if (radiusPx > 0f) {
+                            imageClipPath.reset()
+                            imageClipPath.addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radiusPx, radiusPx)))
+                            clipPath(imageClipPath) { drawBody() }
+                        } else {
+                            clipRect { drawBody() }
+                        }
+                    }
+                }
+                null -> Unit
+                else -> drawDocumentFill(fill, colorResolver, cornerRadiusPx = radiusPx)
+            }
+            val stroke = s.stroke
+            if (stroke != null && stroke.width > 0.0) {
+                val strokeColor = colorResolver.resolve(stroke.color, Color.Transparent)
+                if (strokeColor.alpha > 0f) {
+                    val composeStroke = stroke.toComposeStroke(density)
+                    val strokeW = composeStroke.width
+                    val half = strokeW * 0.5f
+                    if (size.width > strokeW && size.height > strokeW) {
+                        val innerR = (radiusPx - half).coerceAtLeast(0f)
+                        drawRoundRect(
+                            color = strokeColor,
+                            topLeft = Offset(half, half),
+                            size = Size(size.width - strokeW, size.height - strokeW),
+                            cornerRadius = CornerRadius(innerR, innerR),
+                            style = composeStroke,
+                        )
+                    } else {
+                        drawRoundRect(
+                            color = strokeColor,
+                            cornerRadius = CornerRadius(radiusPx, radiusPx),
+                            style = composeStroke,
+                        )
+                    }
+                }
+            }
+        }
+        .let { m ->
+            if (initialRadiusDp > 0.dp) m.loupeClipBoundary(initialShape) else m
+        }
+        .graphicsLayer {
+            val s = surfaceProvider()
+            val radiusPx = (s?.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
+            if (radiusPx > 0f && clipToShapeProvider()) {
+                this.shape = RoundedCornerShape(radiusPx)
+                this.clip = true
+            } else {
+                this.clip = false
+            }
+        }
 }

@@ -92,7 +92,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.mirroredWarpWindow
-import dev.sebastiano.ciacola.document.rootSegment
+import dev.sebastiano.ciacola.document.rootSegmentStructure
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.syntax.SyntaxLanguage
 import dev.sebastiano.ciacola.theme.DeckCodePalette
@@ -152,6 +152,7 @@ fun WarpCodeAdapter(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
     fontResolverHandle: Any? = null,
+    resolvedNodeProvider: (() -> NodeSpec)? = null,
 ) {
     val beatCount = slide.beats.size.coerceAtLeast(1)
     val density = LocalDensity.current
@@ -209,7 +210,7 @@ fun WarpCodeAdapter(
     }
 
     // Resolve the authoritative WarpSchedule & start delay strictly from SegmentPlan (applied ONCE!).
-    val rootSegment = LocalStoryboardTransition.current?.rootSegment()
+    val rootSegment = LocalStoryboardTransition.current?.rootSegmentStructure()
     val isBackwardRoot = rootSegment != null && rootSegment.to < rootSegment.from
     val changeTrack = segmentPlan.tracks.firstOrNull {
         it.nodeId == rawNode.id && it.kind == TrackKind.Change && it.warpSchedule != null
@@ -316,11 +317,25 @@ fun WarpCodeAdapter(
             .testTag("$tagPrefix-box-${rawNode.id}")
             .clipToBounds(),
         content = {
-            Box(
-                modifier = Modifier
+            val cardSurfaceMod = if (resolvedNodeProvider != null) {
+                val defaultSurface = remember(theme, density) { defaultCodeSurfaceSpec(theme, density) }
+                Modifier
+                    .testTag("$tagPrefix-surface-${rawNode.id}")
+                    .applyDocumentSurfaceChrome(
+                        surfaceProvider = { resolvedNodeProvider().code?.surface ?: defaultSurface },
+                        fallbackSurface = surface,
+                        colorResolver = colorResolver,
+                        density = density,
+                    )
+                    .deferredPadding(density) { resolvedNodeProvider().code?.surface?.padding ?: defaultSurface.padding }
+            } else {
+                Modifier
                     .testTag("$tagPrefix-surface-${rawNode.id}")
                     .applyDocumentSurfaceChrome(surface, colorResolver, density)
-                    .padding(effectivePadding),
+                    .padding(effectivePadding)
+            }
+            Box(
+                modifier = cardSurfaceMod,
             ) {
                 if (stateTransition == null || fromIdx == toIdx || ws == null) {
                     StaticWarpCodeRows(
@@ -467,17 +482,21 @@ fun WarpCodeAdapter(
             }
         },
     ) { measurables, constraints ->
-        val fillBoxWidth = payload.fit == "fillWidth" || payload.fit == "compact"
-        val resolvedMaxW = fixedWidthPx ?: constraints.maxWidth
+        val liveNode = resolvedNodeProvider?.invoke()
+        val liveFit = liveNode?.code?.fit ?: payload.fit
+        val liveWidthPx = liveNode?.frame?.w?.roundToInt()?.coerceAtLeast(1) ?: fixedWidthPx
+        val liveHeightPx = liveNode?.frame?.h?.roundToInt()?.coerceAtLeast(1) ?: fixedHeightPx
+        val fillBoxWidth = liveFit == "fillWidth" || liveFit == "compact"
+        val resolvedMaxW = liveWidthPx ?: constraints.maxWidth
         val innerConstraints = Constraints(
-            minWidth = if (fillBoxWidth && fixedWidthPx != null) resolvedMaxW else 0,
+            minWidth = if (fillBoxWidth && liveWidthPx != null) resolvedMaxW else 0,
             maxWidth = resolvedMaxW,
             minHeight = 0,
-            maxHeight = fixedHeightPx ?: constraints.maxHeight,
+            maxHeight = liveHeightPx ?: constraints.maxHeight,
         )
         val placeable = measurables.first().measure(innerConstraints)
-        val outW = (fixedWidthPx ?: placeable.width).coerceIn(constraints.minWidth, constraints.maxWidth)
-        val outH = (fixedHeightPx ?: placeable.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val outW = (liveWidthPx ?: placeable.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val outH = (liveHeightPx ?: placeable.height).coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(outW, outH) {
             placeable.place(0, 0)
         }

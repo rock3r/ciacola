@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -42,10 +43,12 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SegmentPlanner
@@ -56,6 +59,7 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.rememberDocCrossCarrier
 import dev.sebastiano.ciacola.document.rememberDocIntraCarrier
 import dev.sebastiano.ciacola.document.rootSegment
+import dev.sebastiano.ciacola.document.rootSegmentStructure
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
@@ -85,22 +89,58 @@ internal class LiveDocumentRenderConfigHolder(initial: DocumentRenderConfig) {
 }
 
 /**
- * Active cross-slide context computed once inside the decorator and passed down via composition
- * local so `SceneA`, `SceneB`, and the Root Transition Overlay share the exact same [MatchedPair]s,
- * [SegmentPlan], and [SlideTransitionComposition] on every frame.
+ * Active cross-slide context computed once per cross-slide segment inside the decorator and passed
+ * down via composition local so `SceneA`, `SceneB`, and the Root Transition Overlay share the
+ * exact same [MatchedPair]s and [SegmentPlan] while evaluating per-frame [SlideTransitionComposition]
+ * strictly on demand inside layout/draw/`graphicsLayer` scopes.
  */
-@Immutable
+@Stable
 internal data class ActiveCrossSlideContext(
     val fromSlide: SlideSpec,
     val toSlide: SlideSpec,
     val transitionSpec: TransitionSpec,
     val transitionV2: SlideTransitionV2,
-    val composition: SlideTransitionComposition,
     val plan: SegmentPlan,
     val matchedPairs: List<MatchedPair>,
     val isMagicMoveActive: Boolean,
     val reducedMotion: Boolean,
-)
+) {
+    private val slideTrack = plan.tracks.firstOrNull { it.kind == TrackKind.TransitionSlide }
+    private var cachedT: Float = Float.NaN
+    private var cachedStageSize: Size = Size.Unspecified
+    private var cachedComposition: SlideTransitionComposition? = null
+
+    fun canonicalProgress(clock: DeckClock): Float = when {
+        slideTrack != null -> {
+            val dur = slideTrack.durationMs
+            if (dur <= 0) {
+                if (clock.t >= slideTrack.startMs) 1f else 0f
+            } else {
+                ((clock.t - slideTrack.startMs.toFloat()) / dur.toFloat()).coerceIn(0f, 1f)
+            }
+        }
+        transitionSpec.type == TransitionType.MagicMove -> clock.progress()
+        transitionSpec.type == TransitionType.None -> if (clock.progress() >= 0.5f) 1f else 0f
+        else -> 0f
+    }
+
+    fun evaluateComposition(clock: DeckClock, stageSize: Size): SlideTransitionComposition {
+        val prev = cachedComposition
+        if (prev != null && cachedT == clock.t && cachedStageSize == stageSize) {
+            return prev
+        }
+        val built = composeSlideTransition(
+            transition = transitionV2,
+            canonicalProgress = canonicalProgress(clock),
+            stageSize = stageSize,
+            reducedMotion = reducedMotion,
+        )
+        cachedT = clock.t
+        cachedStageSize = stageSize
+        cachedComposition = built
+        return built
+    }
+}
 
 internal val LocalActiveCrossSlideContext =
     androidx.compose.runtime.compositionLocalOf<ActiveCrossSlideContext?> { null }
@@ -378,18 +418,27 @@ private fun buildDocumentStoryboardInternal(
                         }
                     }
 
-                    val boundClock = LocalDeckClock.current
-                    val isAnimatedMount = boundClock != null
-                    val sceneClock = boundClock ?: DeckClock.fromStillFrame(
+                    val boundStructuralClock = LocalDeckClock.current
+                    val boundClockProvider = LocalDeckClockProvider.current
+                    val isAnimatedMount = boundStructuralClock != null && boundClockProvider != null
+                    val sceneStructuralClock = boundStructuralClock ?: DeckClock.fromStillFrame(
                         slide = liveSlide,
                         frame = transition.currentState,
                     )
+                    val sceneClockProvider: () -> DeckClock = if (boundClockProvider != null) {
+                        remember(boundClockProvider, sceneStructuralClock) {
+                            { boundClockProvider() ?: sceneStructuralClock }
+                        }
+                    } else {
+                        remember(sceneStructuralClock) { { sceneStructuralClock } }
+                    }
 
                     val crossCtx = LocalActiveCrossSlideContext.current
                     DocumentSlideSceneBody(
                         slide = liveSlide,
                         sceneIndex = liveSceneIdx.coerceAtLeast(0),
-                        clock = sceneClock,
+                        structuralClock = sceneStructuralClock,
+                        clockProvider = sceneClockProvider,
                         frameTransition = if (isAnimatedMount) transition else null,
                         session = session,
                         config = liveConfig,
@@ -455,21 +504,42 @@ private fun DocumentStageHostDecorator(
 
     // Bind mount-local root transition ONLY on animated mounts and unbind cleanly on dispose.
     session.BindMountTransition()
-    val boundClock: DeckClock? = rootTransition?.rootSegment()?.let { rootSeg ->
+    val clockReader = remember(rootTransition) {
+        object {
+            var slides: List<SlideSpec> = nonSkipped
+            val read: () -> DeckClock? = {
+                rootTransition?.rootSegment()?.let { rootSeg ->
+                    DeckClock.fromRootSegment(rootSeg, slides)
+                }
+            }
+        }
+    }
+    clockReader.slides = nonSkipped
+    val clockProvider: () -> DeckClock? = clockReader.read
+    val structuralClock: DeckClock? = rootTransition?.rootSegmentStructure()?.let { rootSeg ->
         DeckClock.fromRootSegment(rootSeg, nonSkipped)
     }
 
-    // Notify keyboard capture controller whenever active slide changes (auto-exit on navigation).
-    val activeSlideId: String? = when (val seg = boundClock?.segment) {
-        is DocSegment.Rest -> seg.slideId
-        is DocSegment.AtStart -> seg.slideId
-        is DocSegment.Entrance -> seg.slideId
-        is DocSegment.Beat -> seg.slideId
-        is DocSegment.Cross -> if (boundClock.progress() >= 0.5f) seg.toSlideId else seg.fromSlideId
-        null -> null
-    }
+    // Notify keyboard capture controller whenever active slide changes (auto-exit on navigation)
+    // without reading per-frame playTimeNanos during composition.
     val kbController = config.keyboardController
+    val activeSlideIdState = remember(clockProvider, structuralClock) {
+        derivedStateOf {
+            when (val seg = structuralClock?.segment) {
+                is DocSegment.Rest -> seg.slideId
+                is DocSegment.AtStart -> seg.slideId
+                is DocSegment.Entrance -> seg.slideId
+                is DocSegment.Beat -> seg.slideId
+                is DocSegment.Cross -> {
+                    val p = clockProvider()?.progress() ?: 0f
+                    if (p >= 0.5f) seg.toSlideId else seg.fromSlideId
+                }
+                null -> null
+            }
+        }
+    }
     if (kbController != null) {
+        val activeSlideId = activeSlideIdState.value
         SideEffect {
             kbController.isEditMode = config.isEditMode
         }
@@ -478,9 +548,9 @@ private fun DocumentStageHostDecorator(
         }
     }
 
-    // Compute active Cross(A, B) context strictly on animated mounts using memoized plans & pairs.
-    val crossCtx: ActiveCrossSlideContext? = if (isAnimatedMount && boundClock != null) {
-        val seg = boundClock.segment
+    // Compute active Cross(A, B) structural context strictly on animated mounts using memoized plans & pairs.
+    val crossCtx: ActiveCrossSlideContext? = if (isAnimatedMount && structuralClock != null) {
+        val seg = structuralClock.segment
         if (seg is DocSegment.Cross) {
             val slideA = nonSkipped.firstOrNull { it.id == seg.fromSlideId }
             val slideB = nonSkipped.firstOrNull { it.id == seg.toSlideId }
@@ -498,44 +568,29 @@ private fun DocumentStageHostDecorator(
                     val zoomRect = if (tSpec.type == TransitionType.Zoom) zoomTransitionRect(tSpec, slideA, slideB, stageSize) else null
                     tSpec.toSlideTransitionV2(colorResolverA, activeThemeSpec?.motion, zoomRect)
                 }
-                val plan = renderCache.transitionPlan(slideA.id, slideB.id)
-                val slideTrack = plan.tracks.firstOrNull { it.kind == TrackKind.TransitionSlide }
-                val p = when {
-                    slideTrack != null -> {
-                        val dur = slideTrack.durationMs
-                        if (dur <= 0) {
-                            if (boundClock.t >= slideTrack.startMs) 1f else 0f
-                        } else {
-                            ((boundClock.t - slideTrack.startMs.toFloat()) / dur.toFloat()).coerceIn(0f, 1f)
-                        }
-                    }
-                    tSpec.type == TransitionType.MagicMove -> boundClock.progress()
-                    tSpec.type == TransitionType.None -> if (boundClock.progress() >= 0.5f) 1f else 0f
-                    else -> 0f
+                val plan = remember(renderCache, slideA.id, slideB.id) {
+                    renderCache.transitionPlan(slideA.id, slideB.id)
                 }
-                val composition = composeSlideTransition(
-                    transition = tV2,
-                    canonicalProgress = p,
-                    stageSize = stageSize,
-                    reducedMotion = reducedMotion,
-                )
                 val isMagicActive = tSpec.type == TransitionType.MagicMove && !reducedMotion
-                val pairs = if (isMagicActive) {
-                    renderCache.matchedPairs(slideA.id, slideB.id)
-                } else {
-                    emptyList()
+                val pairs = remember(renderCache, slideA.id, slideB.id, isMagicActive) {
+                    if (isMagicActive) {
+                        renderCache.matchedPairs(slideA.id, slideB.id)
+                    } else {
+                        emptyList()
+                    }
                 }
-                ActiveCrossSlideContext(
-                    fromSlide = slideA,
-                    toSlide = slideB,
-                    transitionSpec = tSpec,
-                    transitionV2 = tV2,
-                    composition = composition,
-                    plan = plan,
-                    matchedPairs = pairs,
-                    isMagicMoveActive = isMagicActive,
-                    reducedMotion = reducedMotion,
-                )
+                remember(slideA, slideB, tSpec, tV2, plan, pairs, isMagicActive, reducedMotion) {
+                    ActiveCrossSlideContext(
+                        fromSlide = slideA,
+                        toSlide = slideB,
+                        transitionSpec = tSpec,
+                        transitionV2 = tV2,
+                        plan = plan,
+                        matchedPairs = pairs,
+                        isMagicMoveActive = isMagicActive,
+                        reducedMotion = reducedMotion,
+                    )
+                }
             } else {
                 null
             }
@@ -548,7 +603,8 @@ private fun DocumentStageHostDecorator(
 
     CompositionLocalProvider(
         LocalRenderSession provides session,
-        LocalDeckClock provides boundClock,
+        LocalDeckClock provides structuralClock,
+        LocalDeckClockProvider provides clockProvider,
         LocalDeckTheme provides theme,
         LocalReducedMotion provides reducedMotion,
         LocalDocumentRenderConfig provides config,
@@ -562,12 +618,15 @@ private fun DocumentStageHostDecorator(
     ) {
         config.stageDecorator.decorate {
             val reviewBridge = LocalReviewStageBridge.current
-            if (reviewBridge != null && activeSlideId != null) {
-                val activeSlide = nonSkipped.firstOrNull { it.id == activeSlideId }
-                val activeTitle = activeSlide?.title?.takeIf { it.isNotBlank() } ?: activeSlide?.id.orEmpty()
-                SideEffect {
-                    reviewBridge.updateSceneTitle(activeTitle)
-                    reviewBridge.updateSceneHeader(activeTitle)
+            if (reviewBridge != null) {
+                val activeSlideId = activeSlideIdState.value
+                if (activeSlideId != null) {
+                    val activeSlide = nonSkipped.firstOrNull { it.id == activeSlideId }
+                    val activeTitle = activeSlide?.title?.takeIf { it.isNotBlank() } ?: activeSlide?.id.orEmpty()
+                    SideEffect {
+                        reviewBridge.updateSceneTitle(activeTitle)
+                        reviewBridge.updateSceneHeader(activeTitle)
+                    }
                 }
             }
             @Composable
@@ -580,10 +639,6 @@ private fun DocumentStageHostDecorator(
                 ) {
                     // Layer 1 (underneath scenes): host-separated backgrounds ONLY for active magicMove!
                     if (crossCtx != null && crossCtx.isMagicMoveActive) {
-                        val mm = crossCtx.composition.magicMove
-                        val bgAAlpha = mm?.backgroundAAlpha ?: (1f - boundClock!!.progress())
-                        val bgBAlpha = mm?.backgroundBAlpha ?: boundClock!!.progress()
-
                         val resolverA = remember(activeThemeSpec, theme, crossCtx.fromSlide.palette, doc.palettes) {
                             DocumentColorResolver(
                                 themeSpec = activeThemeSpec,
@@ -599,32 +654,38 @@ private fun DocumentStageHostDecorator(
                             )
                         }
 
-                        if (bgAAlpha > 0.0005f) {
-                            DocumentFillBackgroundBox(
-                                fill = crossCtx.fromSlide.background,
-                                fallbackColor = resolverA.resolve("canvas", theme.colors.background),
-                                colorResolver = resolverA,
-                                deckId = doc.id,
-                                assetsRootDir = config.assetsRootDir,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("doc-magicmove-bg-a")
-                                    .graphicsLayer { alpha = bgAAlpha.coerceIn(0f, 1f) },
-                            )
-                        }
-                        if (bgBAlpha > 0.0005f) {
-                            DocumentFillBackgroundBox(
-                                fill = crossCtx.toSlide.background,
-                                fallbackColor = resolverB.resolve("canvas", theme.colors.background),
-                                colorResolver = resolverB,
-                                deckId = doc.id,
-                                assetsRootDir = config.assetsRootDir,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("doc-magicmove-bg-b")
-                                    .graphicsLayer { alpha = bgBAlpha.coerceIn(0f, 1f) },
-                            )
-                        }
+                        DocumentFillBackgroundBox(
+                            fill = crossCtx.fromSlide.background,
+                            fallbackColor = resolverA.resolve("canvas", theme.colors.background),
+                            colorResolver = resolverA,
+                            deckId = doc.id,
+                            assetsRootDir = config.assetsRootDir,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("doc-magicmove-bg-a")
+                                .graphicsLayer {
+                                    val clk = clockProvider() ?: structuralClock
+                                    val comp = clk?.let { crossCtx.evaluateComposition(it, stageSize) }
+                                    val rawA = comp?.magicMove?.backgroundAAlpha ?: (1f - (clk?.progress() ?: 0f))
+                                    alpha = if (rawA > 0.0005f) rawA.coerceIn(0f, 1f) else 0f
+                                },
+                        )
+                        DocumentFillBackgroundBox(
+                            fill = crossCtx.toSlide.background,
+                            fallbackColor = resolverB.resolve("canvas", theme.colors.background),
+                            colorResolver = resolverB,
+                            deckId = doc.id,
+                            assetsRootDir = config.assetsRootDir,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("doc-magicmove-bg-b")
+                                .graphicsLayer {
+                                    val clk = clockProvider() ?: structuralClock
+                                    val comp = clk?.let { crossCtx.evaluateComposition(it, stageSize) }
+                                    val rawB = comp?.magicMove?.backgroundBAlpha ?: (clk?.progress() ?: 0f)
+                                    alpha = if (rawB > 0.0005f) rawB.coerceIn(0f, 1f) else 0f
+                                },
+                        )
                     }
 
                     // Layer 2: Storyboard scenes (`DeterministicStateHost` with `sceneZIndex`)
@@ -633,18 +694,21 @@ private fun DocumentStageHostDecorator(
                     // Layer 3 (Root Transition Overlay): anchor-interleaved travelling + unmatched
                     // Magic Move nodes (unclipped) and FadeThroughColor opaque veil.
                     // Strictly no-op on ScenePreview / still mounts!
-                    if (isAnimatedMount && boundClock != null && crossCtx != null) {
+                    if (isAnimatedMount && structuralClock != null && crossCtx != null) {
                         if (crossCtx.isMagicMoveActive) {
+                            val overlayClockProvider = remember(clockProvider, structuralClock) {
+                                { clockProvider() ?: structuralClock }
+                            }
                             DocumentMagicMoveOverlayLayer(
                                 doc = doc,
                                 nonSkipped = nonSkipped,
                                 fromSlide = crossCtx.fromSlide,
                                 toSlide = crossCtx.toSlide,
                                 transitionSpec = crossCtx.transitionSpec,
-                                composition = crossCtx.composition,
                                 plan = crossCtx.plan,
                                 matchedPairs = crossCtx.matchedPairs,
-                                boundClock = boundClock,
+                                structuralClock = structuralClock,
+                                clockProvider = overlayClockProvider,
                                 session = session,
                                 config = config,
                                 theme = theme,
@@ -658,14 +722,18 @@ private fun DocumentStageHostDecorator(
                             )
                         }
 
-                        val veil = crossCtx.composition.veil
-                        if (veil != null && veil.alpha > 0.0005f) {
+                        val fadeThrough = crossCtx.transitionV2 as? SlideTransitionV2.FadeThroughColor
+                        if (fadeThrough != null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("doc-transition-veil")
-                                    .graphicsLayer { alpha = veil.alpha.coerceIn(0f, 1f) }
-                                    .background(veil.color.copy(alpha = 1f)),
+                                    .graphicsLayer {
+                                        val clk = clockProvider() ?: structuralClock
+                                        val rawAlpha = crossCtx.evaluateComposition(clk, stageSize).veil?.alpha ?: 0f
+                                        alpha = if (rawAlpha > 0.0005f) rawAlpha.coerceIn(0f, 1f) else 0f
+                                    }
+                                    .background(fadeThrough.opaqueColor.copy(alpha = 1f)),
                             )
                         }
                     }
@@ -686,7 +754,8 @@ private fun DocumentStageHostDecorator(
 private fun DocumentSlideSceneBody(
     slide: SlideSpec,
     sceneIndex: Int,
-    clock: DeckClock,
+    structuralClock: DeckClock,
+    clockProvider: () -> DeckClock,
     frameTransition: androidx.compose.animation.core.Transition<out Frame<Int>>?,
     session: RenderSession,
     config: DocumentRenderConfig,
@@ -717,32 +786,64 @@ private fun DocumentSlideSceneBody(
     val stageSize = Size(doc.stage.width.toFloat(), doc.stage.height.toFloat())
 
     // Look up memoized intra-slide segment plan when animating an entrance or beat segment on this slide.
-    val segmentPlan: SegmentPlan = when (val seg = clock.segment) {
-        is DocSegment.Entrance -> if (seg.slideId == slide.id) {
-            renderCache.segmentPlan(slide.id, beat = 0)
-        } else {
-            SegmentPlan.Empty
+    val segmentPlan: SegmentPlan = remember(structuralClock.segment, slide.id, renderCache) {
+        when (val seg = structuralClock.segment) {
+            is DocSegment.Entrance -> if (seg.slideId == slide.id) {
+                renderCache.segmentPlan(slide.id, beat = 0)
+            } else {
+                SegmentPlan.Empty
+            }
+            is DocSegment.Beat -> if (seg.slideId == slide.id) {
+                renderCache.segmentPlan(slide.id, beat = seg.fromBeat + 1)
+            } else {
+                SegmentPlan.Empty
+            }
+            else -> SegmentPlan.Empty
         }
-        is DocSegment.Beat -> if (seg.slideId == slide.id) {
-            renderCache.segmentPlan(slide.id, beat = seg.fromBeat + 1)
-        } else {
-            SegmentPlan.Empty
-        }
-        else -> SegmentPlan.Empty
     }
 
     val exportFrame = LocalExportEmittedFrameIndex.current
     val exportFps = LocalExportFps.current
     val ambientPaused = LocalAmbientLoopsPaused.current
-    val heldLoop = heldLoopFor(
-        slide = slide,
-        segment = clock.segment,
-        reducedMotion = reducedMotion,
-        heldMillis = { seg -> session.heldRestMillis(seg, exportFrame, exportFps, ambientPaused) },
-        planForBeat = { renderCache.segmentPlan(slide.id, beat = it) },
-    )
+    val restSeg = structuralClock.segment as? DocSegment.Rest
+    val hasPotentialHeldLoop = restSeg != null &&
+        restSeg.slideId == slide.id &&
+        !reducedMotion &&
+        session.purpose != RenderPurpose.Still &&
+        session.playsHeldLoops &&
+        slideLoopsAtBeat(slide, restSeg.beat)
+    if (restSeg == null) {
+        remember(structuralClock.segment, session) {
+            session.heldRestMillis(structuralClock.segment)
+        }
+    }
+    val heldLoopProvider: () -> HeldLoop? = remember(
+        slide,
+        structuralClock.segment,
+        reducedMotion,
+        hasPotentialHeldLoop,
+        session,
+        exportFrame,
+        exportFps,
+        ambientPaused,
+        renderCache,
+    ) {
+        if (!hasPotentialHeldLoop) {
+            { null }
+        } else {
+            {
+                heldLoopFor(
+                    slide = slide,
+                    segment = structuralClock.segment,
+                    reducedMotion = reducedMotion,
+                    heldMillis = { seg -> session.heldRestMillis(seg, exportFrame, exportFps, ambientPaused) },
+                    planForBeat = { renderCache.segmentPlan(slide.id, beat = it) },
+                )
+            }
+        }
+    }
 
-    val currentBeatIndex = when (val seg = clock.segment) {
+    val currentBeatIndex = when (val seg = structuralClock.segment) {
         is DocSegment.Rest -> if (seg.slideId == slide.id) seg.beat else 0
         is DocSegment.Beat -> if (seg.slideId == slide.id) seg.fromBeat + 1 else 0
         is DocSegment.Cross -> if (seg.fromSlideId == slide.id) slide.beats.lastIndex.coerceAtLeast(0) else 0
@@ -757,40 +858,72 @@ private fun DocumentSlideSceneBody(
     val slideLayerMod: Modifier = when {
         crossCtx == null -> Modifier
         isActiveMagicMove -> Modifier // Per-node Exit/Enter tracks handle unmatched fade; matched nodes move in overlay.
-        isOutgoingA -> Modifier.slideLayerTransform(crossCtx.composition.slideA.layer)
-        isIncomingB -> Modifier.slideLayerTransform(crossCtx.composition.slideB.layer)
+        isOutgoingA -> Modifier.slideLayerTransform {
+            crossCtx.evaluateComposition(clockProvider(), stageSize).slideA.layer
+        }
+        isIncomingB -> Modifier.slideLayerTransform {
+            crossCtx.evaluateComposition(clockProvider(), stageSize).slideB.layer
+        }
         else -> Modifier
     }
 
-    val suppressedIds: Set<String>
-    val unmatchedAlphas: Map<String, Float>
-    if (isActiveMagicMove) {
-        val activeCross = checkNotNull(crossCtx)
-        val owner = CrossSlideGeometry.owner(activeCross.fromSlide.id, activeCross.toSlide.id, clock)
-        val thisSlideOwns = (isOutgoingA && owner == CrossSlideOwner.SceneA) ||
-            (isIncomingB && owner == CrossSlideOwner.SceneB)
-        suppressedIds = if (thisSlideOwns) {
+    val suppressedIds: Set<String> = remember(isActiveMagicMove, crossCtx, slide.id, structuralClock.segment) {
+        if (!isActiveMagicMove) {
             emptySet()
-        } else if (owner == CrossSlideOwner.Overlay) {
-            // Overlay renders ALL root nodes (matched + unmatched) in anchor-interleaved Z-order;
-            // SceneA and SceneB keep Lookahead ghosts mounted with zero draw / duplicate hooks.
-            slide.nodes.mapTo(HashSet(slide.nodes.size)) { it.id }
         } else {
-            activeCross.matchedPairs.mapTo(HashSet(activeCross.matchedPairs.size)) { if (isOutgoingA) it.fromNodeId else it.nodeId }
-        }
-
-        val alphas = HashMap<String, Float>()
-        val targetKind = if (isOutgoingA) TrackKind.TransitionExit else TrackKind.TransitionEnter
-        for (track in activeCross.plan.tracks) {
-            if (track.kind == targetKind) {
-                val p = track.progressAt(clock.t).coerceIn(0f, 1f)
-                alphas[track.nodeId] = if (isOutgoingA) (1f - p) else p
+            val activeCross = checkNotNull(crossCtx)
+            val owner = CrossSlideGeometry.owner(activeCross.fromSlide.id, activeCross.toSlide.id, structuralClock)
+            val thisSlideOwns = (isOutgoingA && owner == CrossSlideOwner.SceneA) ||
+                (isIncomingB && owner == CrossSlideOwner.SceneB)
+            when {
+                thisSlideOwns -> emptySet()
+                owner == CrossSlideOwner.Overlay -> {
+                    // Overlay renders ALL root nodes (matched + unmatched) in anchor-interleaved Z-order;
+                    // SceneA and SceneB keep Lookahead ghosts mounted with zero draw / duplicate hooks.
+                    slide.nodes.mapTo(HashSet(slide.nodes.size)) { it.id }
+                }
+                else -> activeCross.matchedPairs.mapTo(HashSet(activeCross.matchedPairs.size)) {
+                    if (isOutgoingA) it.fromNodeId else it.nodeId
+                }
             }
         }
-        unmatchedAlphas = alphas
-    } else {
-        suppressedIds = emptySet()
-        unmatchedAlphas = emptyMap()
+    }
+
+    val unmatchedTracksById = remember(isActiveMagicMove, crossCtx, isOutgoingA) {
+        if (!isActiveMagicMove || crossCtx == null) {
+            emptyMap()
+        } else {
+            val targetKind = if (isOutgoingA) TrackKind.TransitionExit else TrackKind.TransitionEnter
+            buildMap {
+                for (track in crossCtx.plan.tracks) {
+                    if (track.kind == targetKind) {
+                        put(track.nodeId, track)
+                    }
+                }
+            }
+        }
+    }
+    val unmatchedAlphaProvider: (String) -> Float = remember(unmatchedTracksById, isOutgoingA, clockProvider) {
+        if (unmatchedTracksById.isEmpty()) {
+            { 1f }
+        } else {
+            { nodeId ->
+                val track = unmatchedTracksById[nodeId]
+                if (track == null) {
+                    1f
+                } else {
+                    val p = track.progressAt(clockProvider().t).coerceIn(0f, 1f)
+                    if (isOutgoingA) (1f - p) else p
+                }
+            }
+        }
+    }
+
+    val resolveNodeAtBeatFn: (NodeSpec, Int) -> NodeSpec = remember(slide.id, renderCache) {
+        { rawNode, beat -> renderCache.resolveNodeAtBeat(slide.id, rawNode, beat) }
+    }
+    val resolveNodeAfterBuildFn: (NodeSpec, Int) -> NodeSpec = remember(slide.id, renderCache) {
+        { rawNode, bIdx -> renderCache.resolveNodeAfterBuild(slide.id, rawNode, bIdx) }
     }
 
     val renderCtx = DocumentNodeRenderContext(
@@ -798,9 +931,11 @@ private fun DocumentSlideSceneBody(
         slide = slide,
         sceneIndex = sceneIndex,
         beatIndex = currentBeatIndex,
-        clock = clock,
+        structuralClock = structuralClock,
+        clockProvider = clockProvider,
         segmentPlan = segmentPlan,
-        heldLoop = heldLoop,
+        hasPotentialHeldLoop = hasPotentialHeldLoop,
+        heldLoopProvider = heldLoopProvider,
         frameTransition = frameTransition,
         session = session,
         config = config,
@@ -813,15 +948,12 @@ private fun DocumentSlideSceneBody(
         stageSize = stageSize,
         isAnimatedMount = isAnimatedMount,
         suppressedNodeIds = suppressedIds,
-        unmatchedAlphaByNodeId = unmatchedAlphas,
+        unmatchedFadingNodeIds = unmatchedTracksById.keys,
+        unmatchedAlphaProvider = unmatchedAlphaProvider,
         movableSpecimenSlotKeys = renderCache.movableSpecimenSlotKeys,
         incomingTransition = renderCache.incomingTransitionForSlide(slide.id),
-        resolveNodeAtBeat = { rawNode, beat ->
-            renderCache.resolveNodeAtBeat(slide.id, rawNode, beat)
-        },
-        resolveNodeAfterBuild = { rawNode, bIdx ->
-            renderCache.resolveNodeAfterBuild(slide.id, rawNode, bIdx)
-        },
+        resolveNodeAtBeat = resolveNodeAtBeatFn,
+        resolveNodeAfterBuild = resolveNodeAfterBuildFn,
         lookaheadStore = LocalCrossSlideLookaheadGeometryStore.current,
     )
 

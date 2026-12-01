@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -38,14 +42,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.document.Affine2D
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ClipPlayback
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -53,6 +63,8 @@ import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DecomposedTransform
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -68,7 +80,10 @@ import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
+import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.EffectTier
+import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -79,13 +94,20 @@ import dev.sebastiano.ciacola.theme.DeckTheme
 import dev.sebastiano.ciacola.theme.SlidePalette
 import kotlin.math.roundToInt
 
+/** Optional test observer invoked whenever a structural stack layout or node item composes. */
+/** Optional test observer invoked whenever a structural stack layout or node item composes. */
+internal val LocalNodeRecompositionObserver = compositionLocalOf<((String) -> Unit)?> { null }
+
+internal val EmptyChildDeliveriesProvider: () -> Map<String, ChildDeliveryOverride> = { emptyMap() }
+
 /** Shared render context threaded down a slide's node hierarchy. */
 internal data class DocumentNodeRenderContext(
     val document: DeckDocument,
     val slide: SlideSpec,
     val sceneIndex: Int,
     val beatIndex: Int,
-    val clock: DeckClock,
+    val structuralClock: DeckClock,
+    val clockProvider: () -> DeckClock,
     val segmentPlan: SegmentPlan,
     val frameTransition: Transition<out Frame<Int>>?,
     val session: RenderSession,
@@ -99,7 +121,8 @@ internal data class DocumentNodeRenderContext(
     val stageSize: Size,
     val isAnimatedMount: Boolean,
     val suppressedNodeIds: Set<String> = emptySet(),
-    val unmatchedAlphaByNodeId: Map<String, Float> = emptyMap(),
+    val unmatchedFadingNodeIds: Set<String> = emptySet(),
+    val unmatchedAlphaProvider: (String) -> Float = { 1f },
     val movableSpecimenSlotKeys: Map<MovableSpecimenKey, String> = emptyMap(),
     val incomingTransition: TransitionSpec? = null,
     val resolveNodeAtBeat: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAtBeat,
@@ -114,14 +137,26 @@ internal data class DocumentNodeRenderContext(
     val parentContentPadLeftPx: Double = 0.0,
     val parentContentPadTopPx: Double = 0.0,
     val parentContentCoordsHolder: Array<LayoutCoordinates?>? = null,
-    /** Looping emphasis builds still playing while the current beat is held, or `null`. */
-    val heldLoop: HeldLoop? = null,
+    /** Whether looping emphasis builds may play while the current beat is held. */
+    val hasPotentialHeldLoop: Boolean = false,
+    /** Lazy reader for looping emphasis builds still playing while the current beat is held. */
+    val heldLoopProvider: () -> HeldLoop? = { null },
     /**
      * Connector endpoint ids to read under another id: on the outgoing side of a Magic Move, a
      * source node paired under a different id (a `match` key) travels as its destination id.
      */
     val connectorEndpointRemap: Map<String, String> = emptyMap(),
-)
+) {
+    /** Live [DeckClock] for callers that read it inside draw/layout/evaluation scopes. */
+    val clock: DeckClock
+        get() = clockProvider()
+}
+
+/**
+ * Structural per-(slide, settledBeat, segment) node descriptor cached across all animation frames
+ * so `DocumentStackChildrenLayout`, `DocumentFlowContainer`, and `DocumentNodeItem` never
+ * recompose when `Transition.playTimeNanos` advances.
+ */
 
 /** [payload] with endpoints renamed through [DocumentNodeRenderContext.connectorEndpointRemap]. */
 internal fun DocumentNodeRenderContext.connectorPayload(payload: ConnectorPayload): ConnectorPayload {
@@ -168,8 +203,9 @@ internal fun DocumentSlideRootNodes(
         defaultAlign = "topStart",
         ctx = rootCtx,
         density = density,
-        inheritedDeliveries = emptyMap(),
+        inheritedDeliveriesProvider = { emptyMap() },
         parentAlreadyFading = false,
+        parentCanDeliverChildren = false,
         modifier = modifier.fillMaxSize().then(rootRecordMod),
     )
 }
@@ -188,51 +224,59 @@ internal fun DocumentStackChildrenLayout(
     defaultAlign: String?,
     ctx: DocumentNodeRenderContext,
     density: Density,
-    inheritedDeliveries: Map<String, ChildDeliveryOverride>,
+    inheritedDeliveriesProvider: () -> Map<String, ChildDeliveryOverride>,
     parentAlreadyFading: Boolean,
+    parentCanDeliverChildren: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    // Pre-evaluate child frames at current beat/clock so Layout measurement sees live x/y/w/h.
-    // Ghosted (Overlay-owned) nodes still evaluate and lay out authentically so sibling layout
-    // and Lookahead endpoint geometry remain 100% identical to resting Slide A and Slide B.
-    val evaluatedChildren = children.map { rawChild ->
-        val rawId = rawChild.id
-        val isGhostChild = ctx.isGhostSubtree || rawId in ctx.suppressedNodeIds
-        val unmatchedAlpha = if (isGhostChild || parentAlreadyFading) 1f else (ctx.unmatchedAlphaByNodeId[rawId] ?: 1f)
-        val childFading = parentAlreadyFading || (!isGhostChild && rawId in ctx.unmatchedAlphaByNodeId)
-        val eval = DocumentMotionEvaluator.evaluateNode(
-            rawNode = rawChild,
-            slide = ctx.slide,
-            clock = ctx.clock,
-            segmentPlan = ctx.segmentPlan,
-            stageSize = ctx.stageSize,
-            densityValue = density.density,
-            colorResolver = ctx.colorResolver,
-            reducedMotion = ctx.reducedMotion,
-            specimenDecl = rawChild.specimen?.ref?.let { ctx.config.specimens.find(it) },
-            inheritedDelivery = inheritedDeliveries[rawId],
-            magicMoveUnmatchedAlpha = unmatchedAlpha,
-            incomingTransition = ctx.incomingTransition,
-            resolveNodeAtBeat = ctx.resolveNodeAtBeat,
-            resolveNodeAfterBuild = ctx.resolveNodeAfterBuild,
-            heldLoop = ctx.heldLoop,
-        )
-        Triple(rawChild, eval, childFading)
+    LocalNodeRecompositionObserver.current?.invoke("stack:${ctx.slide.id}:${ctx.parentNodeId ?: "root"}")
+    val descriptors = rememberStructuralNodeDescriptors(
+        children = children,
+        ctx = ctx,
+        parentAlreadyFading = parentAlreadyFading,
+        parentCanDeliverChildren = parentCanDeliverChildren,
+    )
+    val evalHoldersById = remember { HashMap<String, NodeEvalCache>() }
+    val evalHolders = ArrayList<NodeEvalCache>(descriptors.size)
+    val activeIds = HashSet<String>(descriptors.size)
+    val deliveriesProviderOrNull = if (parentCanDeliverChildren) inheritedDeliveriesProvider else null
+    for (desc in descriptors) {
+        val id = desc.rawNode.id
+        activeIds.add(id)
+        val existing = evalHoldersById[id]
+        val holder = existing ?: NodeEvalCache(desc, ctx, density.density, deliveriesProviderOrNull).also {
+            evalHoldersById[id] = it
+        }
+        evalHolders += holder
+    }
+    if (evalHoldersById.size > activeIds.size) {
+        evalHoldersById.keys.retainAll(activeIds)
+    }
+    SideEffect {
+        for (i in descriptors.indices) {
+            evalHolders[i].commit(descriptors[i], ctx, density.density, deliveriesProviderOrNull)
+        }
     }
 
     Layout(
         modifier = modifier,
         content = {
-            for ((rawChild, eval, childFading) in evaluatedChildren) {
-                key(rawChild.id) {
-                    val isGhostChild = ctx.isGhostSubtree || rawChild.id in ctx.suppressedNodeIds
-                    val childCtx = if (isGhostChild && !ctx.isGhostSubtree) ctx.copy(isGhostSubtree = true) else ctx
+            for (i in descriptors.indices) {
+                val desc = descriptors[i]
+                val holder = evalHolders[i]
+                key(desc.rawNode.id) {
+                    val childCtx = if (desc.isGhostChild && !ctx.isGhostSubtree) {
+                        ctx.copy(isGhostSubtree = true)
+                    } else {
+                        ctx
+                    }
                     DocumentNodeItem(
-                        rawNode = rawChild,
-                        eval = eval,
+                        desc = desc,
+                        evalProvider = holder.evaluate,
+                        evalCache = holder,
                         ctx = childCtx,
-                        parentAlreadyFading = childFading,
-                        maxWidthPx = resolveStackChildMaxWidthPx(eval.resolvedNode, ctx.stageSize.width.roundToInt()),
+                        parentAlreadyFading = desc.childFading,
+                        maxWidthPx = desc.settledMaxWidthPx,
                     )
                 }
             }
@@ -245,8 +289,13 @@ internal fun DocumentStackChildrenLayout(
         val positions = ArrayList<Pair<Int, Int>>(measurables.size)
 
         for (i in measurables.indices) {
-            val (rawChild, eval, _) = evaluatedChildren[i]
-            val frame = eval.resolvedNode.frame
+            val desc = descriptors[i]
+            val resolvedNode = if (desc.hasBeatChangeBuild) {
+                evalHolders[i].evaluate().resolvedNode
+            } else {
+                desc.settledNode
+            }
+            val frame = resolvedNode.frame
             val hasExplicitPos = frame?.x != null || frame?.y != null
             val xPx = (frame?.x ?: 0.0).roundToInt()
             val yPx = (frame?.y ?: 0.0).roundToInt()
@@ -275,7 +324,7 @@ internal fun DocumentStackChildrenLayout(
             if (hasExplicitPos) {
                 positions += (xPx to yPx)
             } else {
-                val align = parseBoxAlignment(eval.resolvedNode.align ?: defaultAlign)
+                val align = parseBoxAlignment(resolvedNode.align ?: defaultAlign)
                 val offset = align.align(
                     size = androidx.compose.ui.unit.IntSize(placeable.width, placeable.height),
                     space = androidx.compose.ui.unit.IntSize(boxW, boxH),
@@ -304,21 +353,25 @@ internal fun DocumentStackChildrenLayout(
 }
 
 /**
- * Renders a single evaluated [NodeSpec] with anchor/inspector registration, drag-preview delta,
- * node transforms, Layer/Content/Path build effects, and payload dispatch.
+ * Renders a single structural [NodeSpec] with anchor/inspector registration, drag-preview delta,
+ * node transforms, Layer/Content/Path build effects, and payload dispatch without recomposing on
+ * per-frame animation ticks.
  */
 @Composable
 internal fun DocumentNodeItem(
-    rawNode: NodeSpec,
-    eval: EvaluatedNodeFrame,
+    desc: StructuralNodeDescriptor,
+    evalProvider: () -> EvaluatedNodeFrame,
     ctx: DocumentNodeRenderContext,
     parentAlreadyFading: Boolean,
     maxWidthPx: Int,
     modifier: Modifier = Modifier,
+    evalCache: NodeEvalCache? = null,
 ) {
-    val node = eval.resolvedNode
+    val rawNode = desc.rawNode
+    LocalNodeRecompositionObserver.current?.invoke("node:${rawNode.id}")
+    val settledNode = desc.settledNode
     val density = LocalDensity.current
-    val isGhost = ctx.isGhostSubtree || rawNode.id in ctx.suppressedNodeIds
+    val isGhost = desc.isGhostChild
     val ghostCtx = if (isGhost && !ctx.isGhostSubtree) ctx.copy(isGhostSubtree = true) else ctx
     val nodeCtx = if (!ghostCtx.isHiddenSubtree && rawNode.kind in HIDEABLE_CONTAINERS && rawNode.builds.isNotEmpty() &&
         !isNodePresent(ghostCtx, rawNode)) {
@@ -329,32 +382,24 @@ internal fun DocumentNodeItem(
     val dragPreview = LocalStageDragPreview.current
     val slotPool = LocalMovableSpecimenSlotPool.current
     val textMetricsHolder = remember(rawNode.id) {
-        if (node.kind == NodeKind.Text || rawNode.kind == NodeKind.Text) LookaheadTextMetricsHolder() else null
+        if (settledNode.kind == NodeKind.Text || rawNode.kind == NodeKind.Text) LookaheadTextMetricsHolder() else null
     }
     val stageHooksMod = rememberStageNodeHooksModifier(
         nodeId = rawNode.id,
-        node = node,
+        node = settledNode,
         sceneIndex = ctx.sceneIndex,
         beatIndex = ctx.beatIndex,
-        effectiveAlphaProvider = { (node.opacity.toFloat() * eval.layerState.alpha).coerceIn(0f, 1f) },
+        effectiveAlphaProvider = {
+            val eval = evalProvider()
+            (eval.resolvedNode.opacity.toFloat() * eval.layerState.alpha).coerceIn(0f, 1f)
+        },
         enabled = !isGhost,
+        nodeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode }) else null,
     )
 
-    val previewDelta: DpOffset = dragPreview?.offsetFor(rawNode.id) ?: DpOffset.Zero
-    val previewPxX = with(density) { previewDelta.x.toPx() }
-    val previewPxY = with(density) { previewDelta.y.toPx() }
-
-    val nodeTx = (node.offset?.x ?: 0.0).toFloat() + eval.motionPathDelta.x + previewPxX
-    val nodeTy = (node.offset?.y ?: 0.0).toFloat() + eval.motionPathDelta.y + previewPxY
-    val nodeRot = node.rotation.toFloat()
-    val nodeSx = (node.scale?.scaleX ?: 1.0).toFloat()
-    val nodeSy = (node.scale?.scaleY ?: 1.0).toFloat()
-    val nodeAlpha = node.opacity.toFloat().coerceIn(0f, 1f)
-    val nodeOrigin = node.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
-
-    val hasNodeTransform = nodeTx != 0f || nodeTy != 0f || nodeRot != 0f || nodeSx != 1f || nodeSy != 1f || nodeAlpha < 0.9999f
-
-    val reviewLabel = node.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48) ?: node.specimen?.ref ?: node.id
+    val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
+        ?: settledNode.specimen?.ref
+        ?: settledNode.id
     var nodeModifier = modifier
         .testTag(if (isGhost) "doc-ghost-node-${rawNode.id}" else "doc-node-${rawNode.id}")
         .let { m ->
@@ -365,18 +410,36 @@ internal fun DocumentNodeItem(
                 m
             } else {
                 m.reviewTarget(
-                    kind = node.kind?.name ?: "Node",
+                    kind = settledNode.kind?.name ?: "Node",
                     label = reviewLabel,
-                    textSnippet = node.text?.value?.plainText.orEmpty(),
-                    isContainer = node.kind in setOf(NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe),
+                    textSnippet = settledNode.text?.value?.plainText.orEmpty(),
+                    isContainer = settledNode.kind in setOf(NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe),
                     nodeId = rawNode.id,
                 )
             }
         }
 
-    nodeModifier = nodeModifier
-        .let { m ->
-            val f = node.frame
+    nodeModifier = if (desc.hasBeatChangeBuild) {
+        nodeModifier.layout { measurable, constraints ->
+            val f = evalProvider().resolvedNode.frame
+            val fwPx = f?.w?.roundToInt()?.coerceAtLeast(0)
+            val fhPx = f?.h?.roundToInt()?.coerceAtLeast(0)
+            val resolvedConstraints = Constraints(
+                minWidth = fwPx ?: constraints.minWidth,
+                maxWidth = fwPx ?: constraints.maxWidth,
+                minHeight = fhPx ?: constraints.minHeight,
+                maxHeight = fhPx ?: constraints.maxHeight,
+            )
+            val placeable = measurable.measure(resolvedConstraints)
+            val outW = constraints.constrainWidth(placeable.width)
+            val outH = constraints.constrainHeight(placeable.height)
+            layout(outW, outH) {
+                placeable.place((outW - placeable.width) / 2, (outH - placeable.height) / 2)
+            }
+        }
+    } else {
+        nodeModifier.let { m ->
+            val f = settledNode.frame
             val fw = f?.w
             val fh = f?.h
             var sized = m
@@ -384,6 +447,7 @@ internal fun DocumentNodeItem(
             if (fh != null) sized = sized.requiredHeight(fh.toStageDp(density))
             sized
         }
+    }
 
     // Record Lookahead endpoint geometry AFTER requiredWidth/requiredHeight (so unconstrained
     // outer bounds never clamp overflowing children or report wrong local offsets) and BEFORE
@@ -405,6 +469,7 @@ internal fun DocumentNodeItem(
             val lookingAhead = isLookingAhead
             layout(wPx, hPx) {
                 if (lookingAhead) {
+                    val liveNode = evalProvider().resolvedNode
                     val coords = coordinates
                     val parentCoords = parentCoordsHolder?.get(0)
                     val localOffset = if (coords != null && parentCoords != null && coords.isAttached && parentCoords.isAttached) {
@@ -423,7 +488,7 @@ internal fun DocumentNodeItem(
                         parentAffine
                     }
                     val stageAffine = withPad * CrossSlideGeometry.nodeLocalTransform(
-                        node = node,
+                        node = liveNode,
                         x = localOffset.x.toDouble(),
                         y = localOffset.y.toDouble(),
                         w = wPx.toDouble(),
@@ -452,7 +517,7 @@ internal fun DocumentNodeItem(
                             surfaceHorizontalPadPx = textMetricsHolder?.surfaceHorizontalPadPx ?: 0,
                         ),
                     )
-                    if (node.kind == NodeKind.Specimen) {
+                    if (liveNode.kind == NodeKind.Specimen) {
                         slotPool?.recordSize(slideId, rawNode.id, wPx, hPx)
                     }
                 }
@@ -474,8 +539,11 @@ internal fun DocumentNodeItem(
         // Nearest-sampling loupes redraw bitmaps outside this node's graphics layers, so they need
         // the alpha those layers apply (a loupe's own build drives its lens, not its children).
         .loupeVisibilityAlpha {
-            val layerAlpha = if (node.kind == NodeKind.Loupe) {
-                ctx.unmatchedAlphaByNodeId[rawNode.id] ?: 1f
+            val eval = evalProvider()
+            val liveNode = eval.resolvedNode
+            val nodeAlpha = liveNode.opacity.toFloat().coerceIn(0f, 1f)
+            val layerAlpha = if (liveNode.kind == NodeKind.Loupe) {
+                if (desc.usesUnmatchedAlpha) ctx.unmatchedAlphaProvider(rawNode.id) else 1f
             } else if (eval.isEffectivelyHidden) {
                 0f
             } else {
@@ -485,37 +553,49 @@ internal fun DocumentNodeItem(
         }
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
-    if (hasNodeTransform) {
+    if (desc.settledHasNodeTransform || desc.hasBeatChangeBuild || dragPreview != null) {
         nodeModifier = nodeModifier.graphicsLayer {
-            translationX = nodeTx
-            translationY = nodeTy
-            rotationZ = nodeRot
-            scaleX = nodeSx
-            scaleY = nodeSy
-            transformOrigin = nodeOrigin
-            alpha = nodeAlpha
+            val eval = evalProvider()
+            val liveNode = eval.resolvedNode
+            val previewDelta: DpOffset = dragPreview?.offsetFor(rawNode.id) ?: DpOffset.Zero
+            translationX = (liveNode.offset?.x ?: 0.0).toFloat() + eval.motionPathDelta.x + previewDelta.x.toPx()
+            translationY = (liveNode.offset?.y ?: 0.0).toFloat() + eval.motionPathDelta.y + previewDelta.y.toPx()
+            rotationZ = liveNode.rotation.toFloat()
+            scaleX = (liveNode.scale?.scaleX ?: 1.0).toFloat()
+            scaleY = (liveNode.scale?.scaleY ?: 1.0).toFloat()
+            transformOrigin = liveNode.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
+            alpha = liveNode.opacity.toFloat().coerceIn(0f, 1f)
         }
     }
 
     // Apply Layer-tier build effect state (`eval.layerState`); for `loupe` containers, builds drive
     // the magnifier lens (`loupeProgress`) rather than hiding the wrapped stage children.
-    if (node.kind != NodeKind.Loupe) {
-        nodeModifier = nodeModifier.applyDocumentLayerState(eval.layerState)
-    } else {
-        val ua = ctx.unmatchedAlphaByNodeId[rawNode.id]?.coerceIn(0f, 1f) ?: 1f
-        if (ua < 0.9999f) nodeModifier = nodeModifier.graphicsLayer { alpha = ua }
+    if (settledNode.kind != NodeKind.Loupe) {
+        nodeModifier = if (desc.isAnimatedOnSegment) {
+            nodeModifier.applyDocumentLayerState { evalProvider().layerState }
+        } else {
+            val staticLayer = evalCache?.peekStaticLayer(desc, ctx, density.density)
+                ?: Snapshot.withoutReadObservation { evalProvider().layerState }
+            if (staticLayer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(staticLayer)
+        }
+    } else if (desc.usesUnmatchedAlpha) {
+        nodeModifier = nodeModifier.graphicsLayer {
+            alpha = ctx.unmatchedAlphaProvider(rawNode.id).coerceIn(0f, 1f)
+        }
     }
 
     // Apply Content-tier SkSL shader effect if active.
-    val ce = eval.contentEffect
     // `emerge` and `melt` on a glass loupe are drawn by the lens itself (DocumentLoupeContainer).
-    val isLoupeGlassBuild = node.kind == NodeKind.Loupe && ce != null && ce.effectId in LoupeGlass.GLASS_EFFECTS
-    if (ce != null && !isLoupeGlassBuild) {
+    if (desc.canHaveContentEffect) {
         nodeModifier = nodeModifier.applyDocumentContentEffect(
-            effectId = ce.effectId,
-            kind = ce.kind,
-            progress = ce.progress,
-            args = ce.args,
+            effectProvider = {
+                val ce = evalProvider().contentEffect
+                if (ce != null && !(settledNode.kind == NodeKind.Loupe && ce.effectId in LoupeGlass.GLASS_EFFECTS)) {
+                    ce
+                } else {
+                    null
+                }
+            },
             reducedMotion = ctx.reducedMotion,
         )
     }
@@ -524,52 +604,64 @@ internal fun DocumentNodeItem(
     // code/review/anchor/inspection consumers never emit duplicate tags or observations.
     @Composable
     fun DispatchPayload() {
-        when (node.kind) {
+        when (settledNode.kind) {
             NodeKind.Stack -> DocumentStackContainer(
                 rawNode = rawNode,
-                container = node.stack!!,
-                eval = eval,
+                container = settledNode.stack!!,
+                desc = desc,
+                evalProvider = evalProvider,
                 ctx = nodeCtx,
                 parentAlreadyFading = parentAlreadyFading,
                 modifier = nodeModifier,
             )
             NodeKind.Row -> DocumentFlowContainer(
                 rawNode = rawNode,
-                container = node.row!!,
+                container = settledNode.row!!,
                 isRow = true,
-                eval = eval,
+                desc = desc,
+                evalProvider = evalProvider,
                 ctx = nodeCtx,
                 parentAlreadyFading = parentAlreadyFading,
                 modifier = nodeModifier,
             )
             NodeKind.Column -> DocumentFlowContainer(
                 rawNode = rawNode,
-                container = node.column!!,
+                container = settledNode.column!!,
                 isRow = false,
-                eval = eval,
+                desc = desc,
+                evalProvider = evalProvider,
                 ctx = nodeCtx,
                 parentAlreadyFading = parentAlreadyFading,
                 modifier = nodeModifier,
             )
             NodeKind.Loupe -> DocumentLoupeContainer(
                 rawNode = rawNode,
-                loupe = node.loupe!!,
-                eval = eval,
+                loupe = settledNode.loupe!!,
+                desc = desc,
+                evalProvider = evalProvider,
                 ctx = nodeCtx,
                 parentAlreadyFading = parentAlreadyFading,
                 modifier = nodeModifier,
             )
             NodeKind.Text -> {
-                val textState = eval.textState ?: return
-                val textSurface = when (textState) {
-                    is DocumentTextRenderState.Rest -> textState.payload.surface
-                    is DocumentTextRenderState.Morph -> textState.to.surface ?: textState.from.surface
-                    is DocumentTextRenderState.Build -> textState.payload.surface
+                val settledText = settledNode.text ?: return
+                val renderStateLambda = remember(evalProvider, settledText) {
+                    { evalProvider().textState ?: DocumentTextRenderState.Rest(settledText) }
+                }
+                val surfaceProvider: (() -> SurfaceSpec?)? = if (desc.hasBeatChangeBuild) {
+                    remember(evalProvider) { { evalProvider().resolvedNode.text?.surface } }
+                } else {
+                    null
+                }
+                val maxWidthPxProvider: (() -> Int)? = if (desc.hasBeatChangeBuild) {
+                    remember(evalProvider, maxWidthPx) { { evalProvider().resolvedNode.frame?.w?.roundToInt() ?: maxWidthPx } }
+                } else {
+                    null
                 }
                 CompositionLocalProvider(LocalLookaheadTextMetricsHolder provides textMetricsHolder) {
                     DocumentTextPayloadView(
-                        renderState = { textState },
-                        surface = textSurface,
+                        renderState = renderStateLambda,
+                        surface = settledText.surface,
                         document = ctx.document,
                         theme = ctx.theme,
                         colorResolver = ctx.colorResolver,
@@ -578,15 +670,17 @@ internal fun DocumentNodeItem(
                         reducedMotion = ctx.reducedMotion,
                         deckId = ctx.document.id,
                         assetsRootDir = ctx.config.assetsRootDir,
-                        maxWidthPx = node.frame?.w?.roundToInt() ?: maxWidthPx,
+                        maxWidthPx = settledNode.frame?.w?.roundToInt() ?: maxWidthPx,
                         modifier = nodeModifier,
+                        surfaceProvider = surfaceProvider,
+                        maxWidthPxProvider = maxWidthPxProvider,
                     )
                 }
             }
             NodeKind.Code -> {
                 WarpCodeAdapter(
                     rawNode = rawNode,
-                    resolvedNode = node,
+                    resolvedNode = settledNode,
                     slide = ctx.slide,
                     frameTransition = ctx.frameTransition,
                     segmentPlan = ctx.segmentPlan,
@@ -595,22 +689,27 @@ internal fun DocumentNodeItem(
                     reducedMotion = ctx.reducedMotion,
                     modifier = nodeModifier,
                     fontResolverHandle = ctx.fontResolverHandle,
+                    resolvedNodeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode }) else null,
                 )
             }
             NodeKind.Shape -> {
+                val settledShape = settledNode.shape!!
                 DocumentShapePayloadView(
-                    payload = node.shape!!,
+                    payload = settledShape,
                     colorResolver = ctx.colorResolver,
                     density = density,
                     deckId = ctx.document.id,
                     assetsRootDir = ctx.config.assetsRootDir,
-                    pathTrim = eval.pathTrim,
+                    pathTrim = null,
                     modifier = nodeModifier,
-                    shapeReferenceSize = eval.shapeReferenceSize,
+                    shapeReferenceSize = null,
+                    payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.shape ?: settledShape }) else null,
+                    pathTrimProvider = if (desc.canHavePathTrim) ({ evalProvider().pathTrim }) else null,
+                    shapeReferenceSizeProvider = { evalProvider().shapeReferenceSize },
                 )
             }
             NodeKind.Image -> {
-                val img = node.image!!
+                val img = settledNode.image!!
                 DocumentImagePayloadView(
                     deckId = ctx.document.id,
                     src = img.src,
@@ -619,39 +718,61 @@ internal fun DocumentNodeItem(
                     assetsRootDir = ctx.config.assetsRootDir,
                     modifier = nodeModifier,
                     playback = documentImagePlayback(nodeCtx, rawNode, img),
+                    payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.image ?: img }) else null,
+                    colorResolver = ctx.colorResolver,
                 )
             }
             NodeKind.Connector -> {
+                val settledConn = ctx.connectorPayload(settledNode.connector!!)
                 DocumentConnectorPayloadView(
-                    payload = ctx.connectorPayload(node.connector!!),
+                    payload = settledConn,
                     colorResolver = ctx.colorResolver,
                     density = density,
-                    pathTrim = eval.pathTrim,
+                    pathTrim = null,
                     modifier = nodeModifier,
+                    pathTrimProvider = if (desc.canHavePathTrim) ({ evalProvider().pathTrim }) else null,
+                    payloadProvider = if (desc.hasBeatChangeBuild) {
+                        { evalProvider().resolvedNode.connector?.let { ctx.connectorPayload(it) } ?: settledConn }
+                    } else {
+                        null
+                    },
                 )
             }
             NodeKind.Specimen -> {
+                val settledSpec = settledNode.specimen!!
+                val hasSpecimenParamChange = desc.hasBeatChangeBuild &&
+                    rawNode.builds.any { it is Build.Change && it.set.containsKey("specimen") }
                 DocumentSpecimenPayloadView(
                     nodeId = rawNode.id,
-                    interactive = node.interactive,
-                    payload = node.specimen!!,
-                    fromParams = eval.specimenFromParams,
-                    toParams = eval.specimenToParams,
-                    paramProgress = eval.specimenParamProgress,
-                    trackProgress = eval.specimenTrackProgress,
+                    interactive = settledNode.interactive,
+                    payload = settledSpec,
+                    fromParams = settledSpec.params,
+                    toParams = null,
+                    paramProgress = 1f,
+                    trackProgress = { 0f },
                     ctx = nodeCtx,
                     modifier = nodeModifier,
+                    clockProvider = ctx.clockProvider,
+                    evalParamProvider = if (hasSpecimenParamChange) {
+                        {
+                            val eval = evalProvider()
+                            Triple(eval.specimenFromParams, eval.specimenToParams, eval.specimenParamProgress)
+                        }
+                    } else {
+                        null
+                    },
+                    trackProgressProvider = { evalProvider().specimenTrackProgress },
                 )
             }
             NodeKind.Particles -> DocumentParticlesPayloadView(
                 rawNode = rawNode,
-                resolvedNode = node,
-                payload = node.particles!!,
+                resolvedNode = settledNode,
+                payload = settledNode.particles!!,
                 ctx = nodeCtx,
                 modifier = nodeModifier,
             )
-            NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = nodeCtx, modifier = nodeModifier)
-            NodeKind.Chart -> DocumentChartPayloadView(rawNode = rawNode, payload = node.chart!!, ctx = nodeCtx, modifier = nodeModifier)
+            NodeKind.Zoom -> DocumentZoomPayloadView(payload = settledNode.zoom!!, ctx = nodeCtx, modifier = nodeModifier)
+            NodeKind.Chart -> DocumentChartPayloadView(rawNode = rawNode, payload = settledNode.chart!!, ctx = nodeCtx, modifier = nodeModifier)
             null -> Unit
         }
     }
@@ -671,400 +792,3 @@ internal fun DocumentNodeItem(
         DispatchPayload()
     }
 }
-
-@Composable
-internal fun BoxScope.DocumentContainerSurfaceImageFill(
-    surface: SurfaceSpec?,
-    ctx: DocumentNodeRenderContext,
-) {
-    val imageFill = surface?.fill as? Fill.Image ?: return
-    DocumentImageFillView(
-        deckId = ctx.document.id,
-        src = imageFill.image.src,
-        fit = imageFill.image.fit ?: "cover",
-        tint = imageFill.image.tint?.let { ctx.colorResolver.resolveOrNull(it) },
-        assetsRootDir = ctx.config.assetsRootDir,
-        modifier = Modifier.matchParentSize(),
-    )
-}
-
-@Composable
-private fun DocumentStackContainer(
-    rawNode: NodeSpec,
-    container: ContainerPayload,
-    eval: EvaluatedNodeFrame,
-    ctx: DocumentNodeRenderContext,
-    parentAlreadyFading: Boolean,
-    modifier: Modifier,
-) {
-    val density = LocalDensity.current
-    val totalPad = combinePadding(container.padding, container.surface?.padding)
-    val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
-    val childCtx = ctx.copy(
-        parentNodeId = rawNode.id,
-        parentContentPadLeftPx = totalPad.left,
-        parentContentPadTopPx = totalPad.top,
-        parentContentCoordsHolder = contentCoordsHolder,
-    )
-    val containerMod = modifier
-        .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
-        .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
-    val contentRecordMod = if (ctx.lookaheadStore != null) {
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            val lookingAhead = isLookingAhead
-            layout(placeable.width, placeable.height) {
-                if (lookingAhead) {
-                    contentCoordsHolder[0] = coordinates
-                }
-                placeable.place(0, 0)
-            }
-        }
-    } else {
-        Modifier
-    }
-
-    CompositionLocalProvider(LocalStageParentElementId provides rawNode.id) {
-        Box(modifier = containerMod, propagateMinConstraints = true) {
-            DocumentContainerSurfaceImageFill(container.surface, ctx)
-            DocumentStackChildrenLayout(
-                children = rawNode.children,
-                defaultAlign = container.alignItems ?: "topStart",
-                ctx = childCtx,
-                density = density,
-                inheritedDeliveries = eval.childDeliveries,
-                parentAlreadyFading = parentAlreadyFading,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(totalPad.toPaddingValues(density))
-                    .then(contentRecordMod),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun DocumentFlowContainer(
-    rawNode: NodeSpec,
-    container: ContainerPayload,
-    isRow: Boolean,
-    eval: EvaluatedNodeFrame,
-    ctx: DocumentNodeRenderContext,
-    parentAlreadyFading: Boolean,
-    modifier: Modifier,
-) {
-    val density = LocalDensity.current
-    val totalPad = combinePadding(container.padding, container.surface?.padding)
-    val gapDp = (container.gap ?: 0.0).toStageDp(density)
-    val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
-    val childCtx = ctx.copy(
-        parentNodeId = rawNode.id,
-        parentContentPadLeftPx = totalPad.left,
-        parentContentPadTopPx = totalPad.top,
-        parentContentCoordsHolder = contentCoordsHolder,
-    )
-    val containerMod = modifier
-        .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
-        .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
-    val contentRecordMod = if (ctx.lookaheadStore != null) {
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            val lookingAhead = isLookingAhead
-            layout(placeable.width, placeable.height) {
-                if (lookingAhead) {
-                    contentCoordsHolder[0] = coordinates
-                }
-                placeable.place(0, 0)
-            }
-        }
-    } else {
-        Modifier
-    }
-
-    val evaluatedChildren = rawNode.children.map { rawChild ->
-        val isGhostChild = childCtx.isGhostSubtree || rawChild.id in childCtx.suppressedNodeIds
-        val unmatchedAlpha = if (isGhostChild || parentAlreadyFading) 1f else (childCtx.unmatchedAlphaByNodeId[rawChild.id] ?: 1f)
-        val childEval = DocumentMotionEvaluator.evaluateNode(
-            rawNode = rawChild,
-            slide = childCtx.slide,
-            clock = childCtx.clock,
-            segmentPlan = childCtx.segmentPlan,
-            stageSize = childCtx.stageSize,
-            densityValue = density.density,
-            colorResolver = childCtx.colorResolver,
-            reducedMotion = childCtx.reducedMotion,
-            specimenDecl = rawChild.specimen?.ref?.let { childCtx.config.specimens.find(it) },
-            inheritedDelivery = eval.childDeliveries[rawChild.id],
-            magicMoveUnmatchedAlpha = unmatchedAlpha,
-            incomingTransition = childCtx.incomingTransition,
-            resolveNodeAtBeat = childCtx.resolveNodeAtBeat,
-            resolveNodeAfterBuild = childCtx.resolveNodeAfterBuild,
-            heldLoop = childCtx.heldLoop,
-        )
-        Triple(rawChild, childEval, isGhostChild)
-    }
-
-    CompositionLocalProvider(LocalStageParentElementId provides rawNode.id) {
-        Box(modifier = containerMod, propagateMinConstraints = true) {
-            DocumentContainerSurfaceImageFill(container.surface, ctx)
-            val innerMod = Modifier
-                .padding(totalPad.toPaddingValues(density))
-                .then(contentRecordMod)
-            if (isRow) {
-                Row(
-                    modifier = innerMod,
-                    horizontalArrangement = parseHorizontalArrangement(container.justify, gapDp),
-                    verticalAlignment = parseVerticalAlignment(container.alignItems),
-                ) {
-                    for ((rawChild, childEval, isGhostChild) in evaluatedChildren) {
-                        key(rawChild.id) {
-                            val w = childEval.resolvedNode.weight
-                            val weightMod = if (w != null && w > 0.0) Modifier.weight(w.toFloat()) else Modifier
-                            DocumentFlowChildSlot(
-                                rawChild = rawChild,
-                                childEval = childEval,
-                                isGhostChild = isGhostChild,
-                                childCtx = childCtx,
-                                parentAlreadyFading = parentAlreadyFading,
-                                modifier = weightMod,
-                            )
-                        }
-                    }
-                }
-            } else {
-                Column(
-                    modifier = innerMod,
-                    verticalArrangement = parseVerticalArrangement(container.justify, gapDp),
-                    horizontalAlignment = parseHorizontalAlignment(container.alignItems),
-                ) {
-                    for ((rawChild, childEval, isGhostChild) in evaluatedChildren) {
-                        key(rawChild.id) {
-                            val w = childEval.resolvedNode.weight
-                            val weightMod = if (w != null && w > 0.0) Modifier.weight(w.toFloat()) else Modifier
-                            DocumentFlowChildSlot(
-                                rawChild = rawChild,
-                                childEval = childEval,
-                                isGhostChild = isGhostChild,
-                                childCtx = childCtx,
-                                parentAlreadyFading = parentAlreadyFading,
-                                modifier = weightMod,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DocumentFlowChildSlot(
-    rawChild: NodeSpec,
-    childEval: EvaluatedNodeFrame,
-    isGhostChild: Boolean,
-    childCtx: DocumentNodeRenderContext,
-    parentAlreadyFading: Boolean,
-    modifier: Modifier,
-) {
-    val itemCtx = if (isGhostChild && !childCtx.isGhostSubtree) childCtx.copy(isGhostSubtree = true) else childCtx
-    DocumentNodeItem(
-        rawNode = rawChild,
-        eval = childEval,
-        ctx = itemCtx,
-        parentAlreadyFading = parentAlreadyFading || (!isGhostChild && rawChild.id in childCtx.unmatchedAlphaByNodeId),
-        maxWidthPx = Int.MAX_VALUE,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun DocumentLoupeContainer(
-    rawNode: NodeSpec,
-    loupe: LoupePayload,
-    eval: EvaluatedNodeFrame,
-    ctx: DocumentNodeRenderContext,
-    parentAlreadyFading: Boolean,
-    modifier: Modifier,
-) {
-    val density = LocalDensity.current
-    val (emergence, glassFade) = loupeGlassPresentation(eval.contentEffect, ctx.reducedMotion)
-    val loupeProgress = if (eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f) * glassFade
-    val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
-    val contentCoordsHolder = remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) }
-    val contentRecordMod = if (ctx.lookaheadStore != null) {
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            val lookingAhead = isLookingAhead
-            layout(placeable.width, placeable.height) {
-                if (lookingAhead) {
-                    contentCoordsHolder[0] = coordinates
-                }
-                placeable.place(0, 0)
-            }
-        }
-    } else {
-        Modifier
-    }
-
-    CompositionLocalProvider(LocalEffectiveBackgroundColor provides effectiveBg) {
-        DocumentLoupeStage(
-            loupe = loupe,
-            progress = { loupeProgress },
-            ctx = ctx,
-            modifier = modifier.fillMaxSize(),
-            emergence = { emergence },
-        ) {
-            val childCtx = ctx.copy(
-                loupeDecorationScope = this,
-                loupeTargetId = loupe.target,
-                parentNodeId = rawNode.id,
-                parentContentPadLeftPx = 0.0,
-                parentContentPadTopPx = 0.0,
-                parentContentCoordsHolder = contentCoordsHolder,
-            )
-            DocumentStackChildrenLayout(
-                children = rawNode.children,
-                defaultAlign = "topStart",
-                ctx = childCtx,
-                density = density,
-                inheritedDeliveries = eval.childDeliveries,
-                parentAlreadyFading = parentAlreadyFading,
-                modifier = Modifier.fillMaxSize().then(contentRecordMod),
-            )
-        }
-    }
-}
-
-/**
- * Maps an active `emerge` / `melt` build on a glass loupe to how far the lens has risen: an
- * entrance rises (0 to 1), an exit sinks (1 to 0). `melt` spreads like a puddle, `emerge` uses the
- * swelling droplet in either direction.
- */
-/**
- * How a glass loupe's `emerge` / `melt` shows: the emergence frame and an extra visibility factor.
- * With reduced motion the lens stays at its resting geometry and dissolves instead.
- */
-internal fun loupeGlassPresentation(
-    effect: ContentEffectInvocation?,
-    reducedMotion: Boolean,
-): Pair<GlassLoupeEmergence, Float> {
-    val emergence = loupeGlassEmergence(effect)
-    return if (reducedMotion) GlassLoupeEmergence.Resting to emergence.progress else emergence to 1f
-}
-
-internal fun loupeGlassEmergence(effect: ContentEffectInvocation?): GlassLoupeEmergence {
-    if (effect == null || effect.effectId !in LoupeGlass.GLASS_EFFECTS) return GlassLoupeEmergence.Resting
-    val p = effect.progress.coerceIn(0f, 1f)
-    return GlassLoupeEmergence(
-        progress = if (effect.kind == EffectBuildKind.Exit) 1f - p else p,
-        melting = effect.effectId == LoupeGlass.MELT,
-    )
-}
-
-internal fun resolveStackChildMaxWidthPx(node: NodeSpec, parentWidthPx: Int): Int {
-    val f = node.frame
-    val fw = f?.w
-    val fx = f?.x
-    if (fw != null) return fw.roundToInt().coerceAtLeast(1)
-    if (fx != null) return (parentWidthPx - fx.roundToInt()).coerceAtLeast(1)
-    return parentWidthPx
-}
-
-internal fun parseBoxAlignment(value: String?): Alignment = when (value?.lowercase()) {
-    "topstart", "topleft" -> Alignment.TopStart
-    "topcenter", "top" -> Alignment.TopCenter
-    "topend", "topright" -> Alignment.TopEnd
-    "centerstart", "centerleft", "left", "start" -> Alignment.CenterStart
-    "center" -> Alignment.Center
-    "centerend", "centerright", "right", "end" -> Alignment.CenterEnd
-    "bottomstart", "bottomleft" -> Alignment.BottomStart
-    "bottomcenter", "bottom" -> Alignment.BottomCenter
-    "bottomend", "bottomright" -> Alignment.BottomEnd
-    else -> Alignment.TopStart
-}
-
-internal fun parseHorizontalAlignment(value: String?): Alignment.Horizontal = when (value?.lowercase()) {
-    "center" -> Alignment.CenterHorizontally
-    "end", "right" -> Alignment.End
-    else -> Alignment.Start
-}
-
-internal fun parseVerticalAlignment(value: String?): Alignment.Vertical = when (value?.lowercase()) {
-    "center" -> Alignment.CenterVertically
-    "end", "bottom" -> Alignment.Bottom
-    else -> Alignment.Top
-}
-
-internal fun parseHorizontalArrangement(justify: String?, gapDp: androidx.compose.ui.unit.Dp): Arrangement.Horizontal =
-    when (justify?.lowercase()) {
-        "center" -> Arrangement.spacedBy(gapDp, Alignment.CenterHorizontally)
-        "end", "right" -> Arrangement.spacedBy(gapDp, Alignment.End)
-        "spacebetween" -> Arrangement.SpaceBetween
-        "spacearound" -> Arrangement.SpaceAround
-        "spaceevenly" -> Arrangement.SpaceEvenly
-        else -> Arrangement.spacedBy(gapDp, Alignment.Start)
-    }
-
-internal fun parseVerticalArrangement(justify: String?, gapDp: androidx.compose.ui.unit.Dp): Arrangement.Vertical =
-    when (justify?.lowercase()) {
-        "center" -> Arrangement.spacedBy(gapDp, Alignment.CenterVertically)
-        "end", "bottom" -> Arrangement.spacedBy(gapDp, Alignment.Bottom)
-        "spacebetween" -> Arrangement.SpaceBetween
-        "spacearound" -> Arrangement.SpaceAround
-        "spaceevenly" -> Arrangement.SpaceEvenly
-        else -> Arrangement.spacedBy(gapDp, Alignment.Top)
-    }
-
-private fun documentImagePlayback(
-    ctx: DocumentNodeRenderContext,
-    rawNode: NodeSpec,
-    image: ImagePayload,
-): DocumentImagePlayback {
-    val live = ctx.isAnimatedMount && ctx.session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree
-    val beat = clipBeat(ctx)
-    // Before its `enter` or after its `exit` the node, or a container holding it, is drawn invisible:
-    // it must not play or take clicks.
-    val present = !ctx.isHiddenSubtree && isNodePresent(ctx, rawNode, beat)
-    return DocumentImagePlayback(
-        payload = image,
-        builds = rawNode.builds,
-        // Keyed by source too, so a `change` build swapping `src` starts the new clip on its own playhead.
-        retainKey = clipRetainKey(ctx.slide.id, rawNode.id, image),
-        session = ctx.session,
-        beat = beat,
-        live = live,
-        present = present,
-        scrubbable = live && present && ctx.config.clipScrubbing,
-        mirrorOf = ctx.session.clipMirrorSource,
-    )
-}
-
-private val HIDEABLE_CONTAINERS = setOf(NodeKind.Stack, NodeKind.Row, NodeKind.Column)
-
-private fun clipBeat(ctx: DocumentNodeRenderContext): Int? =
-    ClipPlayback.effectiveBeat(ctx.clock, ctx.slide.id, lastBeat = ctx.slide.beats.lastIndex)
-        // A reprise plays its clips as the hub has them at its last beat, already when it arrives.
-        ?.let { ctx.slide.settledFromBeat ?: it }
-
-private fun isNodePresent(ctx: DocumentNodeRenderContext, rawNode: NodeSpec, beat: Int? = clipBeat(ctx)): Boolean =
-    beat == null || beat < 0 || JsonMergePatch.isNodePresentAtBeat(rawNode, beat)
-
-/** Key of the [ClipPlayhead] a [RenderSession] retains for [image] on node [nodeId] of slide [slideId]. */
-fun clipRetainKey(slideId: String, nodeId: String, image: ImagePayload): String = "clip:$slideId/$nodeId/${image.src}"
-
-/**
- * Playback for an image drawn by a magicMove overlay: in show mode it shows the frame the node's
- * clip on [slideId] is on, elsewhere its poster frame.
- */
-internal fun overlayImagePlayback(ctx: DocumentNodeRenderContext, slideId: String, nodeId: String, image: ImagePayload) =
-    DocumentImagePlayback(
-        payload = image,
-        builds = emptyList(),
-        retainKey = clipRetainKey(slideId, nodeId, image),
-        session = ctx.session,
-        beat = null,
-        live = false,
-        present = true,
-        scrubbable = false,
-        mirrorOf = if (ctx.isAnimatedMount && ctx.session.purpose == RenderPurpose.Present) ctx.session else ctx.session.clipMirrorSource,
-    )

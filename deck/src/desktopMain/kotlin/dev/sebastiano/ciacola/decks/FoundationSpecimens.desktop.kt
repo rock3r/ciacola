@@ -118,7 +118,6 @@ fun buildFoundationSpecimens(): DeckSpecimenRegistry = deckSpecimens {
 
         content {
             val surfaceBg = effectiveBackground ?: theme.colors.background
-            val highlightAmount = highlight().coerceIn(0f, 1f)
             val trailingStyle = theme.typography.code.copy(
                 fontSize = trailingSizeSp().sp,
                 lineHeight = trailingLineHeightSp().sp,
@@ -128,7 +127,7 @@ fun buildFoundationSpecimens(): DeckSpecimenRegistry = deckSpecimens {
                     leading = leading(),
                     trailing = trailing(),
                     trailingStyle = trailingStyle,
-                    highlightProgress = { highlightAmount },
+                    highlightProgress = { highlight().coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .let { if (purpose == RenderPurpose.Present) it.stageHitRegion() else it },

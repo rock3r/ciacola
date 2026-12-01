@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.DeckTextRendererProvider
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
@@ -98,11 +99,16 @@ internal object DeckPlaybackPerformanceCli {
         val materialColors = hostTheme.toMaterialColors()
         val materialTypography = hostTheme.toMaterialTypography()
         val isDark = !hostTheme.isLight
-        var currentClock: dev.sebastiano.ciacola.document.DeckClock? = null
+        var structuralClock: dev.sebastiano.ciacola.document.DeckClock? = null
+        var clockProvider: (() -> dev.sebastiano.ciacola.document.DeckClock?)? = null
 
         val stageDecorator = ContentDecorator { inner ->
-            val clk = LocalDeckClock.current
-            SideEffect { currentClock = clk }
+            val sc = LocalDeckClock.current
+            val cp = LocalDeckClockProvider.current
+            SideEffect {
+                structuralClock = sc
+                clockProvider = cp
+            }
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CiacolaJewelTheme(isDark = isDark) {
                     MaterialTheme(
@@ -184,7 +190,7 @@ internal object DeckPlaybackPerformanceCli {
             val renderWorkNanos = (System.nanoTime() - t0).coerceAtLeast(0L)
             image.close()
 
-            val clk = currentClock
+            val clk = clockProvider?.invoke() ?: structuralClock
             val loc = DocumentDeckPlaybackInsights.activeLocationForSegment(
                 segment = clk?.segment,
                 progress = clk?.progress() ?: 0f,
@@ -253,7 +259,7 @@ internal object DeckPlaybackPerformanceCli {
                     var safety = 0
                     while (!advanceJob.isCompleted && safety++ < MAX_SEGMENT_FRAMES) {
                         val settling = activeAnimatic.scrubSettling
-                        val clk = currentClock
+                        val clk = clockProvider?.invoke() ?: structuralClock
                         val seg = clk?.segment
                         val clockIsActiveMotion = clk != null && clk.isActive && clk.effMs > 0f && seg != null
                         renderAndRecord(

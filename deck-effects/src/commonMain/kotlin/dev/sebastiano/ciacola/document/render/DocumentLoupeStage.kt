@@ -29,6 +29,7 @@ internal fun DocumentLoupeStage(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
     emergence: () -> GlassLoupeEmergence = { GlassLoupeEmergence.Resting },
+    loupeProvider: (() -> LoupePayload)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -36,6 +37,16 @@ internal fun DocumentLoupeStage(
     val lensBg = when (val fill = loupe.lensFill) {
         is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
         else -> Color.Unspecified
+    }
+    val lensBgProvider: (() -> Color)? = if (loupeProvider != null) {
+        {
+            when (val fill = loupeProvider().lensFill) {
+                is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
+                else -> Color.Unspecified
+            }
+        }
+    } else {
+        null
     }
     if (!loupe.isGlass) {
         MagnifierLoupeStage(
@@ -46,40 +57,70 @@ internal fun DocumentLoupeStage(
             loupeDiameter = loupe.diameter?.toStageDp(density) ?: style.diameter,
             zoom = loupe.resolvedZoom.toFloat(),
             lensBackgroundColor = lensBg,
+            zoomProvider = if (loupeProvider != null) ({ loupeProvider().resolvedZoom.toFloat() }) else null,
+            loupeDiameterProvider = if (loupeProvider != null) ({ loupeProvider().diameter?.toStageDp(density) ?: style.diameter }) else null,
+            loupeAlignmentProvider = if (loupeProvider != null) ({ parseBoxAlignment(loupeProvider().align ?: "centerEnd") }) else null,
+            lensBackgroundColorProvider = lensBgProvider,
             content = content,
         )
         return
     }
     val resting = style.glassOptics()
-    val optics = resting.copy(
-        thickness = loupe.thickness?.toFloat() ?: resting.thickness,
-        ior = loupe.ior?.toFloat() ?: resting.ior,
-        dispersion = loupe.dispersion?.toFloat() ?: resting.dispersion,
-        lift = (loupe.lift ?: 0.0).toFloat(),
+    fun opticsFor(l: LoupePayload) = resting.copy(
+        thickness = l.thickness?.toFloat() ?: resting.thickness,
+        ior = l.ior?.toFloat() ?: resting.ior,
+        dispersion = l.dispersion?.toFloat() ?: resting.dispersion,
+        lift = (l.lift ?: 0.0).toFloat(),
     )
-    val anchor = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
+    val staticOptics = opticsFor(loupe)
+    val staticAnchor = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
     // Lift drives size and zoom unless the author pinned them. The document model owns the glass
     // defaults so change builds can hand over between lift-driven and explicit values smoothly.
-    val lensWidth = loupe.resolvedSize.toStageDp(density)
+    val staticLensWidth = loupe.resolvedSize.toStageDp(density)
+    val staticShape = if (loupe.shape == LoupeShapes.ROUNDED_RECT) GlassLoupeShape.RoundedRect else GlassLoupeShape.Circle
+    val staticAspectRatio = loupe.aspectRatio?.toFloat() ?: style.glassAspectRatio
+    val staticCornerRadius = loupe.cornerRadius?.toStageDp(density) ?: style.glassCornerRadius
+    val staticMaxZoom = loupe.resolvedMaxZoom.toFloat()
     GlassLoupeStage(
         targetKey = loupe.target,
         progress = progress,
         modifier = modifier,
-        anchorInStage = { anchor },
-        lensWidth = { lensWidth },
-        shape = if (loupe.shape == LoupeShapes.ROUNDED_RECT) GlassLoupeShape.RoundedRect else GlassLoupeShape.Circle,
-        aspectRatio = loupe.aspectRatio?.toFloat() ?: style.glassAspectRatio,
-        cornerRadius = loupe.cornerRadius?.toStageDp(density) ?: style.glassCornerRadius,
-        zoom = { loupe.resolvedZoom.toFloat() },
-        maxZoom = loupe.resolvedMaxZoom.toFloat(),
+        anchorInStage = {
+            val l = loupeProvider?.invoke()
+            if (l != null) l.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) } else staticAnchor
+        },
+        lensWidth = {
+            val l = loupeProvider?.invoke()
+            l?.resolvedSize?.toStageDp(density) ?: staticLensWidth
+        },
+        shape = staticShape,
+        aspectRatio = staticAspectRatio,
+        cornerRadius = staticCornerRadius,
+        zoom = { (loupeProvider?.invoke() ?: loupe).resolvedZoom.toFloat() },
+        maxZoom = staticMaxZoom,
         bitmapSampling = if (loupe.bitmapSampling == LoupeBitmapSampling.NEAREST) {
             GlassLoupeBitmapSampling.Nearest
         } else {
             GlassLoupeBitmapSampling.Smooth
         },
         lensBackgroundColor = lensBg,
-        optics = { optics },
+        optics = {
+            val l = loupeProvider?.invoke()
+            if (l != null) opticsFor(l) else staticOptics
+        },
         emergence = emergence,
+        shapeProvider = if (loupeProvider != null) {
+            {
+                val s = loupeProvider().shape
+                if (s == LoupeShapes.ROUNDED_RECT) GlassLoupeShape.RoundedRect else GlassLoupeShape.Circle
+            }
+        } else {
+            null
+        },
+        aspectRatioProvider = if (loupeProvider != null) ({ loupeProvider().aspectRatio?.toFloat() ?: style.glassAspectRatio }) else null,
+        cornerRadiusProvider = if (loupeProvider != null) ({ loupeProvider().cornerRadius?.toStageDp(density) ?: style.glassCornerRadius }) else null,
+        maxZoomProvider = if (loupeProvider != null) ({ loupeProvider().resolvedMaxZoom.toFloat() }) else null,
+        lensBackgroundColorProvider = lensBgProvider,
         content = content,
     )
 }

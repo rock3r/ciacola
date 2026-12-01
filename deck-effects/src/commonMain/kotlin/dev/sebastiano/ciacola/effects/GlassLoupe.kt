@@ -323,6 +323,11 @@ fun GlassLoupeStage(
     optics: () -> GlassLensOptics = LocalDeckTheme.current.styles.loupe.glassOptics().let { resting -> { resting } },
     emergence: () -> GlassLoupeEmergence = { GlassLoupeEmergence.Resting },
     decorations: List<Decoration> = emptyList(),
+    shapeProvider: (() -> GlassLoupeShape)? = null,
+    aspectRatioProvider: (() -> Float)? = null,
+    cornerRadiusProvider: (() -> Dp)? = null,
+    maxZoomProvider: (() -> Float)? = null,
+    lensBackgroundColorProvider: (() -> Color)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val effectiveBg = effectiveBackgroundColor()
@@ -392,14 +397,18 @@ fun GlassLoupeStage(
             }
             val frame = glassEmergenceFrame(emergence())
             val restingZoom = zoom()
+            val activeShape = shapeProvider?.invoke() ?: shape
+            val activeAspectRatio = aspectRatioProvider?.invoke() ?: aspectRatio
+            val activeCornerRadius = cornerRadiusProvider?.invoke() ?: cornerRadius
+            val activeMaxZoom = maxZoomProvider?.invoke() ?: maxZoom
             val geometry = computeGlassLoupeGeometry(
                 anchor = anchor,
                 widthPx = lensWidth().toPx() * frame.widthScale,
-                shape = shape,
-                aspectRatio = aspectRatio,
-                cornerRadiusPx = cornerRadius.toPx() * frame.widthScale,
+                shape = activeShape,
+                aspectRatio = activeAspectRatio,
+                cornerRadiusPx = activeCornerRadius.toPx() * frame.widthScale,
                 zoom = 1f + (restingZoom - 1f) * frame.zoomMix,
-                maxZoom = maxZoom,
+                maxZoom = activeMaxZoom,
             )
             if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
             geometryObserver?.invoke(geometry)
@@ -426,8 +435,9 @@ fun GlassLoupeStage(
                         drawRect(color = effectiveBg, topLeft = lensTopLeft, size = lensSize)
                         // The fill fades with the zoom, so an emerge starts (and a melt ends) on
                         // exactly the plain slide.
-                        if (lensBackgroundColor != Color.Unspecified && frame.zoomMix > 0f) {
-                            val fill = lensBackgroundColor.copy(alpha = lensBackgroundColor.alpha * frame.zoomMix)
+                        val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
+                        if (activeLensBg != Color.Unspecified && frame.zoomMix > 0f) {
+                            val fill = activeLensBg.copy(alpha = activeLensBg.alpha * frame.zoomMix)
                             drawRect(color = fill, topLeft = lensTopLeft, size = lensSize)
                         }
                         withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -210,6 +211,41 @@ fun Transition<*>.rootSegment(): RootSegment? {
 }
 
 /**
+ * Walks up [Transition.parentTransition] to the root transition and extracts a structural
+ * [RootSegment] (with `playMs = 0f`) **without** reading `Transition.playTimeNanos`.
+ *
+ * Reading this during composition subscribes only to segment boundary changes (`currentState`,
+ * `targetState`, and effective segment duration), avoiding per-frame composition invalidations.
+ */
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+fun Transition<*>.rootSegmentStructure(): RootSegment? {
+    var root: Transition<*> = this
+    while (root.parentTransition != null) {
+        root = root.parentTransition!!
+    }
+    val current = root.currentState as? Animatic.State<*> ?: return null
+    val target = root.targetState as? Animatic.State<*> ?: return null
+    val active = current.index != target.index
+    if (!active) {
+        return RootSegment(
+            from = current.index,
+            to = target.index,
+            active = false,
+            playMs = 0f,
+            effMs = 0f,
+        )
+    }
+    val effectiveNanos = root.effectiveSegmentDurationNanos().takeIf { it > 0L } ?: root.totalDurationNanos
+    return RootSegment(
+        from = current.index,
+        to = target.index,
+        active = true,
+        playMs = 0f,
+        effMs = effectiveNanos / 1_000_000f,
+    )
+}
+
+/**
  * Walks [Transition.parentTransition] to the root `Animatic.State<*>` transition and returns the
  * canonical `(earlierSceneIndex, laterSceneIndex)` pair while the root is transitioning across two
  * distinct scenes, or `null` otherwise (lookup for symmetric cross-slide durations).
@@ -229,9 +265,18 @@ fun Transition<*>.rootCrossSlideIndices(): Pair<Int, Int>? {
 }
 
 /**
- * Composition local carrying the mount's current [DeckClock] when bound by the document host.
+ * Composition local carrying the mount's current structural [DeckClock] when bound by the document
+ * host. On animated mounts, segment boundaries update this local without reading per-frame
+ * `playTimeNanos`; layout/draw/layer scopes should read [LocalDeckClockProvider] for live frame time.
  */
 val LocalDeckClock = compositionLocalOf<DeckClock?> { null }
+
+/**
+ * Composition local providing a stable lazy reader for the mount's live [DeckClock].
+ * Invoking the returned lambda reads `Transition.playTimeNanos`, so consumers must invoke it ONLY
+ * inside layout, draw, or `graphicsLayer` scopes to avoid per-frame recompositions.
+ */
+val LocalDeckClockProvider = staticCompositionLocalOf<(() -> DeckClock?)?> { null }
 
 /**
  * Intra-slide carrier mounted for a scene's intra-slide segments.
