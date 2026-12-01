@@ -54,6 +54,7 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -186,6 +187,7 @@ internal fun DocumentTextSection(
         testTag = "ciacola-doc-inspector-text-section",
         headerTrailing = {
             IconActionButton(
+                enabled = LocalInspectorEnabled.current,
                 key = AllIconsKeys.Actions.Edit,
                 contentDescription = "Edit on stage",
                 onClick = { controller.startInlineTextEdit(node.id) },
@@ -197,6 +199,7 @@ internal fun DocumentTextSection(
         // Collapsing the section, switching inspector tabs or closing the inspector commits the edit.
         DisposableEffect(controller) { onDispose { controller.commitLiveTextEdit() } }
         TextArea(
+            enabled = LocalInspectorEnabled.current,
             state = textFieldState,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
             readOnly = mixedText || readOnly,
@@ -239,6 +242,7 @@ internal fun DocumentTextSection(
 
         InspectorLabeledRow("Style") {
             Dropdown(
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-style-dropdown"),
                 menuContent = {
                     for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
@@ -261,6 +265,7 @@ internal fun DocumentTextSection(
         }
         InspectorLabeledRow("Font") {
             Dropdown(
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-font-dropdown"),
                 menuContent = {
                     selectableItem(
@@ -298,6 +303,7 @@ internal fun DocumentTextSection(
             val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
             InspectorLabeledRow("Weight") {
                 Dropdown(
+                    enabled = LocalInspectorEnabled.current,
                     modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-weight-dropdown"),
                     menuContent = {
                         for (w in weights) {
@@ -374,6 +380,7 @@ internal fun DocumentTextSection(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Checkbox(
+                    enabled = LocalInspectorEnabled.current,
                     checked = textPayload.italic == true,
                     onCheckedChange = { controller.setTextProperty("italic", JsonPrimitive(it)) },
                     modifier = Modifier.semantics { contentDescription = "Italic" },
@@ -610,6 +617,7 @@ internal fun DocumentSpecimenParamsSection(
                     ) {
                         ModifiedDot(isModified(spec.name), spec.label, "ciacola-specimen-param-${spec.name}") { controller.resetSpecimenParam(spec.name) }
                         Checkbox(
+                            enabled = LocalInspectorEnabled.current,
                             checked = resolved,
                             onCheckedChange = { controller.setSpecimenBooleanParam(spec, it) },
                             modifier = Modifier
@@ -643,6 +651,7 @@ internal fun DocumentSpecimenParamsSection(
                         ModifiedDot(isModified(spec.name), spec.label, "ciacola-specimen-param-${spec.name}") { controller.resetSpecimenParam(spec.name) }
                         Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
                         Dropdown(
+                            enabled = LocalInspectorEnabled.current,
                             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-specimen-param-${spec.name}"),
                             menuContent = {
                                 for (choice in spec.choices) {
@@ -669,6 +678,7 @@ internal fun DocumentSpecimenParamsSection(
                         ModifiedDot(isModified(spec.name), spec.label, "ciacola-specimen-param-${spec.name}") { controller.resetSpecimenParam(spec.name) }
                         Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
                         TextField(
+                            enabled = LocalInspectorEnabled.current,
                             state = tfState,
                             modifier = Modifier
                                 .weight(1f)

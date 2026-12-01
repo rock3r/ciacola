@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberCiacolaPrimaryButtonStyle
@@ -626,6 +627,7 @@ internal fun <T> InspectorSegmented(
     equalWidths: Boolean = true,
     content: (@Composable (T, Boolean) -> Unit)? = null,
 ) {
+    val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
     val corner = InspectorTokens.Corner
@@ -686,7 +688,7 @@ internal fun <T> InspectorSegmented(
                                     Modifier
                                 },
                             )
-                            .clickable { onSelect(option) }
+                            .clickable(enabled = editable) { onSelect(option) }
                             .semantics {
                                 this.selected = isSelected
                                 role = Role.RadioButton
@@ -702,7 +704,11 @@ internal fun <T> InspectorSegmented(
                             Text(
                                 text = label(option),
                                 style = inspectorBodyStyle(),
-                                color = if (isSelected) colors.text.normal else colors.text.info,
+                                color = when {
+                                    !editable -> colors.text.disabled
+                                    isSelected -> colors.text.normal
+                                    else -> colors.text.info
+                                },
                                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1,
                                 softWrap = false,

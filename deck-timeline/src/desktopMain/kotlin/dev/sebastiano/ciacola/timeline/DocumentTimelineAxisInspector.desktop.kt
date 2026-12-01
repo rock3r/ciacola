@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
@@ -115,6 +116,7 @@ internal fun BuildAxesInspectorSection(
         ) {
             Text("Axis", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
             Dropdown(
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.width(160.dp).testTag("ciacola-track-axis-dropdown"),
                 menuContent = {
                     for (axis in axes) {

@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
@@ -199,6 +200,7 @@ fun DocumentMotionStaggerInspector(
                     ) {
                         Text("Type", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
                         Dropdown(
+                            enabled = LocalInspectorEnabled.current,
                             modifier = Modifier
                                 .width(160.dp)
                                 .studioActivatableFocus(focusRingColor)
@@ -223,6 +225,7 @@ fun DocumentMotionStaggerInspector(
                         ) {
                             Text("Direction", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
                             Dropdown(
+                                enabled = LocalInspectorEnabled.current,
                                 modifier = Modifier
                                     .width(160.dp)
                                     .studioActivatableFocus(focusRingColor)
@@ -299,6 +302,7 @@ fun DocumentMotionStaggerInspector(
                 } else {
                     TimelineFlatSection(title = "Unmatched objects", tag = "transition-unmatched") {
                         CheckboxRow(
+                            enabled = LocalInspectorEnabled.current,
                             text = "Fade unmatched objects",
                             checked = transition.fadeUnmatched,
                             onCheckedChange = { on -> if (!controller.store.isReadOnly) controller.updateTransitionFadeUnmatched(selection.fromSlideId, on) },
@@ -424,6 +428,7 @@ internal fun StaggerControlsSection(
             }
         }
         CheckboxRow(
+            enabled = LocalInspectorEnabled.current,
             text = "Reverse order",
             checked = stagger.reverse,
             onCheckedChange = onReverseChanged,
@@ -528,6 +533,7 @@ fun IntraTextFragmentStaggerEditor(
                 CompactTextButton(
                     label = if (expanded) "Hide fragment bars" else "Show fragment bars",
                     onClick = { controller.toggleExpandTextTrack(trackRef.trackId) },
+                    editsDeck = false,
                     tag = "ciacola-fragment-toggle-subrows",
                 )
                 if (manualMap.isNotEmpty()) {
@@ -630,6 +636,7 @@ private fun WipeShapeControls(
     ) {
         Text("Shape", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
         Dropdown(
+            enabled = LocalInspectorEnabled.current,
             modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-wipe-shape"),
             menuContent = {
                 for (option in WipeShape.entries) {
@@ -686,6 +693,7 @@ private fun UnmatchedEffectRow(label: String, current: String?, tag: String, foc
     ) {
         Text(label, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
         Dropdown(
+            enabled = LocalInspectorEnabled.current,
             modifier = Modifier.width(160.dp).studioActivatableFocus(focusRingColor).testTag(tag),
             menuContent = {
                 selectableItem(selected = current == null, onClick = { onPick(null) }) { Text("Fade", style = studioLabelStyle()) }

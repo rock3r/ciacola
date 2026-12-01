@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.util.Locale
@@ -281,6 +282,7 @@ fun DocumentTimelineCurveEditor(
                 color = globalColors.text.normal,
             )
             Dropdown(
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier
                     .width(172.dp)
                     .studioActivatableFocus(focusRingColor)
@@ -402,6 +404,7 @@ private fun DocumentSpringCurveControls(
             Text("Damping", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
+                    enabled = LocalInspectorEnabled.current,
                     onClick = {
                         val next = ((clampedDamping - 0.05) * 100.0).roundToInt() / 100.0
                         onCurveChanged(
@@ -413,6 +416,7 @@ private fun DocumentSpringCurveControls(
                 ) { Text("-", style = JewelTheme.typography.small) }
                 Text("%.2f".format(Locale.US, clampedDamping), style = JewelTheme.typography.small)
                 OutlinedButton(
+                    enabled = LocalInspectorEnabled.current,
                     onClick = {
                         val next = ((clampedDamping + 0.05) * 100.0).roundToInt() / 100.0
                         onCurveChanged(
@@ -425,6 +429,7 @@ private fun DocumentSpringCurveControls(
             }
         }
         Slider(
+            enabled = LocalInspectorEnabled.current,
             value = clampedDamping.toFloat(),
             valueRange = CurveEvaluator.SPRING_MIN_DAMPING.toFloat()..CurveEvaluator.SPRING_MAX_DAMPING.toFloat(),
             onValueChange = { raw ->
@@ -447,6 +452,7 @@ private fun DocumentSpringCurveControls(
             Text("Stiffness", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
+                    enabled = LocalInspectorEnabled.current,
                     onClick = {
                         val next = (clampedStiffness - 100.0).coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
                         onCurveChanged(curve.copy(stiffness = next), false)
@@ -455,6 +461,7 @@ private fun DocumentSpringCurveControls(
                 ) { Text("-", style = JewelTheme.typography.small) }
                 Text("${clampedStiffness.roundToInt()}", style = JewelTheme.typography.small)
                 OutlinedButton(
+                    enabled = LocalInspectorEnabled.current,
                     onClick = {
                         val next = (clampedStiffness + 100.0).coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
                         onCurveChanged(curve.copy(stiffness = next), false)
@@ -464,6 +471,7 @@ private fun DocumentSpringCurveControls(
             }
         }
         Slider(
+            enabled = LocalInspectorEnabled.current,
             value = clampedStiffness.toFloat(),
             valueRange = CurveEvaluator.SPRING_MIN_STIFFNESS.toFloat()..CurveEvaluator.SPRING_MAX_STIFFNESS.toFloat(),
             onValueChange = { raw ->
@@ -490,11 +498,13 @@ private fun DocumentBezierCurveCanvas(
     onCancelGesture: () -> Unit,
     onBezierChanged: (Curve.Bezier) -> Unit,
 ) {
+    val editable = LocalInspectorEnabled.current
     val globalColors = JewelTheme.globalColors
     val palette = JewelTheme.colorPalette
     val isDark = JewelTheme.isDark
-    val p1Color = palette.tealOrNull(if (isDark) 6 else 5) ?: Color(0xFF35B5AC)
-    val p2Color = palette.orangeOrNull(if (isDark) 6 else 5) ?: Color(0xFFE57C4E)
+    // Grey handles on a read-only deck: they cannot be dragged there.
+    val p1Color = if (editable) palette.tealOrNull(if (isDark) 6 else 5) ?: Color(0xFF35B5AC) else globalColors.text.disabled
+    val p2Color = if (editable) palette.orangeOrNull(if (isDark) 6 else 5) ?: Color(0xFFE57C4E) else globalColors.text.disabled
 
     val latestBezier by rememberUpdatedState(bezier)
     val latestOnBegin by rememberUpdatedState(onBeginGesture)
@@ -521,7 +531,8 @@ private fun DocumentBezierCurveCanvas(
                 }
                 // Keyed ONLY on stable targetKey (never curve coordinates) so dragging handles
                 // survives recomposition and cancels cleanly on coroutine interruption.
-                .pointerInput(targetKey) {
+                .pointerInput(targetKey, editable) {
+                    if (!editable) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
@@ -632,6 +643,7 @@ private fun BezierHandleFocusTarget(
     accentColor: Color,
     onNudge: (dx: Double, dy: Double) -> Unit,
 ) {
+    val editable = LocalInspectorEnabled.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val half = 10.dp
@@ -644,7 +656,7 @@ private fun BezierHandleFocusTarget(
             .accessibleFocusRing(focused, accentColor, cornerRadius = 10.dp)
             .focusable(interactionSource = interaction)
             .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (event.type != KeyEventType.KeyDown || !editable) return@onKeyEvent false
                 val step = if (event.isShiftPressed) 0.01 else 0.05
                 when (event.key) {
                     Key.DirectionLeft -> { onNudge(-step, 0.0); true }
@@ -751,6 +763,7 @@ private fun BezierCoordInput(
     ) {
         Text(label, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
         TextField(
+            enabled = LocalInspectorEnabled.current,
             state = textState,
             modifier = Modifier
                 .weight(1f)

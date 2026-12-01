@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorCaptionStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.delay
@@ -74,6 +76,18 @@ fun DocumentElementInspectorUi(
     modifier: Modifier = Modifier,
     showHeaderUndoRedo: Boolean = false,
     onCopyText: (String) -> Boolean = ::copyTextToSystemClipboard,
+) {
+    CompositionLocalProvider(LocalInspectorEnabled provides !controller.store.isReadOnly) {
+        ElementInspectorContent(controller, modifier, showHeaderUndoRedo, onCopyText)
+    }
+}
+
+@Composable
+private fun ElementInspectorContent(
+    controller: DocumentElementInspectorController,
+    modifier: Modifier,
+    showHeaderUndoRedo: Boolean,
+    onCopyText: (String) -> Boolean,
 ) {
     controller.store.revision
     controller.store.document
