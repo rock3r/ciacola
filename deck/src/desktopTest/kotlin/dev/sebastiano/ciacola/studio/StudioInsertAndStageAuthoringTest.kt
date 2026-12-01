@@ -1069,6 +1069,75 @@ class StudioInsertAndStageAuthoringTest {
         }
     }
 
+    @Test
+    fun asyncImageImportInsertsIntoOriginatingSlideWhenActiveSlideChangesMidImport() {
+        val tempRoot = Files.createTempDirectory("ciacola-img-slide-pin-")
+        val testDispatcher = kotlinx.coroutines.test.StandardTestDispatcher()
+        val ioJob = kotlinx.coroutines.SupervisorJob()
+        val ioScope = kotlinx.coroutines.CoroutineScope(ioJob + testDispatcher)
+        try {
+            val externalDir = Files.createDirectories(tempRoot.resolve("external"))
+            val pngFile = externalDir.resolve("diagram.png")
+            val img = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB)
+            ImageIO.write(img, "png", pngFile.toFile())
+            val deckDir = Files.createDirectories(tempRoot.resolve("deck"))
+            val assetsDir = Files.createDirectories(deckDir.resolve("studio-authoring.assets"))
+
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val timelineController = DocumentTimelineController(store)
+            val elementController = DocumentElementInspectorController(store)
+            val themeController = DocumentThemeInspectorController(store)
+            val lintController = DocumentDeckLintController(store, deckDir = deckDir, assetsDir = assetsDir)
+            elementController.selectLocation("s1", 0)
+            val workspace = StudioWorkspaceController(
+                store = store,
+                timelineController = timelineController,
+                elementController = elementController,
+                themeController = themeController,
+                lintController = lintController,
+            )
+            workspace.ioScope = ioScope
+            workspace.imageFileChooser = { pngFile }
+
+            val initialS1Count = store.document.slides[0].nodes.size
+            val initialS2Count = store.document.slides[1].nodes.size
+
+            // Trigger async image import while on s1 (coroutine queued on paused testDispatcher).
+            assertNull(workspace.insertElement(InsertElementKind.Image))
+
+            // User switches to s2 before the background copy resumes.
+            elementController.selectLocation("s2", 0)
+            assertEquals("s2", elementController.activeSlide()?.id)
+            assertNull(elementController.selectedNodeId)
+
+            // Let the queued coroutine dispatch onto Dispatchers.IO and resume back onto testDispatcher.
+            val deadlineNanos = System.nanoTime() + 5_000_000_000L
+            while (store.document.slides[0].nodes.size == initialS1Count && System.nanoTime() < deadlineNanos) {
+                testDispatcher.scheduler.runCurrent()
+                Thread.sleep(10)
+            }
+
+            assertEquals(
+                initialS1Count + 1,
+                store.document.slides[0].nodes.size,
+                "Async image import must insert onto the originating slide s1",
+            )
+            assertEquals(
+                initialS2Count,
+                store.document.slides[1].nodes.size,
+                "Active slide s2 must not receive an image requested from s1",
+            )
+            assertNotNull(store.document.slides[0].nodes.last().image)
+            assertNull(
+                elementController.selectedNodeId,
+                "Inserting onto non-active slide s1 must not select s1's node while viewing s2",
+            )
+        } finally {
+            ioJob.cancel()
+            tempRoot.toFile().deleteRecursively()
+        }
+    }
+
     private fun ComposeUiTest.captureWithPopupsToPng(target: File) {
         val roots = onAllNodes(isRoot()).fetchSemanticsNodes()
         val base = onAllNodes(isRoot())[0].captureToImage().toAwtImage()

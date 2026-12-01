@@ -94,9 +94,11 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
         return id
     }
 
+    val targetSlideId = elementController.activeSlide()?.id ?: return null
+    val targetStore = store
     val chosen = (imageFileChooser?.invoke() ?: pickImageFile()) ?: return null
     val scope = ioScope
-    val deckId = store.document.id
+    val deckId = targetStore.document.id
     val deckDir = lintController.deckDir
     val assetsDir = lintController.assetsDir
     if (scope != null) {
@@ -109,18 +111,23 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
                     assetsDir = assetsDir,
                 )
             }
+            if (store !== targetStore || store.document.id != deckId) return@launch
             if (outcome.errorMessage != null) {
                 imageImportError = outcome.errorMessage
             } else if (outcome.relativeSrc != null) {
+                if (store.document.slides.none { it.id == targetSlideId }) return@launch
                 val id = DocumentElementArrangeOps.insertNode(
                     controller = elementController,
                     kind = InsertElementKind.Image,
                     targetStagePoint = targetStagePoint,
                     imageSrc = outcome.relativeSrc,
+                    targetSlideId = targetSlideId,
                 )
                 if (id != null) {
                     timelineController.refreshSnapshot()
-                    onRestoreStageFocus?.invoke()
+                    if (elementController.activeSlide()?.id == targetSlideId) {
+                        onRestoreStageFocus?.invoke()
+                    }
                 }
             }
         }

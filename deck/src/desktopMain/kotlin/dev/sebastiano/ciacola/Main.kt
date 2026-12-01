@@ -419,10 +419,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         directEditStageDecorator = directEditStageDecorator,
     )
 
+    val liveStoryboard = renderPipelines.liveStoryboard
     val animatic = key(activeSession.entry.id, activeSession.loadToken) {
         rememberAnimatic(
             initialIndex = Storyboard.Index(0, 0),
-            storyboard = { renderPipelines.liveStoryboard },
+            storyboard = { liveStoryboard },
         )
     }
     animaticRef[0] = animatic

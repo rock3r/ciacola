@@ -703,7 +703,14 @@ object DocumentElementArrangeOps {
         kind: InsertElementKind,
         targetStagePoint: Offset? = null,
         imageSrc: String? = null,
-    ): String? = DocumentElementAuthoringOps.insertNode(controller, kind, targetStagePoint, imageSrc)
+        targetSlideId: String? = null,
+    ): String? = DocumentElementAuthoringOps.insertNode(
+        controller = controller,
+        kind = kind,
+        targetStagePoint = targetStagePoint,
+        imageSrc = imageSrc,
+        targetSlideId = targetSlideId,
+    )
 
     fun canBringSelectedNodesForward(
         controller: DocumentElementInspectorController,

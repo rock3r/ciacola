@@ -482,4 +482,210 @@ class StageAuthoringAndContextMenuTest {
             DocumentElementArrangeOps.unregisterHostCallbacks(controller)
         }
     }
+
+    @Test
+    fun copySelectedNodesPreservesSourcePaintOrderRegardlessOfSelectionOrder() {
+        val doc = DeckDocument(
+            id = "paint-order-copy",
+            title = "Paint Order Copy",
+            stage = StageSize(960, 540),
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            defaultTheme = "dark",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Slide 1",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "bg-card",
+                            frame = FrameSpec(x = 100.0, y = 100.0, w = 300.0, h = 200.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#1E293B")),
+                        ),
+                        NodeSpec(
+                            id = "mid-card",
+                            frame = FrameSpec(x = 120.0, y = 120.0, w = 240.0, h = 160.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#334155")),
+                        ),
+                        NodeSpec(
+                            id = "fg-badge",
+                            frame = FrameSpec(x = 140.0, y = 140.0, w = 120.0, h = 60.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#3574F0")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        // Select bg-card, mid-card, then fg-badge so fg-badge becomes primary (first in editTargetIds()).
+        controller.selectNodes(linkedSetOf("bg-card", "mid-card", "fg-badge"), primaryId = "fg-badge")
+        assertEquals("fg-badge", controller.editTargetIds().first())
+
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+        assertTrue(DocumentElementArrangeOps.pasteNodes(controller))
+
+        val pasted = store.document.slides[0].nodes.drop(3)
+        assertEquals(3, pasted.size)
+        assertEquals(
+            listOf("#1E293B", "#334155", "#3574F0"),
+            pasted.map { (it.shape?.fill as? Fill.Solid)?.color },
+            "Pasted elements must preserve slide paint order (bg -> mid -> fg), not primary-first selection order",
+        )
+    }
+
+    @Test
+    fun copyNestedChildNormalizesFrameAndChangeBuildsToStageCoordinates() {
+        val childChange = dev.sebastiano.ciacola.document.Build.Change(
+            beat = 1,
+            durationMs = 300,
+            set = kotlinx.serialization.json.buildJsonObject {
+                put(
+                    "frame",
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("x", kotlinx.serialization.json.JsonPrimitive(60.0))
+                        put("y", kotlinx.serialization.json.JsonPrimitive(40.0))
+                    },
+                )
+            },
+        )
+        val doc = DeckDocument(
+            id = "nested-copy-coords",
+            title = "Nested Copy Coords",
+            stage = StageSize(960, 540),
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            defaultTheme = "dark",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Slide 1",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "outer-stack",
+                            frame = FrameSpec(x = 500.0, y = 300.0, w = 400.0, h = 260.0),
+                            stack = dev.sebastiano.ciacola.document.ContainerPayload(
+                                padding = dev.sebastiano.ciacola.document.PaddingSpec(16.0),
+                                children = listOf(
+                                    NodeSpec(
+                                        id = "nested-box",
+                                        frame = FrameSpec(x = 20.0, y = 20.0, w = 120.0, h = 40.0),
+                                        shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#EF4444")),
+                                        builds = listOf(childChange),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        NodeSpec(
+                            id = "flow-row",
+                            frame = FrameSpec(x = 100.0, y = 600.0, w = 500.0, h = 80.0),
+                            row = dev.sebastiano.ciacola.document.ContainerPayload(
+                                children = listOf(
+                                    NodeSpec(
+                                        id = "flow-chip",
+                                        shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#22C55E")),
+                                    ),
+                                    NodeSpec(
+                                        id = "flow-chip-stale-frame",
+                                        frame = FrameSpec(x = 999.0, y = 888.0, w = 140.0, h = 48.0),
+                                        shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#EAB308")),
+                                        builds = listOf(
+                                            dev.sebastiano.ciacola.document.Build.Change(
+                                                id = "move-only",
+                                                beat = 1,
+                                                durationMs = 250,
+                                                set = kotlinx.serialization.json.buildJsonObject {
+                                                    put(
+                                                        "frame",
+                                                        kotlinx.serialization.json.buildJsonObject {
+                                                            put("x", kotlinx.serialization.json.JsonPrimitive(555.0))
+                                                            put("y", kotlinx.serialization.json.JsonPrimitive(444.0))
+                                                        },
+                                                    )
+                                                },
+                                            ),
+                                            dev.sebastiano.ciacola.document.Build.Change(
+                                                beat = 1,
+                                                durationMs = 300,
+                                                after = "flow-chip-stale-frame#move-only",
+                                                set = kotlinx.serialization.json.buildJsonObject {
+                                                    put(
+                                                        "frame",
+                                                        kotlinx.serialization.json.buildJsonObject {
+                                                            put("x", kotlinx.serialization.json.JsonPrimitive(777.0))
+                                                            put("w", kotlinx.serialization.json.JsonPrimitive(180.0))
+                                                        },
+                                                    )
+                                                },
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store).apply {
+            stageBoundsProvider = { id ->
+                when (id) {
+                    "flow-chip" -> androidx.compose.ui.geometry.Rect(240f, 612f, 360f, 668f)
+                    "flow-chip-stale-frame" -> androidx.compose.ui.geometry.Rect(380f, 616f, 520f, 664f)
+                    else -> null
+                }
+            }
+        }
+        controller.selectLocation("s1", 0)
+        controller.selectNode("nested-box")
+
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+        assertTrue(DocumentElementArrangeOps.pasteNodes(controller))
+
+        val pastedNested = store.document.slides[0].nodes.last()
+        // Parent (500, 300) + padding (16, 16) + child (20, 20) + same-slide paste cascade (24, 24) = (560, 360).
+        assertEquals(560.0, pastedNested.frame?.x)
+        assertEquals(360.0, pastedNested.frame?.y)
+        val pastedChange = pastedNested.builds.single() as dev.sebastiano.ciacola.document.Build.Change
+        val pastedFramePatch = pastedChange.set["frame"] as kotlinx.serialization.json.JsonObject
+        assertEquals(600.0, (pastedFramePatch["x"] as kotlinx.serialization.json.JsonPrimitive).content.toDouble())
+        assertEquals(380.0, (pastedFramePatch["y"] as kotlinx.serialization.json.JsonPrimitive).content.toDouble())
+
+        // Detached flow child without explicit frame.x/y uses stageBoundsProvider (240, 612, 120x56) + cascade (24, 24).
+        controller.selectNode("flow-chip")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+        assertTrue(DocumentElementArrangeOps.pasteNodes(controller))
+        val pastedFlow = store.document.slides[0].nodes.last()
+        assertEquals(264.0, pastedFlow.frame?.x)
+        assertEquals(636.0, pastedFlow.frame?.y)
+        assertEquals(120.0, pastedFlow.frame?.w)
+        assertEquals(56.0, pastedFlow.frame?.h)
+
+        // Detached flow child carrying stale frame.x/y ignores them in favor of stageBoundsProvider (380, 616) + cascade (24, 24),
+        // strips ignored frame.x/y keys from Build.Change while keeping frame.w, and retains position-only Change entries so
+        // timing and downstream `after` references remain valid.
+        controller.selectNode("flow-chip-stale-frame")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+        assertTrue(DocumentElementArrangeOps.pasteNodes(controller))
+        val pastedStaleFlow = store.document.slides[0].nodes.last()
+        assertEquals(404.0, pastedStaleFlow.frame?.x)
+        assertEquals(640.0, pastedStaleFlow.frame?.y)
+        assertEquals(140.0, pastedStaleFlow.frame?.w)
+        assertEquals(48.0, pastedStaleFlow.frame?.h)
+        assertEquals(2, pastedStaleFlow.builds.size)
+        val retainedMoveOnly = pastedStaleFlow.builds[0] as dev.sebastiano.ciacola.document.Build.Change
+        assertEquals("move-only", retainedMoveOnly.id)
+        assertEquals(250, retainedMoveOnly.durationMs)
+        assertTrue(retainedMoveOnly.set.isEmpty())
+        val staleFlowChange = pastedStaleFlow.builds[1] as dev.sebastiano.ciacola.document.Build.Change
+        assertEquals("${pastedStaleFlow.id}#move-only", staleFlowChange.after)
+        val staleFlowFramePatch = staleFlowChange.set["frame"] as kotlinx.serialization.json.JsonObject
+        assertFalse("x" in staleFlowFramePatch)
+        assertFalse("y" in staleFlowFramePatch)
+        assertEquals(180.0, (staleFlowFramePatch["w"] as kotlinx.serialization.json.JsonPrimitive).content.toDouble())
+        val validation = dev.sebastiano.ciacola.document.DeckDocumentCodec.validate(store.document)
+        assertTrue(validation.none { it.code == "DANGLING_AFTER_BUILD" }, "Unexpected DANGLING_AFTER_BUILD: $validation")
+    }
 }

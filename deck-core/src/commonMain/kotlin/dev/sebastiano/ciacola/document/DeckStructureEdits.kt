@@ -439,6 +439,13 @@ object DeckStructureEdits {
     ): DeckDocument = DeckStructureAuthoringEdits.insertNode(document, slideId, node, index)
 
     /**
+     * Returns a copy of [node] whose base [FrameSpec] coordinates and any `Build.Change` `frame.x` /
+     * `frame.y` patch coordinates are shifted by `(dx, dy)` (snapped to half-pixel increments).
+     */
+    fun offsetNodeFrame(node: NodeSpec, dx: Double, dy: Double): NodeSpec =
+        DeckStructureAuthoringEdits.offsetNodeFrame(node, dx, dy)
+
+    /**
      * Pastes [nodes] onto [slideId], assigning fresh unique IDs and offsetting frames by
      * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided).
      */
