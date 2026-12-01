@@ -11,19 +11,25 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
 import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
 import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import java.util.WeakHashMap
+import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 
 /**
  * Clipboard, element/slide authoring, context-menu, and shortcut helpers backing
@@ -98,14 +104,99 @@ internal object DocumentElementAuthoringOps {
         return raw.filter { it in filtered && DocumentThemeResolver.findNode(slide.nodes, it) != null }
     }
 
+    private fun collectNodesInPaintOrder(
+        nodes: List<NodeSpec>,
+        targetSet: Set<String>,
+        out: MutableList<NodeSpec>,
+    ) {
+        for (node in nodes) {
+            if (node.id in targetSet) {
+                out += node
+            } else if (node.children.isNotEmpty()) {
+                collectNodesInPaintOrder(node.children, targetSet, out)
+            }
+        }
+    }
+
+    private fun stripFlowChildFramePositionPatches(node: NodeSpec): NodeSpec {
+        if (node.builds.isEmpty()) return node
+        var changed = false
+        val cleaned = node.builds.map { build ->
+            val change = build as? Build.Change ?: return@map build
+            val rawFrame = change.set["frame"] as? JsonObject ?: return@map build
+            if ("x" !in rawFrame && "y" !in rawFrame) return@map build
+            changed = true
+            val filteredFrame = buildJsonObject {
+                for ((k, v) in rawFrame) {
+                    if (k != "x" && k != "y") put(k, v)
+                }
+            }
+            val nextSet = buildJsonObject {
+                for ((k, v) in change.set) {
+                    if (k == "frame") {
+                        if (filteredFrame.isNotEmpty()) put("frame", filteredFrame)
+                    } else {
+                        put(k, v)
+                    }
+                }
+            }
+            // Keep the Build.Change entry even when nextSet is empty so its id, duration, delay,
+            // path, and any downstream `after = "node#id"` sequencing references stay intact.
+            change.copy(set = nextSet)
+        }
+        return if (changed) node.copy(builds = cleaned) else node
+    }
+
+    private fun normalizeNodeToStageCoordinates(
+        controller: DocumentElementInspectorController,
+        slide: SlideSpec,
+        node: NodeSpec,
+    ): NodeSpec {
+        if (slide.nodes.any { it.id == node.id }) return node
+        val parentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(controller, node.id)
+        val ox = parentOrigin.x.toDouble()
+        val oy = parentOrigin.y.toDouble()
+        if (DocumentElementArrangeOps.isFlowChild(slide, node.id)) {
+            val inspected = controller.stageBoundsProvider?.invoke(node.id)
+            val resolvedX = inspected?.left?.toDouble() ?: ox
+            val resolvedY = inspected?.top?.toDouble() ?: oy
+            val resolvedW = node.frame?.w ?: inspected?.width?.toDouble()
+            val resolvedH = node.frame?.h ?: inspected?.height?.toDouble()
+            val normalizedFrame = (node.frame ?: FrameSpec()).copy(
+                x = round(resolvedX * 2.0) / 2.0,
+                y = round(resolvedY * 2.0) / 2.0,
+                w = resolvedW,
+                h = resolvedH,
+            )
+            return stripFlowChildFramePositionPatches(node).copy(frame = normalizedFrame)
+        }
+        val shifted = DeckStructureEdits.offsetNodeFrame(node, ox, oy)
+        val curFrame = shifted.frame
+        if (curFrame?.x != null && curFrame.y != null) return shifted
+        val inspected = controller.stageBoundsProvider?.invoke(node.id)
+        val resolvedX = curFrame?.x ?: inspected?.left?.toDouble() ?: ox
+        val resolvedY = curFrame?.y ?: inspected?.top?.toDouble() ?: oy
+        val resolvedW = curFrame?.w ?: inspected?.width?.toDouble()
+        val resolvedH = curFrame?.h ?: inspected?.height?.toDouble()
+        val normalizedFrame = (curFrame ?: FrameSpec()).copy(
+            x = round(resolvedX * 2.0) / 2.0,
+            y = round(resolvedY * 2.0) / 2.0,
+            w = resolvedW,
+            h = resolvedH,
+        )
+        return shifted.copy(frame = normalizedFrame)
+    }
+
     fun copySelectedNodes(
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         val slide = controller.activeSlide() ?: return false
-        val targetIds = resolveTargetIds(controller, overrideTargetIds)
-        if (targetIds.isEmpty()) return false
-        val copied = targetIds.mapNotNull { DocumentThemeResolver.findNode(slide.nodes, it) }
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        if (targetSet.isEmpty()) return false
+        val inPaintOrder = ArrayList<NodeSpec>(targetSet.size)
+        collectNodesInPaintOrder(slide.nodes, targetSet, inPaintOrder)
+        val copied = inPaintOrder.map { normalizeNodeToStageCoordinates(controller, slide, it) }
         if (copied.isEmpty()) return false
         synchronized(nodeClipboards) {
             nodeClipboards[controller.store] = NodeClipboard(
@@ -232,9 +323,14 @@ internal object DocumentElementAuthoringOps {
         kind: InsertElementKind,
         targetStagePoint: Offset? = null,
         imageSrc: String? = null,
+        targetSlideId: String? = null,
     ): String? {
         if (controller.store.isReadOnly) return null
-        val slide = controller.activeSlide() ?: return null
+        val slide = if (targetSlideId != null) {
+            controller.store.document.slides.firstOrNull { it.id == targetSlideId }
+        } else {
+            controller.activeSlide()
+        } ?: return null
         val resolvedImageSrc = if (kind == InsertElementKind.Image) {
             imageSrc?.trim()?.takeIf { it.isNotEmpty() }
                 ?: hostCallbacksFor(controller)?.onPickImageAsset?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
@@ -262,7 +358,9 @@ internal object DocumentElementAuthoringOps {
         }
         val newId = createdId
         if (ok && newId != null) {
-            controller.selectNode(newId)
+            if (controller.activeSlide()?.id == slide.id) {
+                controller.selectNode(newId)
+            }
             return newId
         }
         return null

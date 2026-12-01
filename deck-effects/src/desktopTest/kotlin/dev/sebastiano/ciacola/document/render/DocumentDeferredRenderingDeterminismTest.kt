@@ -1224,4 +1224,74 @@ class DocumentDeferredRenderingDeterminismTest {
             assertEquals(settledLabelInk, lateLabelInk, "Expected t=0.75 label pixels to match Beat 1 settled labelSize")
         }
     }
+
+    @Test
+    fun flowChildWeightChangeBuildUpdatesRowAndColumnLayoutAtMidpoint() {
+        fun buildWeightedFlowDoc(isRow: Boolean): DeckDocument {
+            val weightChange = Build.Change(
+                beat = 1,
+                durationMs = 1000,
+                curve = Curve.Linear,
+                set = buildJsonObject {
+                    put("weight", JsonPrimitive(3.0))
+                },
+            )
+            val redChild = NodeSpec(
+                id = "weighted-red",
+                weight = 1.0,
+                frame = if (isRow) FrameSpec(h = 200.0) else FrameSpec(w = 400.0),
+                shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#FF0000")),
+                builds = listOf(weightChange),
+            )
+            val blueChild = NodeSpec(
+                id = "weighted-blue",
+                weight = 1.0,
+                frame = if (isRow) FrameSpec(h = 200.0) else FrameSpec(w = 400.0),
+                shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#0000FF")),
+            )
+            val containerPayload = ContainerPayload(children = listOf(redChild, blueChild))
+            val containerNode = NodeSpec(
+                id = if (isRow) "flow-row" else "flow-col",
+                frame = FrameSpec(x = 100.0, y = 100.0, w = 400.0, h = 200.0),
+                row = if (isRow) containerPayload else null,
+                column = if (!isRow) containerPayload else null,
+            )
+            return docOf(listOf(containerNode), beats = 2)
+        }
+
+        for (isRow in listOf(true, false)) {
+            val label = if (isRow) "Row" else "Column"
+            DocumentStageHarness(buildWeightedFlowDoc(isRow)).use { h ->
+                h.settle(6)
+                val seg = h.valueStateIndex(0, 0)
+                val early = h.seekSegment(seg, 0.25f)
+                val late = h.seekSegment(seg, 0.75f)
+                val settled = h.jumpAndSettle(Storyboard.Index(0, 1))
+
+                val earlyRed = early.countMatching(::isRed)
+                val earlyBlue = early.countMatching(::isBlue)
+                assertTrue(
+                    earlyRed > 0 && kotlin.math.abs(earlyRed - earlyBlue) <= earlyRed * 0.05,
+                    "$label at t=0.25 should keep 1:1 weights (earlyRed=$earlyRed, earlyBlue=$earlyBlue)",
+                )
+
+                val lateRed = late.countMatching(::isRed)
+                val lateBlue = late.countMatching(::isBlue)
+                assertTrue(
+                    lateBlue > 0 && lateRed >= lateBlue * 2.5,
+                    "$label at t=0.75 should switch to 3:1 weights (lateRed=$lateRed, lateBlue=$lateBlue)",
+                )
+                assertEquals(
+                    settled.countMatching(::isRed),
+                    lateRed,
+                    "$label t=0.75 red pixel count should match Beat 1 settled layout",
+                )
+                assertEquals(
+                    settled.countMatching(::isBlue),
+                    lateBlue,
+                    "$label t=0.75 blue pixel count should match Beat 1 settled layout",
+                )
+            }
+        }
+    }
 }

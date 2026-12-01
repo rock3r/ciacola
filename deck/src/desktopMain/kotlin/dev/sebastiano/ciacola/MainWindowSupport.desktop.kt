@@ -405,6 +405,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                     colors = materialColors,
                     typography = materialTypography,
                 ) {
+                    val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
                     DesktopEasel(
                         animatic = animatic,
                         windows = decoratedWindows,
@@ -418,7 +419,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                         leadingMenus = { StudioMenus(studioWorkspace, studioCommands) },
                         fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
                         windowHost = { onClose, state, title, content ->
-                            SideEffect { renderPipelines.windowMinimizedHolder[0] = state.isMinimized }
+                            SideEffect { windowMinimizedHolder[0] = state.isMinimized }
                             CiacolaJewelWindow(
                                 onCloseRequest = onClose,
                                 state = state,

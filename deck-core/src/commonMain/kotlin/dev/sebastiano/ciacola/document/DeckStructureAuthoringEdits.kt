@@ -334,7 +334,7 @@ internal object DeckStructureAuthoringEdits {
         return clone(node) to idMap
     }
 
-    private fun offsetNodeFrame(node: NodeSpec, dx: Double, dy: Double): NodeSpec {
+    internal fun offsetNodeFrame(node: NodeSpec, dx: Double, dy: Double): NodeSpec {
         if (dx == 0.0 && dy == 0.0) return node
         val nextFrame = node.frame?.let { f ->
             f.copy(

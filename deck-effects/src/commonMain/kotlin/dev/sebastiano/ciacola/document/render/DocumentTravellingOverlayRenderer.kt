@@ -10,11 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
@@ -24,31 +21,22 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
-import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
-import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
-import dev.sebastiano.ciacola.document.SpecimenDeclaration
-import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.document.TrackHandle
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
 import dev.sebastiano.ciacola.effects.v2.LayerState
-import dev.sebastiano.ciacola.effects.v2.SlideTransitionComposition
-import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.theme.DeckTheme
-import dev.sebastiano.ciacola.theme.LocalSlidePalette
 import dev.sebastiano.ciacola.theme.SlidePalette
-import kotlin.math.roundToInt
 
 private sealed interface RootOverlayEntry {
     data class Matched(val pair: MatchedPair) : RootOverlayEntry

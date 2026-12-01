@@ -1,100 +1,25 @@
 package dev.sebastiano.ciacola.document.render
 
-import androidx.compose.animation.core.Transition
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
-import dev.bnorm.storyboard.Frame
-import dev.bnorm.storyboard.layout.decorated.DecorationScope
-import dev.sebastiano.ciacola.effects.loupeClipBoundary
-import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
-import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
-import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
-import dev.sebastiano.ciacola.document.ClipPlayback
-import dev.sebastiano.ciacola.document.ConnectorPayload
-import dev.sebastiano.ciacola.document.ContainerPayload
-import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckClock
-import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.DocSegment
-import dev.sebastiano.ciacola.document.Fill
-import dev.sebastiano.ciacola.document.ImagePayload
-import dev.sebastiano.ciacola.document.JsonMergePatch
-import dev.sebastiano.ciacola.document.LoupeGlass
-import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.RenderPurpose
-import dev.sebastiano.ciacola.document.RenderSession
-import dev.sebastiano.ciacola.document.SegmentPlan
-import dev.sebastiano.ciacola.document.SlideSpec
-import dev.sebastiano.ciacola.document.SurfaceSpec
-import dev.sebastiano.ciacola.document.TransitionSpec
-import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
-import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
-import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
-import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
-import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
-import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
-import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
-import dev.sebastiano.ciacola.review.LocalReviewStageBridge
-import dev.sebastiano.ciacola.review.reviewTarget
-import dev.sebastiano.ciacola.theme.DeckTheme
-import dev.sebastiano.ciacola.theme.SlidePalette
 import kotlin.math.roundToInt
 
-/** Optional test observer invoked whenever a structural stack layout or node item composes. */
 @Immutable
 internal data class StructuralNodeDescriptor(
     val rawNode: NodeSpec,
@@ -103,6 +28,7 @@ internal data class StructuralNodeDescriptor(
     val childFading: Boolean,
     val usesUnmatchedAlpha: Boolean,
     val hasBeatChangeBuild: Boolean,
+    val hasBeatChangeWeight: Boolean = false,
     val isAnimatedOnSegment: Boolean,
     val canHaveContentEffect: Boolean,
     val canHavePathTrim: Boolean,
@@ -183,6 +109,8 @@ internal fun rememberStructuralNodeDescriptors(
 
             val hasBeatChangeBuild = !beatCtx.isRestingOnSlide && activeBeat != null &&
                 rawChild.builds.any { it is Build.Change && it.beat == activeBeat }
+            val hasBeatChangeWeight = hasBeatChangeBuild &&
+                rawChild.builds.any { it is Build.Change && it.beat == activeBeat && "weight" in it.set }
             val hasBeatNonChangeBuild = !beatCtx.isRestingOnSlide && activeBeat != null &&
                 rawChild.builds.any {
                     it.beat == activeBeat && (it is Build.Enter || it is Build.Exit || it is Build.Emphasis)
@@ -230,6 +158,7 @@ internal fun rememberStructuralNodeDescriptors(
                 childFading = childFading,
                 usesUnmatchedAlpha = usesUnmatchedAlpha,
                 hasBeatChangeBuild = hasBeatChangeBuild,
+                hasBeatChangeWeight = hasBeatChangeWeight,
                 isAnimatedOnSegment = isAnimatedOnSegment,
                 canHaveContentEffect = canHaveContentEffect,
                 canHavePathTrim = canHavePathTrim,
