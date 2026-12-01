@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorTokens
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -68,6 +69,7 @@ private fun ZoomChoiceRow(label: String, tag: String, choices: List<Pair<String,
     ) {
         Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
         Dropdown(
+            enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-zoom-$tag"),
             menuContent = {
                 for ((value, text) in choices) {

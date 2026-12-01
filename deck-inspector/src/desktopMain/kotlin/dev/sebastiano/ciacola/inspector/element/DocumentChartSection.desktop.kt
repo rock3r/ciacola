@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorTokens
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text
@@ -52,6 +53,7 @@ internal fun DocumentChartSection(controller: DocumentElementInspectorController
         ) {
             Text("Type", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
             Dropdown(
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-chart-type"),
                 menuContent = {
                     for ((type, text) in chartTypeLabels) {

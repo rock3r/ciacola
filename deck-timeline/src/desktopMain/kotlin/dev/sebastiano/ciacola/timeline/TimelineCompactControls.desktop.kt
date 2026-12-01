@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
 import java.awt.Cursor
 import kotlin.math.roundToInt
@@ -144,6 +145,7 @@ internal fun CompactToggleChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val accent = studioAccentColor()
     Box(
@@ -152,7 +154,7 @@ internal fun CompactToggleChip(
             .clip(STUDIO_CONTROL_SHAPE)
             .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
             .border(1.dp, if (selected) accent else colors.borders.normal, STUDIO_CONTROL_SHAPE)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = isEnabled, onClick = onClick)
             .padding(horizontal = 8.dp)
             .semantics { contentDescription = if (selected) "$label (selected)" else label }
             .testTag(tag),
@@ -161,7 +163,7 @@ internal fun CompactToggleChip(
         Text(
             text = label,
             style = studioLabelStyle(),
-            color = if (enabled) colors.text.normal else colors.text.disabled,
+            color = if (isEnabled) colors.text.normal else colors.text.disabled,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -226,6 +228,7 @@ internal fun ScrubbableMsField(
     onBeginGesture: () -> Unit = {},
     onCommitGesture: () -> Unit = {},
 ) {
+    val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val focusManager = LocalFocusManager.current
     val latestValue by rememberUpdatedState(value)
@@ -276,8 +279,8 @@ internal fun ScrubbableMsField(
             modifier = Modifier
                 .width(labelWidth)
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
-                .pointerInput(tag, enabled) {
-                    if (!enabled) return@pointerInput
+                .pointerInput(tag, isEnabled) {
+                    if (!isEnabled) return@pointerInput
                     var base = 0
                     var accum = 0f
                     var open = false
@@ -348,7 +351,7 @@ internal fun ScrubbableMsField(
                     if (text != field.text) invalid = false
                     field = next
                 },
-                enabled = enabled,
+                enabled = isEnabled,
                 singleLine = true,
                 textStyle = studioLabelStyle().copy(
                     color = colors.text.normal,

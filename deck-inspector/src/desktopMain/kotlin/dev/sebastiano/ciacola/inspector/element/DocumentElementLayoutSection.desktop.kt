@@ -32,6 +32,7 @@ import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -378,6 +379,7 @@ private fun OriginAndScaleRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Checkbox(
+                    enabled = LocalInspectorEnabled.current,
                     checked = nonUniform,
                     onCheckedChange = { separate ->
                         // Each node converts its OWN scale (never the primary's baked into all).

@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.sim.SimClock
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.OutlinedButton
@@ -112,6 +113,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         ) {
             Text("Seed ${particles.seed}", style = inspectorBodyStyle(), modifier = Modifier.weight(1f).padding(start = 9.dp))
             OutlinedButton(
+                enabled = LocalInspectorEnabled.current,
                 onClick = { controller.editParticles("Reseed particles") { it.copy(seed = it.seed + 1) } },
                 modifier = Modifier.testTag("ciacola-particles-reseed"),
             ) { Text("Reseed", style = inspectorBodyStyle()) }
@@ -201,6 +203,7 @@ private fun PickerRow(label: String, tag: String, choices: List<String>, selecte
     ) {
         Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
         Dropdown(
+            enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-particles-$tag"),
             menuContent = {
                 choices.forEachIndexed { i, choice ->

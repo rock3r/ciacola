@@ -46,6 +46,7 @@ import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -178,6 +179,7 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         if (anchor != null) {
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
+                    enabled = LocalInspectorEnabled.current,
                     onClick = { controller.setLoupeField("anchor", null) },
                     modifier = Modifier.testTag("ciacola-loupe-anchor-target"),
                 ) { Text("Centre on target", style = inspectorBodyStyle()) }
@@ -229,6 +231,7 @@ private fun LoupeChoiceRow(
         ModifiedDot(modified, label, "ciacola-loupe-$field") { controller.resetLoupeField(field) }
         Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
         Dropdown(
+            enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-loupe-$field"),
             menuContent = {
                 for (choice in choices) {
@@ -258,6 +261,7 @@ private fun FollowLiftRow(loupe: LoupePayload, field: String, label: String, con
             modifier = Modifier.weight(1f).testTag("ciacola-loupe-$field-pinned"),
         )
         OutlinedButton(
+            enabled = LocalInspectorEnabled.current,
             onClick = { controller.setLoupeField(field, null) },
             modifier = Modifier.testTag("ciacola-loupe-$field-follow-lift"),
         ) { Text("Follow lift", style = inspectorBodyStyle()) }

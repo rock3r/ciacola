@@ -68,6 +68,7 @@ import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.design.toHsv
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
@@ -131,6 +132,7 @@ internal fun InspectorColorRow(
     onReset: (() -> Unit)?,
     allowClear: Boolean = true,
 ) {
+    val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val doc = controller.store.document
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc)
@@ -145,7 +147,7 @@ internal fun InspectorColorRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(InspectorTokens.RowHeight)
-                .pointerInput(tagPrefix) { detectTapGestures { open = !open } }
+                .pointerInput(tagPrefix, editable) { if (editable) detectTapGestures { open = !open } }
                 .testTag("ciacola-$tagPrefix-row"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -153,7 +155,7 @@ internal fun InspectorColorRow(
             ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset)
             Box(
                 modifier = Modifier
-                    .clickable { open = !open }
+                    .clickable(enabled = editable) { open = !open }
                     .semantics {
                         role = Role.Button
                         contentDescription = "Choose $label color (${colorValueDisplayName(currentValue)})"
@@ -165,7 +167,7 @@ internal fun InspectorColorRow(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(InspectorTokens.Corner))
-                    .clickable { open = !open }
+                    .clickable(enabled = editable) { open = !open }
                     .padding(horizontal = 4.dp, vertical = 2.dp)
                     .testTag("ciacola-$tagPrefix-token-dropdown"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -257,6 +259,7 @@ private fun ColorPopoverContent(
             Text(label, style = inspectorBodyStyle(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (allowClear) {
                 OutlinedButton(
+                    enabled = LocalInspectorEnabled.current,
                     onClick = {
                         onPick(null, false)
                         onClose()
@@ -302,6 +305,7 @@ private fun ColorPopoverContent(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Hex", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(28.dp))
             TextField(
+                enabled = LocalInspectorEnabled.current,
                 state = hexState,
                 placeholder = { Text("#RRGGBB") },
                 modifier = Modifier

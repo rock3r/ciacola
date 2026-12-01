@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.ui.InspectorRow
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -78,6 +80,13 @@ import org.jetbrains.jewel.ui.typography
 internal fun DocumentTimelineRightInspector(
     controller: DocumentTimelineController,
 ) {
+    CompositionLocalProvider(LocalInspectorEnabled provides !controller.store.isReadOnly) {
+        RightInspectorContent(controller)
+    }
+}
+
+@Composable
+private fun RightInspectorContent(controller: DocumentTimelineController) {
     when (val sel = controller.selection) {
         DocumentTimelineSelection.None -> {
             // A node selected on stage with no specific track: show that node's own animations (never a transition track).
@@ -789,6 +798,7 @@ private fun LoopPeriodInspectorSection(
         // One label column, so both sliders and the Repeat control start at the same x.
         InspectorRow("Period", labelStyle = studioLabelStyle()) {
             Slider(
+                enabled = LocalInspectorEnabled.current,
                 value = ref.effectivePeriodMs.toFloat().coerceIn(200f, 20_000f),
                 valueRange = 200f..20_000f,
                 onValueChange = { raw ->
@@ -817,7 +827,7 @@ private fun LoopPeriodInspectorSection(
             Slider(
                 value = ref.effectivePauseMs.toFloat().coerceIn(0f, pauseSliderMax),
                 valueRange = 0f..pauseSliderMax,
-                enabled = maxPauseMs > 0L,
+                enabled = maxPauseMs > 0L && LocalInspectorEnabled.current,
                 onValueChange = { raw ->
                     pauseDrag.onChange()
                     val snapped = ((raw / 50f).roundToInt() * 50L).coerceIn(0L, maxPauseMs)
@@ -889,7 +899,7 @@ private fun SelectedTrackInspectorSection(
         }
     }
     val overflow = buildList {
-        if (isManualNode) add(Triple("Reset manual offset", "ciacola-track-overflow-reset", resetManual))
+        if (isManualNode && !controller.store.isReadOnly) add(Triple("Reset manual offset", "ciacola-track-overflow-reset", resetManual))
         add(Triple("Copy ID", "ciacola-track-overflow-copy-id") { controller.clipboardWriter(plan.nodeId) })
         if (ref is DocumentTimelineTrackRef.SlideBuildTrack && !controller.store.isReadOnly) {
             add(
@@ -1054,6 +1064,7 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
                         },
                     )
                 },
+                enabled = LocalInspectorEnabled.current,
                 buttonStyle = buttonStyle,
                 textStyle = studioLabelStyle(),
                 modifier = Modifier.testTag("ciacola-loop-repeat-${ref.loopId}"),

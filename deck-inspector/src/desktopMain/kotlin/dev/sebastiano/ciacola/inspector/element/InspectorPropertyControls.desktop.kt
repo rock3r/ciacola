@@ -71,6 +71,7 @@ import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
 import dev.sebastiano.ciacola.inspector.design.inspectorAccent
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
 import dev.sebastiano.ciacola.inspector.design.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.awt.Cursor
 import java.util.Locale
@@ -399,6 +400,7 @@ internal fun CompactSliderRow(
             modifier = Modifier.width(labelWidth),
         )
         Slider(
+            enabled = LocalInspectorEnabled.current,
             value = if (dragging) local else clampedExternal,
             valueRange = valueRange,
             onValueChange = { raw ->
@@ -459,6 +461,7 @@ internal fun AnchorGrid(
     tag: String,
     onPick: (Double, Double) -> Unit,
 ) {
+    val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
     val stops = listOf(0.0, 0.5, 1.0)
@@ -481,7 +484,7 @@ internal fun AnchorGrid(
                         modifier = Modifier
                             .size(13.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .clickable { onPick(x, y) }
+                            .clickable(enabled = editable) { onPick(x, y) }
                             .semantics {
                                 role = Role.RadioButton
                                 contentDescription = "Origin $name"
