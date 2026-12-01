@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.InspectorTokens
@@ -54,6 +55,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -62,6 +64,7 @@ import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
@@ -94,6 +97,7 @@ private fun textProperty(
     field: String,
     step: Double,
     decimals: Int,
+    emptyPlaceholder: String? = null,
     read: (EditTarget) -> Double?,
 ) = GridProperty(
     label = label,
@@ -103,6 +107,7 @@ private fun textProperty(
     labelWidth = 72.dp,
     step = step,
     format = { formatCompactNumber(it, decimals) },
+    emptyPlaceholder = emptyPlaceholder,
     read = { _, t -> read(t) },
     write = { v -> buildJsonObject { put("text", buildJsonObject { put(field, (v * 10).roundToInt() / 10.0) }) } },
 )
@@ -129,6 +134,10 @@ internal fun DocumentTextSection(
     val textFieldState = rememberTextFieldState(initialText = currentText)
     val beat = controller.activeBeat
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(controller.store.document)
+    val deckTheme = remember(controller.store.document.themes, controller.store.document.defaultTheme) {
+        resolveDeckTheme(controller.store.document)
+    }
+    val metrics = resolveTextMetrics(textPayload, deckTheme, themeSpec.typography)
 
     // Typing edits live: the first change opens one gesture, each later one replaces its text, and
     // blur or Ctrl/Cmd+Enter commits it while Esc cancels it. The text at focus is what Esc restores.
@@ -242,11 +251,23 @@ internal fun DocumentTextSection(
             ) { Text(humanizeTokenKey(textPayload.style ?: "body"), style = inspectorBodyStyle()) }
         }
 
-        val fontOptions = remember { listOf("Inter", "JetBrains Mono", "System Sans", "System Serif") }
+        // The deck's own fonts (the renderer resolves only these), plus the node's font if it is not one of them.
+        val deckFonts = controller.store.document.fonts
+        val fontOptions = remember(deckFonts, textPayload.font) {
+            buildList {
+                addAll(deckFonts.map { it.family }.distinct())
+                textPayload.font?.let { if (it !in this) add(it) }
+            }
+        }
         InspectorLabeledRow("Font") {
             Dropdown(
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-font-dropdown"),
                 menuContent = {
+                    selectableItem(
+                        selected = textPayload.font == null,
+                        onClick = { controller.setTextProperty("font", JsonNull) },
+                    ) { Text(THEME_DEFAULT_FONT, style = inspectorBodyStyle()) }
+                    if (fontOptions.isNotEmpty()) separator()
                     for (fontName in fontOptions) {
                         selectableItem(
                             selected = textPayload.font == fontName,
@@ -254,7 +275,7 @@ internal fun DocumentTextSection(
                         ) { Text(fontName, style = inspectorBodyStyle()) }
                     }
                 },
-            ) { Text(textPayload.font ?: "Theme default", style = inspectorBodyStyle()) }
+            ) { Text(textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) }
         }
 
         val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
@@ -281,27 +302,26 @@ internal fun DocumentTextSection(
                     menuContent = {
                         for (w in weights) {
                             selectableItem(
-                                selected = textPayload.weight == w,
+                                selected = metrics.weight == w,
                                 onClick = { controller.setTextProperty("weight", JsonPrimitive(w)) },
                             ) { Text("$w", style = inspectorBodyStyle()) }
                         }
                     },
-                ) { Text("${textPayload.weight ?: 400}", style = inspectorBodyStyle()) }
+                ) { Text("${metrics.weight}", style = inspectorBodyStyle()) }
             }
         }
 
-        val sizeProperty = remember(themeSpec) {
+        val sizeProperty = remember(themeSpec, deckTheme) {
             textProperty("Size", "ciacola-doc-text-size", "size", step = 1.0, decimals = 1) { t ->
-                val p = t.resolved.text ?: return@textProperty null
-                p.size ?: themeSpec.typography[p.style ?: "body"]?.size ?: 60.0
+                t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).size }
             }
         }
         GridPropertyField(controller, sizeProperty, textTargets, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val lineHeight = remember {
-                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, decimals = 1) { t ->
-                    val p = t.resolved.text ?: return@textProperty null
-                    p.lineHeight ?: ((p.size ?: 30.0) * 1.3)
+            val lineHeight = remember(themeSpec, deckTheme) {
+                // `null` is the font's natural line height, shown as Auto.
+                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, decimals = 1, emptyPlaceholder = "Auto") { t ->
+                    t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).lineHeight }
                 }
             }
             GridPropertyField(controller, lineHeight, textTargets, Modifier.fillMaxWidth())
@@ -739,3 +759,5 @@ internal fun DocumentSliderControl(
         },
     )
 }
+
+private const val THEME_DEFAULT_FONT = "Theme default"

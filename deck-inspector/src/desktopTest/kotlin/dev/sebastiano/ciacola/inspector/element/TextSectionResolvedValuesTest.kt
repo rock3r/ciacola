@@ -1,0 +1,121 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** The Text section shows the size, line height, weight and font a node renders with (#178). */
+@OptIn(ExperimentalTestApi::class)
+class TextSectionResolvedValuesTest {
+
+    private val doc = DeckDocument(
+        id = "text-values",
+        title = "Text values",
+        defaultTheme = "dark",
+        fonts = listOf(DeckFontDeclaration(family = "Inter"), DeckFontDeclaration(family = "JetBrains Mono")),
+        themes = mapOf(
+            "dark" to DeckThemeSpec(
+                preset = "stageDark",
+                typography = mapOf(
+                    "body" to TextStyleOverride(font = "Inter", size = 60.0, lineHeight = 80.0, weight = 600),
+                ),
+            ),
+        ),
+        slides = listOf(
+            SlideSpec(
+                id = "s1",
+                nodes = listOf(
+                    text("themed", TextPayload(value = RichTextValue.Plain("Themed body"), style = "body", font = "JetBrains Mono")),
+                    text("preset", TextPayload(value = RichTextValue.Plain("Preset subheading"), style = "subheading")),
+                    text("sized", TextPayload(value = RichTextValue.Plain("Own size"), style = "body", size = 50.0)),
+                ),
+            ),
+        ),
+    )
+
+    private fun text(id: String, payload: TextPayload) =
+        NodeSpec(id = id, frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0), text = payload)
+
+    private fun ComposeUiTest.showInspectorFor(nodeId: String): DeckDocumentStore {
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNode(nodeId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = controller, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        return store
+    }
+
+    private fun ComposeUiTest.weightShown(weight: String) =
+        onNode(hasText(weight) and hasAnyAncestor(hasTestTag("ciacola-doc-text-weight-dropdown")), useUnmergedTree = true).assertExists()
+
+    @Test
+    fun `a node styled by the theme shows the theme's line height and weight`() = runComposeUiTest {
+        showInspectorFor("themed")
+        onNodeWithTag("ciacola-doc-text-size-input", useUnmergedTree = true).assertTextEquals("60")
+        onNodeWithTag("ciacola-doc-text-line-height-input", useUnmergedTree = true).assertTextEquals("80")
+        weightShown("600")
+    }
+
+    @Test
+    fun `a node with only the preset style shows the preset's values in document units`() = runComposeUiTest {
+        showInspectorFor("preset")
+        // stageDark subheading: 36sp / 44sp, Medium; the stage renders at density 2.
+        onNodeWithTag("ciacola-doc-text-size-input", useUnmergedTree = true).assertTextEquals("72")
+        onNodeWithTag("ciacola-doc-text-line-height-input", useUnmergedTree = true).assertTextEquals("88")
+        weightShown("500")
+    }
+
+    @Test
+    fun `a node with its own size and no line height shows Auto`() = runComposeUiTest {
+        showInspectorFor("sized")
+        onNodeWithTag("ciacola-doc-text-size-input", useUnmergedTree = true).assertTextEquals("50")
+        onNodeWithTag("ciacola-doc-text-line-height-mixed", useUnmergedTree = true).assertTextEquals("Auto")
+    }
+
+    @Test
+    fun `the font menu lists Theme default first, then the deck's fonts, and Theme default clears the node's font`() = runComposeUiTest {
+        val store = showInspectorFor("themed")
+        onNodeWithTag("ciacola-doc-text-font-dropdown", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        val items = listOf("Theme default", "Inter", "JetBrains Mono")
+        for (item in items) onAllNodesWithText(item, useUnmergedTree = true).fetchSemanticsNodes().let { assert(it.isNotEmpty()) { "missing $item" } }
+        assertEquals(0, onAllNodesWithText("System Serif", useUnmergedTree = true).fetchSemanticsNodes().size, "no hard-coded families")
+        // The menu item merges its label, so the merged node carries the click.
+        onNodeWithText("Theme default").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        assertNull(store.document.slides.single().nodes.first { it.id == "themed" }.text?.font, "Theme default removes the node's own font")
+    }
+}

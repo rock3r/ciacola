@@ -161,6 +161,7 @@ internal fun NumericPropertyField(
     label: String,
     value: Double?,
     tag: String,
+    placeholder: String = MIXED_VALUE_PLACEHOLDER,
     format: (Double) -> String,
     onCommit: (Double) -> Unit,
     onStep: (Double) -> Unit,
@@ -297,7 +298,7 @@ internal fun NumericPropertyField(
         ) {
             if (value == null && !focused && state.text.isEmpty()) {
                 Text(
-                    text = MIXED_VALUE_PLACEHOLDER,
+                    text = placeholder,
                     style = inspectorBodyStyle(),
                     color = inspectorSecondaryTextColor(),
                     maxLines = 1,

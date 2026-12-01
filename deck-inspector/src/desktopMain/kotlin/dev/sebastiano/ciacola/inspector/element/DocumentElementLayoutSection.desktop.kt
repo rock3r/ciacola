@@ -82,6 +82,8 @@ internal class GridProperty(
     val format: (Double) -> String = { formatCompactNumber(it) },
     val resetAtBase: Boolean = true,
     val defaultValue: Double? = null,
+    /** Shown instead of "Mixed" when no target has a value (for example "Auto"); `null` keeps "Mixed". */
+    val emptyPlaceholder: String? = null,
     val read: (DocumentElementInspectorController, EditTarget) -> Double?,
     val write: (Double) -> JsonObject,
     /** Per-target patch (preserving each node's other values); falls back to [write] when `null`. */
@@ -213,6 +215,11 @@ internal class GridPropertyEditor(
     }
 
     fun sharedValue(): Double? = sharedValueOrMixed(targets.mapNotNull { property.read(controller, it) })
+
+    /** The placeholder when [sharedValue] is `null`: the property's own one when no target has a value. */
+    fun placeholder(): String = property.emptyPlaceholder
+        ?.takeIf { targets.all { property.read(controller, it) == null } }
+        ?: MIXED_VALUE_PLACEHOLDER
 }
 
 @Composable
@@ -232,6 +239,7 @@ internal fun GridPropertyField(
     NumericPropertyField(
         label = property.label,
         value = editor.sharedValue(),
+        placeholder = editor.placeholder(),
         tag = property.tag,
         format = property.format,
         onCommit = editor::commit,
