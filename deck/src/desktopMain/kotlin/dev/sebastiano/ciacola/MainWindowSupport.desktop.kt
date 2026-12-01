@@ -25,9 +25,6 @@ import dev.bnorm.storyboard.easel.DesktopEasel
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -395,9 +392,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         LocalStageDragPreview provides stageDragPreview,
         LocalStageInspectionRegistry provides stageInspectionRegistry,
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,
-        LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
-        LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
-        LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
+        *overviewProviders.localValues(),
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {
             CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {

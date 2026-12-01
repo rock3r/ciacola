@@ -22,6 +22,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,22 +100,59 @@ internal fun overviewSlideLabel(
     return frameLabel ?: "Slide ${column.index + 1}"
 }
 
+/** A Quick Jump query split into the forms the number and title tiers compare against. */
+private class QuickJumpQuery(query: String) {
+    val normalized = query.trim().lowercase()
+    val isBlank get() = normalized.isEmpty()
+    val strippedHash = normalized.removePrefix("#").trim()
+    val numericToken = strippedHash.removePrefix("slide").removePrefix("s").trim()
+    val canonicalNumeric: String? =
+        numericToken.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.toIntOrNull()?.toString()
+}
+
+/** The number and title tier of [col] for [query] (0 best), or -1 when neither matches. */
+private fun QuickJumpQuery.titleTier(col: OverviewState.SceneColumn<*>, slideTitle: ((Int) -> String?)?): Int {
+    val numStr = (col.index + 1).toString()
+    val padded = numStr.padStart(2, '0')
+    val cleanTitle = cleanOverviewSlideTitle(slideTitle?.invoke(col.index), col.index).orEmpty()
+    val rawTitle = slideTitle?.invoke(col.index)?.trim().orEmpty()
+    val label = overviewSlideLabel(col, slideTitle)
+    val searchable = "$cleanTitle $rawTitle $label".lowercase()
+    val words = searchable.split(WORD_SPLIT_REGEX).filter { it.isNotEmpty() }
+    return when {
+        canonicalNumeric != null && numStr == canonicalNumeric -> 0
+        canonicalNumeric != null && (numStr.startsWith(canonicalNumeric) || padded.startsWith(numericToken)) -> 1
+        canonicalNumeric != null && numStr.contains(canonicalNumeric) -> 2
+        words.any { it.startsWith(strippedHash) } || cleanTitle.lowercase().startsWith(strippedHash) -> 3
+        searchable.contains(normalized) ||
+            searchable.contains(strippedHash) ||
+            "#$numStr".contains(normalized) ||
+            "#$padded".contains(normalized) -> 4
+        else -> -1
+    }
+}
+
+/** Collapses line breaks and runs of spaces so slide text reads and matches as one line. */
+private fun oneLine(text: String): String = text.trim().replace(WHITESPACE_RUN_REGEX, " ")
+
+private val WHITESPACE_RUN_REGEX = Regex("\\s+")
+
+/** Tier 5 for a match in the slide's text, 6 for one only in its notes, -1 otherwise. */
+private fun QuickJumpQuery.textTier(text: OverviewSlideSearchText?): Int = when {
+    text == null -> -1
+    oneLine(text.body).contains(normalized, ignoreCase = true) -> 5
+    oneLine(text.notes).contains(normalized, ignoreCase = true) -> 6
+    else -> -1
+}
+
 internal fun filterOverviewSlideColumns(
     columns: List<OverviewState.SceneColumn<*>>,
     query: String,
     slideTitle: ((Int) -> String?)? = null,
+    searchText: ((Int) -> OverviewSlideSearchText?)? = null,
 ): List<OverviewState.SceneColumn<*>> {
-    val trimmed = query.trim()
-    if (trimmed.isEmpty()) return columns
-    val normalized = trimmed.lowercase()
-    val strippedHash = normalized.removePrefix("#").trim()
-    val numericToken = strippedHash
-        .removePrefix("slide")
-        .removePrefix("s")
-        .trim()
-    val isPureNumeric = numericToken.isNotEmpty() && numericToken.all { it.isDigit() }
-    val numericCandidate = if (isPureNumeric) numericToken.toIntOrNull() else null
-    val canonicalNumeric = numericCandidate?.toString()
+    val parsed = QuickJumpQuery(query)
+    if (parsed.isBlank) return columns
 
     data class RankedColumn(
         val column: OverviewState.SceneColumn<*>,
@@ -125,31 +163,14 @@ internal fun filterOverviewSlideColumns(
 
     val ranked = ArrayList<RankedColumn>()
     for (col in columns) {
-        val oneBased = col.index + 1
-        val numStr = oneBased.toString()
-        val padded = numStr.padStart(2, '0')
-        val cleanTitle = cleanOverviewSlideTitle(slideTitle?.invoke(col.index), col.index).orEmpty()
-        val rawTitle = slideTitle?.invoke(col.index)?.trim().orEmpty()
-        val label = overviewSlideLabel(col, slideTitle)
-        val searchable = "$cleanTitle $rawTitle $label".lowercase()
-        val words = searchable.split(WORD_SPLIT_REGEX).filter { it.isNotEmpty() }
-
-        val tier = when {
-            canonicalNumeric != null && numStr == canonicalNumeric -> 0
-            canonicalNumeric != null && (numStr.startsWith(canonicalNumeric) || padded.startsWith(numericToken)) -> 1
-            canonicalNumeric != null && numStr.contains(canonicalNumeric) -> 2
-            words.any { it.startsWith(strippedHash) } || cleanTitle.lowercase().startsWith(strippedHash) -> 3
-            searchable.contains(normalized) ||
-                searchable.contains(strippedHash) ||
-                "#$numStr".contains(normalized) ||
-                "#$padded".contains(normalized) -> 4
-            else -> -1
-        }
+        val titleTier = parsed.titleTier(col, slideTitle)
+        val tier = if (titleTier >= 0) titleTier else parsed.textTier(searchText?.invoke(col.index))
         if (tier >= 0) {
+            val oneBased = col.index + 1
             ranked += RankedColumn(
                 column = col,
                 tier = tier,
-                digitLength = if (tier == 1) numStr.length else 0,
+                digitLength = if (tier == 1) oneBased.toString().length else 0,
                 oneBased = oneBased,
             )
         }
@@ -158,6 +179,49 @@ internal fun filterOverviewSlideColumns(
     ranked.sortWith(compareBy<RankedColumn>({ it.tier }, { it.digitLength }, { it.oneBased }))
     return ranked.map { it.column }
 }
+
+/** Where Quick Jump matched a slide outside its number and title: one line of [text], the match at [match]. */
+@Immutable
+data class OverviewMatchSnippet(val text: String, val fromNotes: Boolean, val match: IntRange)
+
+/**
+ * The line Quick Jump shows under a result that matched only by its text or notes: the match near
+ * the start, with about [SNIPPET_LEAD] characters before it and [SNIPPET_TRAIL] after, cut at word
+ * boundaries, so a narrow card still shows the matched text. Null for a blank query, a
+ * number or title match (the caption already shows why), or no match.
+ */
+internal fun overviewMatchSnippet(
+    column: OverviewState.SceneColumn<*>,
+    query: String,
+    slideTitle: ((Int) -> String?)?,
+    searchText: ((Int) -> OverviewSlideSearchText?)?,
+): OverviewMatchSnippet? {
+    val parsed = QuickJumpQuery(query)
+    if (parsed.isBlank || parsed.titleTier(column, slideTitle) >= 0) return null
+    val text = searchText?.invoke(column.index) ?: return null
+    return when (parsed.textTier(text)) {
+        5 -> snippetAround(oneLine(text.body), parsed.normalized, fromNotes = false)
+        6 -> snippetAround(oneLine(text.notes), parsed.normalized, fromNotes = true)
+        else -> null
+    }
+}
+
+private fun snippetAround(line: String, needle: String, fromNotes: Boolean): OverviewMatchSnippet {
+    // Searched on the original line: lowercasing can change its length ("İ" becomes two chars).
+    val at = line.indexOf(needle, ignoreCase = true).coerceAtLeast(0)
+    var start = (at - SNIPPET_LEAD).coerceAtLeast(0)
+    var end = (at + needle.length + SNIPPET_TRAIL).coerceAtMost(line.length)
+    if (start > 0) start = line.indexOf(' ', start).takeIf { it in 0 until at }?.plus(1) ?: start
+    if (end < line.length) end = line.lastIndexOf(' ', end).takeIf { it >= at + needle.length } ?: end
+    val prefix = if (start > 0) "…" else ""
+    val suffix = if (end < line.length) "…" else ""
+    val body = line.substring(start, end).trimEnd()
+    val matchStart = prefix.length + at - start
+    return OverviewMatchSnippet(prefix + body + suffix, fromNotes, matchStart until matchStart + needle.length)
+}
+
+private const val SNIPPET_LEAD = 12
+private const val SNIPPET_TRAIL = 40
 
 // TODO keep assistant up-to-date?
 // TODO disable assistant navigation while in overview?
@@ -185,13 +249,18 @@ internal fun EaselOverviewInternal(
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
 
-    val filteredColumns = remember(overviewState.columns, quickJumpQuery, slideTitle) {
+    val searchText = LocalOverviewSlideSearchTextProvider.current
+    val filteredColumns = remember(overviewState.columns, quickJumpQuery, slideTitle, searchText) {
         if (!isLargeDeck || quickJumpQuery.isBlank()) {
             overviewState.columns
         } else {
-            filterOverviewSlideColumns(overviewState.columns, quickJumpQuery, slideTitle)
+            filterOverviewSlideColumns(overviewState.columns, quickJumpQuery, slideTitle, searchText)
         }
     }
+    val matchSnippet: (OverviewState.SceneColumn<*>) -> OverviewMatchSnippet? =
+        remember(quickJumpQuery, slideTitle, searchText) {
+            { column -> overviewMatchSnippet(column, quickJumpQuery, slideTitle, searchText) }
+        }
 
     LaunchedEffect(quickJumpOpen) {
         if (quickJumpOpen) {
@@ -303,6 +372,7 @@ internal fun EaselOverviewInternal(
                 emptyList()
             },
             slideTitle = slideTitle,
+            matchSnippet = matchSnippet,
             onPickMatch = ::confirmColumnJump,
         )
 
@@ -352,6 +422,7 @@ internal fun EaselOverviewInternal(
                         columns = filteredColumns,
                         gridColumnCount = gridColumnCount,
                         slideTitle = slideTitle,
+                        matchSnippet = matchSnippet,
                         thumbnailFrameIndex = thumbnailFrameIndex,
                         onSelectOrExit = { column ->
                             if (quickJumpOpen && quickJumpQuery.isNotBlank()) {

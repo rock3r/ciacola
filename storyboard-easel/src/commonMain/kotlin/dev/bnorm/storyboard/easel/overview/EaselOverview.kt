@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -31,6 +32,32 @@ import kotlinx.coroutines.launch
 
 /** Optional provider of human-readable slide titles for [EaselOverview] cards and `⌘K` Quick Jump. */
 val LocalOverviewSlideTitleProvider = compositionLocalOf<((Int) -> String?)?> { null }
+
+/** Searchable text of one slide for `⌘K` Quick Jump: the text shown on the slide and its speaker notes. */
+@Immutable
+data class OverviewSlideSearchText(val body: String, val notes: String = "")
+
+/** Optional provider of [OverviewSlideSearchText] per slide, so Quick Jump also matches slide text and notes. */
+val LocalOverviewSlideSearchTextProvider = compositionLocalOf<((Int) -> OverviewSlideSearchText?)?> { null }
+
+/**
+ * What a replacement Quick Jump field gets from the overview. The field shows [query], reports edits
+ * through [onQueryChange], calls [onSubmit] on Enter, and applies [focusRequester] so the overview can
+ * focus it when Quick Jump opens. Tag the editable node `easel-overview-quick-jump-input` for tests.
+ */
+@Stable
+class OverviewQuickJumpField(
+    val query: String,
+    val onQueryChange: (String) -> Unit,
+    val onSubmit: () -> Unit,
+    val focusRequester: FocusRequester,
+)
+
+/**
+ * Optional replacement for the Quick Jump text field, so an app can use its own design system's
+ * search field. The overview keeps the match count and close button next to it.
+ */
+val LocalOverviewQuickJumpField = compositionLocalOf<(@Composable (OverviewQuickJumpField) -> Unit)?> { null }
 
 /** Optional provider of a short per-slide badge (e.g. "Return to Agenda") shown on Overview cards. */
 val LocalOverviewSlideBadgeProvider = compositionLocalOf<((Int) -> String?)?> { null }

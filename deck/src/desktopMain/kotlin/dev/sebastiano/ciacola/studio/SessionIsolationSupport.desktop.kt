@@ -1,5 +1,12 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.runtime.ProvidedValue
+import dev.bnorm.storyboard.easel.overview.LocalOverviewQuickJumpField
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
+import dev.bnorm.storyboard.easel.overview.OverviewSlideSearchText
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
@@ -75,26 +82,54 @@ internal fun buildOverviewSlideBadges(nonSkippedSlides: List<SlideSpec>, allSlid
 internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<SlideSpec>): List<Int> =
     nonSkippedSlides.map(::representativeOverviewBeatIndex)
 
+/**
+ * What Quick Jump searches on each slide in [nonSkippedSlides]: the plain text of its text nodes,
+ * nested ones included, and its speaker notes. Code, chart and specimen text is not indexed.
+ */
+internal fun buildOverviewSlideSearchTexts(nonSkippedSlides: List<SlideSpec>): List<OverviewSlideSearchText> =
+    nonSkippedSlides.map { slide ->
+        OverviewSlideSearchText(
+            body = slide.nodes.flatMap(::textNodePlainTexts).joinToString(separator = " "),
+            notes = slide.beats.mapNotNull { it.notes?.takeIf(String::isNotBlank) }.joinToString(separator = " "),
+        )
+    }
+
+private fun textNodePlainTexts(node: NodeSpec): List<String> =
+    listOfNotNull(node.text?.value?.plainText?.takeIf(String::isNotBlank)) + node.children.flatMap(::textNodePlainTexts)
+
 @Stable
 internal class OverviewSlideProviders(
     val titleProvider: (Int) -> String?,
     val thumbnailFrameProvider: (Int, Int) -> Int,
     /** "Return to <hub title>" on reprise slides (zoom navigation). */
     val badgeProvider: (Int) -> String? = { null },
-)
+    /** Slide text and speaker notes for Quick Jump. */
+    val searchTextProvider: (Int) -> OverviewSlideSearchText? = { null },
+) {
+    /** Every Overview composition local the Studio provides, Jewel Quick Jump field included. */
+    fun localValues(): Array<ProvidedValue<*>> = arrayOf(
+        LocalOverviewSlideTitleProvider provides titleProvider,
+        LocalOverviewSlideBadgeProvider provides badgeProvider,
+        LocalOverviewSlideSearchTextProvider provides searchTextProvider,
+        LocalOverviewThumbnailFrameProvider provides thumbnailFrameProvider,
+        LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot,
+    )
+}
 
 @Composable
 internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, allSlides: List<SlideSpec> = nonSkippedSlides): OverviewSlideProviders {
     val titles = remember(nonSkippedSlides) { nonSkippedSlides.map { it.title?.takeIf { t -> t.isNotBlank() } } }
     val repBeats = remember(nonSkippedSlides) { buildRepresentativeOverviewBeatIndices(nonSkippedSlides) }
     val badges = remember(nonSkippedSlides, allSlides) { buildOverviewSlideBadges(nonSkippedSlides, allSlides) }
-    return remember(titles, repBeats, badges) {
+    val searchTexts = remember(nonSkippedSlides) { buildOverviewSlideSearchTexts(nonSkippedSlides) }
+    return remember(titles, repBeats, badges, searchTexts) {
         OverviewSlideProviders(
             titleProvider = { idx -> titles.getOrNull(idx) },
             thumbnailFrameProvider = { idx, currentFrameIdx ->
                 if (currentFrameIdx > 0) currentFrameIdx else repBeats.getOrElse(idx) { currentFrameIdx }
             },
             badgeProvider = { idx -> badges.getOrNull(idx) },
+            searchTextProvider = { idx -> searchTexts.getOrNull(idx) },
         )
     }
 }
