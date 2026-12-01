@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.Curve
@@ -31,6 +29,7 @@ import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Dropdown
@@ -412,11 +411,8 @@ internal fun StaggerControlsSection(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val above = remember {
-                TooltipPlacement.ComponentRect(anchor = Alignment.TopCenter, alignment = Alignment.TopCenter, offset = DpOffset(0.dp, (-6).dp))
-            }
             for (order in StaggerOrder.entries) {
-                Tooltip(tooltip = { Text(staggerOrderLabel(order)) }, tooltipPlacement = above, modifier = Modifier.weight(1f)) {
+                Tooltip(tooltip = { Text(staggerOrderLabel(order)) }, tooltipPlacement = TooltipAboveComponent, modifier = Modifier.weight(1f)) {
                     CompactToggleChip(
                         label = staggerOrderChipLabel(order),
                         selected = stagger.order == order,
