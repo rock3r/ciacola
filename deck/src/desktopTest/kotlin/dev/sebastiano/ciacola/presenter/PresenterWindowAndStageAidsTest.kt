@@ -22,6 +22,8 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -44,6 +46,8 @@ import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Rectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -178,7 +182,13 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-pace-pill").assertTextContains("On pace", substring = true)
         onNodeWithTag("ciacola-presenter-current-preview").assertIsDisplayed()
         onNodeWithTag("ciacola-presenter-next-preview").assertIsDisplayed()
-        onNodeWithTag("ciacola-presenter-next-build-badge", useUnmergedTree = true).assertIsDisplayed()
+        // Jump names the one registry chord (Cmd/Ctrl+G), never the Overview's K.
+        val jumpChord = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide))
+        onNodeWithTag("ciacola-presenter-jump-button")
+            .assertContentDescriptionEquals("Jump to slide by number or title ($jumpChord)")
+        // One caption per preview: no separate "NEXT BUILD" badge beside "Next build (2 of 3)".
+        onNodeWithTag("ciacola-presenter-next-header", useUnmergedTree = true).assertTextEquals("Next build (2 of 3)")
+        onNodeWithText("NEXT BUILD", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-presenter-notes-content").assertIsDisplayed()
 
         // Readiness banner is visible with Close Tools button and disappears once Studio/Inspect are closed.
@@ -249,7 +259,7 @@ class PresenterWindowAndStageAidsTest {
 
         onNodeWithTag("ciacola-presenter-displays-button").performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-presenter-swap-displays").performClick()
+        onNodeWithTag("ciacola-presenter-swap-displays", useUnmergedTree = true).performClick()
         waitForIdle()
         assertTrue(swapped)
 
@@ -313,6 +323,92 @@ class PresenterWindowAndStageAidsTest {
         val layouts = mutableListOf<TextLayoutResult>()
         statusText.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse(layouts.single().didOverflowWidth, "The stage status must show in full; the deck title shortens first")
+    }
+
+    @Test
+    fun deckTitleChipKeepsAReadableWidthOrHidesAt640And720dp() {
+        for (width in listOf(640.dp, 720.dp)) {
+            runComposeUiTest {
+                val storyboard = Storyboard.build(title = "Project Sparkles: How Compose Is Changing Android Studio") {
+                    scene(frameCount = 1) {}
+                }
+                setContent {
+                    val animatic = rememberAnimatic(storyboard = { storyboard })
+                    val controller = remember(animatic) {
+                        PresenterController(
+                            initialAnimatic = animatic,
+                            speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                        )
+                    }
+                    Box(Modifier.size(width, 480.dp)) {
+                        CiacolaJewelTheme(isDark = true) {
+                            PresenterDashboard(controller = controller)
+                        }
+                    }
+                }
+                waitForIdle()
+                val chips = onAllNodesWithTag("ciacola-presenter-deck-title", useUnmergedTree = true).fetchSemanticsNodes()
+                if (chips.isNotEmpty()) {
+                    val chipWidth = with(density) { chips.single().boundsInRoot.width.toDp() }
+                    assertTrue(chipWidth >= 60.dp, "A shown deck title must stay readable at $width, was $chipWidth")
+                }
+                val label = onNodeWithTag("ciacola-presenter-slide-beat", useUnmergedTree = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertFalse(layouts.single().didOverflowWidth, "The slide label must show in full at $width")
+                onNodeWithTag("ciacola-presenter-stage-status").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun timerRowStaysOnOneLineFrom640dpAndWrapsOnlyWhenEvenTheIconCannotFit() {
+        // Window width to (compact icon toggle expected, Target group expected on the timer's line). The
+        // toggle compacts with the stage status, below a 720dp bar (a 720dp window has a 696dp bar).
+        for ((width, expectCompact, expectOneLine) in listOf(
+            Triple(640.dp, true, true),
+            Triple(720.dp, true, true),
+            Triple(760.dp, false, true),
+            Triple(480.dp, true, false),
+        )) {
+            runComposeUiTest {
+                val storyboard = Storyboard.build(title = "Narrow timer") {
+                    scene(frameCount = 1) {}
+                }
+                setContent {
+                    val animatic = rememberAnimatic(storyboard = { storyboard })
+                    val controller = remember(animatic) {
+                        PresenterController(
+                            initialAnimatic = animatic,
+                            speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                        )
+                    }
+                    Box(Modifier.size(width, 480.dp)) {
+                        CiacolaJewelTheme(isDark = true) {
+                            PresenterDashboard(controller = controller)
+                        }
+                    }
+                }
+                waitForIdle()
+                val toggle = onNodeWithTag("ciacola-presenter-timer-play-pause")
+                if (expectCompact) {
+                    toggle.assertContentDescriptionEquals("Start timer")
+                    onNodeWithText("Start", useUnmergedTree = true).assertDoesNotExist()
+                } else {
+                    onNodeWithText("Start", useUnmergedTree = true).assertIsDisplayed()
+                }
+                val reset = onNodeWithTag("ciacola-presenter-timer-reset").getBoundsInRoot()
+                val target = onNodeWithTag("ciacola-presenter-target-label", useUnmergedTree = true).getBoundsInRoot()
+                if (expectOneLine) {
+                    assertTrue(reset.bottom > target.top, "Timer and Target must share one line at $width: $reset / $target")
+                    assertTrue(reset.right + 12.dp <= target.left, "Reset ($reset) must stay clear of Target ($target) at $width")
+                } else {
+                    assertTrue(reset.bottom <= target.top, "Target must take its own line at $width: $reset / $target")
+                }
+                val pace = onNodeWithTag("ciacola-presenter-pace-pill").assertIsDisplayed().getBoundsInRoot()
+                assertTrue(pace.bottom - pace.top < 26.dp, "The pace pill must stay one line at $width, was $pace")
+            }
+        }
     }
 
     @Test
@@ -453,10 +549,19 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
-        // Re-open with Cmd+K, try title search jump ("Typographic" or "Beats"), and check Next Build badge!
+        // Cmd+K belongs to the Overview: it must not open the Presenter's Jump dialog.
         onRoot().performKeyInput {
             keyDown(Key.MetaLeft)
             pressKey(Key.K)
+            keyUp(Key.MetaLeft)
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
+
+        // Re-open with Cmd+G and jump by title search ("Beats").
+        onRoot().performKeyInput {
+            keyDown(Key.MetaLeft)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()
@@ -468,9 +573,9 @@ class PresenterWindowAndStageAidsTest {
         mainClock.advanceTimeBy(200)
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
-        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Cmd+K title jump must land on matching slide")
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Cmd+G title jump must land on matching slide")
 
-        // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+K + Down + Enter -> Slide 2!
+        // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+G + Down + Enter -> Slide 2!
         onRoot().performKeyInput {
             keyDown(Key.MetaLeft)
             pressKey(Key.G)
@@ -486,7 +591,7 @@ class PresenterWindowAndStageAidsTest {
 
         onRoot().performKeyInput {
             keyDown(Key.MetaLeft)
-            pressKey(Key.K)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()
@@ -618,7 +723,7 @@ class PresenterWindowAndStageAidsTest {
 
         onNodeWithTag("ciacola-presenter-displays-button").performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-presenter-swap-displays").performClick()
+        onNodeWithTag("ciacola-presenter-swap-displays", useUnmergedTree = true).performClick()
         waitForIdle()
         assertTrue(swapped, "Swap Displays must enable as soon as a second display is detected")
     }
@@ -646,7 +751,7 @@ class PresenterWindowAndStageAidsTest {
 
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
             keyDown(Key.MetaLeft)
-            pressKey(Key.K)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()
@@ -667,7 +772,7 @@ class PresenterWindowAndStageAidsTest {
         // Numeric prefix query ("1" -> matches #1, #10, #11, #12) + Down + Enter must submit #10 rather than literal 1.
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
             keyDown(Key.MetaLeft)
-            pressKey(Key.K)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()

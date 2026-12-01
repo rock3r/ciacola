@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -45,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
-import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
@@ -301,13 +301,9 @@ private fun PresenterPreviewColumn(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PreviewHeader(width = previewWidth) {
-                    Text(
+                    PreviewCaption(
                         text = "Current · Slide ${controller.currentSceneIndex + 1}",
-                        style = JewelTheme.typography.h4TextStyle,
-                        color = globalColors.text.normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).testTag("ciacola-presenter-current-header"),
+                        testTag = "ciacola-presenter-current-header",
                     )
                     if (controller.curtain != StageCurtain.None) {
                         Text(
@@ -327,12 +323,11 @@ private fun PresenterPreviewColumn(
                 } else {
                     globalColors.borders.normal
                 }
-                Box(
-                    modifier = Modifier
-                        .size(previewWidth, previewHeight)
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, frameBorder, RoundedCornerShape(6.dp))
-                        .testTag("ciacola-presenter-current-preview"),
+                PresenterPreviewFrame(
+                    width = previewWidth,
+                    height = previewHeight,
+                    borderColor = frameBorder,
+                    testTag = "ciacola-presenter-current-preview",
                 ) {
                     val customCurrentSb = controller.previewStoryboardProvider?.invoke()
                     if (customCurrentSb != null) {
@@ -340,13 +335,13 @@ private fun PresenterPreviewColumn(
                             storyboard = customCurrentSb,
                             index = controller.currentIndex,
                             sceneMode = SceneMode.Preview,
-                            modifier = Modifier.fillMaxSize().padding(bottom = 2.dp),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else {
                         Easel(
                             animatic = controller.animatic,
                             mode = SceneMode.Preview,
-                            modifier = Modifier.fillMaxSize().padding(bottom = 2.dp),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                     // Subtle themed transition progress track at the bottom of the preview frame.
@@ -370,48 +365,17 @@ private fun PresenterPreviewColumn(
             }
 
             val nextIdx = controller.nextPreviewIndex
-            val isNextBuild = nextIdx != null && nextIdx.sceneIndex == controller.currentSceneIndex
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PreviewHeader(width = nextWidth) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (isNextBuild) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(globalColors.outlines.focused.copy(alpha = 0.16f))
-                                    .border(1.dp, globalColors.outlines.focused.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    .testTag("ciacola-presenter-next-build-badge"),
-                            ) {
-                                Text(
-                                    text = "NEXT BUILD",
-                                    style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
-                                    color = globalColors.text.normal,
-                                )
-                            }
-                        }
-                        Text(
-                            text = controller.nextStepLabel(),
-                            style = JewelTheme.typography.h4TextStyle,
-                            color = globalColors.text.info,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("ciacola-presenter-next-header"),
-                        )
-                    }
+                    PreviewCaption(text = controller.nextStepLabel(), testTag = "ciacola-presenter-next-header")
                 }
                 if (nextIdx != null) {
                     val cardContent: @Composable () -> Unit = {
-                        Box(
-                            modifier = Modifier
-                                .size(nextWidth, nextHeight)
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(1.dp, globalColors.borders.normal, RoundedCornerShape(6.dp))
-                                .testTag("ciacola-presenter-next-preview"),
+                        PresenterPreviewFrame(
+                            width = nextWidth,
+                            height = nextHeight,
+                            borderColor = globalColors.borders.normal,
+                            testTag = "ciacola-presenter-next-preview",
                         ) {
                             ScenePreview(
                                 storyboard = controller.nextPreviewStoryboardProvider?.invoke()
@@ -435,13 +399,12 @@ private fun PresenterPreviewColumn(
                         cardContent()
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .size(nextWidth, nextHeight)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(globalColors.panelBackground)
-                            .border(1.dp, globalColors.borders.normal, RoundedCornerShape(6.dp))
-                            .testTag("ciacola-presenter-end-of-deck"),
+                    PresenterPreviewFrame(
+                        width = nextWidth,
+                        height = nextHeight,
+                        borderColor = globalColors.borders.normal,
+                        testTag = "ciacola-presenter-end-of-deck",
+                        modifier = Modifier.background(globalColors.panelBackground),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
@@ -487,6 +450,44 @@ private fun PresenterPreviewArrangement(
         }
     }
 }
+
+/** The one frame shared by the Current and Next previews: same corner, same 1dp edge. */
+@Composable
+private fun PresenterPreviewFrame(
+    width: Dp,
+    height: Dp,
+    borderColor: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(width, height)
+            .clip(PresenterPreviewShape)
+            .then(modifier)
+            .border(1.dp, borderColor, PresenterPreviewShape)
+            .testTag(testTag),
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
+/** The one caption style shared by the Current and Next preview headers. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.PreviewCaption(text: String, testTag: String) {
+    Text(
+        text = text,
+        style = JewelTheme.typography.h4TextStyle,
+        color = JewelTheme.globalColors.text.normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false).testTag(testTag),
+    )
+}
+
+private val PresenterPreviewShape = RoundedCornerShape(6.dp)
 
 @Composable
 private fun PreviewHeader(

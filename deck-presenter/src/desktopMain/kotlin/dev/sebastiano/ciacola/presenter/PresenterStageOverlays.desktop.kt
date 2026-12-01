@@ -297,7 +297,7 @@ internal fun PresenterStageDecorator(
 }
 
 /**
- * Jewel dialog overlay for `Cmd+K` / `Cmd+G` quick slide jump by slide number (`1..N`) or fuzzy title query.
+ * Jewel dialog overlay for the `Cmd+G` quick slide jump by slide number (`1..N`) or fuzzy title query.
  */
 @Composable
 internal fun QuickSlideJumpOverlay(

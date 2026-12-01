@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,14 +49,18 @@ import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.IconButton
-import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -84,292 +89,381 @@ internal fun PresenterTopControlBar(
     )
     val timerRunning = controller.timer.runState == TimerRunState.Running
 
-    Column(
+    // One width for both rows: the toolbar labels and the timer controls compact together.
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .background(globalColors.panelBackground)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Row 1: Slide & Beat navigation, scene title, stage status, and live stage aids.
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val wideBar = maxWidth >= 960.dp
-            val compactStatus = presenterStageStatusCompact(maxWidth)
-            val deckTitleMaxWidth = maxWidth * DECK_TITLE_MAX_WIDTH_FRACTION
-            val sceneTitle = controller.currentSlideTitle()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+        val wideBar = maxWidth >= 960.dp
+        val compactStatus = presenterStageStatusCompact(maxWidth)
+        val deckTitleMaxWidth = maxWidth * DECK_TITLE_MAX_WIDTH_FRACTION
+        val sceneTitle = controller.currentSlideTitle()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Row 1: Slide & Beat navigation, scene title, stage status, and live stage aids.
+            Box(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    PresenterIconButton(
-                        icon = AllIconsKeys.General.ChevronLeft,
-                        contentDescription = "Previous beat",
-                        tooltip = "Previous beat (← / ↑ / PgUp / Backspace)",
-                        enabled = controller.canStepBackward,
-                        testTag = "ciacola-presenter-prev-beat",
-                        onClick = { controller.step(scope, AdvanceDirection.Backward) },
-                    )
-                    PresenterIconButton(
-                        icon = AllIconsKeys.General.ChevronRight,
-                        contentDescription = "Next beat",
-                        tooltip = "Next beat (→ / ↓ / PgDn / Space / Enter)",
-                        enabled = controller.canStepForward,
-                        testTag = "ciacola-presenter-next-beat",
-                        onClick = { controller.step(scope, AdvanceDirection.Forward) },
-                    )
-
-                    val deckTitle = controller.animatic.storyboard.title.ifBlank { "Untitled Deck" }
-                    // Weighted, so it is measured after the slide label and the stage status and
-                    // ellipsizes before either of them is cut.
-                    Tooltip(
-                        tooltip = { Text("Active deck: $deckTitle") },
-                        modifier = Modifier.weight(1f, fill = false),
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = deckTitle,
-                                style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                                color = globalColors.text.normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .widthIn(max = deckTitleMaxWidth)
-                                    .testTag("ciacola-presenter-deck-title"),
-                            )
+                        PresenterIconButton(
+                            icon = AllIconsKeys.General.ChevronLeft,
+                            contentDescription = "Previous beat",
+                            tooltip = "Previous beat (← / ↑ / PgUp / Backspace)",
+                            enabled = controller.canStepBackward,
+                            testTag = "ciacola-presenter-prev-beat",
+                            onClick = { controller.step(scope, AdvanceDirection.Backward) },
+                        )
+                        PresenterIconButton(
+                            icon = AllIconsKeys.General.ChevronRight,
+                            contentDescription = "Next beat",
+                            tooltip = "Next beat (→ / ↓ / PgDn / Space / Enter)",
+                            enabled = controller.canStepForward,
+                            testTag = "ciacola-presenter-next-beat",
+                            onClick = { controller.step(scope, AdvanceDirection.Forward) },
+                        )
+
+                        val deckTitle = controller.animatic.storyboard.title.ifBlank { "Untitled Deck" }
+                        // Weighted, so the stage status is measured first and never cut. Inside, the
+                        // slide label shows in full, the deck chip keeps a readable minimum before the
+                        // scene title shrinks, and hides when even that minimum does not fit.
+                        PresenterTitleSlots(modifier = Modifier.weight(1f, fill = false)) {
+                            Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = deckTitle,
+                                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                        color = globalColors.text.normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .widthIn(max = deckTitleMaxWidth)
+                                            .testTag("ciacola-presenter-deck-title"),
+                                    )
+                                }
+                            }
+
+                            // The deck title is always reachable here, also when its chip is hidden.
+                            Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
+                                Text(
+                                    text = slideLabel,
+                                    style = JewelTheme.typography.medium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = globalColors.text.normal,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.testTag("ciacola-presenter-slide-beat"),
+                                )
+                            }
+
+                            Tooltip(tooltip = { Text(sceneTitle) }) {
+                                Text(
+                                    text = "· $sceneTitle",
+                                    style = JewelTheme.typography.medium,
+                                    color = globalColors.text.info,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("ciacola-presenter-scene-title"),
+                                )
+                            }
+                        }
+
+                        StageStatusIndicator(
+                            isTransitioning = controller.isTransitioning,
+                            compact = compactStatus,
+                            palette = palette,
+                        )
+
+                        if (controller.curtain != StageCurtain.None) {
+                            val curtainLabel = when (controller.curtain) {
+                                StageCurtain.Blackout -> "Blackout (B)"
+                                StageCurtain.Whiteout -> "Whiteout (W)"
+                                StageCurtain.None -> ""
+                            }
+                            Tooltip(tooltip = { Text("Click or press Esc / B / W to resume live stage") }) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.curtainActiveBg)
+                                        .border(1.dp, palette.curtainActiveBorder, RoundedCornerShape(4.dp))
+                                        .clickable { controller.clearCurtain() }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .testTag("ciacola-presenter-curtain-pill"),
+                                ) {
+                                    Text(
+                                        text = curtainLabel,
+                                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                        color = palette.curtainActiveInk,
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Text(
-                        text = slideLabel,
-                        style = JewelTheme.typography.medium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = globalColors.text.normal,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("ciacola-presenter-slide-beat"),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val showTooltips = !controller.jumpDialogOpen && !displayPopupOpen
+                        val jumpShortcut = StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide).orEmpty()
+                        PresenterToolbarButton(
+                            label = if (wideBar) "Jump ($jumpShortcut)" else "Jump",
+                            tooltip = "Jump to slide by number or title ($jumpShortcut)",
+                            showTooltip = showTooltips,
+                            testTag = "ciacola-presenter-jump-button",
+                            onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },
+                        )
+                        PresenterToolbarButton(
+                            label = if (wideBar) "Blackout (B)" else "Black",
+                            tooltip = "Blackout audience stage (B)",
+                            showTooltip = showTooltips,
+                            testTag = "ciacola-presenter-blackout-button",
+                            active = controller.curtain == StageCurtain.Blackout,
+                            palette = palette,
+                            onClick = { controller.toggleCurtain(StageCurtain.Blackout) },
+                        )
+                        PresenterToolbarButton(
+                            label = if (wideBar) "Whiteout (W)" else "White",
+                            tooltip = "Whiteout audience stage (W)",
+                            showTooltip = showTooltips,
+                            testTag = "ciacola-presenter-whiteout-button",
+                            active = controller.curtain == StageCurtain.Whiteout,
+                            palette = palette,
+                            onClick = { controller.toggleCurtain(StageCurtain.Whiteout) },
+                        )
 
-                    Tooltip(tooltip = { Text(sceneTitle) }) {
+                        if (displays.isNotEmpty()) {
+                            Box {
+                                PresenterToolbarButton(
+                                    label = "Displays",
+                                    trailingIcon = AllIconsKeys.General.ChevronDown,
+                                    tooltip = "Route audience stage to a display or swap screens",
+                                    showTooltip = showTooltips,
+                                    testTag = "ciacola-presenter-displays-button",
+                                    active = displayPopupOpen,
+                                    onClick = { onDisplayPopupOpenChange(!displayPopupOpen) },
+                                )
+
+                                if (displayPopupOpen) {
+                                    DisplayRoutingPopup(
+                                        displays = displays,
+                                        onSelectDisplay = { screen ->
+                                            onDisplayPopupOpenChange(false)
+                                            controller.presentOnDisplay(screen)
+                                        },
+                                        onSwapDisplays = {
+                                            onDisplayPopupOpenChange(false)
+                                            controller.swapAudienceAndPresenterDisplays()
+                                        },
+                                        onDismiss = { onDisplayPopupOpenChange(false) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 2: Glanceable Wall Clock, Elapsed Timer (T/R), Target Duration (-5m/+5m), Remaining & Pace.
+            // On a narrow window the Target group moves below the timer instead of crowding it.
+            TimerRowLayout(modifier = Modifier.fillMaxWidth().testTag("ciacola-presenter-timer-row")) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LabeledReadout(label = "Clock", labelTestTag = "ciacola-presenter-wall-clock-label") {
                         Text(
-                            text = "· $sceneTitle",
-                            style = JewelTheme.typography.medium,
-                            color = globalColors.text.info,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .testTag("ciacola-presenter-scene-title"),
+                            text = wallClock,
+                            style = JewelTheme.typography.medium.copy(
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = presenterSecondaryTextColor(JewelTheme.isDark),
+                            modifier = Modifier.testTag("ciacola-presenter-wall-clock"),
                         )
                     }
 
-                    StageStatusIndicator(
-                        isTransitioning = controller.isTransitioning,
-                        compact = compactStatus,
-                        palette = palette,
-                    )
+                    Divider(Orientation.Vertical, Modifier.height(18.dp))
 
-                    if (controller.curtain != StageCurtain.None) {
-                        val curtainLabel = when (controller.curtain) {
-                            StageCurtain.Blackout -> "Blackout (B)"
-                            StageCurtain.Whiteout -> "Whiteout (W)"
-                            StageCurtain.None -> ""
-                        }
-                        Tooltip(tooltip = { Text("Click or press Esc / B / W to resume live stage") }) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(palette.curtainActiveBg)
-                                    .border(1.dp, palette.curtainActiveBorder, RoundedCornerShape(4.dp))
-                                    .clickable { controller.clearCurtain() }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .testTag("ciacola-presenter-curtain-pill"),
+                    LabeledReadout(label = "Elapsed", labelTestTag = "ciacola-presenter-elapsed-label") {
+                        Text(
+                            text = PresenterTimerState.formatMmSs(elapsedSeconds),
+                            style = JewelTheme.typography.h2TextStyle.copy(
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = globalColors.text.normal,
+                            modifier = Modifier.testTag("ciacola-presenter-elapsed-timer"),
+                        )
+                    }
+
+                    val timerToggleLabel = if (timerRunning) "Pause timer" else "Start timer"
+                    if (compactStatus) {
+                        // Below the compact breakpoint the toggle shortens to its icon, like Jump/Black/White.
+                        IconActionButton(
+                            key = if (timerRunning) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
+                            contentDescription = timerToggleLabel,
+                            onClick = { controller.timer.togglePlayPause() },
+                            modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
+                            tooltip = { Text("$timerToggleLabel (T)") },
+                        )
+                    } else {
+                        Tooltip(tooltip = { Text("$timerToggleLabel (T)") }) {
+                            OutlinedButton(
+                                onClick = { controller.timer.togglePlayPause() },
+                                modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
                             ) {
-                                Text(
-                                    text = curtainLabel,
-                                    style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                                    color = palette.curtainActiveInk,
-                                )
+                                Text(if (timerRunning) "Pause" else "Start")
                             }
                         }
                     }
+
+                    IconActionButton(
+                        key = AllIconsKeys.Actions.Restart,
+                        contentDescription = "Reset timer",
+                        onClick = { controller.timer.reset() },
+                        modifier = Modifier.testTag("ciacola-presenter-timer-reset"),
+                        tooltip = { Text("Reset timer (R)") },
+                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val showTooltips = !controller.jumpDialogOpen && !displayPopupOpen
-                    PresenterToolbarButton(
-                        label = if (wideBar) "Jump (${primaryShortcutText(Key.K)})" else "Jump",
-                        tooltip = "Jump to slide by number or title " +
-                            "(${primaryShortcutText(Key.K)} / ${primaryShortcutText(Key.G)})",
-                        showTooltip = showTooltips,
-                        testTag = "ciacola-presenter-jump-button",
-                        onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },
-                    )
-                    PresenterToolbarButton(
-                        label = if (wideBar) "Blackout (B)" else "Black",
-                        tooltip = "Blackout audience stage (B)",
-                        showTooltip = showTooltips,
-                        testTag = "ciacola-presenter-blackout-button",
-                        active = controller.curtain == StageCurtain.Blackout,
-                        palette = palette,
-                        onClick = { controller.toggleCurtain(StageCurtain.Blackout) },
-                    )
-                    PresenterToolbarButton(
-                        label = if (wideBar) "Whiteout (W)" else "White",
-                        tooltip = "Whiteout audience stage (W)",
-                        showTooltip = showTooltips,
-                        testTag = "ciacola-presenter-whiteout-button",
-                        active = controller.curtain == StageCurtain.Whiteout,
-                        palette = palette,
-                        onClick = { controller.toggleCurtain(StageCurtain.Whiteout) },
-                    )
-
-                    if (displays.isNotEmpty()) {
-                        Box {
-                            PresenterToolbarButton(
-                                label = "Displays ▾",
-                                tooltip = "Route audience stage to a display or swap screens",
-                                showTooltip = showTooltips,
-                                testTag = "ciacola-presenter-displays-button",
-                                active = displayPopupOpen,
-                                onClick = { onDisplayPopupOpenChange(!displayPopupOpen) },
-                            )
-
-                            if (displayPopupOpen) {
-                                DisplayRoutingPopup(
-                                    displays = displays,
-                                    onSelectDisplay = { screen ->
-                                        onDisplayPopupOpenChange(false)
-                                        controller.presentOnDisplay(screen)
-                                    },
-                                    onSwapDisplays = {
-                                        onDisplayPopupOpenChange(false)
-                                        controller.swapAudienceAndPresenterDisplays()
-                                    },
-                                    onDismiss = { onDisplayPopupOpenChange(false) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Row 2: Glanceable Wall Clock, Elapsed Timer (T/R), Target Duration (-5m/+5m), Remaining & Pace.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LabeledReadout(label = "Clock", labelTestTag = "ciacola-presenter-wall-clock-label") {
                     Text(
-                        text = wallClock,
+                        text = "Target",
+                        style = JewelTheme.typography.small,
+                        color = presenterSecondaryTextColor(JewelTheme.isDark),
+                        modifier = Modifier.testTag("ciacola-presenter-target-label"),
+                    )
+
+                    PresenterToolbarButton(
+                        label = "−5m",
+                        tooltip = "Decrease target duration by 5 minutes",
+                        testTag = "ciacola-presenter-target-dec",
+                        enabled = controller.timer.targetDurationMinutes > PresenterTimerState.MIN_TARGET_MINUTES,
+                        onClick = { controller.timer.adjustTargetMinutes(-PresenterTimerState.TARGET_STEP_MINUTES) },
+                    )
+
+                    Text(
+                        text = PresenterTimerState.formatMmSs(controller.timer.targetDurationMinutes * 60L),
                         style = JewelTheme.typography.medium.copy(
                             fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = presenterSecondaryTextColor(JewelTheme.isDark),
-                        modifier = Modifier.testTag("ciacola-presenter-wall-clock"),
-                    )
-                }
-
-                Divider(Orientation.Vertical, Modifier.height(18.dp))
-
-                LabeledReadout(label = "Elapsed", labelTestTag = "ciacola-presenter-elapsed-label") {
-                    Text(
-                        text = PresenterTimerState.formatMmSs(elapsedSeconds),
-                        style = JewelTheme.typography.h2TextStyle.copy(
-                            fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                         ),
                         color = globalColors.text.normal,
-                        modifier = Modifier.testTag("ciacola-presenter-elapsed-timer"),
+                        modifier = Modifier.testTag("ciacola-presenter-target-duration"),
+                    )
+
+                    PresenterToolbarButton(
+                        label = "+5m",
+                        tooltip = "Increase target duration by 5 minutes",
+                        testTag = "ciacola-presenter-target-inc",
+                        enabled = controller.timer.targetDurationMinutes < PresenterTimerState.MAX_TARGET_MINUTES,
+                        onClick = { controller.timer.adjustTargetMinutes(PresenterTimerState.TARGET_STEP_MINUTES) },
+                    )
+
+                    PaceStatusPill(
+                        remainingText = PresenterTimerState.formatRemaining(
+                            elapsedSeconds = elapsedSeconds,
+                            targetMinutes = controller.timer.targetDurationMinutes,
+                        ),
+                        pace = pace,
+                        palette = palette,
                     )
                 }
-
-                PresenterIconButton(
-                    icon = if (timerRunning) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
-                    contentDescription = if (timerRunning) "Pause timer" else "Start timer",
-                    tooltip = if (timerRunning) "Pause timer (T)" else "Start timer (T)",
-                    testTag = "ciacola-presenter-timer-play-pause",
-                    onClick = { controller.timer.togglePlayPause() },
-                )
-
-                PresenterIconButton(
-                    icon = AllIconsKeys.Actions.Refresh,
-                    contentDescription = "Reset timer",
-                    tooltip = "Reset timer (R)",
-                    testTag = "ciacola-presenter-timer-reset",
-                    onClick = { controller.timer.reset() },
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "Target",
-                    style = JewelTheme.typography.small,
-                    color = presenterSecondaryTextColor(JewelTheme.isDark),
-                )
-
-                PresenterToolbarButton(
-                    label = "−5m",
-                    tooltip = "Decrease target duration by 5 minutes",
-                    testTag = "ciacola-presenter-target-dec",
-                    enabled = controller.timer.targetDurationMinutes > PresenterTimerState.MIN_TARGET_MINUTES,
-                    onClick = { controller.timer.adjustTargetMinutes(-PresenterTimerState.TARGET_STEP_MINUTES) },
-                )
-
-                Text(
-                    text = PresenterTimerState.formatMmSs(controller.timer.targetDurationMinutes * 60L),
-                    style = JewelTheme.typography.medium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-presenter-target-duration"),
-                )
-
-                PresenterToolbarButton(
-                    label = "+5m",
-                    tooltip = "Increase target duration by 5 minutes",
-                    testTag = "ciacola-presenter-target-inc",
-                    enabled = controller.timer.targetDurationMinutes < PresenterTimerState.MAX_TARGET_MINUTES,
-                    onClick = { controller.timer.adjustTargetMinutes(PresenterTimerState.TARGET_STEP_MINUTES) },
-                )
-
-                PaceStatusPill(
-                    remainingText = PresenterTimerState.formatRemaining(
-                        elapsedSeconds = elapsedSeconds,
-                        targetMinutes = controller.timer.targetDurationMinutes,
-                    ),
-                    pace = pace,
-                    palette = palette,
-                )
             }
         }
     }
 }
+
+/**
+ * Lays out the deck chip, the slide label and the scene title on one line, [TitleSlotGap] apart.
+ * The slide label always shows in full. The deck chip then gets at least [DeckChipMinWidth] (or its
+ * own width, if smaller) before the scene title shrinks; when even that does not fit, the chip is
+ * left out and the scene title takes the rest.
+ */
+@Composable
+private fun PresenterTitleSlots(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val (chip, label, scene) = measurables
+        val gap = TitleSlotGap.roundToPx()
+        val available = constraints.maxWidth
+        val labelPlaceable = label.measure(constraints.copy(minWidth = 0, maxWidth = available))
+        var rest = (available - labelPlaceable.width).coerceAtLeast(0)
+        val chipNatural = chip.maxIntrinsicWidth(constraints.maxHeight)
+        val chipFloor = minOf(chipNatural, DeckChipMinWidth.roundToPx())
+        val sceneNatural = scene.maxIntrinsicWidth(constraints.maxHeight)
+        val showChip = rest >= chipFloor + gap
+        val chipPlaceable = if (showChip) {
+            val chipWidth = (rest - gap - sceneNatural - gap).coerceIn(chipFloor, chipNatural)
+            chip.measure(constraints.copy(minWidth = 0, maxWidth = chipWidth)).also { rest -= it.width + gap }
+        } else {
+            null
+        }
+        val scenePlaceable = if (rest > gap) scene.measure(constraints.copy(minWidth = 0, maxWidth = rest - gap)) else null
+        val height = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).maxOf { it.height }
+        val width = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).sumOf { it.width } +
+            gap * (listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).size - 1)
+        layout(width, height) {
+            var x = 0
+            for (placeable in listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable)) {
+                placeable.placeRelative(x, (height - placeable.height) / 2)
+                x += placeable.width + gap
+            }
+        }
+    }
+}
+
+private val TitleSlotGap = 6.dp
+private val DeckChipMinWidth = 76.dp
+
+/**
+ * Places the timer group at the start and the Target group at the end of one line when both fit at
+ * full width with [TimerRowMinGap] between them; otherwise the Target group takes its own line,
+ * still aligned to the end. Neither group is ever squeezed.
+ */
+@Composable
+private fun TimerRowLayout(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val (timer, target) = measurables.map { it.measure(loose) }
+        val width = constraints.maxWidth
+        val oneLine = timer.width + TimerRowMinGap.roundToPx() + target.width <= width
+        val lineGap = TimerRowLineGap.roundToPx()
+        val height = if (oneLine) maxOf(timer.height, target.height) else timer.height + lineGap + target.height
+        layout(width, height) {
+            if (oneLine) {
+                timer.placeRelative(0, (height - timer.height) / 2)
+                target.placeRelative(width - target.width, (height - target.height) / 2)
+            } else {
+                timer.placeRelative(0, 0)
+                target.placeRelative(width - target.width, timer.height + lineGap)
+            }
+        }
+    }
+}
+
+private val TimerRowMinGap = 16.dp
+private val TimerRowLineGap = 6.dp
 
 /** Plain dot plus single-line label; below [PresenterStatusCompactBreakpoint] only the dot shows, with the label in a tooltip. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -441,6 +535,8 @@ private fun PaceStatusPill(
                 fontWeight = FontWeight.SemiBold,
             ),
             color = ink,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -490,6 +586,7 @@ internal fun PresenterToolbarButton(
     enabled: Boolean = true,
     showTooltip: Boolean = true,
     palette: PresenterStatusPalette? = null,
+    trailingIcon: IconKey? = null,
     onClick: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
@@ -525,17 +622,21 @@ internal fun PresenterToolbarButton(
                 .testTag(testTag),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = label,
-                style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
-                color = ink,
-                maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = label,
+                    style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
+                    color = ink,
+                    maxLines = 1,
+                )
+                if (trailingIcon != null) Icon(key = trailingIcon, contentDescription = null, modifier = Modifier.size(12.dp))
+            }
         }
     }
     Tooltip(tooltip = { Text(tooltip) }, enabled = showTooltip) { buttonContent() }
 }
 
+/** Stock Jewel menu routing the audience stage to a display, or swapping the two screens. */
 @Composable
 private fun DisplayRoutingPopup(
     displays: List<DisplayScreenInfo>,
@@ -543,99 +644,51 @@ private fun DisplayRoutingPopup(
     onSwapDisplays: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val globalColors = JewelTheme.globalColors
-    PopupContainer(
-        onDismissRequest = { onDismiss() },
+    PopupMenu(
+        onDismissRequest = {
+            onDismiss()
+            true
+        },
         horizontalAlignment = Alignment.End,
         popupProperties = PopupProperties(focusable = true),
-        modifier = Modifier.onPreviewKeyEvent { ev ->
-            if (ev.key == Key.Escape) {
-                if (ev.type == KeyEventType.KeyDown) onDismiss()
-                true
-            } else {
-                false
-            }
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = 260.dp, max = 340.dp)
-                .padding(8.dp)
-                .testTag("ciacola-presenter-displays-popup"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "Present Audience Stage On:",
-                style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                color = globalColors.text.info,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            displays.forEach { screen ->
-                DisplayPopupRow(
-                    icon = AllIconsKeys.Actions.Preview,
-                    label = screen.label,
-                    enabled = true,
-                    onClick = { onSelectDisplay(screen) },
-                )
-            }
-
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp))
-
-            val canSwap = displays.size >= 2
-            DisplayPopupRow(
-                icon = AllIconsKeys.Actions.Refresh,
-                label = if (canSwap) {
-                    "Swap Audience & Presenter Displays"
+        modifier = Modifier
+            .onPreviewKeyEvent { ev ->
+                if (ev.key == Key.Escape) {
+                    if (ev.type == KeyEventType.KeyDown) onDismiss()
+                    true
                 } else {
-                    "Swap Displays (needs 2+ monitors)"
-                },
-                enabled = canSwap,
-                testTag = "ciacola-presenter-swap-displays",
-                onClick = onSwapDisplays,
+                    false
+                }
+            }
+            .testTag("ciacola-presenter-displays-popup"),
+    ) {
+        passiveItem {
+            Text(
+                text = "Present audience stage on",
+                style = JewelTheme.typography.small,
+                color = JewelTheme.globalColors.text.info,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun DisplayPopupRow(
-    icon: IconKey,
-    label: String,
-    enabled: Boolean,
-    testTag: String? = null,
-    onClick: () -> Unit,
-) {
-    val globalColors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .accessibleFocusRing(focused = focused, ringColor = focusRingColor, cornerRadius = 4.dp)
-            .then(
-                if (enabled) {
-                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                }
+        displays.forEach { screen ->
+            selectableItem(selected = false, iconKey = AllIconsKeys.Actions.Preview, onClick = { onSelectDisplay(screen) }) {
+                Text(screen.label, maxLines = 1)
+            }
+        }
+        separator()
+        val canSwap = displays.size >= 2
+        selectableItem(
+            selected = false,
+            iconKey = AllIconsKeys.Actions.Refresh,
+            enabled = canSwap,
+            onClick = onSwapDisplays,
+        ) {
+            Text(
+                text = if (canSwap) "Swap Audience & Presenter Displays" else "Swap Displays (needs 2+ monitors)",
+                maxLines = 1,
+                modifier = Modifier.testTag("ciacola-presenter-swap-displays"),
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .let { if (testTag != null) it.testTag(testTag) else it },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            key = icon,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = label,
-            style = JewelTheme.typography.regular,
-            color = if (enabled) globalColors.text.normal else globalColors.text.disabled,
-        )
+        }
     }
 }
 
