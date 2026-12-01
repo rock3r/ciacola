@@ -414,7 +414,7 @@ class TimelineUiTest {
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(slideChip.right <= root.right && allChip.right <= root.right && expandBtn.right <= root.right)
 
-        // Opening track search at 640dp moves Slide | All into Zoom menu instead of hiding Zoom or clipping.
+        // Opening track search at 640dp moves Slide | All into the View menu instead of hiding it or clipping.
         onNodeWithTag("ciacola-doc-timeline-search-toggle", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true).assertIsDisplayed()
