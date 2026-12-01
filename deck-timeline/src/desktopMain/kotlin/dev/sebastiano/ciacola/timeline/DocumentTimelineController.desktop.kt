@@ -264,6 +264,12 @@ class DocumentTimelineController(
     var onSelectedNodeChanged: ((String?) -> Unit)? = null
 
     /**
+     * The elements selected on stage, primary first, mirrored by the Studio. With more than one,
+     * the Animate tab shows them all instead of only the primary (#177).
+     */
+    var stageSelectionIds: List<String> by mutableStateOf(emptyList())
+
+    /**
      * Fired after the user selects something in the timeline with the pointer (a track row or bar,
      * a beat tick, a slide segment, a transition), never for selections driven from the stage or
      * the keyboard. The Studio opens the Animate inspector on it (#171).

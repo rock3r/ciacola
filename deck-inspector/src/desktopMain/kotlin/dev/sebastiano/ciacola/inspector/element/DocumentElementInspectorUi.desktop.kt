@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.inspector.design.InspectorTokens
 import dev.sebastiano.ciacola.inspector.design.InspectorTooltip
 import dev.sebastiano.ciacola.inspector.design.inspectorBodyStyle
@@ -52,6 +53,7 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.InlineWarningBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
@@ -96,8 +98,9 @@ private fun ElementInspectorContent(
     val colors = JewelTheme.globalColors
     val scroll = rememberScrollState()
     val resolvedNode = controller.selectedResolvedNode()
-    val isPresent = controller.isSelectedNodePresentOnBeat()
     val targets = controller.editTargets()
+    val presentTargets = targets.filter { JsonMergePatch.isNodePresentAtBeat(it.base, controller.activeBeat) }
+    val absentTargets = targets - presentTargets.toSet()
 
     Column(
         modifier = modifier
@@ -134,29 +137,34 @@ private fun ElementInspectorContent(
                         modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
                     )
 
-                    !isPresent -> NotPresentBanner(controller, resolvedNode.id)
+                    // Nothing selected is on this build: there is nothing to edit here.
+                    presentTargets.isEmpty() -> NotPresentBanner(controller, resolvedNode.id)
 
                     else -> {
-                        val specimenDecl = controller.selectedSpecimenDeclaration()
-                        if (resolvedNode.specimen != null && specimenDecl != null) {
-                            DocumentSpecimenParamsSection(controller = controller, node = resolvedNode, declaration = specimenDecl)
+                        // The first present node drives the single-node sections; absent ones are noted
+                        // and left out of every edit, instead of hiding the whole pane (#177).
+                        val node = presentTargets.first().resolved
+                        if (absentTargets.isNotEmpty()) AbsentNodesBanner(controller, absentTargets)
+                        val specimenDecl = node.specimen?.ref?.let(controller.specimens::find)
+                        if (node.specimen != null && specimenDecl != null) {
+                            DocumentSpecimenParamsSection(controller = controller, node = node, declaration = specimenDecl)
                         }
-                        if (resolvedNode.loupe != null) {
-                            DocumentLoupeSection(controller = controller, node = resolvedNode)
+                        if (node.loupe != null) {
+                            DocumentLoupeSection(controller = controller, node = node)
                         }
-                        if (resolvedNode.particles != null) {
-                            DocumentParticlesSection(controller = controller, node = resolvedNode)
+                        if (node.particles != null) {
+                            DocumentParticlesSection(controller = controller, node = node)
                         }
-                        if (resolvedNode.zoom != null) {
-                            DocumentZoomSection(controller = controller, node = resolvedNode)
+                        if (node.zoom != null) {
+                            DocumentZoomSection(controller = controller, node = node)
                         }
-                        if (resolvedNode.chart != null) {
-                            DocumentChartSection(controller = controller, node = resolvedNode)
+                        if (node.chart != null) {
+                            DocumentChartSection(controller = controller, node = node)
                         }
-                        DocumentLayoutSection(controller = controller, targets = targets)
-                        DocumentFillStrokeSurfaceSection(controller = controller, node = resolvedNode)
-                        if (resolvedNode.text != null) {
-                            DocumentTextSection(controller = controller, node = resolvedNode, targets = targets)
+                        DocumentLayoutSection(controller = controller, targets = presentTargets)
+                        DocumentFillStrokeSurfaceSection(controller = controller, node = node)
+                        if (node.text != null) {
+                            DocumentTextSection(controller = controller, node = node, targets = presentTargets)
                         }
                     }
                 }
@@ -274,6 +282,31 @@ internal fun absentNodeNotice(name: String, typeLabel: String?, build: String): 
     } else {
         "\u201C$name\u201D isn\u2019t on $build."
     }
+
+/** The notice for selected nodes that are not on this build, which every edit leaves out (#177). */
+@Composable
+private fun AbsentNodesBanner(controller: DocumentElementInspectorController, absent: List<EditTarget>) {
+    val build = buildLabel(controller.activeBeat)
+    val message = if (absent.size == 1) {
+        val base = absent.single().base
+        absentNodeNotice(InspectorDisplayNames.nodeDisplayName(base), InspectorDisplayNames.nodeTypeLabel(base), build) +
+            " It is left out of these fields."
+    } else {
+        "${absent.size} selected elements aren\u2019t on $build. They are left out of these fields."
+    }
+    val firstBeat = absent.minOf { InspectorDisplayNames.firstPresentBeat(it.base) }
+    InlineWarningBanner(
+        text = message,
+        modifier = Modifier
+            .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 6.dp)
+            .testTag("ciacola-doc-absent-banner"),
+        linkActions = {
+            if (controller.onNavigateToBeat != null && firstBeat != controller.activeBeat) {
+                action("Go to ${buildLabel(firstBeat)}") { controller.onNavigateToBeat?.invoke(firstBeat) }
+            }
+        },
+    )
+}
 
 @Composable
 private fun NotPresentBanner(controller: DocumentElementInspectorController, nodeId: String) {

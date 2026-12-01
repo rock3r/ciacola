@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ScaleValue
+import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.InspectorTokens
@@ -362,7 +363,9 @@ private fun OriginAndScaleRow(
     targets: List<EditTarget>,
     nonUniform: Boolean,
 ) {
-    val origin = targets.first().resolved.origin
+    // Mixed when the selected nodes' origins disagree: no single dot stands for all of them (#177).
+    val origins = targets.map { it.resolved.origin ?: Vec2(0.5, 0.5) }.distinct()
+    val origin = origins.singleOrNull()
     val colors = JewelTheme.globalColors
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -370,10 +373,20 @@ private fun OriginAndScaleRow(
         verticalAlignment = Alignment.Top,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Origin", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Origin", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
+                if (origin == null) {
+                    Text(
+                        MIXED_VALUE_PLACEHOLDER,
+                        style = inspectorBodyStyle(),
+                        color = inspectorSecondaryTextColor(),
+                        modifier = Modifier.testTag("ciacola-doc-origin-mixed"),
+                    )
+                }
+            }
             AnchorGrid(
-                originX = origin?.x ?: 0.5,
-                originY = origin?.y ?: 0.5,
+                originX = origin?.x,
+                originY = origin?.y,
                 tag = "ciacola-doc-origin-grid",
                 onPick = { x, y ->
                     controller.applyPatchAtCurrentBeat(

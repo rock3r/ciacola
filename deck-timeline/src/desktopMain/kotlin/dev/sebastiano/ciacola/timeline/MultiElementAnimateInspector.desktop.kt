@@ -1,0 +1,147 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.ui.InspectorEmptyState
+import dev.sebastiano.ciacola.ui.InspectorRow
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import org.jetbrains.jewel.ui.component.Dropdown
+import org.jetbrains.jewel.ui.component.InfoText
+import org.jetbrains.jewel.ui.component.Link
+import org.jetbrains.jewel.ui.component.Text
+
+/**
+ * The Animate tab with several elements selected (#177): "N elements", the duration and curve their
+ * builds on the presented step share (editable together, one undo step, `Mixed` when they differ),
+ * and each element's animations, a row of which opens that element's build.
+ */
+@Composable
+internal fun MultiElementAnimateInspector(controller: DocumentTimelineController, nodeIds: List<String>) {
+    val slideId = controller.currentPresentedSlideId
+    val beat = controller.currentPresentedBeatIndex
+    val slide = controller.store.document.slides.firstOrNull { it.id == slideId }
+    val nodes = nodeIds.associateWith { id -> slide?.let { findNodeIn(it.nodes, id) } }
+    val names = nodeIds.map { id -> TimelineDisplayNames.nodeName(nodes[id], id, controller.specimens) }
+    val buildTracks = controller.snapshot.trackRefsByTrackId.values
+        .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+        .filter { it.slideId == slideId && it.nodeId in nodeIds }
+    val stepTracks = buildTracks.filter { it.beatIndex == beat }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-animate-multi")) {
+        AnimateInspectorHeader(
+            title = "${nodeIds.size} elements",
+            caption = names.joinToString(", "),
+            rawId = nodeIds.joinToString("\n"),
+            tag = "ciacola-animate-multi-header",
+        )
+        TimelineFlatSection(title = "On ${TimelineDisplayNames.beatLabel(beat)}", tag = "multi-step") {
+            if (stepTracks.isEmpty()) {
+                InspectorEmptyState(
+                    message = "None of these elements animates on ${TimelineDisplayNames.beatLabel(beat)}.",
+                    testTag = "ciacola-animate-multi-no-step",
+                )
+            } else {
+                SharedStepFields(controller, stepTracks)
+            }
+        }
+        for ((index, id) in nodeIds.withIndex()) {
+            val builds = nodes[id]?.builds.orEmpty()
+            TimelineFlatSection(title = names[index], tag = "multi-element-$id") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("ciacola-animate-multi-element-$id"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (builds.isEmpty()) {
+                        InfoText("No animations")
+                    }
+                    for (buildIndex in builds.indices) {
+                        val track = buildTracks.firstOrNull { it.nodeId == id && it.buildIndex == buildIndex }
+                        val label = animationRowLabel(builds, buildIndex, track?.trackPlan?.durationMs)
+                        if (track != null) {
+                            Link(text = label, onClick = { controller.selectTrack(track.trackId) }, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Text(label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The stage selection when Animate should show it as a group: more than one element, and no
+ * step header, transition header or loop selected in the timeline (those keep their own panes).
+ */
+internal fun multiElementSelection(controller: DocumentTimelineController): List<String>? {
+    val sel = controller.selection
+    val headerOrLoop = sel is DocumentTimelineSelection.BeatHeader || sel is DocumentTimelineSelection.TransitionHeader ||
+        sel is DocumentTimelineSelection.Loop
+    return controller.stageSelectionIds.takeIf { it.size > 1 && !headerOrLoop }
+}
+
+/** Duration and curve shared by [tracks], applied to all of them in one undo step. */
+@Composable
+private fun SharedStepFields(controller: DocumentTimelineController, tracks: List<DocumentTimelineTrackRef.SlideBuildTrack>) {
+    val durations = tracks.map { it.trackPlan.durationMs }.distinct()
+    val curves = tracks.map { it.trackPlan.curve }.distinct()
+    val label = "${tracks.size} animations"
+
+    // One transform over every track: a gesture preview restarts from the gesture's base document,
+    // so editing the tracks one call at a time would keep only the last one.
+    fun applyToAll(inGesture: Boolean, title: String, edit: (DeckDocument, DocumentTimelineTrackRef.SlideBuildTrack) -> DeckDocument) {
+        controller.applyDocumentMutation(title, useActiveGesture = inGesture) { doc -> tracks.fold(doc, edit) }
+    }
+
+    InspectorRow("Duration", labelStyle = studioLabelStyle()) {
+        ScrubbableMsField(
+            label = "",
+            value = durations.first(),
+            tag = "multi-duration",
+            onValueChange = { v, g ->
+                applyToAll(g, "Set duration of $label") { doc, t ->
+                    val ms = DocumentTimelineMutationSupport.buildDurationForTotalSpan(controller.snapshot, t, v.coerceAtLeast(0))
+                    DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, null, ms, null)
+                }
+            },
+            onBeginGesture = { controller.beginGesture("Set duration of $label") },
+            onCommitGesture = { controller.commitActiveGesture() },
+        )
+        if (durations.size > 1) {
+            InfoText("Mixed", modifier = Modifier.testTag("ciacola-animate-multi-duration-mixed"))
+        }
+    }
+    InspectorRow("Curve", labelStyle = studioLabelStyle()) {
+        Dropdown(
+            enabled = LocalInspectorEnabled.current,
+            modifier = Modifier.weight(1f).testTag("ciacola-animate-multi-curve"),
+            menuContent = {
+                for ((name, curve) in TIMELINE_CURVE_CHOICES) {
+                    selectableItem(
+                        selected = curves.singleOrNull() == curve,
+                        onClick = { applyToAll(false, "Set curve of $label") { doc, t ->
+                                DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, null, null, curve)
+                            } },
+                    ) { Text(name, style = studioLabelStyle()) }
+                }
+            },
+        ) { Text(curves.singleOrNull()?.let(::curveShortLabel) ?: "Mixed", style = studioLabelStyle()) }
+    }
+}
+
+private fun findNodeIn(nodes: List<NodeSpec>, id: String): NodeSpec? {
+    for (node in nodes) {
+        if (node.id == id) return node
+        findNodeIn(node.children, id)?.let { return it }
+    }
+    return null
+}

@@ -2,10 +2,12 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -89,6 +91,11 @@ internal fun StudioSelectionSyncEffect(
     val latestBeatIndex by rememberUpdatedState(activeBeatIndex)
     val latestAnimatic by rememberUpdatedState(animatic)
     val scope = rememberCoroutineScope()
+
+    // The whole stage selection, so Animate can show every selected element, not only the primary (#177).
+    LaunchedEffect(element, timeline) {
+        snapshotFlow { element.editTargetIds() }.collect { timeline.stageSelectionIds = it }
+    }
 
     DisposableEffect(element, timeline, guard) {
         element.onSelectionChanged = { nodeId ->

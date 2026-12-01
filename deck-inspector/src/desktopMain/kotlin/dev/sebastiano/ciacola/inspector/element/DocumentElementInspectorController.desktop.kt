@@ -342,9 +342,9 @@ class DocumentElementInspectorController(
 
     // ── Beat-Aware Patching ──────────────────────────────────────────────────────────────────────
 
-    /** Resolves `nodeId == null` to the whole multi-selection, otherwise just [nodeId]. */
+    /** [nodeId], or every selected node present on this build: the inspector leaves absent ones out (#177). */
     private fun targetsFor(nodeId: String?): List<String> =
-        if (nodeId != null) listOf(nodeId) else editTargetIds()
+        if (nodeId != null) listOf(nodeId) else DocumentElementArrangeOps.presentTargetIds(this).ifEmpty { editTargetIds() }
 
     /**
      * Applies [patch] to [nodeId] (or every selected node when `null`) at the active beat, or to
