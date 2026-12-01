@@ -222,6 +222,9 @@ internal fun parseMsFieldInput(text: String, range: IntRange): MsFieldInput {
  * Focusing the field selects its value, so typing replaces it. `Esc` reverts and leaves the field.
  * An out-of-range or non-numeric entry is never clamped into the document: `Enter` keeps focus and
  * flags the field with the error outline, and leaving the field reverts it.
+ *
+ * With [mixed] (the value differs across a multi-selection) the field is empty with a `Mixed`
+ * placeholder: leaving it empty changes nothing, and a typed or stepped value applies to all.
  */
 @Composable
 internal fun ScrubbableMsField(
@@ -238,36 +241,44 @@ internal fun ScrubbableMsField(
     enabled: Boolean = true,
     onBeginGesture: () -> Unit = {},
     onCommitGesture: () -> Unit = {},
+    mixed: Boolean = false,
 ) {
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val focusManager = LocalFocusManager.current
     val latestValue by rememberUpdatedState(value)
     val latestOnChange by rememberUpdatedState(onValueChange)
-    var field by remember(tag) { mutableStateOf(TextFieldValue(value.toString())) }
+    val latestMixed by rememberUpdatedState(mixed)
+    fun shown(v: Int) = if (latestMixed) "" else v.toString()
+    var field by remember(tag) { mutableStateOf(TextFieldValue(shown(value))) }
     var focused by remember(tag) { mutableStateOf(false) }
     var invalid by remember(tag) { mutableStateOf(false) }
     // The click that focuses the field moves the caret (on press and again on release); until the next
     // press, key or edit, a caret-only change after a pointer focus is turned back into select-all.
     var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
-    LaunchedEffect(value, focused) {
+    LaunchedEffect(value, mixed, focused) {
         if (!focused) {
-            field = TextFieldValue(value.toString())
+            field = TextFieldValue(shown(value))
             invalid = false
         }
     }
 
     fun revert() {
-        field = TextFieldValue(latestValue.toString(), selection = TextRange(0, latestValue.toString().length))
+        val text = shown(latestValue)
+        field = TextFieldValue(text, selection = TextRange(0, text.length))
         invalid = false
     }
 
     /** Commits a valid entry; returns `false` (and flags the field) when the entry cannot be committed. */
-    fun commitTyped(): Boolean = when (val input = parseMsFieldInput(field.text, range)) {
+    fun commitTyped(): Boolean = if (latestMixed && field.text.isEmpty()) {
+        invalid = false
+        true
+    } else when (val input = parseMsFieldInput(field.text, range)) {
         is MsFieldInput.Valid -> {
             invalid = false
             field = field.copy(text = input.value.toString(), selection = TextRange(input.value.toString().length))
-            if (input.value != latestValue) latestOnChange(input.value, false)
+            // Mixed: even the first element's own value must reach the others.
+            if (input.value != latestValue || latestMixed) latestOnChange(input.value, false)
             true
         }
         else -> {
@@ -371,6 +382,20 @@ internal fun ScrubbableMsField(
                     fontFeatureSettings = "tnum",
                 ),
                 cursorBrush = SolidColor(colors.text.normal),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterEnd) {
+                        if (mixed && field.text.isEmpty()) {
+                            Text(
+                                "Mixed",
+                                style = studioCaptionStyle(),
+                                color = colors.text.info,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("ciacola-scrub-placeholder-$tag"),
+                            )
+                        }
+                        inner()
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { commitTyped() }),
                 modifier = Modifier
@@ -394,7 +419,7 @@ internal fun ScrubbableMsField(
                                 val next = (latestValue + delta).coerceIn(range)
                                 field = TextFieldValue(next.toString(), selection = TextRange(next.toString().length))
                                 invalid = false
-                                if (next != latestValue) latestOnChange(next, false)
+                                if (next != latestValue || latestMixed) latestOnChange(next, false)
                                 true
                             }
                             Key.Enter, Key.NumPadEnter -> {
@@ -412,7 +437,7 @@ internal fun ScrubbableMsField(
                     .semantics { if (invalid) this.error("Enter a whole number from ${range.first} to ${range.last}") }
                     .testTag("ciacola-scrub-input-$tag"),
             )
-            if (suffix.isNotEmpty()) {
+            if (suffix.isNotEmpty() && !(mixed && field.text.isEmpty())) {
                 Text(suffix, style = studioCaptionStyle(), color = if (isEnabled) colors.text.info else colors.text.disabled, modifier = Modifier.padding(start = 2.dp))
             }
         }

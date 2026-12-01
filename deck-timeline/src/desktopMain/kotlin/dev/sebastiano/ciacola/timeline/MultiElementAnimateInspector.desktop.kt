@@ -107,6 +107,7 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
             label = "",
             value = durations.first(),
             tag = "multi-duration",
+            mixed = durations.size > 1,
             onValueChange = { v, g ->
                 applyToAll(g, "Set duration of $label") { doc, t ->
                     val ms = DocumentTimelineMutationSupport.buildDurationForTotalSpan(controller.snapshot, t, v.coerceAtLeast(0))
@@ -116,9 +117,6 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
             onBeginGesture = { controller.beginGesture("Set duration of $label") },
             onCommitGesture = { controller.commitActiveGesture() },
         )
-        if (durations.size > 1) {
-            InfoText("Mixed", modifier = Modifier.testTag("ciacola-animate-multi-duration-mixed"))
-        }
     }
     InspectorRow("Curve", labelStyle = studioLabelStyle()) {
         Dropdown(

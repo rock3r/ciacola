@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -40,13 +41,21 @@ class MultiElementAnimateTest {
         onNodeWithText("2 elements", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-animate-multi-element-s1:prose", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-animate-multi-element-s1:aside", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-animate-multi-duration-mixed", useUnmergedTree = true).assertIsDisplayed() // 300 and 200
 
+        // 300 and 200: the field is empty with a "Mixed" placeholder, not the first element's value.
         val duration = onNodeWithTag("ciacola-scrub-input-multi-duration", useUnmergedTree = true)
+        duration.assertTextEquals("")
+        onNodeWithTag("ciacola-scrub-placeholder-multi-duration", useUnmergedTree = true).assertTextEquals("Mixed")
+        // Enter on the empty field changes nothing.
+        duration.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(mapOf("s1:prose" to 300, "s1:aside" to 200), durations(controller))
+
         duration.performTextReplacement("450")
         duration.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(mapOf("s1:prose" to 450, "s1:aside" to 450), durations(controller))
+        duration.assertTextEquals("450")
         runOnIdle { controller.store.undo() }
         assertEquals(mapOf("s1:prose" to 300, "s1:aside" to 200), durations(controller), "one undo step for both")
     }
