@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
@@ -26,7 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The timeline's Add Beat `+` (#210): a Jewel icon button that stays put next to the Add Transition seam. */
+/** The timeline's `+` (#210, #145): a Jewel icon button that stays put next to the Add Transition seam. */
 @OptIn(ExperimentalTestApi::class)
 class TimelineAddBeatButtonTest {
 
@@ -53,14 +54,14 @@ class TimelineAddBeatButtonTest {
     }
 
     @Test
-    fun `Add Beat is a focusable icon button with its tooltip and action`() = runComposeUiTest {
+    fun `the plus is a focusable icon button whose menu adds a Build Step`() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         showPanel(controller)
         val button = onNodeWithTag(addBeat, useUnmergedTree = true)
         // The icon's description merges into the button.
         val config = onNodeWithTag(addBeat).fetchSemanticsNode().config
         assertEquals(Role.Button, config[SemanticsProperties.Role])
-        assertEquals("Add beat to Intro", config[SemanticsProperties.ContentDescription].single())
+        assertEquals("Add Build Step or Animation to Intro", config[SemanticsProperties.ContentDescription].single())
         // The same size as the Add Transition squircle.
         assertEquals(18f, bounds(addBeat).width / density.density, 0.5f)
 
@@ -68,12 +69,37 @@ class TimelineAddBeatButtonTest {
         button.assertIsFocused()
 
         hover(addBeat)
-        onNodeWithText("Add a build to Intro", useUnmergedTree = true).fetchSemanticsNode()
+        onNodeWithText("Add Build Step or Animation to Intro", useUnmergedTree = true).fetchSemanticsNode()
 
         val beats = controller.store.document.slides.first().beats.size
         button.performClick()
         waitForIdle()
-        assertEquals(beats + 1, controller.store.document.slides.first().beats.size, "clicking adds a beat")
+        assertEquals(beats, controller.store.document.slides.first().beats.size, "the plus only opens its menu")
+        onNodeWithTag("ciacola-timeline-add-build-step", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(beats + 1, controller.store.document.slides.first().beats.size, "Add Build Step adds one")
+    }
+
+    @Test
+    fun `the plus menu adds an animation to the selected element, and needs one`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        val requested = mutableListOf<String>()
+        controller.onAddAnimationRequest = { requested += it }
+        showPanel(controller)
+
+        onNodeWithTag(addBeat, useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-timeline-add-animation", useUnmergedTree = true).assertTextEquals("Add Animation to Selection")
+        onNodeWithTag("ciacola-timeline-add-animation", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(emptyList(), requested, "nothing selected, nothing to animate")
+
+        // The menu is still open (a disabled item does nothing) and follows the new selection.
+        runOnIdle { controller.stageSelectionIds = listOf("s1:prose") }
+        waitForIdle()
+        onNodeWithTag("ciacola-timeline-add-animation", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(listOf("s1:prose"), requested)
     }
 
     @Test

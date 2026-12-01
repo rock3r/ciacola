@@ -61,7 +61,7 @@ enum class StudioInspectorTab(
     ),
     Animate(
         label = "Animate",
-        tooltip = "Builds, timing, and stagger for the selected element, build, or transition",
+        tooltip = "Animations, timing, and stagger for the selected element, build step, or transition",
     ),
     ;
 
@@ -613,6 +613,9 @@ class StudioWorkspaceController(
     /** Switches to the Animate inspector for [nodeId] and opens its Add Animation menu. */
     fun openAddAnimationForNode(nodeId: String? = elementController.selectedNodeId) =
         openAddAnimationForNodeImpl(nodeId)
+
+    /** Adds a Build Step at the end of the presented slide (`⇧⌘B` / `Ctrl+Shift+B`, Edit ▸ Add Build Step). */
+    fun addBuildStep(): Boolean = addBuildStepImpl()
 
     /** Cancels any active gesture transaction across Timeline, Element, Theme, or Store. */
     fun cancelAnyActiveGesture(): Boolean = cancelAnyActiveGestureImpl()

@@ -110,7 +110,7 @@ fun humanInsightRuleTitle(rule: String): String = when (rule.trim()) {
     StructuralInsightRules.MARGIN_JITTER -> "Shifting left margins"
     StructuralInsightRules.THEME_TOKEN_BYPASS -> "Color bypasses the theme"
     StructuralInsightRules.EMOJI_AS_ICON -> "Emoji used as an icon"
-    StructuralInsightRules.ANIMATION_SPAM -> "Too many identical builds"
+    StructuralInsightRules.ANIMATION_SPAM -> "Too many identical animations"
     SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER -> "Chatbot or corporate filler"
     SlideInsightCheckIds.FORMULAIC_ANTITHESIS -> "Formulaic contrast phrasing"
     SlideInsightCheckIds.STAGE_PROSE_WALL -> "Dense prose wall on stage"

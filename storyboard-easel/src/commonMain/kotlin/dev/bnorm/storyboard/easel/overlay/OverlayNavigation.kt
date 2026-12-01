@@ -70,7 +70,7 @@ fun EaselOverlayScope.OverlayNavigation(
         Row {
             NavigationIconButton(
                 text = "Previous",
-                tooltip = "Previous beat (←)",
+                tooltip = "Previous Build Step (←)",
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 tint = pillForeground,
                 enabled = animatic.targetIndex > indices.first(),
@@ -84,7 +84,7 @@ fun EaselOverlayScope.OverlayNavigation(
             )
             NavigationIconButton(
                 text = "Next",
-                tooltip = "Next beat (→)",
+                tooltip = "Next Build Step (→)",
                 icon = Icons.AutoMirrored.Rounded.ArrowForward,
                 tint = pillForeground,
                 enabled = animatic.targetIndex < indices.last(),

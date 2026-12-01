@@ -369,7 +369,7 @@ class PresenterController(
     fun nextStepLabel(): String {
         val next = nextPreviewIndex ?: return "End of Deck"
         return if (next.sceneIndex == currentSceneIndex) {
-            "Next build (${next.frameIndex + 1} of $currentBeatCount)"
+            "Next Build Step (${next.frameIndex + 1} of $currentBeatCount)"
         } else {
             val rawTitle = currentSpeakerNotes().sceneTitle(next.sceneIndex)
             val cleanTitle = humanizePresenterSlideTitle(rawTitle, next.sceneIndex)

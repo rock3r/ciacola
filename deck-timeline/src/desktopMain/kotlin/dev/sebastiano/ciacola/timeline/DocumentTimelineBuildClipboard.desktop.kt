@@ -80,9 +80,9 @@ internal object DocumentTimelineBuildClipboard {
             if (build !is Build.Enter && build.beat.coerceIn(0, lastBeat) == 0) {
                 val what = if (build is Build.Exit) "exit" else "emphasis"
                 skipped += if (build.beat > 0) {
-                    "'$effectId' $what needs a beat after the first, which the target slide does not have"
+                    "'$effectId' $what needs a build step after the first, which the target slide does not have"
                 } else {
-                    "'$effectId' $what on the first beat never plays"
+                    "'$effectId' $what on the first build step never plays"
                 }
                 return@mapNotNull null
             }
@@ -218,20 +218,20 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompactTextButton(
-            label = "Copy Builds",
-            onClick = { report = if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} builds." else "Nothing to copy." },
+            label = "Copy Animations",
+            onClick = { report = if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} animations." else "Nothing to copy." },
             tag = "ciacola-builds-copy",
             enabled = hasCopyableBuilds,
         )
         CompactTextButton(
-            label = "Paste Builds",
+            label = "Paste Animations",
             onClick = {
                 val result = controller.pasteBuildsOntoInspectedNode()
                 report = when {
                     result == null -> "Nothing pasted."
                     result.pasted == 0 && result.skipped.isNotEmpty() -> "Nothing pasted: ${result.skipped.joinToString("; ")}."
                     result.pasted == 0 -> "Nothing pasted."
-                    result.skipped.isEmpty() -> "Pasted ${result.pasted} builds."
+                    result.skipped.isEmpty() -> "Pasted ${result.pasted} animations."
                     else -> "Pasted ${result.pasted}; left out ${result.skipped.size}: ${result.skipped.joinToString("; ")}."
                 }
             },
@@ -239,7 +239,7 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
             enabled = canPaste,
         )
     }
-    val caption = report ?: copied?.let { "Holding ${it.builds.size} builds from ${TimelineDisplayNames.humanizeId(it.sourceNodeId)} (Ctrl/Cmd+Shift+V pastes, replacing enter, exit and emphasis builds)." }
+    val caption = report ?: copied?.let { "Holding ${it.builds.size} animations from ${TimelineDisplayNames.humanizeId(it.sourceNodeId)} (Ctrl/Cmd+Shift+V pastes, replacing enter, exit and emphasis animations)." }
     if (caption != null) {
         Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
     }

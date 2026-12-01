@@ -290,6 +290,8 @@ class TimelineUiTest {
         val beatsBefore = controller.store.document.slides[1].beats.size
         onNodeWithTag("ciacola-doc-timeline-insert-beat", useUnmergedTree = true).performClick()
         waitForIdle()
+        onNodeWithTag("ciacola-timeline-add-build-step", useUnmergedTree = true).performClick()
+        waitForIdle()
         assertEquals(beatsBefore + 1, controller.store.document.slides[1].beats.size)
         assertEquals(2, controller.store.document.slides[0].beats.size, "Only the active slide gains a beat")
     }

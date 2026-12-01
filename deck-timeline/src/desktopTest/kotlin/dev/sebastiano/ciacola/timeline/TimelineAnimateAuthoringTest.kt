@@ -169,11 +169,11 @@ class TimelineAnimateAuthoringTest {
         }
         waitForIdle()
 
-        // 0-build element must disable "Copy Builds" and omit trailing period on empty state.
+        // 0-build element must disable "Copy Animations" and omit trailing period on empty state.
         onNodeWithTag("ciacola-animate-node-no-builds", useUnmergedTree = true)
             .assertTextContains("This element has no animations yet")
-        onNodeWithText("Copy Builds", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithText("Paste Builds", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("Copy Animations", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("Paste Animations", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-builds-copy", useUnmergedTree = true).assertIsNotEnabled()
 
         // 1. Click DefaultButton("Add Animation…") -> opens grouped PopupMenu.

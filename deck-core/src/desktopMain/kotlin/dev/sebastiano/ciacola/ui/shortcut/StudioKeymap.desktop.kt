@@ -41,6 +41,7 @@ object StudioActions {
 
     val Undo: JewelAction = command("edit.undo", "Undo", "Edit")
     val Redo: JewelAction = command("edit.redo", "Redo", "Edit")
+    val AddBuildStep: JewelAction = command("edit.addBuildStep", "Add Build Step", "Edit")
 
     val EditMode: JewelAction = command("view.mode.edit", "Edit Mode", "View")
     val ReviewMode: JewelAction = command("view.mode.review", "Review Mode", "View")
@@ -146,6 +147,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                         stroke(Key.Y, primary = true).takeIf { !isMac },
                     ).toTypedArray(),
                 ),
+                define(StudioActions.AddBuildStep, stroke(Key.B, primary = true, shift = true)),
                 define(StudioActions.EditMode, stroke(Key.E, primary = true, shift = true)),
                 define(StudioActions.ReviewMode, stroke(Key.R, primary = true, shift = true)),
                 define(StudioActions.PresentMode, stroke(Key.P, primary = true, shift = true)),

@@ -80,8 +80,8 @@ internal object DocumentClipLint {
                 if (hasPlaybackBuilds) {
                     warn(
                         "CLIP_SOURCE_MISSING",
-                        "Playback builds target a missing image",
-                        "Node '${node.id}' has playback builds but '${image.src}' was not found.",
+                        "Playback animations target a missing image",
+                        "Node '${node.id}' has playback animations but '${image.src}' was not found.",
                     )
                 }
                 continue
@@ -91,7 +91,7 @@ internal object DocumentClipLint {
                     warn(
                         "CLIP_SOURCE_NOT_ANIMATED",
                         "Playback settings on a still image",
-                        "Node '${node.id}' sets playback builds or clip fields, but '${image.src}' is not an animated GIF/WebP.",
+                        "Node '${node.id}' sets playback animations or clip fields, but '${image.src}' is not an animated GIF/WebP.",
                     )
                 }
                 continue

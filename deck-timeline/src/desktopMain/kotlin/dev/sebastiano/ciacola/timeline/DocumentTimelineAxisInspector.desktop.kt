@@ -97,7 +97,7 @@ internal fun BuildAxesInspectorSection(
                 )
             }
             Text(
-                text = "Set targets interpolate along this build's curve from the coordinates in effect before it.",
+                text = "Set targets interpolate along this animation's curve from the coordinates in effect before it.",
                 style = studioCaptionStyle(),
                 color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
             )

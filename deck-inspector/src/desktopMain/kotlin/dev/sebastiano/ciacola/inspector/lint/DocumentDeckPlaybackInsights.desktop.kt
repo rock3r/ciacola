@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ClipPlayback
 import dev.sebastiano.ciacola.document.ClipPlayhead
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
@@ -73,11 +74,11 @@ object DocumentDeckPlaybackInsights {
             val maxText = String.format(Locale.US, "%.1f", report.maxFrameMs)
             val reasonSentence = when (report.reason) {
                 PlaybackDropReason.SustainedSlowCadence ->
-                    "Playback dropped to ~${approxFps} fps on beat ${beatIdx + 1} (p95 ${p95Text} ms vs ${targetMsText} ms ${targetFps} fps budget across ${report.sampleCount} frames)."
+                    "Playback dropped to ~${approxFps} fps on ${DeckDisplayNames.beatDisplayName(beatIdx)} (p95 ${p95Text} ms vs ${targetMsText} ms ${targetFps} fps budget across ${report.sampleCount} frames)."
                 PlaybackDropReason.ConsecutiveSlowFrames ->
-                    "Playback dropped below ${targetFps} fps on beat ${beatIdx + 1} (~${approxFps} fps, ${report.maxConsecutiveSlowFrames} consecutive slow frames, p95 ${p95Text} ms)."
+                    "Playback dropped below ${targetFps} fps on ${DeckDisplayNames.beatDisplayName(beatIdx)} (~${approxFps} fps, ${report.maxConsecutiveSlowFrames} consecutive slow frames, p95 ${p95Text} ms)."
                 PlaybackDropReason.ConfirmedMultiFrameStall ->
-                    "Playback stalled on beat ${beatIdx + 1} (peak ${maxText} ms, p95 ${p95Text} ms vs ${targetMsText} ms budget)."
+                    "Playback stalled on ${DeckDisplayNames.beatDisplayName(beatIdx)} (peak ${maxText} ms, p95 ${p95Text} ms vs ${targetMsText} ms budget)."
             }
             val title = "Dropped below ${targetFps} fps (~${approxFps} fps)"
             val detail = if (nodeId != null) {
