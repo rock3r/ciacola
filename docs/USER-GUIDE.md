@@ -173,13 +173,13 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Show | Return to Edit mode from Present | `⎋` | `Escape` |
 | Show | Restart the slide's animated images | `R` | `R` |
 | Show | Pause or resume the slide's animated images | `P` | `P` |
-| Show | Jump to a slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
+| Show | Jump to a slide | `⌘G` | `Ctrl+G` |
 | Presenter | Start or pause the timer | `T` | `T` |
 | Presenter | Reset the timer | `R` | `R` |
 | Presenter | Restart the slide's animated images | `⇧R` | `Shift+R` |
 | Presenter | Pause or resume the slide's animated images | `P` | `P` |
 | Presenter | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
-| Presenter | Jump to a slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
+| Presenter | Jump to a slide | `⌘G` | `Ctrl+G` |
 | Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+-` / `Ctrl+=` |
 | Presenter | Edit the speaker notes | `N` | `N` |
 | Presenter | Save / cancel the notes edit | `⌘↩` / `⎋` | `Ctrl+Enter` / `Escape` |

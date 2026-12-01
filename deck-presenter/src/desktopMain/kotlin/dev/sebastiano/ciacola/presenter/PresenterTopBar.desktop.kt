@@ -48,14 +48,18 @@ import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.IconButton
-import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -211,10 +215,10 @@ internal fun PresenterTopControlBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val showTooltips = !controller.jumpDialogOpen && !displayPopupOpen
+                    val jumpShortcut = StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide).orEmpty()
                     PresenterToolbarButton(
-                        label = if (wideBar) "Jump (${primaryShortcutText(Key.K)})" else "Jump",
-                        tooltip = "Jump to slide by number or title " +
-                            "(${primaryShortcutText(Key.K)} / ${primaryShortcutText(Key.G)})",
+                        label = if (wideBar) "Jump ($jumpShortcut)" else "Jump",
+                        tooltip = "Jump to slide by number or title ($jumpShortcut)",
                         showTooltip = showTooltips,
                         testTag = "ciacola-presenter-jump-button",
                         onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },
@@ -241,7 +245,8 @@ internal fun PresenterTopControlBar(
                     if (displays.isNotEmpty()) {
                         Box {
                             PresenterToolbarButton(
-                                label = "Displays ▾",
+                                label = "Displays",
+                                trailingIcon = AllIconsKeys.General.ChevronDown,
                                 tooltip = "Route audience stage to a display or swap screens",
                                 showTooltip = showTooltips,
                                 testTag = "ciacola-presenter-displays-button",
@@ -305,20 +310,21 @@ internal fun PresenterTopControlBar(
                     )
                 }
 
-                PresenterIconButton(
-                    icon = if (timerRunning) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
-                    contentDescription = if (timerRunning) "Pause timer" else "Start timer",
-                    tooltip = if (timerRunning) "Pause timer (T)" else "Start timer (T)",
-                    testTag = "ciacola-presenter-timer-play-pause",
-                    onClick = { controller.timer.togglePlayPause() },
-                )
+                Tooltip(tooltip = { Text(if (timerRunning) "Pause timer (T)" else "Start timer (T)") }) {
+                    OutlinedButton(
+                        onClick = { controller.timer.togglePlayPause() },
+                        modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
+                    ) {
+                        Text(if (timerRunning) "Pause" else "Start")
+                    }
+                }
 
-                PresenterIconButton(
-                    icon = AllIconsKeys.Actions.Refresh,
+                IconActionButton(
+                    key = AllIconsKeys.Actions.Restart,
                     contentDescription = "Reset timer",
-                    tooltip = "Reset timer (R)",
-                    testTag = "ciacola-presenter-timer-reset",
                     onClick = { controller.timer.reset() },
+                    modifier = Modifier.testTag("ciacola-presenter-timer-reset"),
+                    tooltip = { Text("Reset timer (R)") },
                 )
             }
 
@@ -490,6 +496,7 @@ internal fun PresenterToolbarButton(
     enabled: Boolean = true,
     showTooltip: Boolean = true,
     palette: PresenterStatusPalette? = null,
+    trailingIcon: IconKey? = null,
     onClick: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
@@ -525,17 +532,21 @@ internal fun PresenterToolbarButton(
                 .testTag(testTag),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = label,
-                style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
-                color = ink,
-                maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = label,
+                    style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
+                    color = ink,
+                    maxLines = 1,
+                )
+                if (trailingIcon != null) Icon(key = trailingIcon, contentDescription = null, modifier = Modifier.size(12.dp))
+            }
         }
     }
     Tooltip(tooltip = { Text(tooltip) }, enabled = showTooltip) { buttonContent() }
 }
 
+/** Stock Jewel menu routing the audience stage to a display, or swapping the two screens. */
 @Composable
 private fun DisplayRoutingPopup(
     displays: List<DisplayScreenInfo>,
@@ -543,99 +554,51 @@ private fun DisplayRoutingPopup(
     onSwapDisplays: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val globalColors = JewelTheme.globalColors
-    PopupContainer(
-        onDismissRequest = { onDismiss() },
+    PopupMenu(
+        onDismissRequest = {
+            onDismiss()
+            true
+        },
         horizontalAlignment = Alignment.End,
         popupProperties = PopupProperties(focusable = true),
-        modifier = Modifier.onPreviewKeyEvent { ev ->
-            if (ev.key == Key.Escape) {
-                if (ev.type == KeyEventType.KeyDown) onDismiss()
-                true
-            } else {
-                false
-            }
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = 260.dp, max = 340.dp)
-                .padding(8.dp)
-                .testTag("ciacola-presenter-displays-popup"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "Present Audience Stage On:",
-                style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                color = globalColors.text.info,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            displays.forEach { screen ->
-                DisplayPopupRow(
-                    icon = AllIconsKeys.Actions.Preview,
-                    label = screen.label,
-                    enabled = true,
-                    onClick = { onSelectDisplay(screen) },
-                )
-            }
-
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp))
-
-            val canSwap = displays.size >= 2
-            DisplayPopupRow(
-                icon = AllIconsKeys.Actions.Refresh,
-                label = if (canSwap) {
-                    "Swap Audience & Presenter Displays"
+        modifier = Modifier
+            .onPreviewKeyEvent { ev ->
+                if (ev.key == Key.Escape) {
+                    if (ev.type == KeyEventType.KeyDown) onDismiss()
+                    true
                 } else {
-                    "Swap Displays (needs 2+ monitors)"
-                },
-                enabled = canSwap,
-                testTag = "ciacola-presenter-swap-displays",
-                onClick = onSwapDisplays,
+                    false
+                }
+            }
+            .testTag("ciacola-presenter-displays-popup"),
+    ) {
+        passiveItem {
+            Text(
+                text = "Present audience stage on",
+                style = JewelTheme.typography.small,
+                color = JewelTheme.globalColors.text.info,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun DisplayPopupRow(
-    icon: IconKey,
-    label: String,
-    enabled: Boolean,
-    testTag: String? = null,
-    onClick: () -> Unit,
-) {
-    val globalColors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .accessibleFocusRing(focused = focused, ringColor = focusRingColor, cornerRadius = 4.dp)
-            .then(
-                if (enabled) {
-                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                }
+        displays.forEach { screen ->
+            selectableItem(selected = false, iconKey = AllIconsKeys.Actions.Preview, onClick = { onSelectDisplay(screen) }) {
+                Text(screen.label, maxLines = 1)
+            }
+        }
+        separator()
+        val canSwap = displays.size >= 2
+        selectableItem(
+            selected = false,
+            iconKey = AllIconsKeys.Actions.Refresh,
+            enabled = canSwap,
+            onClick = onSwapDisplays,
+        ) {
+            Text(
+                text = if (canSwap) "Swap Audience & Presenter Displays" else "Swap Displays (needs 2+ monitors)",
+                maxLines = 1,
+                modifier = Modifier.testTag("ciacola-presenter-swap-displays"),
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .let { if (testTag != null) it.testTag(testTag) else it },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            key = icon,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = label,
-            style = JewelTheme.typography.regular,
-            color = if (enabled) globalColors.text.normal else globalColors.text.disabled,
-        )
+        }
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -44,6 +45,8 @@ import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Rectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -178,7 +181,13 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-pace-pill").assertTextContains("On pace", substring = true)
         onNodeWithTag("ciacola-presenter-current-preview").assertIsDisplayed()
         onNodeWithTag("ciacola-presenter-next-preview").assertIsDisplayed()
-        onNodeWithTag("ciacola-presenter-next-build-badge", useUnmergedTree = true).assertIsDisplayed()
+        // Jump names the one registry chord (Cmd/Ctrl+G), never the Overview's K.
+        val jumpChord = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide))
+        onNodeWithTag("ciacola-presenter-jump-button")
+            .assertContentDescriptionEquals("Jump to slide by number or title ($jumpChord)")
+        // One caption per preview: no separate "NEXT BUILD" badge beside "Next build (2 of 3)".
+        onNodeWithTag("ciacola-presenter-next-header", useUnmergedTree = true).assertTextEquals("Next build (2 of 3)")
+        onNodeWithText("NEXT BUILD", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-presenter-notes-content").assertIsDisplayed()
 
         // Readiness banner is visible with Close Tools button and disappears once Studio/Inspect are closed.
@@ -249,7 +258,7 @@ class PresenterWindowAndStageAidsTest {
 
         onNodeWithTag("ciacola-presenter-displays-button").performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-presenter-swap-displays").performClick()
+        onNodeWithTag("ciacola-presenter-swap-displays", useUnmergedTree = true).performClick()
         waitForIdle()
         assertTrue(swapped)
 
@@ -453,10 +462,19 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
-        // Re-open with Cmd+K, try title search jump ("Typographic" or "Beats"), and check Next Build badge!
+        // Cmd+K belongs to the Overview: it must not open the Presenter's Jump dialog.
         onRoot().performKeyInput {
             keyDown(Key.MetaLeft)
             pressKey(Key.K)
+            keyUp(Key.MetaLeft)
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
+
+        // Re-open with Cmd+G and jump by title search ("Beats").
+        onRoot().performKeyInput {
+            keyDown(Key.MetaLeft)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()
@@ -468,9 +486,9 @@ class PresenterWindowAndStageAidsTest {
         mainClock.advanceTimeBy(200)
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
-        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Cmd+K title jump must land on matching slide")
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Cmd+G title jump must land on matching slide")
 
-        // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+K + Down + Enter -> Slide 2!
+        // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+G + Down + Enter -> Slide 2!
         onRoot().performKeyInput {
             keyDown(Key.MetaLeft)
             pressKey(Key.G)
@@ -486,7 +504,7 @@ class PresenterWindowAndStageAidsTest {
 
         onRoot().performKeyInput {
             keyDown(Key.MetaLeft)
-            pressKey(Key.K)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()
@@ -618,7 +636,7 @@ class PresenterWindowAndStageAidsTest {
 
         onNodeWithTag("ciacola-presenter-displays-button").performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-presenter-swap-displays").performClick()
+        onNodeWithTag("ciacola-presenter-swap-displays", useUnmergedTree = true).performClick()
         waitForIdle()
         assertTrue(swapped, "Swap Displays must enable as soon as a second display is detected")
     }
@@ -646,7 +664,7 @@ class PresenterWindowAndStageAidsTest {
 
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
             keyDown(Key.MetaLeft)
-            pressKey(Key.K)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()
@@ -667,7 +685,7 @@ class PresenterWindowAndStageAidsTest {
         // Numeric prefix query ("1" -> matches #1, #10, #11, #12) + Down + Enter must submit #10 rather than literal 1.
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
             keyDown(Key.MetaLeft)
-            pressKey(Key.K)
+            pressKey(Key.G)
             keyUp(Key.MetaLeft)
         }
         waitForIdle()

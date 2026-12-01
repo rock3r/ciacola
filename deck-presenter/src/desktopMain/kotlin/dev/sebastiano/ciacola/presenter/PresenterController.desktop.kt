@@ -638,7 +638,7 @@ class PresenterController(
         if (event.type != KeyEventType.KeyDown) return false
 
         val primaryMod = event.isMetaPressed || event.isCtrlPressed
-        if (primaryMod && !event.isAltPressed && !event.isShiftPressed && (event.key == Key.G || event.key == Key.K)) {
+        if (primaryMod && !event.isAltPressed && !event.isShiftPressed && event.key == Key.G) {
             if (!isExternalTextInputActive && !isOverviewOpen) {
                 openJumpDialog(JumpDialogHost.Story)
                 return true
@@ -723,7 +723,7 @@ class PresenterController(
         val primaryMod = event.isMetaPressed || event.isCtrlPressed
         if (primaryMod && !event.isAltPressed) {
             when (event.key) {
-                Key.G, Key.K -> if (!event.isShiftPressed) {
+                Key.G -> if (!event.isShiftPressed) {
                     openJumpDialog(JumpDialogHost.Presenter)
                     return true
                 }
