@@ -173,7 +173,7 @@ private fun AxisSliderRow(
     onCommit: () -> Unit,
     onReset: () -> Unit,
 ) {
-    var dragging by remember(tag) { mutableStateOf(false) }
+    val drag = rememberSliderGesture(tag, onBegin, onCommit)
     val span = abs(axis.maxValue - axis.minValue)
     val decimals = when {
         span >= 100f -> 0
@@ -206,19 +206,11 @@ private fun AxisSliderRow(
                 valueRange = valueRange,
                 enabled = enabled,
                 onValueChange = { raw ->
-                    if (!dragging) {
-                        dragging = true
-                        onBegin()
-                    }
+                    drag.onChange()
                     val snapped = (raw.coerceIn(valueRange.start, valueRange.endInclusive) * scale).roundToLong() / scale
                     if (snapped != value) onChange(snapped)
                 },
-                onValueChangeFinished = {
-                    if (dragging) {
-                        dragging = false
-                        onCommit()
-                    }
-                },
+                onValueChangeFinished = drag::finish,
                 modifier = Modifier.weight(1f).testTag("ciacola-$tag-slider"),
             )
             Text(

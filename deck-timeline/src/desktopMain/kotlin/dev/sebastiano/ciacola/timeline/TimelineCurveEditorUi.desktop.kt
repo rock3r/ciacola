@@ -390,8 +390,8 @@ private fun DocumentSpringCurveControls(
 ) {
     val clampedDamping = curve.damping.coerceIn(CurveEvaluator.SPRING_MIN_DAMPING, CurveEvaluator.SPRING_MAX_DAMPING)
     val clampedStiffness = curve.stiffness.coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
-    var draggingDamping by remember(targetKey) { mutableStateOf(false) }
-    var draggingStiffness by remember(targetKey) { mutableStateOf(false) }
+    val dampingDrag = rememberSliderGesture(targetKey, onBeginGesture, onCommitGesture)
+    val stiffnessDrag = rememberSliderGesture(targetKey, onBeginGesture, onCommitGesture)
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -428,22 +428,14 @@ private fun DocumentSpringCurveControls(
             value = clampedDamping.toFloat(),
             valueRange = CurveEvaluator.SPRING_MIN_DAMPING.toFloat()..CurveEvaluator.SPRING_MAX_DAMPING.toFloat(),
             onValueChange = { raw ->
-                if (!draggingDamping) {
-                    draggingDamping = true
-                    onBeginGesture()
-                }
+                dampingDrag.onChange()
                 val snapped = (raw * 100f).roundToInt() / 100.0
                 onCurveChanged(
                     curve.copy(damping = snapped.coerceIn(CurveEvaluator.SPRING_MIN_DAMPING, CurveEvaluator.SPRING_MAX_DAMPING)),
                     true,
                 )
             },
-            onValueChangeFinished = {
-                if (draggingDamping) {
-                    draggingDamping = false
-                    onCommitGesture()
-                }
-            },
+            onValueChangeFinished = dampingDrag::finish,
             modifier = Modifier.fillMaxWidth().testTag("ciacola-inspector-damping-slider"),
         )
 
@@ -475,20 +467,12 @@ private fun DocumentSpringCurveControls(
             value = clampedStiffness.toFloat(),
             valueRange = CurveEvaluator.SPRING_MIN_STIFFNESS.toFloat()..CurveEvaluator.SPRING_MAX_STIFFNESS.toFloat(),
             onValueChange = { raw ->
-                if (!draggingStiffness) {
-                    draggingStiffness = true
-                    onBeginGesture()
-                }
+                stiffnessDrag.onChange()
                 val snapped = ((raw / 10f).roundToInt() * 10.0)
                     .coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
                 onCurveChanged(curve.copy(stiffness = snapped), true)
             },
-            onValueChangeFinished = {
-                if (draggingStiffness) {
-                    draggingStiffness = false
-                    onCommitGesture()
-                }
-            },
+            onValueChangeFinished = stiffnessDrag::finish,
             modifier = Modifier.fillMaxWidth().testTag("ciacola-inspector-stiffness-slider"),
         )
         val settleMs = CurveEvaluator.springSettleDurationMs(clampedDamping, clampedStiffness)

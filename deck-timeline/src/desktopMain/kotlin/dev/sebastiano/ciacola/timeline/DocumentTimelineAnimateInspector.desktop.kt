@@ -758,8 +758,16 @@ private fun LoopPeriodInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.LoopTrackBar,
 ) {
-    var draggingPeriod by remember(ref.loopId) { mutableStateOf(false) }
-    var draggingPause by remember(ref.loopId) { mutableStateOf(false) }
+    val periodDrag = rememberSliderGesture(
+        target = ref.loopId,
+        onBegin = { controller.beginGesture("Adjust loop period ${ref.label}") },
+        onCommit = { controller.commitActiveGesture() },
+    )
+    val pauseDrag = rememberSliderGesture(
+        target = ref.loopId,
+        onBegin = { controller.beginGesture("Adjust loop pause ${ref.label}") },
+        onCommit = { controller.commitActiveGesture() },
+    )
     val doc = controller.store.document
     val overridden = ref.loopId in doc.loopPeriodsMs || ref.loopId in doc.loopConfigs
     val slideList = ref.sceneIndices.sorted().joinToString(", ") { "${it + 1}" }
@@ -784,19 +792,11 @@ private fun LoopPeriodInspectorSection(
                 value = ref.effectivePeriodMs.toFloat().coerceIn(200f, 20_000f),
                 valueRange = 200f..20_000f,
                 onValueChange = { raw ->
-                    if (!draggingPeriod) {
-                        draggingPeriod = true
-                        controller.beginGesture("Adjust loop period ${ref.label}")
-                    }
+                    periodDrag.onChange()
                     val snapped = ((raw / 50f).roundToInt() * 50L).coerceAtLeast(200L)
                     controller.setLoopPeriodMs(ref.loopId, snapped, useActiveGesture = true)
                 },
-                onValueChangeFinished = {
-                    if (draggingPeriod) {
-                        draggingPeriod = false
-                        controller.commitActiveGesture()
-                    }
-                },
+                onValueChangeFinished = periodDrag::finish,
                 modifier = Modifier.weight(1f).testTag("ciacola-loop-period-slider-${ref.loopId}"),
             )
             ScrubbableMsField(
@@ -819,19 +819,11 @@ private fun LoopPeriodInspectorSection(
                 valueRange = 0f..pauseSliderMax,
                 enabled = maxPauseMs > 0L,
                 onValueChange = { raw ->
-                    if (!draggingPause) {
-                        draggingPause = true
-                        controller.beginGesture("Adjust loop pause ${ref.label}")
-                    }
+                    pauseDrag.onChange()
                     val snapped = ((raw / 50f).roundToInt() * 50L).coerceIn(0L, maxPauseMs)
                     controller.setLoopPauseMs(ref.loopId, snapped, useActiveGesture = true)
                 },
-                onValueChangeFinished = {
-                    if (draggingPause) {
-                        draggingPause = false
-                        controller.commitActiveGesture()
-                    }
-                },
+                onValueChangeFinished = pauseDrag::finish,
                 modifier = Modifier.weight(1f).testTag("ciacola-loop-pause-slider-${ref.loopId}"),
             )
             ScrubbableMsField(
