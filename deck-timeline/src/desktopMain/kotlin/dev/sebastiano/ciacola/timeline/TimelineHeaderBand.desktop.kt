@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -114,7 +115,7 @@ internal fun TimelineHeaderBand(
     val entries = remember(docSnapshot, document) {
         val activeSlides = document.slides.filter { !it.skipped }
         buildHeaderBandEntries(docSnapshot) { slideId, sceneIdx ->
-            (activeSlides.firstOrNull { it.id == slideId } ?: activeSlides.getOrNull(sceneIdx))?.title
+            (activeSlides.firstOrNull { it.id == slideId } ?: activeSlides.getOrNull(sceneIdx))?.let(DeckDisplayNames::slideName)
         }
     }
     val slides = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Slide>() }

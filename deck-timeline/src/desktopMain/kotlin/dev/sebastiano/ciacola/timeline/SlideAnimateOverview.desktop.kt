@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -37,7 +38,7 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AnimateInspectorHeader(
             title = "Slide ${sceneIndex + 1}",
-            caption = slide.title?.takeIf { it.isNotBlank() },
+            caption = DeckDisplayNames.slideName(slide),
             rawId = slide.id,
             tag = "ciacola-animate-slide-header",
         )

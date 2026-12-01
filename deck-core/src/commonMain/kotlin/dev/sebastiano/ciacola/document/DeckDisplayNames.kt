@@ -14,6 +14,8 @@ object DeckDisplayNames {
     fun slideDisplayTitle(slide: SlideSpec, oneBasedIndex: Int): String =
         dev.sebastiano.ciacola.document.slideDisplayTitle(slide, oneBasedIndex)
 
+    fun slideName(slide: SlideSpec): String? = dev.sebastiano.ciacola.document.slideName(slide)
+
     fun nodeTypeLabel(node: NodeSpec): String =
         dev.sebastiano.ciacola.document.nodeTypeLabel(node)
 
@@ -45,6 +47,40 @@ object DeckDisplayNames {
  */
 fun slideDisplayTitle(slide: SlideSpec, oneBasedIndex: Int): String =
     slide.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Slide $oneBasedIndex"
+
+/**
+ * A name for [slide] fit for headers and breadcrumbs, or `null` when it has none, so callers fall
+ * back to `Slide N` (#174). Imported decks title slides with their first text, which can be code,
+ * a lone emoji or a raw specimen id; such a title is skipped for the slide's first heading (a text
+ * in a title or heading role), then its first specimen's name. Body text is never a name.
+ */
+fun slideName(slide: SlideSpec): String? =
+    slide.title?.let(::readableName)
+        ?: firstNode(slide.nodes) { it.text?.style in HeadingRoles }?.let { readableName(nodeDisplayName(it)) }
+        ?: firstNode(slide.nodes) { it.specimen != null }?.let { readableName(nodeDisplayName(it)) }
+
+/** [raw] trimmed when it reads as a name: not blank, not only emoji or punctuation, not code, not a dotted id. */
+private fun readableName(raw: String): String? {
+    val name = raw.trim()
+    return when {
+        name.none { it.isLetterOrDigit() } -> null
+        name.count { it in CodePunctuation } >= 3 -> null
+        DottedIdentifierRegex.matches(name) -> null
+        else -> name
+    }
+}
+
+private fun firstNode(nodes: List<NodeSpec>, predicate: (NodeSpec) -> Boolean): NodeSpec? {
+    for (node in nodes) {
+        if (predicate(node)) return node
+        firstNode(node.children, predicate)?.let { return it }
+    }
+    return null
+}
+
+private const val CodePunctuation = "=;{}()[]<>"
+private val HeadingRoles = setOf("title", "heading", "headline", "subtitle")
+private val DottedIdentifierRegex = Regex("""[A-Za-z_][\w-]*(\.[A-Za-z_][\w-]*)+""")
 
 /**
  * Formats a concise human-readable type label for [node] without raw JSON identifiers.

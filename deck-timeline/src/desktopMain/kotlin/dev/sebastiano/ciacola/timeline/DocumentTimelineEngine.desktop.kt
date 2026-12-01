@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -917,7 +918,7 @@ class DocumentTimelinePlannerCache {
         effectiveSpec: TransitionSpec,
         specimens: DeckSpecimenRegistry,
     ): List<CachedTransitionTrackTemplate> {
-        val fixedTargetTitle = toSlide.title?.trim()?.takeIf { it.isNotEmpty() }
+        val fixedTargetTitle = DeckDisplayNames.slideName(toSlide)
         val templates = ArrayList<CachedTransitionTrackTemplate>(plan.tracks.size)
         for ((tIdx, trackPlan) in plan.tracks.withIndex()) {
             val node = toNodesById[trackPlan.nodeId] ?: fromNodesById[trackPlan.nodeId]

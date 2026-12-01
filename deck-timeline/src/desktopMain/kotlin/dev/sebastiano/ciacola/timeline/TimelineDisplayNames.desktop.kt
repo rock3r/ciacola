@@ -31,14 +31,14 @@ internal object TimelineDisplayNames {
     /** `Base` for beat 0, `Build N` afterwards. */
     fun beatLabel(beatIndex: Int): String = DeckDisplayNames.beatDisplayName(beatIndex)
 
-    /** Slide title, falling back to `Slide N` (1-based) when the slide has no title. */
+    /** The slide's name ([DeckDisplayNames.slideName]), falling back to `Slide N` (1-based). */
     fun slideTitle(slide: SlideSpec?, sceneIndex: Int): String =
-        if (slide != null) DeckDisplayNames.slideDisplayTitle(slide, sceneIndex + 1) else "Slide ${sceneIndex + 1}"
+        slide?.let(DeckDisplayNames::slideName) ?: "Slide ${sceneIndex + 1}"
 
-    /** `Slide N · Title` (or just `Slide N` when the slide is untitled). */
+    /** `N · Name` (or just `Slide N` when the slide has no name to show). */
     fun slideSegmentLabel(slide: SlideSpec?, sceneIndex: Int): String {
-        val title = slide?.title?.trim()?.takeIf { it.isNotEmpty() }
-        return if (title == null) "Slide ${sceneIndex + 1}" else "${sceneIndex + 1} · $title"
+        val name = slide?.let(DeckDisplayNames::slideName)
+        return if (name == null) "Slide ${sceneIndex + 1}" else "${sceneIndex + 1} · $name"
     }
 
     /** Drops raw markdown punctuation (`**`, `__`, backticks, leading `#`) so excerpts read as prose. */

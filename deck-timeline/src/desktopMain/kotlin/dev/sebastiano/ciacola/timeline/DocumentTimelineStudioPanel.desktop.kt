@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -707,7 +708,7 @@ private fun TimelineEmptyState(
 
 /** `Slide 3 · Title` (or `Slide 3`) for the `All`-scope track group header. */
 internal fun timelineSlideGroupLabel(slide: SlideSpec?, sceneIndex: Int): String {
-    val title = slide?.title?.trim()?.takeIf { it.isNotEmpty() }
+    val title = slide?.let(DeckDisplayNames::slideName)
     return if (title == null) "Slide ${sceneIndex + 1}" else "Slide ${sceneIndex + 1} · $title"
 }
 
