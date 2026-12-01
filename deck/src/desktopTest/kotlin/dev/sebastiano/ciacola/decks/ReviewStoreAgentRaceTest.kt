@@ -212,8 +212,10 @@ class ReviewStoreAgentRaceTest {
         DeckReviewCli.claim(claimsFile, listOf("rc-gone"))
         store.reloadClaims()
 
-        store.markCommentApplied("rc-gone")
-        store.clearAppliedComments()
+        runBlocking {
+            store.markCommentAppliedAsync("rc-gone")
+            store.clearAppliedCommentsAsync()
+        }
 
         assertTrue(ReviewClaims.readIds(claimsFile) {}.isEmpty())
         assertTrue(store.comments.isEmpty())
@@ -349,7 +351,7 @@ class ReviewStoreAgentRaceTest {
             out = {},
         )
 
-        store.markCommentApplied("rc-raced")
+        runBlocking { store.markCommentAppliedAsync("rc-raced") }
 
         assertEquals(
             "rotated the stamp",

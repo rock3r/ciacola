@@ -1,10 +1,6 @@
 package dev.sebastiano.ciacola
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,49 +13,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.application
-import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
-import dev.bnorm.storyboard.easel.DesktopEasel
 import dev.bnorm.storyboard.easel.DesktopExportActions
-import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
-import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
-import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
-import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
-import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
-import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
-import dev.sebastiano.ciacola.document.render.holdDurationForState
-import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
-import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
-import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
-import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageDragPreview
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
-import dev.sebastiano.ciacola.inspector.element.DocumentStageDirectEditOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
-import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
@@ -70,7 +46,6 @@ import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
-import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
@@ -78,32 +53,22 @@ import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
 import dev.sebastiano.ciacola.studio.HotReloadSpecimensSyncEffect
-import dev.sebastiano.ciacola.studio.StageShortcutToastOverlay
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
-import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
-import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
-import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioIssuesDock
-import dev.sebastiano.ciacola.studio.StudioMode
+import dev.sebastiano.ciacola.studio.StudioMenuActions
 import dev.sebastiano.ciacola.studio.StudioThemeSheet
-import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
-import dev.sebastiano.ciacola.studio.presentedLocation
-import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
-import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
-import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
 import dev.sebastiano.ciacola.studio.bindLintWindowInsights
-import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
-import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.flushOutgoingBeforeSwap
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.installDesktopQuitHandler
+import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
@@ -115,15 +80,12 @@ import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
+import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
-import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
-import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
-import dev.sebastiano.ciacola.studio.StudioMenuActions
-import dev.sebastiano.ciacola.studio.StudioMenus
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
@@ -131,22 +93,14 @@ import dev.sebastiano.ciacola.studio.saveSpeakerNote
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import dev.sebastiano.ciacola.studio.wireReviewAndWorkspaceCallbacks
 import dev.sebastiano.ciacola.theme.DeckThemePreset
-import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.theme.parseReducedMotionEnv
 import dev.sebastiano.ciacola.theme.rememberSystemReducedMotion
 import dev.sebastiano.ciacola.theme.resolveEffectiveReducedMotion
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
-import dev.sebastiano.ciacola.timeline.DocumentTimelineStageOverlay
-import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
-import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
-import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
-import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.JewelFlags
-import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -253,10 +207,27 @@ private fun ApplicationScope.CiacolaStudioApplication(
         it.defaultDeckId = activeDeck.id
         it.defaultDeckFilePath = resolvedDeckFilePath
     }
+    DisposableEffect(reviewStore) {
+        onDispose { reviewStore.close() }
+    }
+    var discoveredCatalogEntries by remember { mutableStateOf(DeckCatalog.cachedEntries()) }
+    val catalogRefreshCoordinator = remember { DeckCatalogRefreshCoordinator() }
+    val publishCatalogEntries: (List<DeckEntry>) -> Unit = { refreshed ->
+        Snapshot.withMutableSnapshot {
+            discoveredCatalogEntries = refreshed
+        }
+    }
+    LaunchedEffect(hotReloadEpoch) {
+        catalogRefreshCoordinator.launchBackgroundRefresh(
+            scope = appScope,
+            forceRefresh = hotReloadEpoch > 0,
+            onPublish = publishCatalogEntries,
+        )
+    }
     val sessionOpenedExternalDecks = remember { mutableStateListOf<DeckEntry>() }
-    val discoverAvailableDecks: (Boolean) -> List<DeckEntry> = { forceRefresh ->
+    val currentAvailableDecks: () -> List<DeckEntry> = {
         mergeDiscoveredAndExternalDecks(
-            discovered = DeckCatalog.discoverEntries(forceRefresh = forceRefresh),
+            discovered = discoveredCatalogEntries,
             sessionOpenedExternalDecks = sessionOpenedExternalDecks,
         )
     }
@@ -268,7 +239,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onDispose { fileSync?.close() }
     }
     DisposableEffect(Unit) {
-        onDispose { switchJob?.cancel() }
+        onDispose {
+            switchJob?.cancel()
+            catalogRefreshCoordinator.cancelAll()
+        }
     }
 
     val syncController: DocumentSyncController? = remember(store, fileSync, activeDeck.id) {
@@ -411,164 +385,48 @@ private fun ApplicationScope.CiacolaStudioApplication(
         animate = !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive),
     )
 
-    // Isolated RenderSessions #1 (Live Stage) and #2a/#2b (Presenter Current & Next previews).
-    // Keyed only on (store, activeDeck.id) so mid-drag tx.update frames never rebuild them.
-    fun newPresentSession(): RenderSession = RenderSession.forPresent(
-        store = store,
-        freeClockMillis = { freeClockState.longValue },
-        masterPlayheadMillis = {
-            if (isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)) {
-                null
-            } else if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
-                timelineController.playheadMs.toLong()
-            } else {
-                null
-            }
-        },
-        subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
-        loopActivationOriginMillis = { loopId, rawMs ->
-            timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
-        },
-    )
     val presenterVisible = presenterWindowHolder?.visible == true
-    val liveSession = remember(store, activeDeck.id) { newPresentSession() }
-    val presenterCurrentSession = remember(store, activeDeck.id, presenterVisible, liveSession) {
-        if (presenterVisible) {
-            newPresentSession().also {
-                it.clipMirrorSource = liveSession
-                it.playsHeldLoops = false
-            }
-        } else {
-            null
-        }
-    }
-    val presenterNextSession = remember(store, activeDeck.id, presenterVisible) {
-        if (presenterVisible) newPresentSession().also { it.playsHeldLoops = false } else null
-    }
-    // Committed document snapshot for Overview so mid-drag tx.update frames never rebuild Overview thumbnails.
-    var committedOverviewDoc by remember(activeDeck.id) { mutableStateOf(currentDoc) }
-    LaunchedEffect(currentDoc, store.hasOpenTransaction) {
-        if (!store.hasOpenTransaction) {
-            committedOverviewDoc = currentDoc
-        }
-    }
-    val committedOverviewSlides = remember(committedOverviewDoc) { committedOverviewDoc.slides.filterNot { it.skipped } }
-    val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
-    // Isolated RenderSession #6 holder: Video Export (Video @ 60 fps).
-    val videoExportSessionHolder = remember(activeDeck.id) { VideoExportSessionHolder() }
-
     val animaticRef = remember { arrayOfNulls<Animatic>(1) }
-    val directEditStageDecorator = remember(
-        elementController,
-        timelineController,
-        lintController,
-        studioWorkspace,
-        reviewStageCoordinator,
-    ) {
-        ContentDecorator { content ->
-            val reviewOwnsClick = reviewStageCoordinator.inspectModeEnabled ||
-                reviewStageCoordinator.pendingSelection != null ||
-                reviewStageCoordinator.selectedPinCommentId != null
-            val stageSpec = store.document.stage
-            DocumentStageDirectEditOverlay(
-                controller = elementController,
-                enabled = studioWorkspace.isElementPickingEnabled && !reviewOwnsClick,
-                keyboardCapturedProvider = { keyboardController.isCaptured },
-                inlineEditBlockedProvider = { studioWorkspace.inlineEditBlockedProvider() },
-                onRestoreStageFocus = { studioWorkspace.onRestoreStageFocus?.invoke() },
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    content()
-                    DocumentTimelineStageOverlay(
-                        controller = timelineController,
-                        enabled = studioWorkspace.isStudioOpen,
-                        stageSelectedNodeIds = elementController.selectedNodeIds,
-                    )
-                    DocumentDeckLintStageOverlay(
-                        controller = lintController,
-                        activeSlideId = timelineController.currentPresentedSlideId ?: elementController.activeSlideId,
-                        activeBeatIndex = timelineController.currentPresentedBeatIndex,
-                        isInspectionVisible = studioWorkspace.isLinterVisible,
-                        stageFormatSize = IntSize(stageSpec.width, stageSpec.height),
-                        onSelectIssue = { issue ->
-                            dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animaticRef[0], studioWorkspace, store.document, appScope)
-                        },
-                    )
-                    StageShortcutToastOverlay(
-                        toast = studioWorkspace.lastShortcutToast,
-                        enabled = studioWorkspace.mode != StudioMode.Present,
-                        onDismissed = studioWorkspace::clearShortcutToast,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
-                }
-            }
-        }
-    }
-
-    val liveConfig = DocumentRenderConfig(
-        themeName = resolvedThemeName,
-        specimens = activeSpecimens,
-        reducedMotion = effectiveReducedMotion,
-        assetsRootDir = assetsRootDir,
-        fontsDir = deckFontsDir,
-        isEditMode = studioWorkspace.isStudioOpen,
-        clipScrubbing = studioWorkspace.mode == StudioMode.Present,
+    val directEditStageDecorator = rememberDirectEditStageDecorator(
+        store = store,
+        elementController = elementController,
+        timelineController = timelineController,
+        lintController = lintController,
+        studioWorkspace = studioWorkspace,
+        reviewStageCoordinator = reviewStageCoordinator,
         keyboardController = keyboardController,
-        onNodeClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.selectNode(nodeId) },
-        onNodeDoubleClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.startInlineTextEdit(nodeId) },
-        stageDecorator = reviewStageCoordinator.stageDecorator + directEditStageDecorator,
+        animaticRef = animaticRef,
+        appScope = appScope,
     )
-
-    val stillConfig = DocumentRenderConfig(
-        themeName = resolvedThemeName,
-        specimens = activeSpecimens,
-        reducedMotion = effectiveReducedMotion,
+    val renderPipelines = rememberMainRenderPipelines(
+        activeDeck = activeDeck,
+        store = store,
+        currentDoc = currentDoc,
+        activeSpecimens = activeSpecimens,
+        resolvedThemeName = resolvedThemeName,
+        effectiveReducedMotion = effectiveReducedMotion,
         assetsRootDir = assetsRootDir,
-        fontsDir = deckFontsDir,
-        isEditMode = false,
-        keyboardController = null,
-        stageDecorator = ContentDecorator.None,
+        deckFontsDir = deckFontsDir,
+        freeClockState = freeClockState,
+        presenterVisible = presenterVisible,
+        studioWorkspace = studioWorkspace,
+        elementController = elementController,
+        timelineController = timelineController,
+        lintController = lintController,
+        insightsController = insightsController,
+        keyboardController = keyboardController,
+        reviewStageCoordinator = reviewStageCoordinator,
+        directEditStageDecorator = directEditStageDecorator,
     )
-
-    val windowMinimizedHolder = remember { booleanArrayOf(false) }
-    val animaticBox = remember { dev.sebastiano.ciacola.studio.PlaybackAnimaticBox() }
-    val effectiveLiveConfig = dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig(
-        activeDeck.id, currentDoc, activeSpecimens, resolvedThemeName, studioWorkspace, timelineController,
-        lintController, insightsController, liveConfig, liveSession, animaticBox, { windowMinimizedHolder[0] },
-    )
-    val liveStoryboard = rememberDocumentStoryboard(session = liveSession, config = effectiveLiveConfig)
-    // Isolated RenderSession #3: Overview thumbnails each receive their own Still RenderSession.
-    val overviewStoryboard = remember(committedOverviewDoc, stillConfig) {
-        buildPerThumbnailOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
-    }
-    val presenterCurrentStoryboard = if (presenterVisible && presenterCurrentSession != null) {
-        rememberDocumentStoryboard(session = presenterCurrentSession, config = stillConfig)
-    } else null
-    val presenterNextStoryboard = if (presenterVisible && presenterNextSession != null) {
-        rememberDocumentStoryboard(session = presenterNextSession, config = stillConfig)
-    } else null
-
-    // Isolated RenderSession #5 (PDF Export, Still) & #6a/#6b (Video Export measurement vs render pass).
-    val pdfExportStoryboardProvider: () -> Storyboard = remember(store, activeDeck, stillConfig) {
-        { buildPdfExportStoryboard(store.document, stillConfig) }
-    }
-    val videoExportStoryboardProvider: () -> Storyboard = remember(store, activeDeck, stillConfig, videoExportSessionHolder) {
-        { buildVideoExportStoryboard(store.document, stillConfig, videoExportSessionHolder) }
-    }
-    val videoHoldDurationForState = remember(videoExportSessionHolder, liveSession) {
-        { index: Storyboard.Index ->
-            holdDurationForState(videoExportSessionHolder.session ?: liveSession, defaultHoldMs = 400L)(index)
-        }
-    }
 
     val animatic = key(activeSession.entry.id, activeSession.loadToken) {
         rememberAnimatic(
             initialIndex = Storyboard.Index(0, 0),
-            storyboard = { liveStoryboard },
+            storyboard = { renderPipelines.liveStoryboard },
         )
     }
     animaticRef[0] = animatic
-    animaticBox.animatic = animatic
+    renderPipelines.animaticBox.animatic = animatic
 
     TimelineAnimaticSyncEffects(
         timelineController = timelineController,
@@ -579,7 +437,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     AutoAdvanceEffect(
         animatic = animatic,
-        session = liveSession,
+        session = renderPipelines.liveSession,
         enabled = !studioWorkspace.isStudioOpen,
         isScrubbing = timelineController.hasActiveGesture || timelineController.isScrubbingRuler,
     )
@@ -690,25 +548,33 @@ private fun ApplicationScope.CiacolaStudioApplication(
         requestSwitchToDeck(entry)
     }
 
+    val latestReviewStore by rememberUpdatedState(reviewStore)
+    fun exitApplicationWithReviewFlush() {
+        appScope.launch {
+            latestReviewStore.closeAndAwait(timeoutMs = 1_500L)
+            onExitApplication()
+        }
+    }
+
     fun requestExitApplication() {
         // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
         prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
         val sync = syncController
         if (sync != null) {
-            pendingCloseAction = onExitApplication
+            pendingCloseAction = ::exitApplicationWithReviewFlush
             closingDeckTransition = true
             appScope.launch {
                 try {
                     sync.requestClose(onAllowClose = {
                         pendingCloseAction = null
-                        onExitApplication()
+                        exitApplicationWithReviewFlush()
                     })
                 } finally {
                     closingDeckTransition = false
                 }
             }
         } else {
-            onExitApplication()
+            exitApplicationWithReviewFlush()
         }
     }
 
@@ -744,12 +610,21 @@ private fun ApplicationScope.CiacolaStudioApplication(
         presenterWindowHolder?.let { it.visible = !it.visible }
     }
     studioWorkspace.onSelectDeckByIndex = { idx ->
-        discoverAvailableDecks(true).getOrNull(idx)?.let { requestSwitchToDeck(it) }
+        catalogRefreshCoordinator.launchActionRefresh(
+            scope = appScope,
+            forceRefresh = true,
+            onPublish = publishCatalogEntries,
+        ) { refreshed ->
+            mergeDiscoveredAndExternalDecks(
+                discovered = refreshed,
+                sessionOpenedExternalDecks = sessionOpenedExternalDecks,
+            ).getOrNull(idx)?.let { requestSwitchToDeck(it) }
+        }
     }
     DeckSwitchProbeEffect(
         timer = deckSwitchTimer,
         onRequestSwitch = { requestSwitchToDeck(it) },
-        entriesProvider = { discoverAvailableDecks(false) },
+        entriesProvider = { currentAvailableDecks() },
     )
 
     val activeNonSkipped = remember(currentDoc) { currentDoc.slides.filterNot { it.skipped } }
@@ -814,70 +689,18 @@ private fun ApplicationScope.CiacolaStudioApplication(
     studioWorkspace.lintSidecarVisibleProvider = { lintWindow.visible }
     studioWorkspace.setLintSidecarVisible = { lintWindow.visible = it }
 
-    val hoistedTrailingPane: @Composable () -> Unit = remember(studioWorkspace, animatic, appScope) {
-        {
-            StudioUnifiedInspectorPane(
-                workspace = studioWorkspace,
-                animatic = animatic,
-                scope = appScope,
-            )
-        }
-    }
-
-    var timelineWindowHolder by remember { mutableStateOf<DocumentTimelineWindow?>(null) }
-    val showBottomDockTabs = studioWorkspace.issuesDockOpen || timelineWindowHolder?.timelineExpanded == true
-    val bottomDockTabs: (@Composable () -> Unit)? = if (showBottomDockTabs) {
-        {
-            StudioBottomDockTabStrip(
-                issuesActive = studioWorkspace.issuesDockOpen,
-                errorCount = lintController.errorCount,
-                warningCount = lintController.warningCount,
-                onSelectTimeline = {
-                    studioWorkspace.issuesDockOpen = false
-                    timelineWindowHolder?.timelineExpanded = true
-                },
-                onSelectIssues = {
-                    studioWorkspace.issuesDockOpen = true
-                },
-            )
-        }
-    } else {
-        null
-    }
-    val timelineWindow = rememberDocumentTimelineWindow(
-        controller = timelineController,
-        currentPresetProvider = { currentPreset },
-        suppressShortcutsProvider = isAnyTextInputActive,
-        onReturnFocusToStage = {
-            runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
-        },
+    val timelineWindow = rememberMainTimelineWindow(
+        studioWorkspace = studioWorkspace,
+        timelineController = timelineController,
+        lintController = lintController,
+        currentPreset = currentPreset,
+        isAnyTextInputActive = isAnyTextInputActive,
+        reviewStageCoordinator = reviewStageCoordinator,
         onGoToSlide = { presenterWindowHolder?.controller?.openJumpDialog() },
-        trailingPane = hoistedTrailingPane,
-        // The deck switcher lives in the App Bar now, never in the timeline transport bar.
-        leadingToolbarContent = null,
-        extraPreviewKeyHandler = { ev, _ ->
-            studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false)
-        },
-        // Studio opens in Edit mode: timeline docked under the stage, collapsed to the header band.
-        initialDocked = true,
-        initialExpanded = false,
-        bottomDockHeaderLeading = bottomDockTabs,
-        bottomDockHeaderTrailing = if (studioWorkspace.issuesDockOpen) {
-            { StudioBottomIssuesDockHeaderTrailing(studioWorkspace) }
-        } else {
-            null
-        },
-        alternateBottomContent = if (studioWorkspace.issuesDockOpen) {
-            { StudioBottomIssuesDockBody(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }
-        } else {
-            null
-        },
-        showStudioChrome = studioWorkspace.isAppBarActive,
-    ).also {
-        timelineWindowHolder = it
-        studioWorkspace.timelineWindow = it
-        it.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
-    }
+        animatic = animatic,
+        appScope = appScope,
+        onSendToReview = sendIssueToReview,
+    )
 
     fun closeAuthoringChrome() {
         timelineWindow.dockedInStoryWindow = false
@@ -904,8 +727,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
             switchingToDeckId != null || closingDeckTransition ||
                 (syncController != null && syncController.closeGuard !is CloseGuardState.Idle)
         },
-        previewStoryboardProvider = presenterCurrentStoryboard?.let { sb -> { sb } },
-        nextPreviewStoryboardProvider = presenterNextStoryboard?.let { sb -> { sb } },
+        previewStoryboardProvider = renderPipelines.presenterCurrentStoryboard?.let { sb -> { sb } },
+        nextPreviewStoryboardProvider = renderPipelines.presenterNextStoryboard?.let { sb -> { sb } },
         currentPresetProvider = { currentPreset },
         isStudioOpenProvider = { studioWorkspace.hasExpandedAuthoringTools },
         isStageAuthoringChromeOpenProvider = { studioWorkspace.isAnyAuthoringToolOpen },
@@ -997,11 +820,19 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 commands = studioCommands,
                 insightsScope = appScope,
                 deckSwitcher = {
+                    val availableDecks = currentAvailableDecks()
                     DeckSwitcherDropdown(
                         activeDeck = activeDeck,
                         onSelectDeck = { requestSwitchToDeck(it) },
-                        entries = emptyList(),
-                        entriesProvider = { discoverAvailableDecks(true) },
+                        entries = availableDecks,
+                        entriesProvider = {
+                            catalogRefreshCoordinator.launchBackgroundRefresh(
+                                scope = appScope,
+                                forceRefresh = true,
+                                onPublish = publishCatalogEntries,
+                            )
+                            currentAvailableDecks()
+                        },
                         onOpenDeckFile = ::requestOpenDeckFile,
                         onPopupClosed = restoreStageFocus,
                     )
@@ -1031,15 +862,15 @@ private fun ApplicationScope.CiacolaStudioApplication(
         keyboardController = keyboardController,
         onBeforeNavigate = { presenterWindowHolder?.controller?.clearCurtain() },
         extraPreviewKeyHandler = { ev -> workspaceHolder?.handleStudioPreviewKey(ev) == true },
-        entries = emptyList(),
-        entriesProvider = { discoverAvailableDecks(false) },
+        entries = currentAvailableDecks(),
+        entriesProvider = { currentAvailableDecks() },
     )
 
     val syncGateWindow = rememberDocumentSyncGateWindow(
         syncController = syncController,
         store = store,
         onAllowClose = {
-            val action = pendingCloseAction ?: onExitApplication
+            val action = pendingCloseAction ?: ::exitApplicationWithReviewFlush
             pendingCloseAction = null
             action()
         },
@@ -1054,46 +885,22 @@ private fun ApplicationScope.CiacolaStudioApplication(
         listOf(deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow, lintWindow)
     }
 
-    CompositionLocalProvider(
-        LocalAmbientLoopsPaused provides ambientLoopsPaused,
-        LocalAuthoringTextInputTracker provides textInputTracker,
-        LocalStageDragPreview provides stageDragPreview,
-        LocalStageInspectionRegistry provides stageInspectionRegistry,
-        LocalStageInteractiveRegistry provides stageInteractiveRegistry,
-        LocalOverviewSlideTitleProvider provides overviewProviders.titleProvider,
-        LocalOverviewSlideBadgeProvider provides overviewProviders.badgeProvider,
-        LocalOverviewThumbnailFrameProvider provides overviewProviders.thumbnailFrameProvider,
-    ) {
-        CiacolaJewelTheme(isDark = isDarkTheme) {
-            CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
-                MaterialTheme(
-                    colors = materialColors,
-                    typography = materialTypography,
-                ) {
-                    DesktopEasel(
-                        animatic = animatic,
-                        windows = decoratedWindows,
-                        onCloseRequest = ::requestExitApplication,
-                        overviewStoryboard = overviewStoryboard,
-                        overview = studioWorkspace.overview,
-                        pdfExportStoryboardProvider = pdfExportStoryboardProvider,
-                        videoExportStoryboardProvider = videoExportStoryboardProvider,
-                        holdDurationForState = videoHoldDurationForState,
-                        onRegisterExportActions = { exportActionsHolder = it },
-                        leadingMenus = { StudioMenus(studioWorkspace, studioCommands) },
-                        fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
-                        windowHost = { onClose, state, title, content ->
-                            androidx.compose.runtime.SideEffect { windowMinimizedHolder[0] = state.isMinimized }
-                            CiacolaJewelWindow(
-                                onCloseRequest = onClose,
-                                state = state,
-                                title = title,
-                                content = content,
-                            )
-                        },
-                    )
-                }
-            }
-        }
-    }
+    MainDesktopEaselHost(
+        animatic = animatic,
+        decoratedWindows = decoratedWindows,
+        onCloseRequest = ::requestExitApplication,
+        renderPipelines = renderPipelines,
+        studioWorkspace = studioWorkspace,
+        studioCommands = studioCommands,
+        isDarkTheme = isDarkTheme,
+        ambientLoopsPaused = ambientLoopsPaused,
+        textInputTracker = textInputTracker,
+        stageDragPreview = stageDragPreview,
+        stageInspectionRegistry = stageInspectionRegistry,
+        stageInteractiveRegistry = stageInteractiveRegistry,
+        overviewProviders = renderPipelines.overviewProviders,
+        materialColors = materialColors,
+        materialTypography = materialTypography,
+        onRegisterExportActions = { exportActionsHolder = it },
+    )
 }

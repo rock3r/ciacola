@@ -7,8 +7,16 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,8 +41,16 @@ private data class CachedDirEntries(
 
 private const val DIR_CATALOG_CACHE_TTL_NANOS = 2_000_000_000L
 
+private data class CachedDefaultCatalog(
+    val specimensEpoch: Long,
+    val entries: List<DeckEntry>,
+)
+
 private val deckMetaCache = ConcurrentHashMap<Path, CachedDeckMeta>()
 private val dirCatalogCache = ConcurrentHashMap<Path, CachedDirEntries>()
+
+@Volatile
+private var cachedDefaultCatalog: CachedDefaultCatalog? = null
 
 /**
  * Invalidates cached directory catalog entries after Compose Hot Reload so subsequent catalog
@@ -42,6 +58,7 @@ private val dirCatalogCache = ConcurrentHashMap<Path, CachedDirEntries>()
  */
 fun DeckCatalog.refreshCatalogForHotReload() {
     dirCatalogCache.clear()
+    cachedDefaultCatalog = null
 }
 
 internal fun isValidDeckId(id: String): Boolean =
@@ -63,9 +80,128 @@ internal actual val platformDeckEntries: List<DeckEntry>
     get() = discoverDocumentDeckEntries(resolveDefaultDecksDirectory(), forceRefresh = false)
 
 internal actual fun platformDiscoverDeckEntries(decksDirPath: String?, forceRefresh: Boolean): List<DeckEntry> {
-    val dir = decksDirPath?.trim()?.takeIf { it.isNotEmpty() }?.let(Path::of)
-        ?: resolveDefaultDecksDirectory()
-    return discoverDocumentDeckEntries(dir, forceRefresh = forceRefresh)
+    val explicit = decksDirPath?.trim()?.takeIf { it.isNotEmpty() }
+    val dir = explicit?.let(Path::of) ?: resolveDefaultDecksDirectory()
+    val epoch = AllDocumentDecks.specimensEpoch
+    val entries = discoverDocumentDeckEntries(dir, forceRefresh = forceRefresh)
+    if (explicit == null && AllDocumentDecks.specimensEpoch == epoch) {
+        cachedDefaultCatalog = CachedDefaultCatalog(specimensEpoch = epoch, entries = entries)
+    }
+    return entries
+}
+
+/**
+ * Returns the most recently discovered default catalog entries from memory (falling back to
+ * built-in [AllDocumentDecks] entries if disk discovery has not completed yet) without performing
+ * any filesystem I/O.
+ */
+fun DeckCatalog.cachedEntries(): List<DeckEntry> {
+    val cached = cachedDefaultCatalog
+    if (cached != null && cached.specimensEpoch == AllDocumentDecks.specimensEpoch) {
+        return cached.entries
+    }
+    return builtInCatalogEntries()
+}
+
+/**
+ * Discovers `*.deck.json` files inside [decksDirPath] (or the default decks directory when null)
+ * on [Dispatchers.IO] without blocking the caller/UI thread.
+ */
+suspend fun DeckCatalog.discoverEntriesAsync(
+    decksDirPath: String? = null,
+    forceRefresh: Boolean = false,
+): List<DeckEntry> = withContext(Dispatchers.IO) {
+    platformDiscoverDeckEntries(decksDirPath, forceRefresh = forceRefresh)
+}
+
+/**
+ * Discovers `*.deck.json` files inside [decksDir] on [Dispatchers.IO] without blocking the
+ * caller/UI thread.
+ */
+suspend fun DeckCatalog.discoverEntriesAsync(
+    decksDir: Path?,
+    forceRefresh: Boolean = false,
+): List<DeckEntry> = discoverEntriesAsyncWithHook(decksDir, forceRefresh = forceRefresh, onWorkerThread = null)
+
+internal suspend fun DeckCatalog.discoverEntriesAsyncWithHook(
+    decksDir: Path?,
+    forceRefresh: Boolean = false,
+    onWorkerThread: ((Thread) -> Unit)? = null,
+): List<DeckEntry> = withContext(Dispatchers.IO) {
+    onWorkerThread?.invoke(Thread.currentThread())
+    discoverDocumentDeckEntries(decksDir, forceRefresh = forceRefresh)
+}
+
+/**
+ * Serializes asynchronous catalog discovery refreshes behind a monotonic request sequence so
+ * out-of-order completions can never overwrite a newer refresh result, and stale action refreshes
+ * resolve against the latest published catalog.
+ */
+internal class DeckCatalogRefreshCoordinator(
+    private val discover: suspend (forceRefresh: Boolean) -> List<DeckEntry> = { force ->
+        DeckCatalog.discoverEntriesAsync(forceRefresh = force)
+    },
+) {
+    private val latestSeq = AtomicLong(0L)
+    private val publishLock = Any()
+    private var latestPublishedSeq: Long = 0L
+    private var latestPublishedEntries: List<DeckEntry>? = null
+    private val backgroundRefreshJob = AtomicReference<Job?>(null)
+    private val actionRefreshJob = AtomicReference<Job?>(null)
+
+    private fun completeRefresh(
+        requestSeq: Long,
+        refreshed: List<DeckEntry>,
+        onPublish: (List<DeckEntry>) -> Unit,
+    ): List<DeckEntry> = synchronized(publishLock) {
+        if (requestSeq > latestPublishedSeq) {
+            latestPublishedSeq = requestSeq
+            latestPublishedEntries = refreshed
+            onPublish(refreshed)
+            refreshed
+        } else {
+            latestPublishedEntries ?: refreshed
+        }
+    }
+
+    fun launchBackgroundRefresh(
+        scope: CoroutineScope,
+        forceRefresh: Boolean,
+        onPublish: (List<DeckEntry>) -> Unit,
+    ): Job {
+        val requestSeq = latestSeq.incrementAndGet()
+        val job = scope.launch {
+            val refreshed = discover(forceRefresh)
+            if (!isActive) return@launch
+            completeRefresh(requestSeq, refreshed, onPublish)
+        }
+        backgroundRefreshJob.getAndSet(job)?.cancel()
+        return job
+    }
+
+    fun launchActionRefresh(
+        scope: CoroutineScope,
+        forceRefresh: Boolean,
+        onPublish: (List<DeckEntry>) -> Unit,
+        onResult: (List<DeckEntry>) -> Unit,
+    ): Job {
+        val requestSeq = latestSeq.incrementAndGet()
+        val job = scope.launch {
+            val refreshed = discover(forceRefresh)
+            if (!isActive) return@launch
+            val effectiveEntries = completeRefresh(requestSeq, refreshed, onPublish)
+            if (isActive) {
+                onResult(effectiveEntries)
+            }
+        }
+        actionRefreshJob.getAndSet(job)?.cancel()
+        return job
+    }
+
+    fun cancelAll() {
+        backgroundRefreshJob.getAndSet(null)?.cancel()
+        actionRefreshJob.getAndSet(null)?.cancel()
+    }
 }
 
 /**

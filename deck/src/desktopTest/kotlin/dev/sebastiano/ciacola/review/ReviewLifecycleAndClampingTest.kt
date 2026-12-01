@@ -358,18 +358,19 @@ class ReviewLifecycleAndClampingTest {
 
         // Confirm discard -> moves to trash and surfaces Undo banner!
         onNodeWithTag("ciacola-review-card-confirm-discard-rc-life-1", useUnmergedTree = true).performClick()
+        waitUntil(timeoutMillis = 5_000) { store.comments.isEmpty() }
         waitForIdle()
-        assertTrue(store.comments.isEmpty())
         onNodeWithTag("ciacola-review-trash-restore-banner", useUnmergedTree = true).assertIsDisplayed()
 
         // Undo restores the comment intact!
         onNodeWithTag("ciacola-review-restore-trash-button", useUnmergedTree = true).performClick()
+        waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 }
         waitForIdle()
-        assertEquals(1, store.comments.size)
         assertEquals("Never silently drop me", store.comments.single().note)
 
         // 2. Stuck in Applying -> manual "Mark Applied" resolves status cleanly!
         onNodeWithTag("ciacola-review-mark-applied-rc-life-1", useUnmergedTree = true).performClick()
+        waitUntil(timeoutMillis = 5_000) { store.comments.singleOrNull()?.status == ReviewCommentStatus.Applied }
         waitForIdle()
         assertEquals(ReviewCommentStatus.Applied, store.comments.single().status)
     }

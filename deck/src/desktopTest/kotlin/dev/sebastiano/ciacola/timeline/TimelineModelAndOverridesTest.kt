@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class TimelineModelAndOverridesTest {
 
@@ -107,7 +108,9 @@ class TimelineModelAndOverridesTest {
         try {
             val commentsFile = reviewDir.resolve("review-comments.json")
             Files.writeString(commentsFile, "[ broken review json")
-            ReviewCommentStore(reviewDir, reviewDir)
+            runBlocking {
+                ReviewCommentStore(reviewDir, reviewDir).use { it.awaitReady() }
+            }
             val backupCommentsFile = reviewDir.resolve("review-comments.corrupt.json")
             assertTrue(
                 Files.exists(backupCommentsFile),

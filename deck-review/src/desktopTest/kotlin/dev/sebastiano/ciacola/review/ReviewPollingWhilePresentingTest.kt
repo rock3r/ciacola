@@ -22,6 +22,9 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -64,17 +67,18 @@ class ReviewPollingWhilePresentingTest {
     }
 
     @Test
-    fun diskAndClaimsPollingPausesDuringFullscreenAndRefreshesImmediatelyOnExit() = runComposeUiTest {
+    fun diskAndClaimsWatcherPausesDuringFullscreenAndRefreshesImmediatelyOnExit() = runComposeUiTest {
         mainClock.autoAdvance = false
         val tempDir = Files.createTempDirectory("ciacola-review-poll-fullscreen-")
+        val storyboardDir = tempDir.resolve(".storyboard")
+        val store = ReviewCommentStore(
+            storyboardDir = storyboardDir,
+            workspaceRoot = tempDir,
+            envProvider = { null },
+            systemPropertyProvider = { null },
+        )
         try {
-            val storyboardDir = tempDir.resolve(".storyboard")
-            val store = ReviewCommentStore(
-                storyboardDir = storyboardDir,
-                workspaceRoot = tempDir,
-                envProvider = { null },
-                systemPropertyProvider = { null },
-            )
+            runBlocking { store.awaitReady() }
             var fullscreen by mutableStateOf(false)
 
             setContent {
@@ -98,13 +102,14 @@ class ReviewPollingWhilePresentingTest {
             }
             mainClock.advanceTimeByFrame()
 
-            // Baseline: normal editing polls every 250ms and loads new comments.
+            // Baseline: normal editing observes WatchService events off the UI thread and loads new comments.
             writeCommentsExternally(store.commentsFile, listOf(comment("rc-1")), mtimeBumpMs = 2_000L)
-            mainClock.advanceTimeBy(300L)
-            mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-1"), store.comments.map { it.id })
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                store.comments.map { it.id } == listOf("rc-1")
+            }
 
-            // Enter fullscreen presenting: polling stops.
+            // Enter fullscreen presenting: watcher pauses.
             runOnIdle { fullscreen = true }
             mainClock.advanceTimeByFrame()
 
@@ -115,51 +120,49 @@ class ReviewPollingWhilePresentingTest {
             )
             writeClaimsExternally(store.claimsFile, listOf("rc-1"), mtimeBumpMs = 4_000L)
 
-            mainClock.advanceTimeBy(1_000L)
+            // Wait past the 60ms watcher debounce on IO to prove no reload occurs while paused.
+            runBlocking(Dispatchers.IO) { delay(200) }
             mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-1"), store.comments.map { it.id }, "Comments must not poll while fullscreen presenting")
-            assertTrue(store.claimedIds.isEmpty(), "Claims must not poll while fullscreen presenting")
+            assertEquals(listOf("rc-1"), store.comments.map { it.id }, "Comments must not reload while fullscreen presenting")
+            assertTrue(store.claimedIds.isEmpty(), "Claims must not reload while fullscreen presenting")
 
-            // Exit fullscreen presenting: one immediate refresh catches up before the next 250ms tick.
+            // Exit fullscreen presenting: immediate refresh catches up.
             runOnIdle { fullscreen = false }
-            mainClock.advanceTimeByFrame()
-            assertEquals(
-                listOf("rc-1", "rc-2"),
-                store.comments.map { it.id },
-                "Exiting fullscreen presenting must immediately refresh comments from disk",
-            )
-            assertEquals(
-                listOf("rc-1"),
-                store.claimedIds.toList(),
-                "Exiting fullscreen presenting must immediately refresh claims from disk",
-            )
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                store.comments.map { it.id } == listOf("rc-1", "rc-2") &&
+                    store.claimedIds.toList() == listOf("rc-1")
+            }
 
-            // Ongoing 250ms polling resumes normally after exiting presenting.
+            // Ongoing WatchService updates resume normally after exiting presenting.
             writeCommentsExternally(
                 store.commentsFile,
                 listOf(comment("rc-1"), comment("rc-2"), comment("rc-3")),
                 mtimeBumpMs = 6_000L,
             )
-            mainClock.advanceTimeBy(300L)
-            mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-1", "rc-2", "rc-3"), store.comments.map { it.id })
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                store.comments.map { it.id } == listOf("rc-1", "rc-2", "rc-3")
+            }
         } finally {
+            store.close()
             tempDir.toFile().deleteRecursively()
         }
     }
 
     @Test
-    fun diskPollingPausesForWindowedPresentLocalAndCoordinatorAudienceProvider() = runComposeUiTest {
+    fun diskWatcherPausesForWindowedPresentLocalAndCoordinatorAudienceProvider() = runComposeUiTest {
         mainClock.autoAdvance = false
         val tempDir = Files.createTempDirectory("ciacola-review-poll-audience-")
+        val storyboardDir = tempDir.resolve(".storyboard")
+        val store = ReviewCommentStore(
+            storyboardDir = storyboardDir,
+            workspaceRoot = tempDir,
+            envProvider = { null },
+            systemPropertyProvider = { null },
+        )
         try {
-            val storyboardDir = tempDir.resolve(".storyboard")
-            val store = ReviewCommentStore(
-                storyboardDir = storyboardDir,
-                workspaceRoot = tempDir,
-                envProvider = { null },
-                systemPropertyProvider = { null },
-            )
+            runBlocking { store.awaitReady() }
             var audienceLocal by mutableStateOf(false)
             var presenterOpen by mutableStateOf(false)
             lateinit var coordinator: ReviewStageCoordinator
@@ -187,19 +190,21 @@ class ReviewPollingWhilePresentingTest {
             }
             mainClock.advanceTimeByFrame()
 
-            // 1. Windowed Present mode (LocalAudiencePresenting = true) pauses polling.
+            // 1. Windowed Present mode (LocalAudiencePresenting = true) pauses watching.
             runOnIdle { audienceLocal = true }
             mainClock.advanceTimeByFrame()
             writeCommentsExternally(store.commentsFile, listOf(comment("rc-windowed")), mtimeBumpMs = 2_000L)
-            mainClock.advanceTimeBy(750L)
+            runBlocking(Dispatchers.IO) { delay(200) }
             mainClock.advanceTimeByFrame()
-            assertTrue(store.comments.isEmpty(), "Polling must stay paused while LocalAudiencePresenting is true")
+            assertTrue(store.comments.isEmpty(), "Watcher must stay paused while LocalAudiencePresenting is true")
 
             runOnIdle { audienceLocal = false }
-            mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-windowed"), store.comments.map { it.id })
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                store.comments.map { it.id } == listOf("rc-windowed")
+            }
 
-            // 2. Presenter View open (coordinator.isAudiencePresentingProvider = true) also pauses polling.
+            // 2. Presenter View open (coordinator.isAudiencePresentingProvider = true) also pauses watching.
             runOnIdle { presenterOpen = true }
             mainClock.advanceTimeByFrame()
             writeCommentsExternally(
@@ -208,17 +213,20 @@ class ReviewPollingWhilePresentingTest {
                 mtimeBumpMs = 4_000L,
             )
             writeClaimsExternally(store.claimsFile, listOf("rc-presenter"), mtimeBumpMs = 4_000L)
-            mainClock.advanceTimeBy(750L)
+            runBlocking(Dispatchers.IO) { delay(200) }
             mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-windowed"), store.comments.map { it.id }, "Polling must stay paused while Presenter View is open")
+            assertEquals(listOf("rc-windowed"), store.comments.map { it.id }, "Watcher must stay paused while Presenter View is open")
             assertTrue(store.claimedIds.isEmpty())
 
             // Closing Presenter View triggers an immediate refresh.
             runOnIdle { presenterOpen = false }
-            mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-windowed", "rc-presenter"), store.comments.map { it.id })
-            assertEquals(listOf("rc-presenter"), store.claimedIds.toList())
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeByFrame()
+                store.comments.map { it.id } == listOf("rc-windowed", "rc-presenter") &&
+                    store.claimedIds.toList() == listOf("rc-presenter")
+            }
         } finally {
+            store.close()
             tempDir.toFile().deleteRecursively()
         }
     }
