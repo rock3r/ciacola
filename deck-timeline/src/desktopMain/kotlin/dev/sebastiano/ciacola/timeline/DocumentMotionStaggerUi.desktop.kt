@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
+import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
@@ -110,6 +111,15 @@ fun DocumentMotionStaggerInspector(
                     rawId = "${selection.slideId} · beats[${selection.beatIndex}]",
                     tag = "ciacola-animate-beat-header",
                 )
+                val participating = headerInfo?.participatingNodeIds.orEmpty()
+                // A build step nothing takes part in has no stagger or phases to set (#173).
+                if (participating.isEmpty() && stagger.manual.isEmpty()) {
+                    InspectorEmptyState(
+                        message = "This build step has no animations yet. Add one to an element on this step to time it here.",
+                        testTag = "ciacola-animate-beat-empty",
+                    )
+                    return@Column
+                }
                 TimelineFlatSection(title = "Stagger", tag = "beat-stagger") {
                     StaggerControlsSection(
                         stagger = stagger,
@@ -144,7 +154,6 @@ fun DocumentMotionStaggerInspector(
                         },
                     )
                 }
-                val participating = headerInfo?.participatingNodeIds.orEmpty()
                 if (participating.isNotEmpty() || stagger.manual.isNotEmpty()) {
                     ParticipatingNodeManualDelaysSection(
                         nodeIds = (participating + stagger.manual.keys).distinct(),
