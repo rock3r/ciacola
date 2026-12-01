@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,8 @@ class ReadOnlyAnimateInspectorTest {
         controller.selectLoop(loop.loopId)
         val enabled = enabledEditControls(controller)
         assertTrue(enabled.isEmpty(), "Enabled edit controls on a read-only deck: $enabled")
+        // Opening the loop's own timeline only navigates, so it stays usable.
+        onNodeWithTag("ciacola-loop-open-subcomp-${loop.loopId}", useUnmergedTree = true).assertIsEnabled()
     }
 
     @Test
@@ -101,5 +105,5 @@ private fun isNavigation(node: SemanticsNode): Boolean {
     // Section headers fold, build rows and sub-comps select or open, copy and overflow menus only read
     // (the menus' edit items are gated themselves): none of them edits the deck.
     return role == androidx.compose.ui.semantics.Role.Tab ||
-        listOf("section-header", "-build-row-", "copy", "-overflow-", "open-subcomp").any { it in tag }
+        listOf("section-header", "-build-row-", "copy", "-overflow-", "-subcomp-", "fragment-toggle").any { it in tag }
 }

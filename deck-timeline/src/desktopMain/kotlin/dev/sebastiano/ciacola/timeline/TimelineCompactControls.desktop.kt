@@ -144,8 +144,10 @@ internal fun CompactToggleChip(
     tag: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** `false` for chips that only navigate or change the view, which stay usable on a read-only deck. */
+    editsDeck: Boolean = true,
 ) {
-    val isEnabled = enabled && LocalInspectorEnabled.current
+    val isEnabled = enabled && (!editsDeck || LocalInspectorEnabled.current)
     val colors = JewelTheme.globalColors
     val accent = studioAccentColor()
     Box(
@@ -178,7 +180,16 @@ internal fun CompactTextButton(
     tag: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-) = CompactToggleChip(label = label, selected = false, onClick = onClick, tag = tag, modifier = modifier, enabled = enabled)
+    editsDeck: Boolean = true,
+) = CompactToggleChip(
+    label = label,
+    selected = false,
+    onClick = onClick,
+    tag = tag,
+    modifier = modifier,
+    enabled = enabled,
+    editsDeck = editsDeck,
+)
 
 /** Result of parsing what the user typed into a [ScrubbableMsField]. */
 internal sealed interface MsFieldInput {

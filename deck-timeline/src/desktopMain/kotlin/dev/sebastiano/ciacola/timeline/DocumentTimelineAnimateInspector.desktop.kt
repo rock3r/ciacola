@@ -851,9 +851,9 @@ private fun LoopPeriodInspectorSection(
         LoopRepeatRow(controller, ref)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (controller.activeSubCompLoopId != ref.loopId) {
-                CompactTextButton("Open loop timeline", { controller.enterLoopSubComp(ref.loopId) }, "ciacola-loop-open-subcomp-${ref.loopId}")
+                CompactTextButton("Open loop timeline", { controller.enterLoopSubComp(ref.loopId) }, "ciacola-loop-open-subcomp-${ref.loopId}", editsDeck = false)
             } else {
-                CompactTextButton("Back to deck", { controller.exitLoopSubComp() }, "ciacola-loop-exit-subcomp-${ref.loopId}")
+                CompactTextButton("Back to deck", { controller.exitLoopSubComp() }, "ciacola-loop-exit-subcomp-${ref.loopId}", editsDeck = false)
             }
             if (overridden) {
                 CompactTextButton(

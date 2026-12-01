@@ -533,6 +533,7 @@ fun IntraTextFragmentStaggerEditor(
                 CompactTextButton(
                     label = if (expanded) "Hide fragment bars" else "Show fragment bars",
                     onClick = { controller.toggleExpandTextTrack(trackRef.trackId) },
+                    editsDeck = false,
                     tag = "ciacola-fragment-toggle-subrows",
                 )
                 if (manualMap.isNotEmpty()) {
