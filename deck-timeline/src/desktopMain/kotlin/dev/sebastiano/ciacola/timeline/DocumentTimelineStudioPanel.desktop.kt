@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDisplayNames
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -541,13 +542,14 @@ fun DocumentTimelineStudioPanel(
                                 val groupScene = groupScenes.getOrNull(idx)
                                 val allScope = controller.trackFilterMode == TimelineTrackFilterMode.AllSlides
                                 if (allScope && idx == noTracksBeforeRow) {
-                                    TimelineNoTracksGroup(currentDoc, activeSceneIndex, noTracksMessage, clearSearch)
+                                    TimelineNoTracksGroup(currentDoc, controller.specimens, activeSceneIndex, noTracksMessage, clearSearch)
                                 }
                                 if (allScope && groupScene != null && (idx == 0 || groupScenes[idx - 1] != groupScene)) {
                                     TimelineSlideGroupHeader(
                                         label = timelineSlideGroupLabel(
                                             currentDoc.slides.filterNot { it.skipped }.getOrNull(groupScene),
                                             groupScene,
+                                            controller.specimens,
                                         ),
                                         sceneIndex = groupScene,
                                     )
@@ -575,7 +577,7 @@ fun DocumentTimelineStudioPanel(
                         // The active slide lists no rows and no later slide does either: say so at the end.
                         if (controller.trackFilterMode == TimelineTrackFilterMode.AllSlides && noTracksBeforeRow == filteredTracks.size) {
                             item(key = "no-tracks") {
-                                TimelineNoTracksGroup(currentDoc, activeSceneIndex, noTracksMessage, clearSearch)
+                                TimelineNoTracksGroup(currentDoc, controller.specimens, activeSceneIndex, noTracksMessage, clearSearch)
                             }
                         }
                     }
@@ -707,8 +709,12 @@ private fun TimelineEmptyState(
 }
 
 /** `Slide 3 · Title` (or `Slide 3`) for the `All`-scope track group header. */
-internal fun timelineSlideGroupLabel(slide: SlideSpec?, sceneIndex: Int): String {
-    val title = slide?.let(DeckDisplayNames::slideName)
+internal fun timelineSlideGroupLabel(
+    slide: SlideSpec?,
+    sceneIndex: Int,
+    specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+): String {
+    val title = slide?.let { DeckDisplayNames.slideName(it, specimens) }
     return if (title == null) "Slide ${sceneIndex + 1}" else "Slide ${sceneIndex + 1} · $title"
 }
 
@@ -736,9 +742,15 @@ private fun TimelineSlideGroupHeader(label: String, sceneIndex: Int) {
  * a way to clear the search when [onClearSearch] is given (the search is what hides its rows).
  */
 @Composable
-private fun TimelineNoTracksGroup(document: DeckDocument, sceneIndex: Int, message: String, onClearSearch: (() -> Unit)?) {
+private fun TimelineNoTracksGroup(
+    document: DeckDocument,
+    specimens: DeckSpecimenRegistry,
+    sceneIndex: Int,
+    message: String,
+    onClearSearch: (() -> Unit)?,
+) {
     TimelineSlideGroupHeader(
-        label = timelineSlideGroupLabel(document.slides.filterNot { it.skipped }.getOrNull(sceneIndex), sceneIndex),
+        label = timelineSlideGroupLabel(document.slides.filterNot { it.skipped }.getOrNull(sceneIndex), sceneIndex, specimens),
         sceneIndex = sceneIndex,
     )
     Text(

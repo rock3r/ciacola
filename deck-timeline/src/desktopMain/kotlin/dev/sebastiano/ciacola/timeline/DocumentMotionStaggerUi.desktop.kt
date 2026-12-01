@@ -105,7 +105,7 @@ fun DocumentMotionStaggerInspector(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 AnimateInspectorHeader(
-                    title = "${TimelineDisplayNames.beatLabel(selection.beatIndex)} · ${TimelineDisplayNames.slideTitle(slide, sceneIdx)}",
+                    title = "${TimelineDisplayNames.beatLabel(selection.beatIndex)} · ${TimelineDisplayNames.slideTitle(slide, sceneIdx, controller.specimens)}",
                     caption = "Slide ${sceneIdx + 1} · ${slide.beats.size} ${if (slide.beats.size == 1) "build" else "builds"}",
                     rawId = "${selection.slideId} · beats[${selection.beatIndex}]",
                     tag = "ciacola-animate-beat-header",
@@ -166,8 +166,8 @@ fun DocumentMotionStaggerInspector(
             val activeSlides = doc.slides.filter { !it.skipped }
             val fromIdx = activeSlides.indexOfFirst { it.id == selection.fromSlideId }.coerceAtLeast(0)
             val toIdx = activeSlides.indexOfFirst { it.id == selection.toSlideId }.coerceAtLeast(0)
-            val fromTitle = TimelineDisplayNames.slideTitle(activeSlides.getOrNull(fromIdx), fromIdx)
-            val toTitle = TimelineDisplayNames.slideTitle(activeSlides.getOrNull(toIdx), toIdx)
+            val fromTitle = TimelineDisplayNames.slideTitle(activeSlides.getOrNull(fromIdx), fromIdx, controller.specimens)
+            val toTitle = TimelineDisplayNames.slideTitle(activeSlides.getOrNull(toIdx), toIdx, controller.specimens)
             val directionOptions = when (transition.type) {
                 TransitionType.Push,
                 TransitionType.Slide,

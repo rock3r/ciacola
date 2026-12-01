@@ -797,7 +797,7 @@ class DocumentTimelinePlannerCache {
 
             slideBars += SlideSectionBar(
                 sceneIndex = sceneIdx,
-                label = TimelineDisplayNames.slideTitle(slide, sceneIdx),
+                label = TimelineDisplayNames.slideTitle(slide, sceneIdx, specimens),
                 startMs = slideStartMs,
                 endMs = cursorMs,
                 overlapInMs = overlapInMs,
@@ -918,7 +918,7 @@ class DocumentTimelinePlannerCache {
         effectiveSpec: TransitionSpec,
         specimens: DeckSpecimenRegistry,
     ): List<CachedTransitionTrackTemplate> {
-        val fixedTargetTitle = DeckDisplayNames.slideName(toSlide)
+        val fixedTargetTitle = DeckDisplayNames.slideName(toSlide, specimens)
         val templates = ArrayList<CachedTransitionTrackTemplate>(plan.tracks.size)
         for ((tIdx, trackPlan) in plan.tracks.withIndex()) {
             val node = toNodesById[trackPlan.nodeId] ?: fromNodesById[trackPlan.nodeId]

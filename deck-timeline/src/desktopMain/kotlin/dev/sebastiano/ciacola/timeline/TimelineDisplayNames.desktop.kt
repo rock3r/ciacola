@@ -32,12 +32,12 @@ internal object TimelineDisplayNames {
     fun beatLabel(beatIndex: Int): String = DeckDisplayNames.beatDisplayName(beatIndex)
 
     /** The slide's name ([DeckDisplayNames.slideName]), falling back to `Slide N` (1-based). */
-    fun slideTitle(slide: SlideSpec?, sceneIndex: Int): String =
-        slide?.let(DeckDisplayNames::slideName) ?: "Slide ${sceneIndex + 1}"
+    fun slideTitle(slide: SlideSpec?, sceneIndex: Int, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): String =
+        slide?.let { DeckDisplayNames.slideName(it, specimens) } ?: "Slide ${sceneIndex + 1}"
 
     /** `N · Name` (or just `Slide N` when the slide has no name to show). */
-    fun slideSegmentLabel(slide: SlideSpec?, sceneIndex: Int): String {
-        val name = slide?.let(DeckDisplayNames::slideName)
+    fun slideSegmentLabel(slide: SlideSpec?, sceneIndex: Int, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): String {
+        val name = slide?.let { DeckDisplayNames.slideName(it, specimens) }
         return if (name == null) "Slide ${sceneIndex + 1}" else "${sceneIndex + 1} · $name"
     }
 
@@ -148,7 +148,7 @@ internal object TimelineDisplayNames {
         transitionType: TransitionType?,
         specimens: DeckSpecimenRegistry,
     ): String {
-        val target = slideTitle(toSlide, toSceneIndex)
+        val target = slideTitle(toSlide, toSceneIndex, specimens)
         if (nodeId.startsWith("@transition") || kind == TrackKind.TransitionSlide) {
             val typeName = transitionType?.let { transitionTypeName(it) } ?: "Transition"
             return "→ $target · $typeName"

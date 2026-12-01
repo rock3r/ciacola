@@ -115,7 +115,7 @@ internal fun TimelineHeaderBand(
     val entries = remember(docSnapshot, document) {
         val activeSlides = document.slides.filter { !it.skipped }
         buildHeaderBandEntries(docSnapshot) { slideId, sceneIdx ->
-            (activeSlides.firstOrNull { it.id == slideId } ?: activeSlides.getOrNull(sceneIdx))?.let(DeckDisplayNames::slideName)
+            (activeSlides.firstOrNull { it.id == slideId } ?: activeSlides.getOrNull(sceneIdx))?.let { DeckDisplayNames.slideName(it, controller.specimens) }
         }
     }
     val slides = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Slide>() }

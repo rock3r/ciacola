@@ -1468,7 +1468,7 @@ fun launchStudio(
             val breadcrumb = formatStudioBreadcrumb(
                 sceneIndex = activeSceneIndex,
                 sceneCount = activeNonSkipped.size,
-                title = activeSlide?.let(DeckDisplayNames::slideName),
+                title = activeSlide?.let { DeckDisplayNames.slideName(it, activeSpecimens) },
                 beatIndex = activeBeatIndex,
                 beatCount = activeSlide?.beats?.size ?: 1,
             )

@@ -38,7 +38,7 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AnimateInspectorHeader(
             title = "Slide ${sceneIndex + 1}",
-            caption = DeckDisplayNames.slideName(slide),
+            caption = DeckDisplayNames.slideName(slide, controller.specimens),
             rawId = slide.id,
             tag = "ciacola-animate-slide-header",
         )
@@ -85,7 +85,7 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
                 val toSlide = controller.store.document.slides.firstOrNull { it.id == outgoing.toSlideId }
                 val spec = outgoing.transitionSpec
                 val summary = buildString {
-                    append("→ ").append(TimelineDisplayNames.slideTitle(toSlide, outgoing.toSceneIndex))
+                    append("→ ").append(TimelineDisplayNames.slideTitle(toSlide, outgoing.toSceneIndex, controller.specimens))
                     append(" · ").append(TimelineDisplayNames.transitionTypeName(spec.type))
                     if (spec.type != TransitionType.None) append(" · ").append(outgoing.segmentMs).append(" ms")
                 }
