@@ -45,7 +45,7 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close.
 
-- **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. Only fullscreen presenting still opens it with `Esc`. On larger decks, press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide title or number.
+- **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. Only fullscreen presenting still opens it with `Esc`. Press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide number, title or text; every deck gets the same **Strip | Grid** toolbar, and decks of up to 12 slides open in Strip.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
   - **`T`**: start or pause the talk timer (`R` resets it)
   - **`⌘-` / `⌘=`** (`Ctrl+-` / `Ctrl+=`): zoom speaker notes text size
@@ -132,7 +132,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and builds | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `↩` | `Enter` |
-| Overview | Quick jump (decks over 12 slides) | `⌘K` | `Ctrl+K` |
+| Overview | Quick jump | `⌘K` | `Ctrl+K` |
 | Stage editing | Nudge the selection by 1 | `Arrow keys` | `Arrow keys` |
 | Stage editing | Nudge the selection by 10 | `⇧ Arrow, ⌥ Arrow` | `Shift+Arrow, Alt+Arrow` |
 | Stage editing | Nudge the selection by 25 | `⌥⇧ Arrow` | `Alt+Shift+Arrow` |

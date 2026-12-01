@@ -240,8 +240,8 @@ internal fun EaselOverviewInternal(
     onDismiss: () -> Unit = {},
 ) {
     val slideCount = overviewState.columns.size
-    val isLargeDeck = slideCount > OVERVIEW_LARGE_DECK_THRESHOLD
-    var isGridMode by remember(animatic.storyboard) { mutableStateOf(isLargeDeck) }
+    // Every deck gets the same toolbar; only the starting mode depends on its size.
+    var isGridMode by remember(animatic.storyboard) { mutableStateOf(slideCount > OVERVIEW_LARGE_DECK_THRESHOLD) }
     var quickJumpOpen by remember(animatic.storyboard) { mutableStateOf(false) }
     var quickJumpQuery by remember(animatic.storyboard) { mutableStateOf("") }
     var quickJumpHighlightColumnIndex by remember(animatic.storyboard) { mutableStateOf<Int?>(null) }
@@ -251,7 +251,7 @@ internal fun EaselOverviewInternal(
 
     val searchText = LocalOverviewSlideSearchTextProvider.current
     val filteredColumns = remember(overviewState.columns, quickJumpQuery, slideTitle, searchText) {
-        if (!isLargeDeck || quickJumpQuery.isBlank()) {
+        if (quickJumpQuery.isBlank()) {
             overviewState.columns
         } else {
             filterOverviewSlideColumns(overviewState.columns, quickJumpQuery, slideTitle, searchText)
@@ -314,7 +314,6 @@ internal fun EaselOverviewInternal(
             .fillMaxSize()
             .background(chromeStyle.background)
             .onPreviewKeyEvent { event ->
-                if (!isLargeDeck) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyDown &&
                     event.key == Key.K &&
                     (event.isMetaPressed || event.isCtrlPressed)
@@ -340,10 +339,9 @@ internal fun EaselOverviewInternal(
             },
     ) {
         // Dedicated non-overlapping top chrome bar: slide/beat status on the left,
-        // [ ▤ Strip | ⊞ Grid ] segmented control and ⌘K Quick Jump on the right for large decks.
+        // [ ▤ Strip | ⊞ Grid ] segmented control and ⌘K Quick Jump on the right, on every deck.
         OverviewChromeBar(
             slideBadgeText = formatOverviewStatus(currentIndex.sceneIndex, slideCount, currentIndex.frameIndex, beatCount),
-            isLargeDeck = isLargeDeck,
             isGridMode = isGridMode,
             onSelectGridMode = { grid ->
                 isGridMode = grid
@@ -366,7 +364,7 @@ internal fun EaselOverviewInternal(
             matchCount = filteredColumns.size,
             totalSlides = slideCount,
             quickJumpFocusRequester = quickJumpFocusRequester,
-            stripMatches = if (isLargeDeck && !isGridMode && quickJumpOpen && quickJumpQuery.isNotBlank()) {
+            stripMatches = if (!isGridMode && quickJumpOpen && quickJumpQuery.isNotBlank()) {
                 filteredColumns.take(8)
             } else {
                 emptyList()
@@ -399,15 +397,15 @@ internal fun EaselOverviewInternal(
                     .focusRequester(overviewFocusRequester)
                     .onOverviewNavigation(
                         overview = overviewState,
-                        isGridMode = isLargeDeck && isGridMode,
+                        isGridMode = isGridMode,
                         gridColumnCount = gridColumnCount,
-                        navigableColumns = if (isLargeDeck && isGridMode) filteredColumns else overviewState.columns,
+                        navigableColumns = if (isGridMode) filteredColumns else overviewState.columns,
                         quickJumpOpen = quickJumpOpen,
                         onExitOverview = onExitOverview,
                         onDismiss = onDismiss,
                     ),
             ) {
-                if (isLargeDeck && isGridMode) {
+                if (isGridMode) {
                     val highlightedColumnIndex = if (quickJumpOpen && quickJumpQuery.isNotBlank()) {
                         quickJumpHighlightColumnIndex
                     } else {
@@ -446,12 +444,6 @@ internal fun EaselOverviewInternal(
                     ) {
                         itemsIndexed(overviewState.columns) { columnIndex, column ->
                             val isCurrentColumn = columnIndex == overviewState.currentColumnIndex
-                            // Columns with fewer builds than the strip's rows sit centred, so
-                            // short columns never leave a dead band at the bottom of the strip.
-                            val verticalPaddingDp = stripColumnTopPadding(
-                                layout = stripLayout,
-                                itemCount = stripColumnItemCount(column),
-                            )
                             val vState = rememberOverviewStateScroll(stripLayout.rowsVisible, column)
 
                             // TODO how to keep the user from scrolling to a start or end frame?
@@ -462,7 +454,8 @@ internal fun EaselOverviewInternal(
                                 column = column,
                                 isVisible = isVisible,
                                 useSharedElement = useSharedElement,
-                                verticalPaddingDp = verticalPaddingDp,
+                                // Every column starts at the same top, whatever its build count.
+                                verticalPaddingDp = stripLayout.verticalPadding,
                                 itemSize = itemSize,
                                 isCurrentColumn = isCurrentColumn,
                                 onClick = { itemIndex, item ->
@@ -508,12 +501,6 @@ private fun rememberOverviewSceneScroll(
     }
 
     return hState
-}
-
-/** Top padding that vertically centres a strip column of [itemCount] items within the strip rows. */
-internal fun stripColumnTopPadding(layout: OverviewStripLayout, itemCount: Int): Dp {
-    val emptyRows = (layout.rowsVisible - itemCount).coerceAtLeast(0)
-    return layout.verticalPadding + layout.itemSize.height * emptyRows / 2
 }
 
 /** Items a strip column renders, including the faded start/end placeholder frames. */
@@ -606,7 +593,7 @@ private fun OverviewLazyColumn(
                     modifier = when {
                         isCurrentIndex && useSharedElement -> Modifier.sharedElement(rememberSharedContentState(OverviewCurrentItemKey))
                         else -> Modifier
-                    },
+                    }.testTag("easel-overview-strip-item-${column.index}-$itemIndex"),
                     sceneMode = if (isVisible && isCurrentIndex) SceneMode.Story else SceneMode.Preview,
                 )
             }

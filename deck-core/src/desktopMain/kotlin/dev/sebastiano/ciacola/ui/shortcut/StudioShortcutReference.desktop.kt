@@ -165,7 +165,7 @@ object StudioShortcutReference {
             entry("Overview", "Close the overview", key(Key.Escape)),
             entry("Overview", "Move between slides and builds", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
-            entry("Overview", "Quick jump (decks over 12 slides)", key(Key.K, primary = true)),
+            entry("Overview", "Quick jump", key(Key.K, primary = true)),
             // StudioWorkspace.handleStudioPreviewKey + DocumentElementInspectorKeys (Design tab, stage focused).
             entry("Stage editing", "Nudge the selection by 1", arrows),
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),
