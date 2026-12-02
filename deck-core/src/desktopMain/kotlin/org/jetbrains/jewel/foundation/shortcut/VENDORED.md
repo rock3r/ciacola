@@ -38,6 +38,11 @@ adaptation listed below and marked in the source with a `// Ciacola vendoring:` 
    Space, arrows, paging keys) with fixed English names in `shortcutKeyLabel`, adds the macOS
    glyphs for Page Up/Down and Home/End, and adds an internal `displayText(isMac)` overload so
    `JewelKeyStrokePunctuationTest.kt` (new) covers both notations on one host.
+4. **AltGr aliasing is Windows-only.** `JewelKeyStroke.fromKeyDownOrNull` treated every Ctrl+Alt
+   key-down that carries a printable character as AltGr typing and dropped Ctrl and Alt. Only
+   Windows reports AltGr as Ctrl+Alt; Linux reports AltGraph, and its Ctrl+Alt+1 key-down carries
+   the character `1`, so Ciacola's Ctrl+Alt+1..9 deck switching never matched. The rule now
+   applies on Windows only. The bridge path (`toComposeKeyEvent`) is unchanged.
 
 Nothing else needed changing: `com.intellij.platform.icons.IconDescriptor` comes from
 `com.jetbrains.intellij.platform:icons-api` (already on the classpath through Jewel 0.42 and the

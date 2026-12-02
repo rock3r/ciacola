@@ -139,6 +139,9 @@ public data class JewelKeyStroke(
          * signal).
          */
         private fun KeyEvent.isAltGrTyping(): Boolean {
+            // Ciacola vendoring: only Windows reports AltGr as Ctrl+Alt. Linux reports it as AltGraph, so a
+            // Ctrl+Alt key-down there is a genuine chord even when it carries a printable character (Ctrl+Alt+1).
+            if (!hostOs.isWindows) return false
             if (!isCtrlPressed || !isAltPressed) return false
             val codePoint = utf16CodePoint
             return codePoint != 0 &&
