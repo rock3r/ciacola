@@ -50,12 +50,15 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class, ExperimentalJewelApi::class)
 class InlineEditorClampTest {
 
     private fun newHeldEnterController(): DocumentElementInspectorController {
@@ -401,14 +404,8 @@ class InlineEditorClampTest {
                 Box(
                     modifier = Modifier
                         .size(960.dp, 540.dp)
-                        .onKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.Spacebar) {
-                                leakedSpaceEvents++
-                                true
-                            } else {
-                                false
-                            }
-                        }
+                        // The stage's own Space (play or pause the timeline), as Studio binds it.
+                        .shortcut(StudioActions.PlayPause) { leakedSpaceEvents++ }
                         .testTag("test-stage-viewport"),
                 ) {
                     DocumentStageDirectEditOverlay(

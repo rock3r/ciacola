@@ -51,7 +51,6 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
-import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -183,9 +182,6 @@ internal fun DocumentInlineTextEditorPopover(
                 .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 .claimShortcut(NumPadEnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
-                // The field types a space from the typed-character event, so its Space key-down is claimed
-                // here and never reaches the stage's own keys.
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Spacebar))) {}
                 // Esc cancels the edit and returns to the stage.
                 .shortcut(StudioActions.Cancel) {
                     controller.cancelInlineTextEdit()
