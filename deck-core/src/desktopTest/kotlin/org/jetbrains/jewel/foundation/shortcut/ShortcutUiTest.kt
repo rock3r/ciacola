@@ -31,7 +31,7 @@ import java.awt.Panel
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent as AwtKeyEvent
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.jewel.foundation.JewelFlags
+// Ciacola vendoring: Jewel 0.42 has no JewelFlags.strictMode; JewelFlags resolves to the vendored stand-in in this package.
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows

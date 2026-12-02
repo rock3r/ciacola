@@ -128,14 +128,14 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
-| Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘↩` | `F5` / `Shift+F5` / `Ctrl+Enter` |
-| Slides | Next build step or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
+| Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘⏎` | `F5` / `Shift+F5` / `Ctrl+Enter` |
+| Slides | Next build step or slide | `→` / `↓` / `⇟` / `⏎` | `Right` / `Down` / `Page Down` / `Enter` |
 | Slides | Previous build step or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
-| Slides | Next build step or slide in Show and Present | `␣` | `Space` |
+| Slides | Next build step or slide in Show and Present | `Space` | `Space` |
 | Slides | Next / previous build step while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and build steps | `Arrow keys` | `Arrow keys` |
-| Overview | Go to the selected slide | `↩` | `Enter` |
+| Overview | Go to the selected slide | `⏎` | `Enter` |
 | Overview | Quick jump | `⌘K` | `Ctrl+K` |
 | Stage editing | Nudge the selection by 1 | `Arrow keys` | `Arrow keys` |
 | Stage editing | Nudge the selection by 10 | `⇧ Arrow, ⌥ Arrow` | `Shift+Arrow, Alt+Arrow` |
@@ -148,20 +148,20 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Delete the selected elements | `⌦` / `⌫` | `Delete` / `Backspace` |
 | Stage editing | Bring the selected elements forward | `⌘]` | `Ctrl+]` |
 | Stage editing | Send the selected elements backward | `⌘[` | `Ctrl+[` |
-| Stage editing | Edit the selected text | `↩` | `Enter` |
+| Stage editing | Edit the selected text | `⏎` | `Enter` |
 | Stage editing | Add an animation to the selected element | `⇧⌘A` | `Ctrl+Shift+A` |
 | Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
-| Stage editing | Play or pause the timeline (Edit mode) | `␣` | `Space` |
-| Inline text editor | Save the edit | `↩` / `⌘↩` | `Enter` / `Ctrl+Enter` |
-| Inline text editor | New line | `⇧↩` | `Shift+Enter` |
+| Stage editing | Play or pause the timeline (Edit mode) | `Space` | `Space` |
+| Inline text editor | Save the edit | `⏎` / `⌘⏎` | `Enter` / `Ctrl+Enter` |
+| Inline text editor | New line | `⇧⏎` | `Shift+Enter` |
 | Inline text editor | Cancel the edit | `⎋` | `Escape` |
-| Interactive specimens | Give the keyboard to the focused specimen | `↩` | `Enter` |
+| Interactive specimens | Give the keyboard to the focused specimen | `⏎` | `Enter` |
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
-| Timeline | Play or pause | `␣` / `K` | `Space` / `K` |
+| Timeline | Play or pause | `Space` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
 | Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |
-| Timeline | Zoom in / out | `=` / `-` | `=` / `-` |
+| Timeline | Zoom in / out | `=` / `-` | `=` / `Minus` |
 | Timeline | Fit the timeline to the view | `0` | `0` |
 | Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |
 | Timeline | Copy the inspected element's animations | `⇧⌘C` | `Ctrl+Shift+C` |
@@ -187,13 +187,13 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Presenter | Lift the curtain without moving on | `Any other key` | `Any other key` |
 | Presenter | Next / previous build step | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Presenter | Jump to a slide | `⌘G` | `Ctrl+G` |
-| Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+-` / `Ctrl+=` |
+| Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+Minus` / `Ctrl+=` |
 | Presenter | Edit the speaker notes | `N` | `N` |
-| Presenter | Save / cancel the notes edit | `⌘↩` / `⎋` | `Ctrl+Enter` / `Escape` |
+| Presenter | Save / cancel the notes edit | `⌘⏎` / `⎋` | `Ctrl+Enter` / `Escape` |
 | Review | Pin a comment at the selection | `C` / `⌘M` | `C` / `Ctrl+M` |
 | Review | Inspect while held | `hold ⌃` | `hold Ctrl` |
 | Review | Pin a comment at a point | `⌃-Click` | `Ctrl+Click` |
-| Review | Send the comment / queue it | `⌘↩` / `⇧⌘↩` | `Ctrl+Enter` / `Ctrl+Shift+Enter` |
+| Review | Send the comment / queue it | `⌘⏎` / `⇧⌘⏎` | `Ctrl+Enter` / `Ctrl+Shift+Enter` |
 | Review | Show the review panel | `F4` | `F4` |
 <!-- shortcuts:end -->
 
