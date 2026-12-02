@@ -535,6 +535,7 @@ internal fun <T> InspectorSegmented(
     val shape = RoundedCornerShape(corner)
     val selectedIndex = options.indexOf(selected)
     val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
     Box(
         modifier = modifier
             .height(InspectorTokens.RowHeight)
@@ -544,6 +545,7 @@ internal fun <T> InspectorSegmented(
                 name = name ?: options.joinToString(", ") { label(it) },
                 enabled = editable,
                 startIndex = { selectedIndex },
+                itemLabel = { label(options[it]) },
             ) { index, _ -> onSelect(options[index]) }
             .clip(shape),
     ) {
@@ -597,7 +599,7 @@ internal fun <T> InspectorSegmented(
                                     Modifier
                                 },
                             )
-                            .rovingFocusItem(roving, index, cornerRadius = corner)
+                            .rovingFocusItem(roving, index, ring, cornerRadius = corner)
                             .clickable(enabled = editable) {
                                 roving.current = index
                                 onSelect(option)

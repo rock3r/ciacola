@@ -37,6 +37,7 @@ import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.ModifiedDot
@@ -493,6 +494,7 @@ internal fun AlignDistributeToolbar(controller: DocumentElementInspectorControll
         if (index < alignments.size) controller.alignSelectedNodes(alignments[index]) else controller.distributeSelectedNodes(axes[index - alignments.size])
     }
     val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -503,6 +505,7 @@ internal fun AlignDistributeToolbar(controller: DocumentElementInspectorControll
                 name = "Align and distribute",
                 enabled = (0 until count).any(::isEnabled),
                 isItemEnabled = ::isEnabled,
+                itemLabel = { if (it < alignments.size) alignments[it].label else axes[it - alignments.size].label },
             ) { index, _ -> activate(index) }
             .testTag("ciacola-doc-align-toolbar"),
         verticalAlignment = Alignment.CenterVertically,
@@ -518,7 +521,7 @@ internal fun AlignDistributeToolbar(controller: DocumentElementInspectorControll
                     roving.current = index
                     activate(index)
                 },
-                modifier = Modifier.rovingFocusItem(roving, index),
+                modifier = Modifier.rovingFocusItem(roving, index, ring),
             )
         }
         Spacer(Modifier.width(6.dp))
@@ -536,7 +539,7 @@ internal fun AlignDistributeToolbar(controller: DocumentElementInspectorControll
                     roving.current = index
                     activate(index)
                 },
-                modifier = Modifier.rovingFocusItem(roving, index),
+                modifier = Modifier.rovingFocusItem(roving, index, ring),
             )
         }
         Spacer(Modifier.weight(1f))

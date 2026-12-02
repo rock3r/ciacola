@@ -65,6 +65,7 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -173,6 +174,14 @@ internal fun DocumentLayersTree(
                 onDispose { controller.layersTreeHasFocus = false }
             }
             val roving = rememberRovingFocusState()
+            val ring = rememberAccessibleFocusRingColor()
+            fun rowName(row: LayerRow): String {
+                val resolved = JsonMergePatch.resolveNodeAtBeat(row.node, beat)
+                return InspectorDisplayNames.nodeDisplayName(
+                    resolved,
+                    specimenLabel = resolved.specimen?.ref?.let { specimens.find(it)?.label },
+                )
+            }
             val rowHeightPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
             // Keep the highlighted row in view while the arrows move it.
             LaunchedEffect(roving.current, roving.hasFocus) {
@@ -203,6 +212,7 @@ internal fun DocumentLayersTree(
                                 else -> false
                             }
                         },
+                        itemLabel = { rowName(rows[it]) },
                     ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
                     .testTag("ciacola-doc-layers-list")
                     .verticalScroll(scroll)
@@ -212,12 +222,8 @@ internal fun DocumentLayersTree(
                     val node = row.node
                     val isSelected = node.id in controller.selectedNodeIds
                     val isPrimary = node.id == controller.selectedNodeId
-                    val resolved = JsonMergePatch.resolveNodeAtBeat(node, beat)
                     val typeLabel = InspectorDisplayNames.nodeTypeLabel(node)
-                    val name = InspectorDisplayNames.nodeDisplayName(
-                        resolved,
-                        specimenLabel = resolved.specimen?.ref?.let { specimens.find(it)?.label },
-                    )
+                    val name = rowName(row)
                     val rowInteraction = remember(node.id) { MutableInteractionSource() }
                     val rowHovered by rowInteraction.collectIsHoveredAsState()
                     CiacolaContextMenuArea(
@@ -236,7 +242,7 @@ internal fun DocumentLayersTree(
                                 .fillMaxWidth()
                                 .height(LAYER_ROW_HEIGHT_DP.dp)
                                 .clip(RoundedCornerShape(InspectorTokens.Corner))
-                                .rovingFocusItem(roving, index, cornerRadius = InspectorTokens.Corner)
+                                .rovingFocusItem(roving, index, ring, cornerRadius = InspectorTokens.Corner)
                                 .then(
                                     when {
                                         isPrimary -> Modifier.background(accent.copy(alpha = 0.20f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner))

@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -24,6 +24,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -48,6 +49,10 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * [isItemEnabled] rejects), `Home` and `End` jump to the ends, and `Enter` or `Space` calls
  * [onActivate] with the highlighted item. [onOtherKey] sees the remaining key-down events, such as
  * `Left` and `Right` in a one-column tree, before they are handled here.
+ *
+ * The group's state description names the highlighted item and its position, for example
+ * "Center, 5 of 9", so a screen reader announces each move. It reads [RovingFocusState.current]
+ * when the modifier is built, so build it in composition.
  */
 fun Modifier.rovingFocusGroup(
     state: RovingFocusState,
@@ -58,6 +63,24 @@ fun Modifier.rovingFocusGroup(
     startIndex: () -> Int = { 0 },
     isItemEnabled: (Int) -> Boolean = { true },
     onOtherKey: (KeyEvent) -> Boolean = { false },
+    itemLabel: (Int) -> String,
+    onActivate: (index: Int, event: KeyEvent) -> Unit,
+): Modifier {
+    val current = state.current
+    val position = if (current in 0 until count) "${itemLabel(current)}, ${current + 1} of $count" else null
+    return rovingFocusGroupNode(state, count, name, position, columns, enabled, startIndex, isItemEnabled, onOtherKey, onActivate)
+}
+
+private fun Modifier.rovingFocusGroupNode(
+    state: RovingFocusState,
+    count: Int,
+    name: String,
+    position: String?,
+    columns: Int,
+    enabled: Boolean,
+    startIndex: () -> Int,
+    isItemEnabled: (Int) -> Boolean,
+    onOtherKey: (KeyEvent) -> Boolean,
     onActivate: (index: Int, event: KeyEvent) -> Unit,
 ): Modifier = this
     .onFocusChanged { focus ->
@@ -102,7 +125,10 @@ fun Modifier.rovingFocusGroup(
         }
     }
     .focusable(enabled = enabled && count > 0)
-    .semantics { contentDescription = name }
+    .semantics {
+        contentDescription = name
+        if (position != null) stateDescription = position
+    }
     .selectableGroup()
 
 /** Moves to the first enabled item from [target] in the direction of [step], staying in range. */
@@ -119,12 +145,9 @@ private fun moveTo(state: RovingFocusState, target: Int, step: Int, count: Int, 
 }
 
 /**
- * An item of a [rovingFocusGroup]: never a Tab stop of its own, and ringed while the group holds
- * focus and [index] is the highlighted item.
+ * An item of a [rovingFocusGroup]: never a Tab stop of its own, and ringed in [ringColor] (see
+ * [rememberAccessibleFocusRingColor]) while the group holds focus and [index] is the highlighted item.
  */
-fun Modifier.rovingFocusItem(state: RovingFocusState, index: Int, cornerRadius: Dp = 4.dp): Modifier = composed {
-    val ring = rememberAccessibleFocusRingColor()
-    this
-        .focusProperties { canFocus = false }
-        .accessibleFocusRing(state.hasFocus && state.current == index, ring, cornerRadius)
-}
+fun Modifier.rovingFocusItem(state: RovingFocusState, index: Int, ringColor: Color, cornerRadius: Dp = 4.dp): Modifier = this
+    .focusProperties { canFocus = false }
+    .accessibleFocusRing(state.hasFocus && state.current == index, ringColor, cornerRadius)

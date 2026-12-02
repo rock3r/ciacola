@@ -258,6 +258,11 @@ fun DocumentTimelineCurveEditor(
         }
         // The quick curves are one Tab stop (#182): the arrows move, Space or Enter applies.
         val quickRoving = rememberRovingFocusState()
+        fun quickLabel(index: Int): String = when (quickPresets[index].id) {
+            "easeInOut" -> "Ease"
+            "keynote.pop" -> "Pop"
+            else -> quickPresets[index].displayName
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -268,17 +273,18 @@ fun DocumentTimelineCurveEditor(
                     name = "Quick curves",
                     enabled = LocalInspectorEnabled.current,
                     startIndex = { quickPresets.indices.firstOrNull(::isQuickSelected) ?: 0 },
+                    itemLabel = ::quickLabel,
                 ) { index, _ -> onCurveChanged(quickPresets[index].curve, false) }
                 .testTag("ciacola-inspector-curve-quick"),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             quickPresets.forEachIndexed { index, preset ->
                 CurveQuickButton(
-                    label = when (preset.id) { "easeInOut" -> "Ease"; "keynote.pop" -> "Pop"; else -> preset.displayName },
+                    label = quickLabel(index),
                     tooltip = preset.tooltip,
                     selected = isQuickSelected(index),
                     modifier = Modifier.weight(1f),
-                    chipModifier = Modifier.rovingFocusItem(quickRoving, index),
+                    chipModifier = Modifier.rovingFocusItem(quickRoving, index, focusRingColor),
                 ) {
                     quickRoving.current = index
                     onCurveChanged(preset.curve, false)

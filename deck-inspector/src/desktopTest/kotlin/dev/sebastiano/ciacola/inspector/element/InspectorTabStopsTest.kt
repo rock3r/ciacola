@@ -122,8 +122,13 @@ class InspectorTabStopsTest {
         val grid = onNodeWithTag("ciacola-doc-origin-grid", useUnmergedTree = true)
         grid.requestFocus()
         waitForIdle()
-        // From the selected centre: Right, Up, then Space picks the top right corner.
-        grid.performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionUp); pressKey(Key.Spacebar) }
+        // A screen reader hears the highlighted cell and its place after every move.
+        assertEquals("Center Center, 5 of 9", grid.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        grid.performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals("Center Right, 6 of 9", grid.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        // Then Up, and Space picks the top right corner.
+        grid.performKeyInput { pressKey(Key.DirectionUp); pressKey(Key.Spacebar) }
         waitForIdle()
         assertEquals(Vec2(1.0, 0.0), store.document.slides.single().nodes.first { it.id == "prose" }.origin)
     }
@@ -136,7 +141,10 @@ class InspectorTabStopsTest {
         list.requestFocus()
         waitForIdle()
         // The selected row (prose, the second) is where the arrows start.
-        list.performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.Enter) }
+        list.performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        assertEquals("Rectangle, 3 of 4", list.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        list.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals("box1", c.selectedNodeId)
     }
