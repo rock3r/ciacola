@@ -1,0 +1,243 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.ConnectorPayload
+import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.InlineInformationBanner
+import org.jetbrains.jewel.ui.component.Text
+
+/** The anchors the renderer reads (`parseConnectorAnchor`); `null` is Auto, the facing edges. */
+private val ConnectorAnchors = listOf(
+    null to "Auto",
+    "top" to "Top",
+    "bottom" to "Bottom",
+    "start" to "Left",
+    "end" to "Right",
+    "center" to "Center",
+)
+
+/** The styles the renderer reads (`parseConnectorStyle`); `null` is Arrow. */
+private val ConnectorStyles = listOf(
+    null to "Arrow",
+    "line" to "Line",
+    "curvedArrow" to "Curved arrow",
+    "orthogonal" to "Orthogonal",
+    "treeEdge" to "Tree edge",
+)
+
+/** A stored value as the picker shows it, and a note when the renderer does not recognise it. */
+private class PickerValue(val label: String, val note: String? = null)
+
+/** How a stored anchor reads: its label, or the raw value and the Auto the renderer falls back to. */
+private fun anchorValue(raw: String?): PickerValue {
+    val known = when (raw?.lowercase()) {
+        null -> "Auto"
+        "left" -> "Left"
+        "right" -> "Right"
+        else -> ConnectorAnchors.firstOrNull { it.first == raw.lowercase() }?.second
+    }
+    return known?.let(::PickerValue) ?: PickerValue("$raw · Auto", "\u201C$raw\u201D isn\u2019t a side the renderer knows, so it reads as Auto.")
+}
+
+private fun styleValue(raw: String?): PickerValue =
+    ConnectorStyles.firstOrNull { it.first?.lowercase() == raw?.lowercase() }?.second?.let(::PickerValue)
+        ?: PickerValue("$raw · Arrow", "\u201C$raw\u201D isn\u2019t a style the renderer knows, so it reads as Arrow.")
+
+/**
+ * Writes one field of the `connector` payload at the current build, in one undo step: to [nodeId]
+ * only, or to every selected connector when it is `null`.
+ */
+internal fun DocumentElementInspectorController.setConnectorField(
+    field: List<String>,
+    value: JsonElement,
+    label: String,
+    nodeId: String? = null,
+    useActiveGesture: Boolean = false,
+): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("connector") + field, value), nodeId = nodeId, useActiveGesture = useActiveGesture)
+
+private fun flatten(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + flatten(it.children) }
+
+/**
+ * The **Connector** section (#154): the two elements it joins and the anchor on each, its style,
+ * stroke, heads and gap. The ends belong to one connector, so they lock with several selected; the
+ * rest applies to every selected connector. Studio draws the route from the style, so a banner says
+ * the bends cannot be placed by hand.
+ */
+@Composable
+internal fun DocumentConnectorSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+    val connector = node.connector ?: return
+    val single = controller.selectedNodeIds.size <= 1
+    val ends = flatten(controller.activeSlide()?.nodes.orEmpty()).filter { it.kind != NodeKind.Connector && it.id != node.id }
+    InspectorSection(title = "Connector", testTag = "ciacola-doc-inspector-connector-section") {
+        Text(
+            "Position comes from the connected elements.",
+            style = inspectorCaptionStyle(),
+            color = JewelTheme.globalColors.text.info,
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-doc-connector-position-note"),
+        )
+        if (!single) {
+            InlineInformationBanner(
+                text = "Select one connector to change the elements it joins.",
+                modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-connector-single-notice"),
+            )
+        }
+        for (from in listOf(true, false)) {
+            val end = if (from) "from" else "to"
+            val current = if (from) connector.from else connector.to
+            InspectorLabeledRow(if (from) "From" else "To") {
+                InspectorMenuComboBox(
+                    labelContent = {
+                        val target = ends.firstOrNull { it.id == current }
+                        Text(target?.let { InspectorDisplayNames.nodeDisplayName(it) } ?: "$current (missing)", style = inspectorBodyStyle())
+                    },
+                    enabled = single && LocalInspectorEnabled.current,
+                    modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-connector-$end"),
+                    content = {
+                        for (target in ends) {
+                            selectableItem(
+                                selected = target.id == current,
+                                // This connector only: its ends are its own.
+                                onClick = { controller.setConnectorField(listOf(end), JsonPrimitive(target.id), "Edit connector end", nodeId = node.id) },
+                            ) { Text(InspectorDisplayNames.nodeDisplayName(target), style = inspectorBodyStyle()) }
+                        }
+                    },
+                )
+            }
+            ConnectorPicker(
+                label = if (from) "From side" else "To side",
+                tag = "ciacola-doc-connector-$end-anchor",
+                current = anchorValue(if (from) connector.fromAnchor else connector.toAnchor),
+                options = ConnectorAnchors,
+                onPick = { value -> controller.setConnectorField(listOf("${end}Anchor"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector side") },
+            )
+        }
+        ConnectorPicker(
+            label = "Style",
+            tag = "ciacola-doc-connector-style",
+            current = styleValue(connector.style),
+            options = ConnectorStyles,
+            onPick = { value -> controller.setConnectorField(listOf("style"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector style") },
+        )
+        ConnectorStroke(controller, connector)
+        for (start in listOf(true, false)) {
+            val current = (if (start) connector.heads?.start else connector.heads?.end) ?: HeadStyle.None
+            ConnectorPicker(
+                label = if (start) "Start" else "End",
+                tag = "ciacola-doc-connector-head-${if (start) "start" else "end"}",
+                current = PickerValue(current.name),
+                options = HeadStyle.entries.map { it.name.lowercase() to it.name },
+                onPick = { value ->
+                    controller.setConnectorField(listOf("heads", if (start) "start" else "end"), JsonPrimitive(value), "Edit connector head")
+                },
+            )
+        }
+        val gap = remember {
+            GridProperty(
+                label = "Gap",
+                tag = "ciacola-doc-connector-gap",
+                undoLabel = "Edit connector gap",
+                keyPath = listOf("connector", "gap"),
+                labelWidth = 72.dp,
+                decimals = 0,
+                range = 0.0..1e4,
+                defaultValue = 0.0,
+                read = { _, t -> t.resolved.connector?.gap ?: 0.0 },
+                write = { v -> buildJsonObject { put("connector", buildJsonObject { put("gap", v.coerceAtLeast(0.0)) }) } },
+            )
+        }
+        GridPropertyField(controller, gap, controller.editTargets().filter { it.resolved.connector != null })
+        InlineInformationBanner(
+            text = "Studio draws the route from the style; its bends can't be placed by hand.",
+            modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-connector-route-notice"),
+        )
+    }
+}
+
+/**
+ * A labelled picker whose [options] pair the stored value (`null` to leave it out) with its label.
+ * The picker keeps one line; a [PickerValue.note] goes in a caption under the row.
+ */
+@Composable
+private fun <T> ConnectorPicker(label: String, tag: String, current: PickerValue, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
+    InspectorLabeledRow(label) {
+        InspectorMenuComboBox(
+            labelContent = { Text(current.label, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            enabled = LocalInspectorEnabled.current,
+            modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag(tag),
+            content = {
+                for ((value, text) in options) {
+                    selectableItem(selected = text == current.label, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
+                }
+            },
+        )
+    }
+    current.note?.let { note ->
+        Text(
+            note,
+            style = inspectorCaptionStyle(),
+            color = JewelTheme.globalColors.text.warning,
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset + InspectorRowDefaults.LabelWidth + InspectorRowDefaults.Gap)
+                .testTag("$tag-note"),
+        )
+    }
+}
+
+/** The line's colour, and its width once it has a stroke (a stroke needs a colour). */
+@Composable
+private fun ConnectorStroke(controller: DocumentElementInspectorController, connector: ConnectorPayload) {
+    val stroke = connector.stroke
+    InspectorColorRow(
+        label = "Stroke",
+        currentValue = stroke?.color,
+        controller = controller,
+        tagPrefix = "doc-connector-stroke",
+        modified = false,
+        onChanged = { color, inGesture ->
+            controller.setConnectorField(listOf("stroke", "color"), color?.let(::JsonPrimitive) ?: JsonNull, "Edit connector stroke", useActiveGesture = inGesture)
+        },
+        onReset = null,
+        allowClear = false,
+    )
+    val width = remember {
+        GridProperty(
+            label = "Width",
+            tag = "ciacola-doc-connector-width",
+            undoLabel = "Edit connector width",
+            keyPath = listOf("connector", "stroke", "width"),
+            labelWidth = 72.dp,
+            step = 0.5,
+            range = 0.0..1e3,
+            read = { _, t -> t.resolved.connector?.stroke?.width },
+            write = { v ->
+                buildJsonObject {
+                    put("connector", buildJsonObject { put("stroke", buildJsonObject { put("width", v.coerceAtLeast(0.0)) }) })
+                }
+            },
+        )
+    }
+    if (stroke != null) GridPropertyField(controller, width, controller.editTargets().filter { it.resolved.connector?.stroke != null })
+}

@@ -1,0 +1,155 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.ConnectorPayload
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.LineHeads
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** The Connector section: ends, anchors, style, stroke, heads and gap (#154). */
+@OptIn(ExperimentalTestApi::class)
+class ConnectorSectionTest {
+
+    private fun setup(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val box = { id: String, x: Double -> NodeSpec(id = id, frame = FrameSpec(x = x, y = 100.0, w = 200.0, h = 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"))) }
+        val doc = DeckDocument(
+            id = "connector-doc",
+            title = "Connectors",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(
+                        box("a", 100.0),
+                        box("b", 600.0),
+                        NodeSpec(id = "label", frame = FrameSpec(x = 100.0, y = 400.0, w = 300.0, h = 80.0), text = TextPayload(value = RichTextValue.Plain("Label"))),
+                        NodeSpec(
+                            id = "link",
+                            connector = ConnectorPayload(
+                                from = "a",
+                                to = "b",
+                                fromAnchor = "topCenter",
+                                stroke = StrokeSpec(color = "accent", width = 4.0),
+                                heads = LineHeads(end = HeadStyle.Filled),
+                            ),
+                        ),
+                        NodeSpec(id = "link2", connector = ConnectorPayload(from = "b", to = "label")),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNode("link")
+        return store to controller
+    }
+
+    private fun DeckDocumentStore.connector(id: String) = document.slides.single().nodes.first { it.id == id }.connector!!
+
+    private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.pick(tag: String, item: String) {
+        onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        // The menu is the last match: element names also show in the Layers list.
+        onAllNodesWithText(item).let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun anEndPointsAtAnotherElementOfThisConnectorOnly() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        onNodeWithTag("ciacola-doc-inspector-connector-section").assertExists()
+        pick("ciacola-doc-connector-to", "Label")
+        assertEquals("label", store.connector("link").to)
+        assertEquals("label", store.connector("link2").to, "the other connector keeps its own end")
+        assertEquals("b", store.connector("link2").from)
+
+        // With two connectors selected the ends would be ambiguous: they lock.
+        runOnIdle { c.selectNodes(setOf("link", "link2"), primaryId = "link") }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-connector-single-notice", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-connector-from", useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    @Test
+    fun anchorsAndStyleWriteWhatTheRendererReads() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        // `topCenter` is not an anchor the renderer knows, so it reads as Auto; the picker says so.
+        onNodeWithTag("ciacola-doc-connector-from-anchor").assertTextContains("topCenter · Auto")
+        onNodeWithTag("ciacola-doc-connector-from-anchor-note", useUnmergedTree = true).assertTextContains("reads as Auto", substring = true)
+        pick("ciacola-doc-connector-from-anchor", "Top")
+        assertEquals("top", store.connector("link").fromAnchor)
+        pick("ciacola-doc-connector-style", "Orthogonal")
+        assertEquals("orthogonal", store.connector("link").style)
+    }
+
+    @Test
+    fun headsAndGapEditTheLine() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        pick("ciacola-doc-connector-head-start", "Open")
+        assertEquals(LineHeads(start = HeadStyle.Open, end = HeadStyle.Filled), store.connector("link").heads)
+        val gap = onNodeWithTag("ciacola-scrub-input-ciacola-doc-connector-gap", useUnmergedTree = true)
+        gap.performClick()
+        gap.performTextReplacement("24")
+        gap.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(24.0, store.connector("link").gap)
+    }
+
+    @Test
+    fun aConnectorHasNoLayoutBecauseItsEndsPlaceIt() = runComposeUiTest {
+        val (_, c) = setup()
+        show(c)
+        // Its X/Y/W/H would be its container's: editing them would move another element.
+        onNodeWithTag("ciacola-doc-inspector-frame-section").assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-connector-position-note", useUnmergedTree = true).assertExists()
+
+        // With a box selected too, Layout is back for the box.
+        runOnIdle { c.selectNodes(setOf("link", "a"), primaryId = "a") }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-inspector-frame-section").assertExists()
+    }
+}
