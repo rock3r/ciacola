@@ -1,5 +1,10 @@
+@file:OptIn(org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.qa
 
+import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
+import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.MaterialTheme
@@ -1291,6 +1296,11 @@ fun launchStudio(
                 reviewStageCoordinator.dismissActivePopups()
             }
 
+            // As in production (#329): Studio's commands are keymap bindings in each window.
+            val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
+            val storyShortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
+            val timelineShortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
+            val presenterShortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
             val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
             val presenterWindow = rememberPresenterWindow(
                 animatic = animatic,
@@ -1329,9 +1339,7 @@ fun launchStudio(
                 onRestoreStageFocus = {
                     runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess
                 },
-                extraPreviewKeyHandler = { ev, _ ->
-                    studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false)
-                },
+                commandBindings = studioCommandKeys,
             ).also {
                 presenterWinHolder = it
                 presenterWindowRef.set(it)
@@ -1378,9 +1386,7 @@ fun launchStudio(
                 },
                 trailingPane = hoistedTrailingPane,
                 leadingToolbarContent = null,
-                extraPreviewKeyHandler = { ev, _ ->
-                    studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false)
-                },
+                commandBindings = studioCommandKeys,
                 initialDocked = timelineDocked,
                 initialExpanded = timelineExpanded,
                 bottomDockHeaderLeading = bottomDockTabs,
@@ -1533,6 +1539,9 @@ fun launchStudio(
                 isStudioOpenProvider = { studioWorkspace.isStudioOpen },
                 keyboardController = keyboardController,
                 onBeforeNavigate = { presenterWinHolder?.controller?.clearCurtain() },
+                shortcutBindings = remember(studioCommandKeys, presenterWindow) {
+                    studioCommandKeys.then(presenterWindow.stageShortcutBindings)
+                },
                 extraPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev) },
                 entries = DeckCatalog.discoverEntries(decksDir),
             )
@@ -1573,7 +1582,7 @@ fun launchStudio(
                                     LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),
                                     *overviewProviders.localValues(),
                                 ) {
-                                    Box(Modifier.fillMaxSize()) {
+                                    StudioShortcutRoot(storyShortcutHost) {
                                         fullDecorator.decorate {
                                             EaselOverview(
                                                 animatic = animatic,
@@ -1610,7 +1619,7 @@ fun launchStudio(
                                     detachedReadyLatch.countDown()
                                     onDispose { detachedTimelineWindowRef.compareAndSet(window, null) }
                                 }
-                                studioWindow.Content()
+                                StudioShortcutRoot(timelineShortcutHost) { studioWindow.Content() }
                             }
                         }
 
@@ -1646,7 +1655,7 @@ fun launchStudio(
                                     presenterComposeWindowRef.set(window)
                                     onDispose { presenterComposeWindowRef.compareAndSet(window, null) }
                                 }
-                                Box(Modifier.fillMaxSize()) {
+                                StudioShortcutRoot(presenterShortcutHost) {
                                     presenterWindow.Content()
                                     presenterWindowOverlay?.invoke(window)
                                 }

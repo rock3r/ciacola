@@ -101,7 +101,7 @@ class QaHarnessSmokeSpectreTest {
                         type = QaFindingType.Visual,
                         severity = QaSeverity.Polish,
                         steps = listOf(
-                            "Open Timeline Studio (F5)",
+                            "Open Timeline Studio (F9)",
                             "Drag playhead forward and back across ruler",
                         ),
                         expected = "Playhead and stage scrub smoothly",

@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * The App Bar's F5 action expands and collapses the timeline's tracks; the collapsed bar stays on
+ * The App Bar's F9 action expands and collapses the timeline's tracks; the collapsed bar stays on
  * screen either way, so the button names the tracks and is lit only while they are open (#185).
  */
 @OptIn(ExperimentalTestApi::class)

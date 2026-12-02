@@ -6,7 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -24,7 +27,6 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
@@ -295,6 +297,10 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
     // The open Overview owns Esc (it closes the grid), ahead of hidden stage selections, sheets and gestures.
     if (event.key == Key.Escape && (overview.isVisible || overviewOpen)) return false
 
+    // Every Studio command (modes, F-keys, deck switching, undo and redo) is a keymap binding
+    // (studioCommandBindings) and never reaches this handler. What is left here are the stage's own
+    // authoring keys and the Escape chain, which still yield to a focused text field.
+    // #329 phase 2: the Escape chain and the stage authoring keys move to keymap bindings.
     if (isTextEditingActive) return false
 
     // An entered "interactive": "keyboard" specimen keeps every key except Esc.
@@ -337,40 +343,6 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
         if (event.type == KeyEventType.KeyDown && isTimelineTracksOpen) timelineController.togglePlayback()
         return true
     }
-
-    // Mode chords (primary+Shift+E/R/P) work from anywhere in the window, including stage focus.
-    val keymapAction = keymap.actionFor(event)
-    val modeIndex = StudioActions.Modes.indexOfFirst { it.id == keymapAction }
-    if (modeIndex >= 0) {
-        runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
-            switchMode(StudioMode.entries[modeIndex])
-        }
-        return true
-    }
-    if (keymapAction == StudioActions.Overview.id) {
-        runCommand(StudioActions.Overview, StudioCommandGate.Origin.Keyboard, ::toggleOverview)
-        return true
-    }
-    if (keymapAction == StudioActions.KeyboardShortcuts.id) {
-        runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Keyboard) { shortcutsDialogOpen = true }
-        return true
-    }
-    if (keymapAction == StudioActions.AddBuildStep.id && mode == StudioMode.Edit) {
-        runCommand(StudioActions.AddBuildStep, StudioCommandGate.Origin.Keyboard) { addBuildStepImpl() }
-        return true
-    }
-
-    if (event.type == KeyEventType.KeyDown &&
-        !event.isCtrlPressed &&
-        !event.isMetaPressed &&
-        !event.isAltPressed &&
-        !event.isShiftPressed &&
-        handleFunctionKey(event.key)
-    ) {
-        return true
-    }
-
-    if (handleDeckSwitchChord(event)) return true
 
     if (allowStageAuthoringShortcuts && isElementPickingEnabled) {
         if (event.type == KeyEventType.KeyDown &&
@@ -454,84 +426,7 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
         }
     }
 
-    if (event.type == KeyEventType.KeyDown && !event.isAltPressed) {
-        val primaryMod = event.isMetaPressed || event.isCtrlPressed
-        if (primaryMod && event.key == Key.Z) {
-            if (event.isShiftPressed) {
-                runCommand(StudioActions.Redo, StudioCommandGate.Origin.Keyboard) { redo() }
-            } else {
-                runCommand(StudioActions.Undo, StudioCommandGate.Origin.Keyboard) { undo() }
-            }
-            return true
-        }
-        if (event.isCtrlPressed && !event.isMetaPressed && !event.isShiftPressed && event.key == Key.Y) {
-            runCommand(StudioActions.Redo, StudioCommandGate.Origin.Keyboard) { redo() }
-            return true
-        }
-    }
-
     return false
-}
-
-private fun StudioWorkspaceController.handleFunctionKey(key: Key): Boolean {
-    val keyboard = StudioCommandGate.Origin.Keyboard
-    when (key) {
-        Key.F2 -> {
-            val toggle = onTogglePresenter ?: return false
-            runCommand(StudioActions.PresenterView, keyboard, toggle)
-            return true
-        }
-
-        Key.F3 -> {
-            val toggle = onToggleReviewInspect ?: return false
-            runCommand(StudioActions.ReviewInspect, keyboard, toggle)
-            return true
-        }
-
-        Key.F5 -> {
-            runCommand(StudioActions.Timeline, keyboard, ::toggleStudioTimeline)
-            return true
-        }
-
-        Key.F6 -> {
-            runCommand(StudioActions.DetachedTimeline, keyboard, ::toggleDetachedTimeline)
-            return true
-        }
-
-        Key.F7 -> {
-            runCommand(StudioActions.DeckTheme, keyboard, ::toggleDesignSystemEditor)
-            return true
-        }
-
-        Key.F8 -> {
-            runCommand(StudioActions.Issues, keyboard, ::toggleDeckLinter)
-            return true
-        }
-    }
-    return false
-}
-
-private fun StudioWorkspaceController.handleDeckSwitchChord(event: KeyEvent): Boolean {
-    val deckSwitcherMod = (event.isMetaPressed || event.isCtrlPressed) &&
-        event.isAltPressed &&
-        !event.isShiftPressed
-    if (event.type != KeyEventType.KeyDown || !deckSwitcherMod) return false
-    val deckIndex = when (event.key) {
-        Key.One, Key.NumPad1 -> 0
-        Key.Two, Key.NumPad2 -> 1
-        Key.Three, Key.NumPad3 -> 2
-        Key.Four, Key.NumPad4 -> 3
-        Key.Five, Key.NumPad5 -> 4
-        Key.Six, Key.NumPad6 -> 5
-        Key.Seven, Key.NumPad7 -> 6
-        Key.Eight, Key.NumPad8 -> 7
-        Key.Nine, Key.NumPad9 -> 8
-        else -> -1
-    }
-    val select = onSelectDeckByIndex
-    if (deckIndex < 0 || select == null) return false
-    select(deckIndex)
-    return true
 }
 
 /** Narrow-window clamp for the right inspector (pure for tests). */
@@ -602,6 +497,19 @@ fun StudioWorkspaceSyncEffects(
 
     LaunchedEffect(timelineController, workspace.store.revision) {
         timelineController.refreshSnapshot()
+    }
+
+    // switchMode asks for stage focus in the same frame that the mode swaps the chrome, so the request
+    // misses when that chrome held the keyboard (a clicker's F5 while an inspector field is focused, or
+    // Shift+F5 back to Edit). Ask again once the new mode has composed, so the clicker's next key lands.
+    val mode = workspace.mode
+    val lastMode = remember { mutableStateOf(mode) }
+    LaunchedEffect(mode) {
+        if (lastMode.value != mode) {
+            lastMode.value = mode
+            withFrameNanos { }
+            workspace.onRestoreStageFocus?.invoke()
+        }
     }
 
     LaunchedEffect(lintController, insightsController, isAudiencePresenting) {

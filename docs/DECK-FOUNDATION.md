@@ -108,7 +108,8 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
 | `F2` | Presenter window (`T` start/pause timer, `R` reset, `⌘-` / `⌘=` zoom speaker notes) |
 | `F3` / hold `Ctrl` | Review Inspect mode; `Ctrl+Click` / `Ctrl+Drag` captures a comment |
 | `F4` | Review window |
-| `F5` | Studio (`Motion \| Element \| Theme \| Lint`) docked in the Story window |
+| `F5` / `Shift+F5` | Start presenting, or stop when already presenting (what clickers send) |
+| `F9` | Timeline tracks docked in the Story window |
 | `F6` | Studio in a detached window |
 | `F7` | Focus `Theme` tab in Studio (or toggle Theme sidecar window) |
 | `F8` | Focus `Lint` tab in Studio (or toggle Deck Linter sidecar window) |

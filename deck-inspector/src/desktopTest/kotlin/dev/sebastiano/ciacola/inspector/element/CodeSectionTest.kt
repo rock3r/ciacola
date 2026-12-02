@@ -73,7 +73,7 @@ class CodeSectionTest {
     private fun androidx.compose.ui.test.ComposeUiTest.show(c: DocumentElementInspectorController) {
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+                Box(Modifier.keymapTestRoot().size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
         }
         waitForIdle()
@@ -140,7 +140,7 @@ class CodeSectionTest {
         val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
         source.performClick()
         source.performTextReplacement("fun z() = 26")
-        source.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+        source.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
         waitForIdle()
         assertEquals("fun z() = 26", store.code().value)
         store.undo()
@@ -218,12 +218,12 @@ class CodeSectionTest {
         val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
         source.performClick()
         source.performTextReplacement("fun x() = 0")
-        source.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+        source.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
         waitForIdle()
         runOnIdle { store.undo() }
         waitForIdle()
         source.performTextReplacement("fun x() = 0")
-        source.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+        source.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
         waitForIdle()
         assertEquals("fun x() = 0", store.code().value, "the edit the undo took back can be made again")
 

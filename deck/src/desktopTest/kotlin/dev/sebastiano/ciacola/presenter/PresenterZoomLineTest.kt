@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -68,7 +69,7 @@ class PresenterZoomLineTest {
                 }
                 DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                     CiacolaJewelTheme(isDark = true) {
-                        Box(Modifier.size(1200.dp, 700.dp)) { PresenterDashboard(controller = controller) }
+                        Box(Modifier.size(1200.dp, 700.dp)) { PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost()) }
                     }
                 }
             }

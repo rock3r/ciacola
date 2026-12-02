@@ -1,8 +1,10 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.jewel.foundation.shortcut
 
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.getOrNull
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
@@ -31,12 +33,16 @@ public val JewelClaimedShortcuts: SemanticsPropertyKey<List<String>> =
 @ApiStatus.Experimental
 @ExperimentalJewelApi
 public fun SemanticsPropertyReceiver.jewelShortcutActions(actionIds: List<String>) {
-    this[JewelShortcutActions] = actionIds
+    // Compose visits multiple SemanticsModifierNodes on the same LayoutNode tail-to-head (innermost to outermost) into
+    // one SemanticsConfiguration, so prepending preserves the outer-to-inner modifier chain order.
+    val existing = (this as? SemanticsConfiguration)?.getOrNull(JewelShortcutActions).orEmpty()
+    this[JewelShortcutActions] = actionIds + existing
 }
 
 /** Publishes [displayTexts] on [JewelClaimedShortcuts] for UI tests and semantics inspection. */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
 public fun SemanticsPropertyReceiver.jewelClaimedShortcuts(displayTexts: List<String>) {
-    this[JewelClaimedShortcuts] = displayTexts
+    val existing = (this as? SemanticsConfiguration)?.getOrNull(JewelClaimedShortcuts).orEmpty()
+    this[JewelClaimedShortcuts] = displayTexts + existing
 }

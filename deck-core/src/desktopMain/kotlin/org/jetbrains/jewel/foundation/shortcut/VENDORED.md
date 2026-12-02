@@ -14,43 +14,59 @@ uses it does not change when the real Jewel package arrives.
 | | |
 |---|---|
 | Upstream repository | <https://github.com/rock3r/intellij-community> |
-| Commit | `ced94a18b7e31a7e8d017335bc85445ce1f2cca3` ("[JEWEL-1365] Add Jewel shortcut dispatch engine, keymaps, and IntelliJ bridge") |
-| Upstream pull request | <https://github.com/JetBrains/intellij-community/pull/3781> (IJPL-212347) |
+| Commit | `5adb3b70215357d4701c82fe5e031931f03bef21` (branch `ijpl-212347-2b-display-text`) |
+| Upstream pull requests | <https://github.com/JetBrains/intellij-community/pull/3781> (IJPL-212347, the engine) and <https://github.com/JetBrains/intellij-community/pull/3793> (JEWEL-1517, key labels), stacked on it |
 | Specification | <https://specs.sebastiano.dev/actions/> |
-| Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (8 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
+| Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (11 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
 | License | Apache License 2.0, Copyright 2000-2026 JetBrains s.r.o. and contributors (file headers kept unchanged) |
 
-The first commit that added this directory is a byte-for-byte copy; every later change is an
-adaptation listed below and marked in the source with a `// Ciacola vendoring:` comment.
+The commit "Copy the Jewel shortcut engine from upstream 5adb3b70" in this repository is a
+byte-for-byte copy of those files. Every later change is an adaptation listed below and marked in the
+source with a `// Ciacola vendoring:` comment. One file exists only in Ciacola: `JewelFlags.kt`.
+
+Earlier copies came from upstream commits `ced94a18b7e31a7e8d017335bc85445ce1f2cca3`,
+`f8a745e573ca334c70dd71158acd2ab1990112f0` and `978380318d6c4d1360555efe21fd7be051b0a48e`. Their other adaptations are no longer needed, because
+upstream now does the same thing:
+
+- **AltGr aliasing.** Upstream decides AltGr per OS, so Ctrl+Alt+1..9 still match Ciacola's deck
+  switching on Linux. `JewelKeyStrokeAltGrTest.kt` covers this.
+- **Nearest binding wins across actions.** Upstream `ShortcutDispatchEngine.resolveInnermostBinding`
+  runs the first enabled binding of any action on the stroke, walking out from the focused node.
+  `ShortcutDispatchEngineTest.kt` covers this.
+- **Key labels.** Upstream `JewelKeyStroke.displayText()` now uses fixed, IJPL-aligned labels instead
+  of AWT key text (`JewelKeyStrokeDisplayTextTest.kt`). They follow the IDE: `⏎` for Enter on macOS,
+  and named keys such as `Ctrl+Minus` on Windows and Linux.
+- **A held key's repeat latch survives a focus move inside the root.** A focus-loss reset requested
+  while a key is being dispatched now waits until the dispatch returns and runs only if no root still
+  has focus (`ShortcutHostBehaviorUiTest.kt`).
 
 ## Adaptations
 
 1. **`JewelFlags.strictMode`.** Jewel 0.42 has no `strictMode` flag on
    `org.jetbrains.jewel.foundation.JewelFlags`. `JewelFlags.kt` (new, this package) is an internal
-   stand-in that reads `-Djewel.strictMode`; `JewelShortcutHost.kt` and `ShortcutUiTest.kt` drop
-   their `org.jetbrains.jewel.foundation.JewelFlags` import so the unqualified name resolves to it.
-2. **Test dependency.** `deck-core` adds `compose.desktop.uiTestJUnit4` to `desktopTest` because the
+   stand-in that reads `-Djewel.strictMode`. `JewelShortcutHost.kt` and `ShortcutUiTest.kt` drop
+   their `org.jetbrains.jewel.foundation.JewelFlags` import, so the unqualified name resolves to it.
+2. **Test dependency.** `deck-core` adds `compose.desktop.uiTestJUnit4` to `desktopTest`, because the
    vendored UI tests use the JUnit4 `createComposeRule()`.
-3. **Key labels.** `JewelKeyStroke.displayText()` printed `Key.toString()`, which reads AWT's key
-   text. Before the AWT toolkit loads that is `Slash`, `Open Bracket` or `Enter`; after it loads on
-   macOS it is `/`, `[` or `⏎`, so the Windows/Linux notation rendered on a Mac showed Mac glyphs.
-   `JewelKeyStroke.kt` now labels punctuation with its symbol and the named keys (Enter, Escape,
-   Space, arrows, paging keys) with fixed English names in `shortcutKeyLabel`, adds the macOS
-   glyphs for Page Up/Down and Home/End, and adds an internal `displayText(isMac)` overload so
-   `JewelKeyStrokePunctuationTest.kt` (new) covers both notations on one host.
 
-Nothing else needed changing: `com.intellij.platform.icons.IconDescriptor` comes from
-`com.jetbrains.intellij.platform:icons-api` (already on the classpath through Jewel 0.42 and the
-IntelliJ Platform icons), and `org.jetbrains.jewel.foundation.util.myLogger`,
-`ExperimentalJewelApi` and `InternalJewelApi` exist in Jewel 0.42.
+Nothing else needed changing. `com.intellij.platform.icons.IconDescriptor` comes from
+`com.jetbrains.intellij.platform:icons-api`, which is already on the classpath through Jewel 0.42 and
+the IntelliJ Platform icons. `org.jetbrains.jewel.foundation.util.myLogger`, `ExperimentalJewelApi`,
+`InternalJewelApi` and `GenerateDataFunctions` exist in Jewel 0.42. All 11 upstream test files run
+here unchanged, apart from the import in adaptation 1.
 
 ## Left out
 
-- **The IntelliJ Platform bridge** (`JewelActionMappings`, `KeyboardAwareContainer` integration and
-  the bridge action). Ciacola is a standalone Jewel app.
+- **The IntelliJ Platform bridge** (`JewelActionMappings`, `KeyboardAwareContainer` integration, the
+  bridge action and `JewelActionPromoter`). Ciacola is a standalone Jewel app. The parts of
+  [shortcuts.md](shortcuts.md) about the IDE bridge do not apply here.
 - **Jewel UI component patches.** Upstream also changes Jewel's own `Menu`, `Popup` and
-  `ContextMenu` so focusable popups attach the resolver root and open menus register a
-  `MenuShortcutScope`. Those modify Jewel components and are not vendored, so **Jewel menus and
-  popups in Ciacola do not participate in shortcut dispatch through `MenuShortcutScope`**, and a
-  focusable Jewel popup does not install `resolverRootModifier` on its own.
+  `ContextMenu`, so focusable popups attach the resolver root and open menus register a
+  `MenuShortcutScope`. Those patches change Jewel components and are not vendored. As a result,
+  **Jewel menus and popups in Ciacola do not take part in shortcut dispatch through
+  `MenuShortcutScope`**, and a focusable Jewel popup does not install `resolverRootModifier` by itself.
+  The same applies to the two-phase popup dispatch. The engine has
+  `JewelShortcutHostState.onPopupPreviewKeyEvent` and `onPopupUnhandledKeyEvent`, but only upstream's
+  patched `Popup` calls the unhandled-key pass. A Ciacola popup that wants keys it does not handle to
+  reach the outer window has to call `onPopupUnhandledKeyEvent` from its own `onKeyEvent`.
 - **The showcase samples.**

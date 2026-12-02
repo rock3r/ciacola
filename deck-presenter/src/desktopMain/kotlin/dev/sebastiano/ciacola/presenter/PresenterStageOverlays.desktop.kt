@@ -137,7 +137,7 @@ internal fun PreShowReadinessBanner(
         if (readiness.openAuthoringTools.isNotEmpty()) {
             addAll(readiness.openAuthoringTools)
         } else {
-            if (readiness.studioOpen) add("Timeline (F5)")
+            if (readiness.studioOpen) add("Timeline (F9)")
             if (readiness.inspectOpen) add("Review Inspect (F3)")
         }
     }
@@ -246,7 +246,9 @@ internal fun PresenterStageDecorator(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onPreviewKeyEvent { ev -> controller.handleStoryKeyEvent(ev) },
+            // Every other stage key is a keymap binding: PresenterWindow.stageShortcutBindings, applied
+            // at the Story window's focus root.
+            .onPreviewKeyEvent { ev -> controller.handleStoryEscapeKeyEvent(ev) },
     ) {
         content()
 

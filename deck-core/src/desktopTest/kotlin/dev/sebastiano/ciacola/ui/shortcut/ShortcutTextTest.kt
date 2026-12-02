@@ -15,7 +15,7 @@ class ShortcutTextTest {
         if (hostOs.isMacOS) {
             assertEquals("⌘Z", primaryShortcutText(Key.Z))
             assertEquals("⇧⌘Z", primaryShortcutText(Key.Z, shift = true))
-            assertEquals("↩", plainShortcutText(Key.Enter))
+            assertEquals("⏎", plainShortcutText(Key.Enter))
         } else {
             assertEquals("Ctrl+Z", primaryShortcutText(Key.Z))
             assertEquals("Ctrl+Shift+Z", primaryShortcutText(Key.Z, shift = true))

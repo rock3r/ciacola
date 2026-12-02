@@ -101,7 +101,8 @@ object StudioShortcutReference {
 
     fun rows(isMac: Boolean = hostOs.isMacOS, keymap: StudioKeymap = StudioKeymap(isMac)): List<ShortcutReferenceRow> {
         // Declaration order within a category (the registry itself is unordered); bindings from the keymap.
-        val declared = StudioKeymap.defaultDefinitions(isMac).map { it.action }
+        // The presenting keys are listed below with the stage and presenter keys they belong to.
+        val declared = StudioKeymap.defaultDefinitions(isMac).map { it.action }.filterNot { it in StudioActions.ListedByHand }
         val actionRows = declared
             .map { it to keymap.keymap.shortcutsFor(it.id) }
             .filter { (_, sequences) -> sequences.isNotEmpty() }
@@ -157,11 +158,11 @@ object StudioShortcutReference {
         val previous = arrayOf(key(Key.DirectionLeft), key(Key.DirectionUp), key(Key.PageUp), key(Key.Backspace))
         val arrows = ShortcutKeys.Label("Arrow keys")
         listOf(
-            // StoryNavigation / DeckSwitcherSupport.showModeNavigationCapture / DocumentKeyboardPolicy.
+            // StudioActions.NextStep / Advance / Continue / GoBack (storyNavigationBindings) and StoryNavigation.
             entry("Slides", "Next build step or slide", *next),
             entry("Slides", "Previous build step or slide", *previous),
             entry("Slides", "Next build step or slide in Show and Present", key(Key.Spacebar)),
-            entry("Slides", "Next / previous slide while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
+            entry("Slides", "Next / previous build step while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
             // EaselOverview / EaselOverviewInternal.
             entry("Overview", "Close the overview", key(Key.Escape)),
             entry("Overview", "Move between slides and build steps", arrows),
@@ -211,19 +212,23 @@ object StudioShortcutReference {
             entry("Number fields", "Step the value", key(Key.DirectionUp), key(Key.DirectionDown)),
             entry("Number fields", "Step by 10", key(Key.DirectionUp, shift = true), key(Key.DirectionDown, shift = true)),
             entry("Number fields", "Revert and leave the field", key(Key.Escape)),
-            // Presenter story-window handler (show mode: no authoring tools open).
-            entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.W)),
+            // StudioActions.Blackout / Whiteout / RestartClip / ToggleClipPause on the stage (show mode: no authoring tools open).
+            entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.Period), key(Key.W)),
+            entry("Show", "Lift the curtain without moving on", ShortcutKeys.Label("Any other key")),
             // StudioWorkspaceController.handleUnhandledEscape (after curtains and dialogs).
             entry("Show", "Return to Edit mode from Present", key(Key.Escape)),
             entry("Show", "Restart the slide's animated images", key(Key.R)),
             entry("Show", "Pause or resume the slide's animated images", key(Key.P)),
             entry("Show", "Jump to a slide", key(Key.G, primary = true)),
-            // Presenter dashboard handlers and the speaker notes pane.
+            // StudioActions presenter bindings on the dashboard and the speaker notes pane.
             entry("Presenter", "Start or pause the timer", key(Key.T)),
             entry("Presenter", "Reset the timer", key(Key.R)),
             entry("Presenter", "Restart the slide's animated images", key(Key.R, shift = true)),
             entry("Presenter", "Pause or resume the slide's animated images", key(Key.P)),
-            entry("Presenter", "Blackout / whiteout curtain", key(Key.B), key(Key.W)),
+            entry("Presenter", "Blackout / whiteout curtain", key(Key.B), key(Key.Period), key(Key.W)),
+            entry("Presenter", "Lift the curtain without moving on", ShortcutKeys.Label("Any other key")),
+            // StudioActions.NextStep / PreviousStep on the dashboard: clickers send these.
+            entry("Presenter", "Next / previous build step", key(Key.PageDown), key(Key.PageUp)),
             entry("Presenter", "Jump to a slide", key(Key.G, primary = true)),
             entry("Presenter", "Smaller / larger speaker notes", key(Key.Minus, primary = true), key(Key.Equals, primary = true)),
             entry("Presenter", "Edit the speaker notes", key(Key.N)),

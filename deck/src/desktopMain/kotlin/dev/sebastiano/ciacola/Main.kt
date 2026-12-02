@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.application
 import dev.bnorm.storyboard.Storyboard
@@ -50,6 +51,7 @@ import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
+import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
@@ -368,6 +370,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
         workspaceHolder = it
     }
+    // Studio's window-global commands, bound in every window that serves them (#329).
+    val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
     val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)
     LaunchedEffect(timelineController, effectiveReducedMotion, resolvedThemeName, studioWorkspace.isTimelineBackgroundSyncPaused) {
         if (!studioWorkspace.isTimelineBackgroundSyncPaused) timelineController.refreshSnapshot()
@@ -676,7 +680,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         },
         isLinterShownProvider = { studioWorkspace.isLinterVisible },
         onToggleLinter = { studioWorkspace.toggleDeckLinter() },
-        onPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false) },
+        commandBindings = studioCommandKeys,
         auditScope = appScope,
         onSendToReview = sendIssueToReview,
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() } },
@@ -752,9 +756,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onRestoreStageFocus = {
             runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess
         },
-        extraPreviewKeyHandler = { ev, _ ->
-            studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false)
-        },
+        commandBindings = studioCommandKeys,
     ).also { presenterWindowHolder = it }
 
     var reviewWindowHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
@@ -864,6 +866,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isStudioOpenProvider = { studioWorkspace.isStudioOpen },
         keyboardController = keyboardController,
         onBeforeNavigate = { presenterWindowHolder?.controller?.clearCurtain() },
+        shortcutBindings = remember(studioCommandKeys, presenterWindow) {
+            studioCommandKeys.then(presenterWindow.stageShortcutBindings)
+        },
         extraPreviewKeyHandler = { ev -> workspaceHolder?.handleStudioPreviewKey(ev) == true },
         entries = currentAvailableDecks(),
         entriesProvider = { currentAvailableDecks() },

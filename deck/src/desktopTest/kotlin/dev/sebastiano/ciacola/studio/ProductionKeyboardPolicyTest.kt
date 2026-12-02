@@ -141,12 +141,14 @@ class ProductionKeyboardPolicyTest {
                     isTextInputActiveProvider = { false },
                     isStudioOpenProvider = { studioOpen },
                     keyboardController = keyboardController,
+                    shortcutBindings = remember { Modifier.studioCommandBindings(workspace) },
                     extraPreviewKeyHandler = { ev -> workspace.handleStudioPreviewKey(ev) },
                 )
 
                 val fieldFocus = remember { FocusRequester() }
                 var specimenText by remember { mutableStateOf("hello markdown") }
 
+                Box(Modifier.fillMaxSize().shortcutTestHost(workspace.keymap)) {
                 menuWindow.decorator.decorateInTheme(isDark = true) {
                     // Simulate EaselOverview's KeyUp(Escape) listener underneath the DeckMenuWindow decorator.
                     Box(
@@ -175,6 +177,7 @@ class ProductionKeyboardPolicyTest {
                                 .testTag("specimen-markdown-field"),
                         )
                     }
+                }
                 }
             }
 

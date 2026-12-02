@@ -530,7 +530,7 @@ class StudioAppBarAndShellTest {
                 }
             }
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(1000.dp, 600.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+                Box(Modifier.size(1000.dp, 600.dp).studioKeyTestHost(workspace)) {
                     StudioShell(
                         workspace = workspace,
                         themeSheet = {},
@@ -630,9 +630,7 @@ class StudioAppBarAndShellTest {
                 Box(
                     Modifier
                         .size(900.dp, 600.dp)
-                        .onPreviewKeyEvent {
-                            workspace.handleStudioPreviewKey(it, allowStageAuthoringShortcuts = true)
-                        },
+                        .studioKeyTestHost(workspace, allowStageAuthoringShortcuts = true),
                 ) {
                     Box(Modifier.fillMaxSize().focusRequester(hostFocus).focusable().testTag("inspector-host"))
                 }
@@ -717,7 +715,7 @@ class StudioAppBarAndShellTest {
                 Box(
                     Modifier
                         .size(900.dp, 600.dp)
-                        .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) },
+                        .studioKeyTestHost(workspace),
                 ) {
                     Box(Modifier.fillMaxSize().focusRequester(hostFocus).focusable().testTag("inspector-host"))
                 }
@@ -792,7 +790,7 @@ class StudioAppBarAndShellTest {
                 Box(
                     Modifier
                         .size(900.dp, 600.dp)
-                        .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) },
+                        .studioKeyTestHost(workspace),
                 ) {
                     DocumentStageDirectEditOverlay(
                         controller = elementController,
@@ -861,9 +859,7 @@ class StudioAppBarAndShellTest {
                 Box(
                     Modifier
                         .size(900.dp, 600.dp)
-                        .onPreviewKeyEvent {
-                            workspace.handleStudioPreviewKey(it, allowStageAuthoringShortcuts = allowStageAuthoring)
-                        },
+                        .studioKeyTestHost(workspace, allowStageAuthoringShortcuts = allowStageAuthoring),
                 ) {
                     Box(Modifier.fillMaxSize().focusRequester(hostFocus).focusable().testTag("inspector-host"))
                 }
@@ -956,7 +952,7 @@ class StudioAppBarAndShellTest {
                 ).apply { this.timelineWindow = timelineWindow }
             }
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(420.dp, 720.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+                Box(Modifier.size(420.dp, 720.dp).studioKeyTestHost(workspace)) {
                     DocumentElementInspectorUi(controller = elementController)
                 }
             }
@@ -1030,7 +1026,7 @@ class StudioAppBarAndShellTest {
                 Box(
                     Modifier
                         .size(420.dp, 320.dp)
-                        .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }
+                        .studioKeyTestHost(workspace)
                         .focusable()
                         .testTag("key-host"),
                 )
@@ -1094,7 +1090,7 @@ class StudioAppBarAndShellTest {
                 Box(
                     Modifier
                         .size(800.dp, 600.dp)
-                        .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) },
+                        .studioKeyTestHost(workspace),
                 ) {
                     Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("preview-stage-host"))
                 }

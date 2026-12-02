@@ -57,7 +57,7 @@ class StudioShortcutTooltipsTest {
     }
 
     @Test
-    fun `the timeline toggle shows F5 and says what a click will do`() = runComposeUiTest {
+    fun `the timeline toggle shows F9 and says what a click will do`() = runComposeUiTest {
         var timelineOpen by mutableStateOf(false)
         setContent {
             CiacolaJewelTheme(isDark = true) {
@@ -70,7 +70,7 @@ class StudioShortcutTooltipsTest {
 
         val closed = tooltipText("ciacola-app-bar-timeline")
         assertEquals("Expand timeline tracks", closed["description"])
-        assertEquals("F5", closed["shortcut"])
+        assertEquals("F9", closed["shortcut"])
 
         timelineOpen = true
         waitForIdle()

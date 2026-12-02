@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.qa
 
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.studio.StudioInspectorTab
+import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.event.KeyEvent
 import kotlin.test.Test
@@ -42,6 +44,56 @@ class StageFocusRestoreSpectreTest {
             automator.waitUntil(description = "→ reaches (0, 2)", timeout = 5.seconds) {
                 animatic.currentIndex == Storyboard.Index(0, 2)
             }
+        }
+    }
+
+    /**
+     * A clicker cannot click (#327): with keyboard focus in an inspector field, its F5 must start
+     * presenting and its Page Down must then step the deck, never land in the text field.
+     */
+    @Test
+    fun clickerKeysWorkWhileAnInspectorFieldHasFocus(): Unit = runSpectreTest(timeout = 120.seconds) {
+        val studio = qa.launchStudio(worker = "fix-stage")
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            onUi {
+                studioWorkspace.activeTab = StudioInspectorTab.Design
+                elementController.selectNode("s1:eyebrow")
+            }
+            settle()
+            automator.click(automator.waitForNode(tag = "ciacola-scrub-input-ciacola-doc-frame-x", timeout = 5.seconds))
+            automator.waitUntil(description = "the X field holds the keyboard", timeout = 5.seconds) {
+                textInputTracker.hasFocusedTextInput
+            }
+
+            automator.pressKey(KeyEvent.VK_F5)
+            automator.waitUntil(description = "F5 from the X field starts presenting", timeout = 5.seconds) {
+                studioWorkspace.mode == StudioMode.Present
+            }
+            automator.waitUntil(description = "Present hands the keyboard to the stage", timeout = 5.seconds) {
+                review.stageHasFocus
+            }
+            automator.pressKey(KeyEvent.VK_PAGE_DOWN)
+            automator.waitUntil(description = "Page Down then steps one build step", timeout = 5.seconds) {
+                animatic.currentIndex == Storyboard.Index(0, 1)
+            }
+
+            val input = inputFor(window)
+            input.keyPress(KeyEvent.VK_SHIFT)
+            try {
+                input.keyPress(KeyEvent.VK_F5)
+                input.keyRelease(KeyEvent.VK_F5)
+            } finally {
+                input.keyRelease(KeyEvent.VK_SHIFT)
+            }
+            automator.waitUntil(description = "Shift+F5 stops presenting", timeout = 5.seconds) {
+                studioWorkspace.mode == StudioMode.Edit
+            }
+            automator.waitUntil(description = "the stage has the keyboard again", timeout = 5.seconds) {
+                review.stageHasFocus
+            }
+            // Esc stopping the show is covered by ClickerKeysTest: this harness's overview does not
+            // route an unhandled Esc to the workspace.
         }
     }
 

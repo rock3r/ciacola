@@ -2,10 +2,13 @@
 package org.jetbrains.jewel.foundation.shortcut
 
 import com.intellij.platform.icons.IconDescriptor
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.GenerateDataFunctions
 
 /** Stable identifier for a Jewel action; use reverse-DNS names for application commands. */
 @ApiStatus.Experimental
@@ -35,15 +38,16 @@ public enum class JewelActionKind {
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class JewelAction(
+@GenerateDataFunctions
+public class JewelAction(
     /** Unique action identifier. */
-    val id: JewelActionId,
+    public val id: JewelActionId,
     /** Default authored template presentation. */
-    val template: ActionTemplatePresentation,
+    public val template: ActionTemplatePresentation,
     /** Optional category name for grouping in keymaps or action lists. */
-    val category: String? = null,
+    public val category: String? = null,
     /** Whether the action behaves as a command or a toggle. */
-    val kind: JewelActionKind = JewelActionKind.Command,
+    public val kind: JewelActionKind = JewelActionKind.Command,
 ) {
     /** Declares an action from its authored defaults directly, the common case. */
     public constructor(
@@ -58,17 +62,62 @@ public data class JewelAction(
     /** The template's text: the action's authored name, before any per-place override. */
     public val title: String
         get() = template.text
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as JewelAction
+
+        if (id != other.id) return false
+        if (template != other.template) return false
+        if (category != other.category) return false
+        if (kind != other.kind) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + template.hashCode()
+        result = 31 * result + (category?.hashCode() ?: 0)
+        result = 31 * result + kind.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "JewelAction(id=$id, template=$template, category=$category, kind=$kind)"
 }
 
 /** The complete host-neutral catalog item: semantics plus default keyboard bindings. */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class JewelActionDefinition(
+@GenerateDataFunctions
+public class JewelActionDefinition(
     /** Action identity and template presentation. */
-    val action: JewelAction,
+    public val action: JewelAction,
     /** Default keyboard sequences bound to the action. */
-    val defaultShortcuts: List<JewelKeySequence> = emptyList(),
-)
+    public val defaultShortcuts: List<JewelKeySequence> = emptyList(),
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as JewelActionDefinition
+
+        if (action != other.action) return false
+        if (defaultShortcuts != other.defaultShortcuts) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = action.hashCode()
+        result = 31 * result + defaultShortcuts.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "JewelActionDefinition(action=$action, defaultShortcuts=$defaultShortcuts)"
+}
 
 /** Handle for a registered [JewelActionDefinition] that releases the registration when closed. */
 @ApiStatus.Experimental
@@ -109,8 +158,8 @@ public interface JewelActionRegistry {
      * to a platform action would render its authored icon and text but never reflect anything `update()` decided —
      * enablement, visibility, or toggle state.
      *
-     * **Threading:** called during presentation sampling; bridge implementations run platform updates on the EDT and
-     * fall back to an empty context off-EDT.
+     * **Threading:** called during presentation sampling; bridge implementations schedule platform updates
+     * asynchronously via the platform updater and return cached samples off-EDT.
      */
     public fun sampledPresentation(id: JewelActionId): ActionPresentation? = null
 
@@ -130,9 +179,30 @@ public class DefaultJewelActionRegistry : JewelActionRegistry {
     }
 
     private val entries = ConcurrentHashMap<JewelActionId, Entry>()
+    private val registrationListeners = CopyOnWriteArrayList<WeakReference<(JewelActionId) -> Unit>>()
+
+    internal fun addRegistrationListener(listener: (JewelActionId) -> Unit) {
+        registrationListeners.add(WeakReference(listener))
+    }
+
+    private fun notifyRegistrationChanged(id: JewelActionId) {
+        var hasDeadRefs = false
+        for (ref in registrationListeners) {
+            val listener = ref.get()
+            if (listener != null) {
+                listener(id)
+            } else {
+                hasDeadRefs = true
+            }
+        }
+        if (hasDeadRefs) {
+            registrationListeners.removeIf { it.get() == null }
+        }
+    }
 
     override fun register(definition: JewelActionDefinition): ActionRegistration {
         val id = definition.action.id
+        var added = false
         synchronized(entries) {
             val existing = entries[id]
             if (existing != null) {
@@ -142,7 +212,11 @@ public class DefaultJewelActionRegistry : JewelActionRegistry {
                 existing.refCount++
             } else {
                 entries[id] = Entry(definition).also { it.refCount = 1 }
+                added = true
             }
+        }
+        if (added) {
+            notifyRegistrationChanged(id)
         }
 
         val closed = AtomicBoolean(false)
@@ -151,10 +225,17 @@ public class DefaultJewelActionRegistry : JewelActionRegistry {
 
             override fun close() {
                 if (!closed.compareAndSet(false, true)) return
+                var removed = false
                 synchronized(entries) {
                     val entry = entries[id] ?: return
                     entry.refCount--
-                    if (entry.refCount <= 0) entries.remove(id)
+                    if (entry.refCount <= 0) {
+                        entries.remove(id)
+                        removed = true
+                    }
+                }
+                if (removed) {
+                    notifyRegistrationChanged(id)
                 }
             }
         }

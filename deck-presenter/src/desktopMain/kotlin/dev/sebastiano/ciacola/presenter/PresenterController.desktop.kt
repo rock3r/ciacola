@@ -10,16 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
-import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import java.time.LocalTime
@@ -600,235 +595,57 @@ class PresenterController(
         }
     }
 
-    /** Clip keys held down since their last `KeyDown`: OS key repeat must not toggle them again. */
-    private val heldClipKeys = HashSet<Key>()
-
-    private fun firstPress(event: KeyEvent): Boolean = heldClipKeys.add(event.key)
-
     /**
-     * Preview key handler installed at the Story window root: manages `B` / `W` blackout/whiteout,
-     * `R` clip restart on the current slide,
-     * `Esc` curtain/dialog dismissal without leaking KeyUp to `EaselOverview`, and `Cmd+G` jump.
+     * Esc on the Story window: closes the quick slide jump, or lifts the curtain, and swallows the
+     * matching KeyUp so `EaselOverview` never opens. Every other key reaches the presenter through
+     * keymap bindings (`presenterStageShortcutBindings`).
      */
-    fun handleStoryKeyEvent(event: KeyEvent): Boolean {
-        if (event.type == KeyEventType.KeyUp) heldClipKeys.remove(event.key)
-        if (event.key == Key.Escape) {
-            if (swallowNextEscapeKeyUp) {
-                if (event.type == KeyEventType.KeyUp) {
-                    swallowNextEscapeKeyUp = false
-                }
-                return true
+    // #329 phase 2: the Escape chain moves to keymap bindings.
+    fun handleStoryEscapeKeyEvent(event: KeyEvent): Boolean {
+        if (event.key != Key.Escape) return false
+        if (swallowNextEscapeKeyUp) {
+            if (event.type == KeyEventType.KeyUp) {
+                swallowNextEscapeKeyUp = false
             }
-            if (jumpDialogOpen) {
-                if (event.type == KeyEventType.KeyDown) {
-                    closeJumpDialog(fromEscapeKey = true)
-                }
-                return true
-            }
-            if (curtain != StageCurtain.None) {
-                if (event.type == KeyEventType.KeyDown) {
-                    curtain = StageCurtain.None
-                    swallowNextEscapeKeyUp = true
-                }
-                return true
-            }
-            return false
-        }
-
-        if (event.type != KeyEventType.KeyDown) return false
-
-        val primaryMod = event.isMetaPressed || event.isCtrlPressed
-        if (primaryMod && !event.isAltPressed && !event.isShiftPressed && event.key == Key.G) {
-            if (!isExternalTextInputActive && !isOverviewOpen) {
-                openJumpDialog(JumpDialogHost.Story)
-                return true
-            }
-            return false
-        }
-
-        if (jumpDialogOpen || !isShowModeActive()) return false
-
-        val noModifiers = !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
-        if (!noModifiers) return false
-        // A captured keyboard specimen or a text field gets the letter keys.
-        if (isExternalTextInputActive && event.key in LETTER_SHORTCUTS) return false
-
-        when (event.key) {
-            Key.B -> {
-                toggleCurtain(StageCurtain.Blackout)
-                return true
-            }
-
-            Key.W -> {
-                toggleCurtain(StageCurtain.Whiteout)
-                return true
-            }
-
-            Key.R -> {
-                if (firstPress(event)) DeckClipControls.requestRestart()
-                return true
-            }
-
-            Key.P -> {
-                if (firstPress(event)) DeckClipControls.requestTogglePause()
-                return true
-            }
-
-            Key.DirectionRight,
-            Key.DirectionDown,
-            Key.PageDown,
-            Key.Enter,
-            Key.NumPadEnter,
-            Key.Spacebar,
-            Key.DirectionLeft,
-            Key.DirectionUp,
-            Key.PageUp,
-            Key.Backspace,
-            -> {
-                if (curtain != StageCurtain.None) {
-                    curtain = StageCurtain.None
-                }
-                return false
-            }
-        }
-        return false
-    }
-
-    /**
-     * Capture-phase key handler on the Presenter window root: handles `Escape` dismissal and
-     * modifier chords (`Cmd+G`, `Cmd+-`, `Cmd+=`) without intercepting `Space` or `Enter` before
-     * focused child buttons receive them.
-     */
-    fun handlePresenterPreviewKeyEvent(event: KeyEvent): Boolean {
-        // While typing notes, every key (Space, arrows, B, W, Esc, ⌘G…) belongs to the notes field.
-        if (isEditingNotes) return false
-        if (event.key == Key.Escape) {
-            if (jumpDialogOpen) {
-                if (event.type == KeyEventType.KeyDown) {
-                    closeJumpDialog(fromEscapeKey = false)
-                }
-                return true
-            }
-            if (curtain != StageCurtain.None) {
-                if (event.type == KeyEventType.KeyDown) {
-                    curtain = StageCurtain.None
-                }
-                return true
-            }
-            return false
-        }
-
-        if (event.type != KeyEventType.KeyDown) return false
-
-        val primaryMod = event.isMetaPressed || event.isCtrlPressed
-        if (primaryMod && !event.isAltPressed) {
-            when (event.key) {
-                Key.G -> if (!event.isShiftPressed) {
-                    openJumpDialog(JumpDialogHost.Presenter)
-                    return true
-                }
-
-                Key.Minus, Key.NumPadSubtract -> {
-                    decreaseNotesFontSize()
-                    return true
-                }
-
-                Key.Equals, Key.Plus, Key.NumPadAdd -> {
-                    increaseNotesFontSize()
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    /**
-     * Bubble-phase key handler on the Presenter window root: runs after focused child buttons had
-     * first crack at `Space` / `Enter`, handling timer (`T`/`R`), curtains (`B`/`W`), stage clips
-     * (`P` pauses/resumes, `Shift+R` restarts), and smooth deck navigation.
-     */
-    fun handlePresenterBubbleKeyEvent(event: KeyEvent, scope: CoroutineScope): Boolean {
-        if (event.type == KeyEventType.KeyUp) heldClipKeys.remove(event.key)
-        if (event.type != KeyEventType.KeyDown || jumpDialogOpen || isEditingNotes) return false
-
-        val onlyShift = event.isShiftPressed && !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed
-        if (onlyShift && event.key == Key.R && isShowModeActive()) {
-            if (firstPress(event)) DeckClipControls.requestRestart()
             return true
         }
-
-        val noModifiers = !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
-        if (!noModifiers) return false
-
-        return when (event.key) {
-            Key.T -> {
-                timer.togglePlayPause()
-                true
+        if (jumpDialogOpen) {
+            if (event.type == KeyEventType.KeyDown) {
+                closeJumpDialog(fromEscapeKey = true)
             }
-
-            Key.R -> {
-                timer.reset()
-                true
-            }
-
-            Key.N -> {
-                if (canEditNotes && !isExternalTextInputActive) {
-                    beginEditingNotes()
-                    true
-                } else {
-                    false
-                }
-            }
-
-            Key.B -> {
-                if (isShowModeActive()) {
-                    toggleCurtain(StageCurtain.Blackout)
-                    true
-                } else {
-                    false
-                }
-            }
-
-            Key.W -> {
-                if (isShowModeActive()) {
-                    toggleCurtain(StageCurtain.Whiteout)
-                    true
-                } else {
-                    false
-                }
-            }
-
-            Key.P -> {
-                if (isShowModeActive()) {
-                    if (firstPress(event)) DeckClipControls.requestTogglePause()
-                    true
-                } else {
-                    false
-                }
-            }
-
-            Key.DirectionRight,
-            Key.DirectionDown,
-            Key.PageDown,
-            Key.Enter,
-            Key.NumPadEnter,
-            Key.Spacebar,
-            -> {
-                step(scope, AdvanceDirection.Forward)
-                true
-            }
-
-            Key.DirectionLeft,
-            Key.DirectionUp,
-            Key.PageUp,
-            Key.Backspace,
-            -> {
-                step(scope, AdvanceDirection.Backward)
-                true
-            }
-
-            else -> false
+            return true
         }
+        if (curtain != StageCurtain.None) {
+            if (event.type == KeyEventType.KeyDown) {
+                curtain = StageCurtain.None
+                swallowNextEscapeKeyUp = true
+            }
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Esc on the Presenter window: closes the quick slide jump, or lifts the curtain. Every other key
+     * reaches the presenter through keymap bindings (`presenterDashboardShortcutBindings`).
+     */
+    // #329 phase 2: the Escape chain moves to keymap bindings.
+    fun handlePresenterEscapeKeyEvent(event: KeyEvent): Boolean {
+        // While typing notes, Esc belongs to the notes field (it cancels the edit).
+        if (isEditingNotes || event.key != Key.Escape) return false
+        if (jumpDialogOpen) {
+            if (event.type == KeyEventType.KeyDown) {
+                closeJumpDialog(fromEscapeKey = false)
+            }
+            return true
+        }
+        if (curtain != StageCurtain.None) {
+            if (event.type == KeyEventType.KeyDown) {
+                curtain = StageCurtain.None
+            }
+            return true
+        }
+        return false
     }
 
     companion object {
@@ -838,8 +655,6 @@ class PresenterController(
         const val NOTES_FONT_STEP_SP = 2f
 
         private val WALL_CLOCK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        /** Show-mode letter shortcuts on the stage, left to a focused text field or captured specimen. */
-        private val LETTER_SHORTCUTS = setOf(Key.B, Key.W, Key.R, Key.P)
         private val RAW_SPECIMEN_KEY_REGEX = Regex("^[a-z][a-z0-9_-]*\\.([A-Za-z][A-Za-z0-9_]*)$")
 
         /** Strips redundant `Slide N · ` prefixes and humanizes raw `prefix.camelCase` specimen keys. */

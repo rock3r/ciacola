@@ -134,4 +134,38 @@ internal class ActionModelTest {
         assertTrue(other.first { it.action == JewelActions.Copy }.defaultShortcuts.single().first.ctrl)
         assertFalse(other.first { it.action == JewelActions.Copy }.defaultShortcuts.single().first.meta)
     }
+
+    @Test
+    fun `DefaultJewelKeymapManager updates activeKeymap when replacing the active scheme by name`() {
+        val initial = InMemoryJewelKeymap("default").apply { bind(actionId, JewelKeySequence(ctrlA)) }
+        val manager = DefaultJewelKeymapManager(initial)
+        val replacement =
+            InMemoryJewelKeymap("default").apply {
+                bind(actionId, JewelKeySequence(JewelKeyStroke(Key.B, ctrl = true)))
+            }
+
+        manager.addKeymap(replacement)
+
+        assertTrue("activeKeymap must update to the replaced scheme", manager.activeKeymap.value === replacement)
+        assertEquals(
+            listOf(JewelKeySequence(JewelKeyStroke(Key.B, ctrl = true))),
+            manager.activeKeymap.value.shortcutsFor(actionId),
+        )
+        assertEquals(1, manager.keymaps.value.size)
+    }
+
+    @Test
+    fun `InMemoryJewelKeymap deduplicates duplicate bind and replaceBindings entries`() {
+        val map = InMemoryJewelKeymap("dedup")
+        val seq = JewelKeySequence(ctrlA)
+        map.bind(actionId, seq)
+        map.bind(actionId, seq)
+        assertEquals(listOf(seq), map.shortcutsFor(actionId))
+
+        map.unbind(actionId, seq)
+        assertEquals(emptyList<JewelKeySequence>(), map.shortcutsFor(actionId))
+
+        map.replaceBindings(actionId, listOf(seq, seq))
+        assertEquals(listOf(seq), map.shortcutsFor(actionId))
+    }
 }

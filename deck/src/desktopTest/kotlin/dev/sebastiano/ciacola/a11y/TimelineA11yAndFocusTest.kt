@@ -37,6 +37,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.studioKeyTestHost
 import dev.sebastiano.ciacola.theme.contrastRatio as wcagContrastRatio
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineCurveEditor
@@ -108,8 +109,7 @@ class TimelineA11yAndFocusTest {
                 )
             }
             workspace.timelineWindow = timelineWindow
-            timelineWindow.extraPreviewKeyHandler = { ev, _ -> workspace.handleStudioPreviewKey(ev) }
-            Box(Modifier.size(Dp(1280f), Dp(720f))) {
+            Box(Modifier.size(Dp(1280f), Dp(720f)).studioKeyTestHost(workspace)) {
                 timelineWindow.decorator.decorateInTheme(isDark = true) {
                     EaselOverview(animatic, visibility = overviewVisibility) {
                         Easel(animatic)
@@ -132,14 +132,14 @@ class TimelineA11yAndFocusTest {
         assertTrue(timelineWindow.dockedInStoryWindow)
         assertFalse(overviewVisibility.isVisible)
 
-        // F5 toggles expanded timeline tracks cleanly once per press in Edit mode.
-        onRoot().performKeyInput { pressKey(Key.F5) }
+        // F9 toggles expanded timeline tracks cleanly once per press in Edit mode.
+        onRoot().performKeyInput { pressKey(Key.F9) }
         waitForIdle()
-        assertFalse(timelineWindow.timelineExpanded, "F5 must collapse timeline tracks cleanly")
+        assertFalse(timelineWindow.timelineExpanded, "F9 must collapse timeline tracks cleanly")
         assertTrue(timelineWindow.dockedInStoryWindow, "Studio stays docked in Edit mode when timeline collapses")
-        onRoot().performKeyInput { pressKey(Key.F5) }
+        onRoot().performKeyInput { pressKey(Key.F9) }
         waitForIdle()
-        assertTrue(timelineWindow.timelineExpanded, "F5 must expand timeline tracks cleanly")
+        assertTrue(timelineWindow.timelineExpanded, "F9 must expand timeline tracks cleanly")
     }
 
     @Test

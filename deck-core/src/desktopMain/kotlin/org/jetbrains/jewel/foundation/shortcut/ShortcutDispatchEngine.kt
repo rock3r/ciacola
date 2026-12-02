@@ -6,6 +6,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import java.awt.event.KeyEvent as AwtKeyEvent
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.GenerateDataFunctions
 
 /** How keyboard auto-repeat key-downs are delivered to a completed one-stroke binding or claim. */
 @ApiStatus.Experimental
@@ -59,7 +60,8 @@ public class EngineClaim(
 @ExperimentalJewelApi
 public sealed interface DispatchDecision {
     /** The event was consumed by Jewel dispatch. */
-    public data class Consumed(
+    @GenerateDataFunctions
+    public class Consumed(
         /** Action invoked by the event, or `null` for claims and intermediate chord states. */
         public val invokedActionId: JewelActionId?,
         /** Sequence that triggered dispatch, or `null` for chord cancellation or typed suppression. */
@@ -67,6 +69,29 @@ public sealed interface DispatchDecision {
         /** Dispatch lane or state transition that consumed the event. */
         public val route: Route,
     ) : DispatchDecision {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as Consumed
+
+            if (invokedActionId != other.invokedActionId) return false
+            if (invokedSequence != other.invokedSequence) return false
+            if (route != other.route) return false
+
+            return true
+        }
+
+        override fun hashCode(): Int {
+            var result = invokedActionId?.hashCode() ?: 0
+            result = 31 * result + (invokedSequence?.hashCode() ?: 0)
+            result = 31 * result + route.hashCode()
+            return result
+        }
+
+        override fun toString(): String =
+            "Consumed(invokedActionId=$invokedActionId, invokedSequence=$invokedSequence, route=$route)"
+
         /** Reason a key event was consumed by the dispatch engine. */
         public enum class Route {
             /** Consumed by a focused `Modifier.claimShortcut`. */
@@ -114,22 +139,36 @@ public sealed interface DispatchDecision {
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public class ShortcutDispatchEngine(
+public class ShortcutDispatchEngine
+internal constructor(
     private val keymap: () -> JewelKeymap,
     private val focusedBindings: () -> List<EngineBinding>,
     private val focusedClaims: () -> List<EngineClaim>,
-    private val chordTimeoutMillis: Long = DEFAULT_CHORD_TIMEOUT_MILLIS,
-    private val clockMillis: () -> Long = System::currentTimeMillis,
-    private val onPendingChordChanged: ((JewelKeyStroke?) -> Unit)? = null,
+    private val chordTimeoutMillis: Long,
+    private val clockMillis: () -> Long,
+    private val onPendingChordChanged: ((JewelKeyStroke?) -> Unit)?,
+    private val isActionRegistered: (JewelActionId) -> Boolean,
 ) {
+    /** Creates a dispatch engine with all actions considered registered. */
+    public constructor(
+        keymap: () -> JewelKeymap,
+        focusedBindings: () -> List<EngineBinding>,
+        focusedClaims: () -> List<EngineClaim>,
+        chordTimeoutMillis: Long = DEFAULT_CHORD_TIMEOUT_MILLIS,
+        clockMillis: () -> Long = System::currentTimeMillis,
+        onPendingChordChanged: ((JewelKeyStroke?) -> Unit)? = null,
+    ) : this(keymap, focusedBindings, focusedClaims, chordTimeoutMillis, clockMillis, onPendingChordChanged, { true })
+
     private var pendingFirstStroke: JewelKeyStroke? = null
     private var pendingFirstStrokeTimestampMillis: Long = 0L
+    private var pendingChordLocalToTopRoot: Boolean = false
     private var suppressNextTyped = false
 
     /**
-     * Stroke whose OnceUntilRelease invocation already fired; cleared when the key or any required modifier releases.
+     * Strokes whose OnceUntilRelease invocation already fired; each entry clears when its key or any required modifier
+     * releases. A set handles overlapping holds (e.g. `Ctrl+C` down -> `Ctrl+V` down -> `V` up -> `C` auto-repeat).
      */
-    private var repeatLatchedStroke: JewelKeyStroke? = null
+    private val repeatLatchedStrokes = LinkedHashSet<JewelKeyStroke>()
 
     /** Whether the engine is currently awaiting the second stroke of a two-stroke chord. */
     public val isAwaitingSecondStroke: Boolean
@@ -165,41 +204,81 @@ public class ShortcutDispatchEngine(
         return true
     }
 
-    private fun setPendingChord(stroke: JewelKeyStroke?) {
+    private fun setPendingChord(stroke: JewelKeyStroke?, localToTopRoot: Boolean = false) {
         val changed = pendingFirstStroke != stroke
         pendingFirstStroke = stroke
         pendingFirstStrokeTimestampMillis = if (stroke != null) clockMillis() else 0L
+        pendingChordLocalToTopRoot = stroke != null && localToTopRoot
         if (changed) onPendingChordChanged?.invoke(stroke)
     }
 
-    /** Call for every key-up so OnceUntilRelease latches clear when the latched key releases. */
+    /** Call for every key-up so OnceUntilRelease latches clear when the latched key or required modifier releases. */
     public fun onKeyUp(stroke: JewelKeyStroke?) {
-        val latched = repeatLatchedStroke ?: return
-        if (stroke != null && stroke.key == latched.key) repeatLatchedStroke = null
+        if (stroke != null) onKeyUp(stroke.key)
     }
 
     /**
-     * Clears any active OnceUntilRelease latch when either the latched key itself or any modifier key required by the
-     * latched stroke is released — handling modifier-first release (`Ctrl+S` -> `Ctrl` up -> `S` up) and macOS
-     * Command-held release where only the `Meta` key-up is delivered.
+     * Clears any active OnceUntilRelease latches whose key or required modifier matches [key] — handling modifier-first
+     * release (`Ctrl+S` -> `Ctrl` up -> `S` up), overlapping key holds, and macOS Command-held release where only the
+     * `Meta` key-up is delivered.
      */
     public fun onKeyUp(key: Key) {
-        val latched = repeatLatchedStroke ?: return
-        val releasedLatchedKey = key == latched.key
-        val releasedRequiredModifier =
-            when (key.nativeKeyCode) {
-                AwtKeyEvent.VK_CONTROL -> latched.ctrl
-                AwtKeyEvent.VK_SHIFT -> latched.shift
-                AwtKeyEvent.VK_ALT,
-                AwtKeyEvent.VK_ALT_GRAPH -> latched.alt
-                AwtKeyEvent.VK_META,
-                AwtKeyEvent.VK_WINDOWS -> latched.meta
-                else -> false
-            }
-        if (releasedLatchedKey || releasedRequiredModifier) {
-            repeatLatchedStroke = null
+        if (repeatLatchedStrokes.isEmpty()) return
+        val canonicalReleased = key.canonicalShortcutKey()
+        val releasedCode = key.nativeKeyCode
+        repeatLatchedStrokes.removeAll { latched ->
+            latched.key.canonicalShortcutKey() == canonicalReleased ||
+                when (releasedCode) {
+                    AwtKeyEvent.VK_CONTROL -> latched.ctrl
+                    AwtKeyEvent.VK_SHIFT -> latched.shift
+                    AwtKeyEvent.VK_ALT,
+                    AwtKeyEvent.VK_ALT_GRAPH -> latched.alt
+                    AwtKeyEvent.VK_META,
+                    AwtKeyEvent.VK_WINDOWS -> latched.meta
+                    else -> false
+                }
         }
     }
+
+    /**
+     * Applies `OnceUntilRelease` repeat suppression for a host-dispatched command (used by the IJPL bridge, where
+     * `IdeKeyEventDispatcher` invokes `AnAction.actionPerformed` on every auto-repeat `KEY_PRESSED`). Returns `true`
+     * when the press is an auto-repeat of an already-latched stroke and must be skipped.
+     */
+    internal fun consumeIfRepeatSuppressed(actionId: JewelActionId, stroke: JewelKeyStroke?): Boolean {
+        val binding = resolveBinding(actionId) ?: return false
+        if (binding.repeatPolicy != ShortcutRepeatPolicy.OnceUntilRelease || stroke == null) return false
+        if (stroke in repeatLatchedStrokes) return true
+        repeatLatchedStrokes.add(stroke)
+        return false
+    }
+
+    /**
+     * Index of the winning enabled binding for [actionId] in [focusedBindings] (higher is deeper/innermost), or `-1`
+     * when no focused enabled binding resolves for [actionId].
+     */
+    internal fun resolveFocusedBindingIndex(actionId: JewelActionId): Int {
+        val bindings = focusedBindings()
+        for (index in bindings.lastIndex downTo 0) {
+            val binding = bindings[index]
+            if (binding.actionId != actionId) continue
+            if (binding.enabled) return index
+            if (binding.blocksOuterBindings) return -1
+        }
+        return -1
+    }
+
+    /**
+     * Distinguishes whether an unresolved [actionId] has a focused binding that is disabled/blocked
+     * ([ActionDispatchRejection.Disabled]) versus no focused binding at all
+     * ([ActionDispatchRejection.NoFocusedBinding]).
+     */
+    internal fun resolveFocusedBindingRejection(actionId: JewelActionId): ActionDispatchRejection =
+        if (focusedBindings().any { it.actionId == actionId }) {
+            ActionDispatchRejection.Disabled
+        } else {
+            ActionDispatchRejection.NoFocusedBinding
+        }
 
     /**
      * Arms one-shot suppression of the trailing KEY_TYPED for a key-down a caller consumed outside the engine
@@ -222,9 +301,9 @@ public class ShortcutDispatchEngine(
     public fun reset() {
         setPendingChord(null)
         suppressNextTyped = false
-        // The OnceUntilRelease latch too: if focus left mid-hold, the matching key-up may never reach this host,
+        // The OnceUntilRelease latches too: if focus left mid-hold, the matching key-up may never reach this host,
         // and a latch that survives the round-trip would swallow the next genuine press of the same stroke.
-        repeatLatchedStroke = null
+        repeatLatchedStrokes.clear()
     }
 
     /**
@@ -249,14 +328,14 @@ public class ShortcutDispatchEngine(
             suppressNextTyped = true
             setPendingChord(null)
             if (claim.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
-                if (repeatLatchedStroke == stroke) {
+                if (stroke in repeatLatchedStrokes) {
                     return DispatchDecision.Consumed(
                         null,
                         claim.sequence,
                         DispatchDecision.Consumed.Route.RepeatSuppressed,
                     )
                 }
-                repeatLatchedStroke = stroke
+                repeatLatchedStrokes.add(stroke)
             }
             claim.onInvoke()
             return DispatchDecision.Consumed(
@@ -277,50 +356,68 @@ public class ShortcutDispatchEngine(
         suppressNextTyped = true
     }
 
-    /** Evaluates pending chords, exact one-stroke keymap commands, and chord prefixes. */
-    internal fun onKeymapKeyDown(stroke: JewelKeyStroke?): DispatchDecision {
+    /** Clears any stale `KEY_TYPED` suppression latch without disturbing a pending chord or repeat latch. */
+    internal fun clearTypedSuppression() {
+        suppressNextTyped = false
+    }
+
+    /**
+     * Evaluates pending chords, exact one-stroke keymap commands, and chord prefixes against [bindings]. When
+     * [localToTopRoot] is `true` (a popup's preview pass), an outer-armed pending chord is left untouched so popup
+     * handlers get first crack and the bubble pass can still complete or cancel it.
+     */
+    internal fun onKeymapKeyDown(
+        stroke: JewelKeyStroke?,
+        bindings: List<EngineBinding> = focusedBindings(),
+        localToTopRoot: Boolean = false,
+    ): DispatchDecision {
         expirePendingChordIfTimedOut()
         if (stroke == null) return DispatchDecision.Pass
 
         // Pending two-stroke state: complete or cancel; either way the stroke is consumed.
-        pendingFirstStroke?.let { first ->
+        val activeFirstStroke = pendingFirstStroke
+        if (activeFirstStroke != null && (!localToTopRoot || pendingChordLocalToTopRoot)) {
             setPendingChord(null)
             suppressNextTyped = true
-            val sequence = JewelKeySequence(first, stroke)
-            val actionId = keymap().actionIdsFor(sequence).firstOrNull { id -> resolveBinding(id) != null }
-            if (actionId != null) {
-                resolveBinding(actionId)?.onInvoke?.invoke()
-                return DispatchDecision.Consumed(actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
+            val sequence = JewelKeySequence(activeFirstStroke, stroke)
+            val candidateIds = keymap().actionIdsFor(sequence).filterTo(HashSet(), isActionRegistered)
+            val binding = resolveInnermostBinding(candidateIds, bindings)
+            if (binding != null) {
+                binding.onInvoke()
+                return DispatchDecision.Consumed(binding.actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
             }
             return DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordCancelled)
         }
 
         // Exact one-stroke command wins over a chord sharing the first stroke.
         val exactSequence = JewelKeySequence(stroke)
-        val exactActionId = keymap().actionIdsFor(exactSequence).firstOrNull { id -> resolveBinding(id) != null }
-        if (exactActionId != null) {
-            val binding = resolveBinding(exactActionId)
+        val exactIds = keymap().actionIdsFor(exactSequence).filterTo(HashSet(), isActionRegistered)
+        val exactBinding = resolveInnermostBinding(exactIds, bindings)
+        if (exactBinding != null) {
+            setPendingChord(null)
             suppressNextTyped = true
-            if (binding != null) {
-                if (binding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
-                    if (repeatLatchedStroke == stroke) {
-                        return DispatchDecision.Consumed(
-                            exactActionId,
-                            exactSequence,
-                            DispatchDecision.Consumed.Route.RepeatSuppressed,
-                        )
-                    }
-                    repeatLatchedStroke = stroke
+            if (exactBinding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
+                if (stroke in repeatLatchedStrokes) {
+                    return DispatchDecision.Consumed(
+                        exactBinding.actionId,
+                        exactSequence,
+                        DispatchDecision.Consumed.Route.RepeatSuppressed,
+                    )
                 }
-                binding.onInvoke()
+                repeatLatchedStrokes.add(stroke)
             }
-            return DispatchDecision.Consumed(exactActionId, exactSequence, DispatchDecision.Consumed.Route.Keymap)
+            exactBinding.onInvoke()
+            return DispatchDecision.Consumed(
+                exactBinding.actionId,
+                exactSequence,
+                DispatchDecision.Consumed.Route.Keymap,
+            )
         }
 
         // Chord prefix with at least one focused enabled target: consume and wait.
         val prefixTargets = keymap().actionIdsForPrefix(stroke)
-        if (prefixTargets.any { id -> resolveBinding(id) != null }) {
-            setPendingChord(stroke)
+        if (prefixTargets.any { id -> isActionRegistered(id) && resolveBindingIn(bindings, id) != null }) {
+            setPendingChord(stroke, localToTopRoot = localToTopRoot)
             suppressNextTyped = true
             return DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordPrefix)
         }
@@ -329,15 +426,27 @@ public class ShortcutDispatchEngine(
         return DispatchDecision.Pass
     }
 
-    /** Innermost focused enabled binding; disabled entries fall through outward unless they block. */
-    private fun resolveBinding(actionId: JewelActionId): EngineBinding? {
-        for (binding in focusedBindings().asReversed()) {
-            if (binding.actionId != actionId) continue
+    /**
+     * Innermost focused enabled binding across all [candidateIds], walking [bindings] from inside out. Tracks
+     * `blocksOuterBindings` per action ID so a disabled inner blocker for one action does not block a different outer
+     * action sharing the same shortcut.
+     */
+    private fun resolveInnermostBinding(
+        candidateIds: Set<JewelActionId>,
+        bindings: List<EngineBinding>,
+    ): EngineBinding? {
+        if (candidateIds.isEmpty()) return null
+        val blockedActionIds = HashSet<JewelActionId>()
+        for (binding in bindings.asReversed()) {
+            if (binding.actionId !in candidateIds || binding.actionId in blockedActionIds) continue
             if (binding.enabled) return binding
-            if (binding.blocksOuterBindings) return null
+            if (binding.blocksOuterBindings) blockedActionIds.add(binding.actionId)
         }
         return null
     }
+
+    /** Innermost focused enabled binding; disabled entries fall through outward unless they block. */
+    private fun resolveBinding(actionId: JewelActionId): EngineBinding? = resolveBindingIn(focusedBindings(), actionId)
 
     private fun resolveClaim(stroke: JewelKeyStroke): EngineClaim? {
         for (claim in focusedClaims().asReversed()) {
@@ -356,4 +465,14 @@ public class ShortcutDispatchEngine(
          */
         public const val DEFAULT_CHORD_TIMEOUT_MILLIS: Long = 2_000L
     }
+}
+
+/** Innermost enabled binding for [actionId] inside [bindings]; disabled entries fall through unless blocking. */
+internal fun resolveBindingIn(bindings: List<EngineBinding>, actionId: JewelActionId): EngineBinding? {
+    for (binding in bindings.asReversed()) {
+        if (binding.actionId != actionId) continue
+        if (binding.enabled) return binding
+        if (binding.blocksOuterBindings) return null
+    }
+    return null
 }

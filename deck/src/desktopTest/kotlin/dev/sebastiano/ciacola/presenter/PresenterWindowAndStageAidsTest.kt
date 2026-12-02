@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.studio.PrimaryModifierKey
+import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,7 +80,7 @@ class PresenterWindowAndStageAidsTest {
                 animatic = animatic,
                 currentPresetProvider = { preset },
             )
-            Box(Modifier.size(1200.dp, 720.dp)) {
+            Box(Modifier.size(1200.dp, 720.dp).shortcutTestHost()) {
                 // Mount Story Easel alongside PresenterDashboard (using SceneMode.Preview).
                 Easel(animatic)
                 if (showPresenter && presenterWindow.visible) {
@@ -166,7 +168,7 @@ class PresenterWindowAndStageAidsTest {
             // Exercise responsive layout right at minimumSize (760x500).
             Box(Modifier.size(760.dp, 500.dp)) {
                 CiacolaJewelTheme(isDark = false) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
@@ -237,16 +239,16 @@ class PresenterWindowAndStageAidsTest {
         assertEquals(restartEpoch + 1, dev.sebastiano.ciacola.document.DeckClipControls.restartEpoch)
         assertEquals(TimerRunState.Stopped, controller.timer.runState)
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.Equals)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertEquals(22f, controller.notesFontSizeSp)
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.Minus)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertEquals(20f, controller.notesFontSizeSp)
@@ -288,7 +290,7 @@ class PresenterWindowAndStageAidsTest {
             }
             Box(Modifier.size(640.dp, 480.dp)) {
                 CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
@@ -315,7 +317,7 @@ class PresenterWindowAndStageAidsTest {
             }
             Box(Modifier.size(1_120.dp, 680.dp)) {
                 CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
@@ -343,7 +345,7 @@ class PresenterWindowAndStageAidsTest {
                     }
                     Box(Modifier.size(width, 480.dp)) {
                         CiacolaJewelTheme(isDark = true) {
-                            PresenterDashboard(controller = controller)
+                            PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                         }
                     }
                 }
@@ -386,7 +388,7 @@ class PresenterWindowAndStageAidsTest {
                     }
                     Box(Modifier.size(width, 480.dp)) {
                         CiacolaJewelTheme(isDark = true) {
-                            PresenterDashboard(controller = controller)
+                            PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                         }
                     }
                 }
@@ -427,7 +429,7 @@ class PresenterWindowAndStageAidsTest {
             }
             Box(Modifier.size(900.dp, 600.dp)) {
                 CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
@@ -453,7 +455,7 @@ class PresenterWindowAndStageAidsTest {
                 isStudioOpenProvider = { studioOpen },
                 isInspectOpenProvider = { inspectOpen },
             )
-            Box(Modifier.size(960.dp, 540.dp)) {
+            Box(Modifier.size(960.dp, 540.dp).shortcutTestHost().then(presenterWindow.stageShortcutBindings)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
                     presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
@@ -512,9 +514,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Cmd+G opens Quick Slide Jump dialog; invalid number shows inline error; valid number jumps.
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
@@ -532,9 +534,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Re-open with Cmd+G, try invalid slide 99, then valid slide 4 + Enter.
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("99")
@@ -552,18 +554,18 @@ class PresenterWindowAndStageAidsTest {
 
         // Cmd+K belongs to the Overview: it must not open the Presenter's Jump dialog.
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.K)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
 
         // Re-open with Cmd+G and jump by title search ("Beats").
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
@@ -578,9 +580,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+G + Down + Enter -> Slide 2!
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("4")
@@ -591,9 +593,9 @@ class PresenterWindowAndStageAidsTest {
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput {
@@ -627,7 +629,7 @@ class PresenterWindowAndStageAidsTest {
             }
             Box(Modifier.size(900.dp, 600.dp)) {
                 CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
@@ -683,7 +685,7 @@ class PresenterWindowAndStageAidsTest {
             }
             Box(Modifier.size(900.dp, 600.dp)) {
                 CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
@@ -744,16 +746,16 @@ class PresenterWindowAndStageAidsTest {
             }
             Box(Modifier.size(900.dp, 600.dp)) {
                 CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }
         waitForIdle()
 
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
@@ -772,9 +774,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Numeric prefix query ("1" -> matches #1, #10, #11, #12) + Down + Enter must submit #10 rather than literal 1.
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("1")
@@ -799,7 +801,7 @@ class PresenterWindowAndStageAidsTest {
             animatic = rememberAnimatic(storyboard = { deck })
             val overviewVisibility = rememberOverviewVisibility(initiallyVisible = false)
             presenterWindow = rememberPresenterWindow(animatic = animatic)
-            Box(Modifier.size(960.dp, 540.dp)) {
+            Box(Modifier.size(960.dp, 540.dp).shortcutTestHost().then(presenterWindow.stageShortcutBindings)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
                     presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
@@ -828,7 +830,7 @@ class PresenterWindowAndStageAidsTest {
             animatic = rememberAnimatic(storyboard = { deck })
             val overviewVisibility = rememberOverviewVisibility(initiallyVisible = false)
             presenterWindow = rememberPresenterWindow(animatic = animatic)
-            Box(Modifier.size(960.dp, 540.dp)) {
+            Box(Modifier.size(960.dp, 540.dp).shortcutTestHost().then(presenterWindow.stageShortcutBindings)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
                     presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {
@@ -853,12 +855,13 @@ class PresenterWindowAndStageAidsTest {
     fun clipKeysIgnoreKeyRepeatAndCapturedSpecimens() = runComposeUiTest {
         val deck = buildFoundationTestStoryboard()
         lateinit var presenterWindow: PresenterWindow
-        var capturing = false
+        // State-backed like the production providers, so the keymap bindings see the change.
+        var capturing by mutableStateOf(false)
         setContent {
             val animatic = rememberAnimatic(storyboard = { deck })
             val overviewVisibility = rememberOverviewVisibility(initiallyVisible = false)
             presenterWindow = rememberPresenterWindow(animatic = animatic, isExternalTextInputActiveProvider = { capturing })
-            Box(Modifier.size(960.dp, 540.dp)) {
+            Box(Modifier.size(960.dp, 540.dp).shortcutTestHost().then(presenterWindow.stageShortcutBindings)) {
                 CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
                     presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overviewVisibility) {

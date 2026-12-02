@@ -101,4 +101,31 @@ internal class MenuShortcutScopeTest {
         assertEquals(1, second)
         scope.close()
     }
+
+    @Test
+    fun `onDispatch observes menu scope dispatch and trailing TypedSuppressed events`() {
+        val decisions = mutableListOf<DispatchDecision.Consumed>()
+        host.onDispatch = { decisions += it }
+        var menuRuns = 0
+        val scope = host.openMenuShortcutScope()
+        try {
+            scope.register(ctrlD) { menuRuns++ }
+            assertTrue(keyDown(ctrlD))
+            val typed =
+                AwtKeyEvent(eventSource, AwtKeyEvent.KEY_TYPED, 0L, 0, AwtKeyEvent.VK_UNDEFINED, 'd')
+                    .toComposeKeyEvent()
+            assertTrue(host.onPreviewKeyEvent(typed))
+            assertEquals(1, menuRuns)
+            assertEquals(
+                listOf(
+                    DispatchDecision.Consumed(null, JewelKeySequence(ctrlD), DispatchDecision.Consumed.Route.Claim),
+                    DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.TypedSuppressed),
+                ),
+                decisions,
+            )
+        } finally {
+            scope.close()
+            host.onDispatch = null
+        }
+    }
 }

@@ -48,7 +48,7 @@ class DeckSwitchChordTest {
                     keymap = StudioKeymap(isMac = false),
                 ).apply { onSelectDeckByIndex = { selected += it } }
             }
-            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+            Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
                 Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
             }
         }

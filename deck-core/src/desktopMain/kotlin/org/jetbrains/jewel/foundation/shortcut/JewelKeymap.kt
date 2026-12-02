@@ -84,7 +84,7 @@ public class InMemoryJewelKeymap(override val name: String, override val parent:
             } else {
                 (parent?.shortcutsFor(action).orEmpty()).filterNot { it in hidden[action].orEmpty() }
             }
-        return inherited + own[action].orEmpty()
+        return (inherited + own[action].orEmpty()).distinct()
     }
 
     @Synchronized
@@ -99,7 +99,10 @@ public class InMemoryJewelKeymap(override val name: String, override val parent:
 
     @Synchronized
     override fun bind(action: JewelActionId, sequence: JewelKeySequence) {
-        own.getOrPut(action) { mutableListOf() }.add(sequence)
+        val list = own.getOrPut(action) { mutableListOf() }
+        if (sequence !in list) {
+            list.add(sequence)
+        }
         touch()
     }
 
@@ -118,7 +121,7 @@ public class InMemoryJewelKeymap(override val name: String, override val parent:
     @Synchronized
     override fun replaceBindings(action: JewelActionId, sequences: List<JewelKeySequence>) {
         replaced.add(action)
-        own[action] = sequences.toMutableList()
+        own[action] = sequences.distinct().toMutableList()
         touch()
     }
 
@@ -168,6 +171,7 @@ public interface JewelKeymapManager {
 @ApiStatus.Experimental
 @ExperimentalJewelApi
 public class DefaultJewelKeymapManager(initial: JewelKeymap) : JewelKeymapManager {
+    private val lock = Any()
     private val _keymaps = MutableStateFlow(listOf(initial))
     private val _activeKeymap = MutableStateFlow(initial)
 
@@ -175,17 +179,26 @@ public class DefaultJewelKeymapManager(initial: JewelKeymap) : JewelKeymapManage
     override val keymaps: StateFlow<List<JewelKeymap>> = _keymaps.asStateFlow()
 
     override fun addKeymap(keymap: JewelKeymap) {
-        _keymaps.update { current -> current.filterNot { it.name == keymap.name } + keymap }
+        synchronized(lock) {
+            _keymaps.update { current -> current.filterNot { it.name == keymap.name } + keymap }
+            if (_activeKeymap.value.name == keymap.name) {
+                _activeKeymap.value = keymap
+            }
+        }
     }
 
     override fun removeKeymap(name: String) {
-        require(_activeKeymap.value.name != name) { "Cannot remove the active keymap '$name'" }
-        _keymaps.update { current -> current.filterNot { it.name == name } }
+        synchronized(lock) {
+            require(_activeKeymap.value.name != name) { "Cannot remove the active keymap '$name'" }
+            _keymaps.update { current -> current.filterNot { it.name == name } }
+        }
     }
 
     override fun setActiveKeymap(name: String) {
-        val keymap = _keymaps.value.firstOrNull { it.name == name }
-        requireNotNull(keymap) { "Unknown keymap '$name'" }
-        _activeKeymap.value = keymap
+        synchronized(lock) {
+            val keymap = _keymaps.value.firstOrNull { it.name == name }
+            requireNotNull(keymap) { "Unknown keymap '$name'" }
+            _activeKeymap.value = keymap
+        }
     }
 }

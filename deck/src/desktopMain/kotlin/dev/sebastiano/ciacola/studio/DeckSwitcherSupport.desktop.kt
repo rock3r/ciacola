@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -37,9 +39,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyShortcut
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -82,6 +81,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.PopupMenu
@@ -318,13 +321,19 @@ fun DeckSessionAnimaticPersistenceEffect(
 }
 
 /**
- * Window-level capture-phase navigation handler for Show Mode & Studio:
- * Routes clicker & keyboard slide navigation keys (`→ ← ↑ ↓ PageDown PageUp Space Enter Backspace`)
- * through [keyboardController] (when supplied) even when Studio panels are open so an entered
- * `"interactive": "keyboard"` specimen cleanly yields to `Esc` (without opening Overview) and
- * `PageUp`/`PageDown` (advancing the deck), while keeping typing and `⌘Z` local to the specimen.
+ * The Story window's slide navigation as keymap bindings:
+ * - `Page Down` / `Page Up` ([StudioActions.NextStep] / [StudioActions.PreviousStep]), what
+ *   clickers send, step one build step everywhere: with Studio panels open, and inside an entered
+ *   `"interactive": "keyboard"` specimen, which they leave first.
+ * - The arrows, `Space`, `Enter` and `Backspace` ([StudioActions.Advance], [StudioActions.Continue],
+ *   [StudioActions.GoBack]) step while presenting, and leave Studio's panels their own keys.
+ * - `Enter` on a focused keyboard specimen gives it the keyboard (a claim ahead of the keymap).
+ *
+ * All of them yield to a focused text field (a captured specimen keeps every key but `Page Down`,
+ * `Page Up` and `Esc`), and to the Overview, which navigates on its own. Apply this at or above
+ * the window's fallback focus target, before its `focusable()`.
  */
-fun Modifier.showModeNavigationCapture(
+fun Modifier.storyNavigationBindings(
     animaticProvider: () -> Animatic,
     isTextInputActive: () -> Boolean,
     isStudioOpen: () -> Boolean,
@@ -333,117 +342,72 @@ fun Modifier.showModeNavigationCapture(
 ): Modifier = composed {
     val scope = rememberCoroutineScope()
     val overviewOpen = LocalOverviewOpen.current
-    var navJob by remember { mutableStateOf<Job?>(null) }
-    var swallowNextEscapeKeyUp by remember { mutableStateOf(false) }
+    val navJob = remember { arrayOfNulls<Job>(1) }
 
     fun dispatchAdvance(direction: AdvanceDirection) {
         onBeforeNavigate()
         val targetAnimatic = animaticProvider()
-        navJob?.cancel()
-        navJob = scope.launch {
+        navJob[0]?.cancel()
+        navJob[0] = scope.launch {
             targetAnimatic.advance(direction)
-            navJob = null
+            navJob[0] = null
         }
     }
 
+    val kb = keyboardController
+    val captured = kb?.isCaptured == true
+    val textInput = isTextInputActive()
+    val clickerKeys = !overviewOpen && (captured || !textInput)
+    val presentingKeys = !overviewOpen && !captured && !textInput && !isStudioOpen()
+    val specimenFocused = kb != null && !overviewOpen && !captured && !textInput &&
+        kb.focusedKeyboardSlideId != null && kb.focusedKeyboardNodeId != null
+
+    fun clickerStep(direction: AdvanceDirection) {
+        if (kb?.isCaptured == true) kb.exitInteractive()
+        dispatchAdvance(direction)
+    }
+
+    fun enterSpecimen() {
+        val slideId = kb?.focusedKeyboardSlideId ?: return
+        val nodeId = kb.focusedKeyboardNodeId ?: return
+        kb.enterInteractive(slideId, nodeId)
+    }
+
+    this
+        .shortcut(StudioActions.NextStep, enabled = clickerKeys) { clickerStep(AdvanceDirection.Forward) }
+        .shortcut(StudioActions.PreviousStep, enabled = clickerKeys) { clickerStep(AdvanceDirection.Backward) }
+        .shortcut(StudioActions.Advance, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Forward) }
+        .shortcut(StudioActions.Continue, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Forward) }
+        .shortcut(StudioActions.GoBack, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Backward) }
+        .claimShortcut(EnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
+        .claimShortcut(NumPadEnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
+}
+
+private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
+private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
+
+/**
+ * `Esc` inside an entered `"interactive": "keyboard"` specimen takes the keyboard back and
+ * swallows the matching KeyUp, so the Overview does not open.
+ */
+// #329 phase 2: the Escape chain moves to keymap bindings.
+private fun Modifier.specimenEscapeCapture(
+    keyboardController: DocumentKeyboardCaptureController?,
+): Modifier = composed {
+    var swallowNextEscapeKeyUp by remember { mutableStateOf(false) }
     onPreviewKeyEvent { ev ->
-        if (ev.key == Key.Escape && ev.type == KeyEventType.KeyUp && swallowNextEscapeKeyUp) {
+        if (ev.key != Key.Escape) return@onPreviewKeyEvent false
+        if (ev.type == KeyEventType.KeyUp && swallowNextEscapeKeyUp) {
             swallowNextEscapeKeyUp = false
             return@onPreviewKeyEvent true
         }
-        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-        if (overviewOpen) return@onPreviewKeyEvent false
-
         val kb = keyboardController
-        if (kb != null && kb.isCaptured) {
-            // While inside an entered "interactive": "keyboard" specimen (Show OR Studio mode):
-            // - PageUp / PageDown ALWAYS advance the deck and exit interactive capture.
-            // - Esc exits interactive capture and swallows its matching KeyUp so Overview never opens.
-            // - All other keys (including typing, arrows, Space, Enter, Backspace, ⌘Z) flow to the specimen.
-            return@onPreviewKeyEvent when (ev.key) {
-                Key.PageDown -> {
-                    if (ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed) return@onPreviewKeyEvent false
-                    kb.exitInteractive()
-                    dispatchAdvance(AdvanceDirection.Forward)
-                    true
-                }
-                Key.PageUp -> {
-                    if (ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed) return@onPreviewKeyEvent false
-                    kb.exitInteractive()
-                    dispatchAdvance(AdvanceDirection.Backward)
-                    true
-                }
-                Key.Escape -> {
-                    kb.exitInteractive()
-                    swallowNextEscapeKeyUp = true
-                    true
-                }
-                else -> false
-            }
+        if (ev.type == KeyEventType.KeyDown && kb != null && kb.isCaptured) {
+            kb.exitInteractive()
+            swallowNextEscapeKeyUp = true
+            return@onPreviewKeyEvent true
         }
-
-        if (ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed) return@onPreviewKeyEvent false
-        if (isTextInputActive()) return@onPreviewKeyEvent false
-
-        if (isStudioOpen()) {
-            // When Studio panels are open and no specimen is captured:
-            // - Enter on a focused "interactive": "keyboard" node enters capture.
-            // - PageUp / PageDown navigate slides.
-            // - Other keys stay available for Studio controls (timeline arrows, element nudging).
-            if (kb != null &&
-                (ev.key == Key.Enter || ev.key == Key.NumPadEnter) &&
-                kb.focusedKeyboardSlideId != null &&
-                kb.focusedKeyboardNodeId != null
-            ) {
-                kb.enterInteractive(kb.focusedKeyboardSlideId!!, kb.focusedKeyboardNodeId!!)
-                return@onPreviewKeyEvent true
-            }
-            return@onPreviewKeyEvent when (ev.key) {
-                Key.PageDown -> {
-                    dispatchAdvance(AdvanceDirection.Forward)
-                    true
-                }
-                Key.PageUp -> {
-                    dispatchAdvance(AdvanceDirection.Backward)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        if (kb != null) {
-            val wasCaptured = kb.isCaptured
-            val consumed = kb.handlePreviewKeyEvent(
-                event = ev,
-                onAdvance = ::dispatchAdvance,
-                isExternalTextInputFocused = false,
-            )
-            if (wasCaptured && !kb.isCaptured && ev.key == Key.Escape) {
-                swallowNextEscapeKeyUp = true
-            }
-            return@onPreviewKeyEvent consumed
-        }
-
-        val direction = when (ev.key) {
-            Key.DirectionRight,
-            Key.DirectionDown,
-            Key.PageDown,
-            Key.Spacebar,
-            Key.Enter,
-            Key.NumPadEnter,
-            -> AdvanceDirection.Forward
-
-            Key.DirectionLeft,
-            Key.DirectionUp,
-            Key.PageUp,
-            Key.Backspace,
-            -> AdvanceDirection.Backward
-
-            else -> null
-        } ?: return@onPreviewKeyEvent false
-
-        dispatchAdvance(direction)
-        true
+        false
     }
 }
 
@@ -616,7 +580,8 @@ fun DeckSwitcherDropdown(
 /**
  * Menu-only + decorator [EaselWindow] that installs:
  * 1. The macOS top-level `Deck` menu (`⌘⌥1..4`) globally across all Ciacola windows.
- * 2. Window-level Show-mode focus-proof navigation capture on the Story window.
+ * 2. The Story window's focus root: a fallback focus target with the window's keymap bindings
+ *    (slide navigation, [shortcutBindings]), so they work whatever holds focus.
  */
 class DeckMenuWindow(
     var activeDeckProvider: () -> DeckEntry,
@@ -626,6 +591,12 @@ class DeckMenuWindow(
     var isStudioOpenProvider: () -> Boolean,
     var keyboardController: DocumentKeyboardCaptureController? = null,
     var onBeforeNavigate: () -> Unit = {},
+    /**
+     * The window's other keymap bindings (Studio commands, the presenter's stage keys), applied with
+     * the navigation bindings at the window's focus root.
+     */
+    var shortcutBindings: Modifier = Modifier,
+    // #329 phase 2: the stage's Escape chain and authoring keys, still hand-written.
     var extraPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     var entries: List<DeckEntry> = DeckCatalog.entries,
     var entriesProvider: (() -> List<DeckEntry>)? = null,
@@ -661,17 +632,20 @@ class DeckMenuWindow(
                 }
                 .focusRequester(fallbackFocusRequester)
                 .focusProperties { canFocus = requestingFallbackFocus || fallbackFocused }
-                .focusable()
-                .onPreviewKeyEvent { ev ->
-                    extraPreviewKeyHandler?.invoke(ev) == true
-                }
-                .showModeNavigationCapture(
+                // Keymap bindings come before focusable(), so they see the fallback target's focus too.
+                .then(shortcutBindings)
+                .storyNavigationBindings(
                     animaticProvider = animaticProvider,
                     isTextInputActive = isTextInputActiveProvider,
                     isStudioOpen = isStudioOpenProvider,
                     keyboardController = keyboardController,
                     onBeforeNavigate = onBeforeNavigate,
-                ),
+                )
+                .focusable()
+                .onPreviewKeyEvent { ev ->
+                    extraPreviewKeyHandler?.invoke(ev) == true
+                }
+                .specimenEscapeCapture(keyboardController),
         ) {
             content()
         }
@@ -705,6 +679,7 @@ fun rememberDeckMenuWindow(
     isStudioOpenProvider: () -> Boolean,
     keyboardController: DocumentKeyboardCaptureController? = null,
     onBeforeNavigate: () -> Unit = {},
+    shortcutBindings: Modifier = Modifier,
     extraPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     entries: List<DeckEntry> = DeckCatalog.entries,
     entriesProvider: (() -> List<DeckEntry>)? = null,
@@ -717,6 +692,7 @@ fun rememberDeckMenuWindow(
         isStudioOpenProvider = isStudioOpenProvider,
         keyboardController = keyboardController,
         onBeforeNavigate = onBeforeNavigate,
+        shortcutBindings = shortcutBindings,
         extraPreviewKeyHandler = extraPreviewKeyHandler,
         entries = entries,
         entriesProvider = entriesProvider,
@@ -730,6 +706,7 @@ fun rememberDeckMenuWindow(
     it.isStudioOpenProvider = isStudioOpenProvider
     it.keyboardController = keyboardController
     it.onBeforeNavigate = onBeforeNavigate
+    it.shortcutBindings = shortcutBindings
     it.extraPreviewKeyHandler = extraPreviewKeyHandler
     it.entries = entries
     it.entriesProvider = entriesProvider

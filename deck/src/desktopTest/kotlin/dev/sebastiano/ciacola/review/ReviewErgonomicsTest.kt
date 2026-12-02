@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.studio.studioKeyTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -752,7 +753,7 @@ class ReviewErgonomicsTest {
                             Box(
                                 Modifier
                                     .size(460.dp, 240.dp)
-                                    .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) },
+                                    .studioKeyTestHost(workspace),
                             ) {
                                 org.jetbrains.jewel.ui.component.TextField(
                                     state = externalFieldState,

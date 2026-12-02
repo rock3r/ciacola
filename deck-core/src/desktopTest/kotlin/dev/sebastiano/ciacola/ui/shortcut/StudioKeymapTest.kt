@@ -5,6 +5,7 @@ package dev.sebastiano.ciacola.ui.shortcut
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelActionId
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import kotlin.test.Test
@@ -41,7 +42,7 @@ class StudioKeymapTest {
 
     @Test
     fun menuShortcutsComeFromTheKeymapBindings() {
-        assertEquals(KeyShortcut(Key.F5), linux.keyShortcut(StudioActions.Timeline))
+        assertEquals(KeyShortcut(Key.F9), linux.keyShortcut(StudioActions.Timeline))
         assertEquals(KeyShortcut(Key.F7), linux.keyShortcut(StudioActions.DeckTheme))
         assertEquals(KeyShortcut(Key.F8), linux.keyShortcut(StudioActions.Issues))
         assertEquals(KeyShortcut(Key.Z, ctrl = true), linux.keyShortcut(StudioActions.Undo))
@@ -53,6 +54,17 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun f5AndShiftF5StartPresentingWhileTheMenuKeepsItsChord() {
+        for (keymap in listOf(linux, mac)) {
+            for (shift in listOf(false, true)) {
+                val f5 = JewelKeySequence(JewelKeyStroke(Key.F5, shift = shift))
+                assertEquals(listOf(StudioActions.ClickerStart.id), keymap.keymap.actionIdsFor(f5), "F5 shift=$shift")
+            }
+        }
+        assertEquals(KeyShortcut(Key.P, ctrl = true, shift = true), linux.keyShortcut(StudioActions.PresentMode))
+    }
+
+    @Test
     fun ctrlYRedoIsLinuxAndWindowsOnly() {
         val ctrlY = JewelKeySequence(JewelKeyStroke(Key.Y, ctrl = true))
         assertEquals(listOf(StudioActions.Redo.id), linux.keymap.actionIdsFor(ctrlY))
@@ -61,9 +73,29 @@ class StudioKeymapTest {
 
     @Test
     fun everyBindingResolvesToExactlyOneAction() {
+        // The one deliberate exception (#329): R restarts animated images on the stage and resets
+        // the Presenter window's timer. The Story window binds only the first, the Presenter window
+        // only the second, so a press never has two actions to choose from.
+        // ⌘⏎ / Ctrl+Enter starts presenting (a held clicker button) and saves in an editor: the
+        // editor's binding is the nearer one while it has focus, so it wins there.
+        fun shared(keymap: StudioKeymap): Map<JewelKeySequence, Set<JewelActionId>> {
+            val enterShared = setOf(StudioActions.ClickerStart.id, StudioActions.SaveEdit.id)
+            return mapOf(
+                JewelKeySequence(JewelKeyStroke(Key.R)) to
+                    setOf(StudioActions.RestartClip.id, StudioActions.PresenterTimerReset.id),
+            ) + listOf(Key.Enter, Key.NumPadEnter).associate { key ->
+                JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac)) to enterShared
+            }
+        }
         for (keymap in listOf(linux, mac)) {
+            val windowScoped = shared(keymap)
             for (definition in keymap.definitions()) {
                 for (sequence in definition.defaultShortcuts) {
+                    val shared = windowScoped[sequence]
+                    if (shared != null) {
+                        assertEquals(shared, keymap.keymap.actionIdsFor(sequence).toSet(), "${sequence.displayText()} conflicts")
+                        continue
+                    }
                     assertEquals(
                         listOf(definition.action.id),
                         keymap.keymap.actionIdsFor(sequence),
@@ -72,6 +104,30 @@ class StudioKeymapTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun presentingKeysAreKeymapActions() {
+        fun actions(keymap: StudioKeymap, stroke: JewelKeyStroke) = keymap.keymap.actionIdsFor(JewelKeySequence(stroke))
+        for (keymap in listOf(linux, mac)) {
+            assertEquals(listOf(StudioActions.NextStep.id), actions(keymap, JewelKeyStroke(Key.PageDown)))
+            assertEquals(listOf(StudioActions.PreviousStep.id), actions(keymap, JewelKeyStroke(Key.PageUp)))
+            for (key in listOf(Key.Spacebar, Key.Enter, Key.NumPadEnter)) {
+                assertEquals(listOf(StudioActions.Continue.id), actions(keymap, JewelKeyStroke(key)))
+            }
+            assertEquals(listOf(StudioActions.Blackout.id), actions(keymap, JewelKeyStroke(Key.B)))
+            assertEquals(listOf(StudioActions.Blackout.id), actions(keymap, JewelKeyStroke(Key.Period)))
+            assertEquals(listOf(StudioActions.Whiteout.id), actions(keymap, JewelKeyStroke(Key.W)))
+            assertEquals(listOf(StudioActions.PresenterRestartClip.id), actions(keymap, JewelKeyStroke(Key.R, shift = true)))
+        }
+        assertEquals(
+            listOf(StudioActions.NotesFontLarger.id),
+            actions(mac, JewelKeyStroke(Key.Equals, meta = true)),
+        )
+        assertEquals(
+            listOf(StudioActions.NotesFontSmaller.id),
+            actions(linux, JewelKeyStroke(Key.Minus, ctrl = true)),
+        )
     }
 
     @Test

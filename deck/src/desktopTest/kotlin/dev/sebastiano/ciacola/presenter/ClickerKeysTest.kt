@@ -1,0 +1,305 @@
+package dev.sebastiano.ciacola.presenter
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.LocalOverviewOpen
+import dev.bnorm.storyboard.easel.overview.EaselOverview
+import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
+import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.buildFoundationTestStoryboard
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.studio.StudioMode
+import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.shortcutTestHost
+import dev.sebastiano.ciacola.studio.storyNavigationBindings
+import dev.sebastiano.ciacola.studio.studioKeyTestHost
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.decorateInTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The keys a presentation clicker sends (#327): enter and leave Present, step build steps, blank the screen. */
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
+class ClickerKeysTest {
+
+    private fun ComposeUiTest.showStage(): Pair<Animatic, PresenterWindow> {
+        val deck = buildFoundationTestStoryboard()
+        lateinit var animatic: Animatic
+        lateinit var presenterWindow: PresenterWindow
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            val overview = rememberOverviewVisibility(initiallyVisible = false)
+            presenterWindow = rememberPresenterWindow(
+                animatic = animatic,
+                isStudioOpenProvider = { false },
+                isInspectOpenProvider = { false },
+            )
+            CompositionLocalProvider(LocalOverviewOpen provides overview.isVisible) {
+                // The Story window's focus root, as production wires it: the keymap host, the
+                // presenter's stage keys and the slide navigation keys.
+                Box(
+                    Modifier.size(960.dp, 540.dp)
+                        .shortcutTestHost()
+                        .then(presenterWindow.stageShortcutBindings)
+                        .storyNavigationBindings(
+                            animaticProvider = { animatic },
+                            isTextInputActive = { false },
+                            isStudioOpen = { false },
+                            onBeforeNavigate = { presenterWindow.controller.clearCurtain() },
+                        ),
+                ) {
+                    presenterWindow.decorator.decorateInTheme(isDark = true) {
+                        EaselOverview(animatic, visibility = overview) { Easel(animatic) }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        return animatic to presenterWindow
+    }
+
+    private fun ComposeUiTest.press(key: Key) {
+        onRoot().performKeyInput { pressKey(key) }
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+    }
+
+    @Test
+    fun periodBlacksOutAndAnyUnmodifiedKeyResumesWithoutStepping() = runComposeUiTest {
+        val (animatic, presenterWindow) = showStage()
+        press(Key.Period)
+        assertEquals(StageCurtain.Blackout, presenterWindow.controller.curtain)
+        // A key with no meaning of its own only lifts the curtain: the deck stays where it was.
+        press(Key.X)
+        assertEquals(StageCurtain.None, presenterWindow.controller.curtain)
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+
+        press(Key.W)
+        assertEquals(StageCurtain.Whiteout, presenterWindow.controller.curtain)
+        press(Key.T)
+        assertEquals(StageCurtain.None, presenterWindow.controller.curtain)
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+    }
+
+    @Test
+    fun pageDownAndPageUpStepOneBuildStepAtATimeAcrossASlideBoundary() = runComposeUiTest {
+        val (animatic, _) = showStage()
+        val forward = mutableListOf(animatic.currentIndex)
+        while (forward.last().sceneIndex < 1) {
+            press(Key.PageDown)
+            forward += animatic.currentIndex
+            assertTrue(forward.size < 40, "PageDown never reached the second slide: $forward")
+        }
+        assertSingleSteps(forward)
+        assertTrue(forward.size > 2, "the first slide has build steps to step through: $forward")
+
+        val backward = mutableListOf(animatic.currentIndex)
+        repeat(forward.size - 1) {
+            press(Key.PageUp)
+            backward += animatic.currentIndex
+        }
+        assertEquals(forward.reversed(), backward, "PageUp retraces every build step PageDown took")
+    }
+
+    @Test
+    fun pageDownStepsABuildStepEvenWithStudioOpen() = runComposeUiTest {
+        val deck = buildFoundationTestStoryboard()
+        lateinit var animatic: Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            Box(
+                Modifier
+                    .size(960.dp, 540.dp)
+                    .shortcutTestHost()
+                    .storyNavigationBindings(
+                        animaticProvider = { animatic },
+                        isTextInputActive = { false },
+                        isStudioOpen = { true },
+                    ),
+            ) {
+                // The stage holds focus during a talk; the bindings sit above it.
+                Box(Modifier.fillMaxSize().focusable().testTag("stage")) {
+                    CiacolaJewelTheme(isDark = true) { Easel(animatic) }
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("stage").requestFocus()
+        waitForIdle()
+        val steps = mutableListOf(animatic.currentIndex)
+        repeat(3) {
+            press(Key.PageDown)
+            steps += animatic.currentIndex
+        }
+        assertSingleSteps(steps)
+        press(Key.PageUp)
+        assertEquals(steps[steps.size - 2], animatic.currentIndex)
+    }
+
+    private fun ComposeUiTest.showPresenterWindow(): Pair<Animatic, PresenterWindow> {
+        val deck = buildFoundationTestStoryboard()
+        lateinit var animatic: Animatic
+        lateinit var presenterWindow: PresenterWindow
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            presenterWindow = rememberPresenterWindow(
+                animatic = animatic,
+                isStudioOpenProvider = { false },
+                isInspectOpenProvider = { false },
+            )
+            // The Presenter window's content root: its shortcut host, then the dashboard.
+            Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) { presenterWindow.Content() }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-dashboard").requestFocus()
+        waitForIdle()
+        return animatic to presenterWindow
+    }
+
+    private fun ComposeUiTest.pressOn(tag: String, key: Key) {
+        onNodeWithTag(tag).performKeyInput { pressKey(key) }
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+    }
+
+    @Test
+    fun thePresenterWindowStepsBuildStepsBlanksAndResumesWithClickerKeys() = runComposeUiTest {
+        val (animatic, presenterWindow) = showPresenterWindow()
+        val controller = presenterWindow.controller
+        val dashboard = "ciacola-presenter-dashboard"
+        for (key in listOf(Key.PageDown, Key.Spacebar, Key.Enter, Key.DirectionRight)) {
+            val before = animatic.currentIndex
+            pressOn(dashboard, key)
+            assertSingleSteps(listOf(before, animatic.currentIndex))
+        }
+        for (key in listOf(Key.PageUp, Key.Backspace, Key.DirectionLeft)) {
+            val before = animatic.currentIndex
+            pressOn(dashboard, key)
+            assertSingleSteps(listOf(animatic.currentIndex, before))
+        }
+
+        pressOn(dashboard, Key.Period)
+        assertEquals(StageCurtain.Blackout, controller.curtain)
+        val held = animatic.currentIndex
+        pressOn(dashboard, Key.X)
+        assertEquals(StageCurtain.None, controller.curtain)
+        assertEquals(held, animatic.currentIndex)
+    }
+
+    @Test
+    fun aFocusedPresenterButtonKeepsSpaceButArrowsStillStep() = runComposeUiTest {
+        val (animatic, presenterWindow) = showPresenterWindow()
+        val controller = presenterWindow.controller
+        val whiteout = "ciacola-presenter-whiteout-button"
+        onNodeWithTag(whiteout).requestFocus()
+        waitForIdle()
+
+        val before = animatic.currentIndex
+        pressOn(whiteout, Key.Spacebar)
+        assertEquals(StageCurtain.Whiteout, controller.curtain, "Space activates the focused button")
+        assertEquals(before, animatic.currentIndex, "Space on a focused button does not step the deck")
+
+        pressOn(whiteout, Key.DirectionRight)
+        assertSingleSteps(listOf(before, animatic.currentIndex))
+    }
+
+    @Test
+    fun f5AndShiftF5EnterAndLeavePresentAndF9TogglesTheTimeline() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        lateinit var workspace: StudioWorkspaceController
+        lateinit var timelineWindow: DocumentTimelineWindow
+        setContent {
+            val timelineController = remember {
+                DocumentTimelineController(store = store, specimens = AllDocumentDecks.foundation.specimens)
+            }
+            timelineWindow = rememberDocumentTimelineWindow(controller = timelineController, initialDocked = true, initialExpanded = true)
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = timelineController,
+                    elementController = DocumentElementInspectorController(store = store),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = AllDocumentDecks.foundation.specimens),
+                )
+            }
+            workspace.timelineWindow = timelineWindow
+            Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
+                Box(Modifier.fillMaxSize().focusable().testTag("stage"))
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("stage").requestFocus()
+        waitForIdle()
+        fun send(key: Key, shift: Boolean = false) {
+            onNodeWithTag("stage").performKeyInput {
+                if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+            }
+            waitForIdle()
+        }
+
+        assertEquals(StudioMode.Edit, workspace.mode)
+        send(Key.F5)
+        assertEquals(StudioMode.Present, workspace.mode, "F5 starts presenting")
+        send(Key.F5)
+        assertEquals(StudioMode.Edit, workspace.mode, "F5 again stops, so a clicker's one start button toggles")
+        send(Key.F5, shift = true)
+        assertEquals(StudioMode.Present, workspace.mode, "Shift+F5 starts presenting from the current slide")
+        send(Key.F5, shift = true)
+        assertEquals(StudioMode.Edit, workspace.mode)
+        send(Key.F5)
+        // The end of the stage's Esc chain still stops presenting. This calls the chain's last step
+        // directly: Esc is still handled by hand in this part of #329, and the key path is covered
+        // by StudioEscapeHierarchyTest.
+        runOnIdle { workspace.handleUnhandledEscape() }
+        assertEquals(StudioMode.Edit, workspace.mode, "the end of the Esc chain stops presenting")
+
+        // The Timeline moved from F5 to F9.
+        waitForIdle()
+        val expanded = timelineWindow.timelineExpanded
+        send(Key.F9)
+        waitForIdle()
+        assertEquals(!expanded, timelineWindow.timelineExpanded, "F9 toggles the Timeline tracks")
+        assertFalse(workspace.mode == StudioMode.Present)
+    }
+
+    /** Each index is the next build step of the one before: the next frame, or the next slide's first. */
+    private fun assertSingleSteps(indices: List<Storyboard.Index>) {
+        for ((a, b) in indices.zipWithNext()) {
+            val sameSlideNextStep = b.sceneIndex == a.sceneIndex && b.frameIndex == a.frameIndex + 1
+            val nextSlideFirstStep = b.sceneIndex == a.sceneIndex + 1 && b.frameIndex == 0
+            assertTrue(sameSlideNextStep || nextSlideFirstStep, "$a -> $b is not one build step (all: $indices)")
+        }
+    }
+}

@@ -5,22 +5,37 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import javax.swing.KeyStroke
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.InternalJewelApi
 
+@Suppress("DEPRECATION")
+private const val REPRESENTABLE_SWING_MODIFIERS_MASK: Int =
+    InputEvent.CTRL_DOWN_MASK or
+        InputEvent.SHIFT_DOWN_MASK or
+        InputEvent.ALT_DOWN_MASK or
+        InputEvent.META_DOWN_MASK or
+        InputEvent.CTRL_MASK or
+        InputEvent.SHIFT_MASK or
+        InputEvent.ALT_MASK or
+        InputEvent.META_MASK
+
 /**
- * The [JewelKeyStroke] for a Swing [keyStroke], or `null` when the stroke has no mappable key code. Used by both menu
- * scopes and the bridge keymap lookup so Swing-to-Compose conversion lives in one place.
+ * The [JewelKeyStroke] for a Swing [keyStroke], or `null` when the stroke has no mappable key code, is key-release
+ * triggered, or carries modifier bits [JewelKeyStroke] cannot represent (such as AltGraph or mouse-button masks). Used
+ * by both menu scopes and the bridge keymap lookup so Swing-to-Compose conversion lives in one place.
  */
 @ApiStatus.Internal
 @InternalJewelApi
 public fun swingKeyStrokeToJewelKeyStroke(keyStroke: KeyStroke): JewelKeyStroke? {
     if (keyStroke.keyCode == KeyEvent.VK_UNDEFINED) return null
+    if (keyStroke.isOnKeyRelease) return null
+    if ((keyStroke.modifiers and REPRESENTABLE_SWING_MODIFIERS_MASK.inv()) != 0) return null
     return JewelKeyStroke(
-        key = Key(keyStroke.keyCode),
+        key = Key(keyStroke.keyCode).canonicalShortcutKey(),
         ctrl = keyStroke.modifiers and InputEvent.CTRL_DOWN_MASK != 0,
         shift = keyStroke.modifiers and InputEvent.SHIFT_DOWN_MASK != 0,
         alt = keyStroke.modifiers and InputEvent.ALT_DOWN_MASK != 0,
@@ -28,29 +43,32 @@ public fun swingKeyStrokeToJewelKeyStroke(keyStroke: KeyStroke): JewelKeyStroke?
     )
 }
 
+/** The Swing press [KeyStroke] for a [JewelKeyStroke], matching AWT key code and modifier masks. */
+@ApiStatus.Internal
+@InternalJewelApi
+public fun JewelKeyStroke.toSwingKeyStroke(): KeyStroke {
+    var modifiers = 0
+    if (ctrl) modifiers = modifiers or InputEvent.CTRL_DOWN_MASK
+    if (shift) modifiers = modifiers or InputEvent.SHIFT_DOWN_MASK
+    if (alt) modifiers = modifiers or InputEvent.ALT_DOWN_MASK
+    if (meta) modifiers = modifiers or InputEvent.META_DOWN_MASK
+    return KeyStroke.getKeyStroke(key.nativeKeyCode, modifiers)
+}
+
 /**
  * The Compose representation of an AWT key event, for host integrations that sit at AWT dispatch stages (the IJPL
  * bridge's claim delivery, tests). Mirrors Compose Desktop's own internal conversion: the `KeyEvent(nativeKeyEvent)`
  * constructor must NOT be called with a raw AWT event — the desktop accessors require the internal representation and
  * throw on anything else.
+ *
+ * Raw AWT modifiers, `keyChar`, and `nativeEvent` are preserved verbatim so OS-aware AltGr classification lives in one
+ * place ([JewelKeyStroke.fromKeyDownOrNull]).
  */
 @ApiStatus.Internal
 @InternalJewelApi
 @OptIn(InternalComposeUiApi::class)
-public fun KeyEvent.toComposeKeyEvent(): ComposeKeyEvent {
-    // On Windows, AltGr is reported as Ctrl+Alt, and AltGr is a *typing* modifier, not a chord modifier — e.g. on the
-    // Italian layout AltGr+E types `€`/`é`. Reporting such a key-down as `Ctrl+Alt+<key>` would let a Ctrl+Alt claim or
-    // binding steal the typed character. Crucially, on the KEY_PRESSED the AltGraph bit is NOT set (it only appears on
-    // the following KEY_TYPED); what marks the key-down as AltGr typing is that it carries a printable `keyChar`. So we
-    // treat a Ctrl+Alt key-down with a printable char as typing and drop the Ctrl/Alt (this also survives the
-    // platform's `IdeKeyEventDispatcher.removeAltGraph`, which clears only the modifier bits, not `keyChar`). We still
-    // honor `isAltGraphDown` for hosts that do surface it. A genuine Ctrl+Alt chord — or an AltGr combination with no
-    // printable output, such as AltGr+G — carries no `keyChar` and is unaffected. (See also
-    // `JewelKeyStroke.fromKeyDownOrNull`, which applies the same rule to Compose-native events.)
-    val altGraph =
-        isAltGraphDown ||
-            (isControlDown && isAltDown && keyChar != KeyEvent.CHAR_UNDEFINED && !Character.isISOControl(keyChar))
-    return ComposeKeyEvent(
+public fun KeyEvent.toComposeKeyEvent(): ComposeKeyEvent =
+    ComposeKeyEvent(
         key =
             Key(
                 nativeKeyCode = keyCode,
@@ -64,10 +82,9 @@ public fun KeyEvent.toComposeKeyEvent(): ComposeKeyEvent {
                 else -> KeyEventType.Unknown
             },
         codePoint = keyChar.code,
-        isCtrlPressed = isControlDown && !altGraph,
+        isCtrlPressed = isControlDown,
         isMetaPressed = isMetaDown,
-        isAltPressed = isAltDown && !altGraph,
+        isAltPressed = isAltDown,
         isShiftPressed = isShiftDown,
         nativeEvent = this,
     )
-}

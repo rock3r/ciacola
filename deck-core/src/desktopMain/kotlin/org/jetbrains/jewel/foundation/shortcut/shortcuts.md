@@ -69,14 +69,18 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   Persistence is application policy.
 - **Popups and dialogs run in their own Compose scene layers and do not inherit window key hooks.**
   Jewel-owned focusable `Popup` components (including `PopupMenu`, `ContextMenu`, and `JBPopupRenderer`)
-  automatically wrap their content in `state.resolverRootModifier` and thread `state::onPreviewKeyEvent`
-  ahead of any caller handler when a `LocalJewelShortcutHost` is present, so shortcuts and claims declared
-  inside a focusable popup register and dispatch without overriding the main window's bindings, while
-  shadowing outer roots' claims so background surfaces cannot swallow popup keystrokes. Non-focusable
-  popups (such as tooltips) do not attach a resolver root or reset engine state when dismissed. Standalone
-  dialogs must install `state.resolverRootModifier` and pass `state::onPreviewKeyEvent` themselves. While
-  a menu is open, its item shortcuts are absorbed into the host as a *menu scope* resolved first in
-  dispatch, so menu-local and host dispatch can never race.
+  automatically attach a popup resolver root and use two-phase key dispatch when a `LocalJewelShortcutHost`
+  is present: on the preview pass, only open menu scopes, the popup root's claims, and the popup root's own
+  `Modifier.shortcut` bindings run (plus key-up latch release and trailing `KEY_TYPED` suppression), so
+  outer-surface commands such as <kbd>Enter</kbd>, <kbd>Escape</kbd>, or arrow keys never preempt the popup's
+  own key handlers; on the unhandled bubble pass after the popup's descendants and `onKeyEvent` decline a
+  key-down, unhandled non-menu commands fall through to outer active roots (honoring `blocksOuterBindings` on
+  the popup root), while unmodified <kbd>Escape</kbd> is left for the popup's dismiss policy and open menu
+  scopes block outer command fallback altogether. Non-focusable popups (such as tooltips or non-focusable
+  `PopupMenu` instances) do not attach a resolver root, open a host menu scope, or reset engine state when
+  dismissed. Standalone dialogs must install `state.resolverRootModifier` and pass `state::onPreviewKeyEvent`
+  themselves. While a focusable menu is open, its item shortcuts are absorbed into the host as a *menu scope*
+  resolved first in dispatch, so menu-local and host dispatch can never race.
 
 ## IntelliJ bridge
 
@@ -89,19 +93,37 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   continues.
 - A `KeyEventDispatcher` scoped to the wrapper's focused descendants then delivers the claimed
   key-down to the claim handler and swallows the trailing KEY_TYPED.
-- **Commands stay IntelliJ actions** resolved through the IDE keymap. `JewelActionBridgeAction`
-  (declare it in plugin.xml under the Jewel action ID, or let `JewelBridgeActionRegistry` register it
-  at runtime) resolves the focused host from the data context — the wrapper snapshots its host state
-  under a dedicated `DataKey` — and re-resolves the nearest focused enabled binding at perform time.
+- **Commands stay IntelliJ actions** resolved through the IDE keymap. Declare `JewelActionBridgeAction`
+  in `plugin.xml` under the Jewel action ID with `<keyboard-shortcut>` entries for IDE-wide defaults;
+  `JewelBridgeActionRegistry.register` can also register a runtime `JewelActionBridgeAction` (for
+  programmatic or component-scoped actions), but runtime registration deliberately does not mutate
+  `KeymapManager` — bind component-scoped defaults via `JewelBridgeActionRegistry.register(definition, component, parentDisposable)`
+  if you want dialog-local defaults without declaring them in `plugin.xml`. At runtime,
+  `JewelActionBridgeAction` resolves the focused host from the data context (the wrapper snapshots its host
+  state under a dedicated `DataKey`), re-resolves the nearest focused enabled binding at perform time, and
+  implements `ActionPromoter.suppress()` so strictly outer competing Jewel actions yield to the innermost
+  focused enabled binding without jumping ahead of platform `ActionPromoter` extensions (such as
+  `SpeedSearchActionPromoter`). Residual scoping limitation: if an enabled non-Jewel IDE action sits between
+  an outer and inner Jewel action in keymap iteration order, suppressing the outer Jewel action lets that
+  non-Jewel action run ahead of the inner Jewel action; likewise, a custom subclass that overrides `update()`
+  to disable itself despite an enabled Compose binding may still suppress an outer Jewel binding.
   It is enabled in modal contexts; `DumbAwareJewelActionBridgeAction` is the opt-in declaration
   variant for indexing-safe handlers, and runtime registrations always stay non-dumb-aware.
 - The standard edit actions map onto `$Copy`/`$Cut`/`$Paste`/`$SelectAll`
   (`JewelActionMappings.installStandardMappings()`, installed by the bridge on panel composition,
-  override-safe); `ComposeCopyProvider`/`ComposeCutProvider`/`ComposePasteProvider` complete the
-  semantic edit-action bridge from focused Compose semantics.
-- Programmatic invocations route through `JewelBridgeActionInvoker` and `ActionManager.tryToExecute`, so
-  platform update, enablement, and listeners stay authoritative; presentation sampling rides the platform
-  action-update cadence (a demand-gated `TimerListener`).
+  override-safe). `ComposeCopyProvider`/`ComposeCutProvider`/`ComposePasteProvider` check focused
+  `Modifier.shortcut(JewelActions.Copy/Cut/Paste)` handlers first and fall back to focused Compose text
+  semantics; for `JewelActions.SelectAll` (where platform `$SelectAll` has no provider interface), the
+  bridge attaches a panel-scoped action following `$SelectAll`'s live active-keymap shortcuts so
+  `Modifier.shortcut(JewelActions.SelectAll)` works on custom widgets while plain `TextField`s keep
+  default `Ctrl`/`⌘`+`A` handling.
+- Programmatic invocations route through `JewelBridgeActionInvoker` and `ActionManager.tryToExecute`
+  against the focused descendant inside the active popup or panel wrapper (falling back to the wrapper
+  itself), reporting update-time disablement as `ActionDispatchRejection.NoFocusedBinding` when a
+  `JewelActionBridgeAction` has no focused binding or `ActionDispatchRejection.Disabled` when disabled (or
+  for mapped/platform actions disabled in `update()`), and execution-time host rejections or ignored runs as
+  `ActionDispatchRejection.RejectedByHost`; presentation sampling uses the same context component and rides
+  the platform action-update cadence (a demand-gated `TimerListener`).
 
 ## Dispatch contract details
 
@@ -121,18 +143,36 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   and a chord claim could never be invoked yet would shadow its first stroke. The IJPL bridge veto
   shares the engine's claim resolution (`ShortcutDispatchEngine.claimsStroke`), so the host never skips
   its own keymap for a stroke Jewel would not deliver. Two-stroke claims may follow in a later slice.
-- `OnceUntilRelease` latches on the key stroke and re-arms on release of either the latched key or any
-  required modifier key (`KEY_RELEASED` is forwarded in both standalone windows and the IJPL bridge).
+- `OnceUntilRelease` latches each held key stroke independently (so overlapping key holds such as `Ctrl+C`
+  then `Ctrl+V` keep suppressing repeats of the first stroke after the second releases) for both claims
+  and commands in both hosts, re-arms on release of either the latched key (including normalized numpad
+  equivalents such as `NumPadEnter` for `Enter`) or any required modifier key, and resets on window focus
+  loss (`LocalWindowInfo.isWindowFocused` -> `false`) so opening a modal dialog or switching apps never
+  leaves a stale latch behind. In the IJPL bridge, `KEY_RELEASED` is observed via a non-consuming
+  `IdeEventQueue` preprocessor as well as the wrapper's `KeyEventDispatcher`, so latches still clear even
+  when a popup or another window intercepts the release; standalone windows rely on the window focus-loss
+  reset whenever another window or dialog takes focus.
+- Numpad keys sharing a virtual key code with a main-keyboard key (`NumPadEnter`, numpad arrows, Home/End,
+  Page Up/Down, Insert, Delete) canonicalize to standard key location, and dedicated numpad codes
+  (`VK_NUMPAD0..9`, `VK_ADD`, `VK_SUBTRACT`, etc.) canonicalize to numpad location, so Compose key-down/key-up
+  matching, `JewelKeyStroke` equality, and Swing `KeyStroke` conversions agree across standalone and IDE hosts.
+- When multiple different actions share the same shortcut, the innermost focused enabled binding wins in both
+  hosts (standalone engine walks focused bindings inside-out with per-action `blocksOuterBindings`; IDE uses
+  `ActionPromoter.suppress()` via `JewelActionBridgeAction` and the internal `JewelActionPromoter` extension,
+  which also covers `ActionUtil.wrap(...)` wrappers and the panel-scoped `SelectAll` bridge action). Note that
+  in the IDE `ActionPromoter.suppress()` compares binding depth only, so an inner chord prefix suppresses an
+  outer exact one-stroke action sharing its first stroke.
 - An armed two-stroke chord expires automatically after 2,000 ms (matching IJPL's `secondKeystrokeTimeout`,
   dropping silently so the next keystroke evaluates fresh), and any pointer press cancels a pending chord
   without consuming the pointer event.
-- Chord and typed-suppression state resets when focus leaves a resolver root's subtree, on explicit
-  `reset()` or host disposal, or when a focused (or last remaining) root detaches, so returning focus
-  never encounters a half-armed two-stroke sequence. Non-focusable popups (such as tooltips) leave the
-  host root stack and pending engine state untouched.
-- Claims follow root attach order (`attachedRoots.lastOrNull()`), so attaching a secondary root on the
-  same host shadows outer roots' claims while attached; use a separate `JewelShortcutHostState` for an
-  independent non-modal window.
+- Chord, repeat-latch, and typed-suppression state resets when focus leaves a resolver root's subtree, when
+  the hosting window loses focus, on explicit `reset()` or host disposal, or when a focused (or last remaining)
+  root detaches, so returning focus never encounters stale state. Non-focusable popups (such as tooltips) leave
+  the host root stack and pending engine state untouched.
+- Commands and claims resolve against active window-focused roots (plus any non-focusable popup overlays
+  stacked above them), so an unfocused focusable window (such as a modeless dialog) sharing a host never
+  steals keys or claims from the focused window, while a focusable popup overlay still shadows outer claims;
+  use a separate `JewelShortcutHostState` for an independent non-modal window.
 
 The engine (`ShortcutDispatchEngine`) is free of Compose and AWT types; its unit tests in
 `foundation/src/test/.../shortcut/` pin every rule above.
@@ -169,12 +209,14 @@ The subsystem has a deliberate two-tier threading contract:
   `presentationFor` and the presentation scheduler read an atomically published snapshot of the
   focused bindings and may observe state up to one UI frame stale, which the next demand-driven
   sample corrects. That snapshot read is thread-safe, but whether sampling as a whole is safe from
-  any thread depends on the backing: the IJPL bridge runs action updates on the EDT
-  (`ActionUpdateThread.EDT`) so action `update()` implementations, icon conversion, and panel context
-  lookup stay on the UI thread, while off-EDT `sampledPresentation` calls safely fall back to
-  `DataContext.EMPTY_CONTEXT`; with the standalone default backing, resolving a binding that computes
-  its presentation from the focused Compose tree must run on the surface's UI thread. Presentation
-  is advisory: dispatch itself never consults it.
+  any thread depends on the backing: the IJPL bridge schedules platform `update()` asynchronously via
+  IJPL's `Utils.expandActionGroupAsync` (honoring both `ActionUpdateThread.EDT` lock policies and
+  `ActionUpdateThread.BGT` threading without ever running a nested EDT loop), publishing results back
+  into the demand scheduler while returning the last published sample (or an initial disabled template
+  sample) immediately; off-EDT `sampledPresentation` calls return only the cached published sample; with
+  the standalone default backing, resolving a binding that computes its presentation from the focused
+  Compose tree must run on the surface's UI thread. Presentation is advisory: dispatch itself never
+  consults it.
 
 `InMemoryJewelKeymap` and `DefaultJewelActionRegistry` are safe to read from any thread; perform
 writes (binding, rebinding, action registration) on the UI thread.
