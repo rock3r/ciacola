@@ -3,6 +3,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.composed
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -142,8 +143,8 @@ internal fun Modifier.trackRowSpaceBinding(controller: DocumentTimelineControlle
 /**
  * A timeline window root's keys: the transport keys while the root itself holds focus (during
  * playback, or after the clicked control goes away, it is the timeline's focus target), and Animation
- * Painter's copy and paste of builds anywhere below it, the stage included when docked. [keysEnabled]
- * is `false` while authoring is off or a text field has focus.
+ * Painter's copy and paste of builds and the timeline's [timelineCancelBinding] anywhere below it, the
+ * stage included when docked. [keysEnabled] is `false` while authoring is off or a text field has focus.
  */
 internal fun Modifier.timelineRootCommandBindings(
     controller: DocumentTimelineController,
@@ -151,6 +152,23 @@ internal fun Modifier.timelineRootCommandBindings(
     rootIsFocused: Boolean,
     surface: TimelineSurface,
 ): Modifier = this
+    .timelineCancelBinding(controller, keysEnabled)
     .shortcut(StudioActions.TimelineCopyBuilds, enabled = keysEnabled) { controller.copyBuildsOfInspectedNode() }
     .shortcut(StudioActions.TimelinePasteBuilds, enabled = keysEnabled) { controller.pasteBuildsOntoInspectedNode() }
     .timelineRootTransportBindings(controller, keysEnabled = keysEnabled && rootIsFocused, surface = surface)
+
+/**
+ * `Esc` ([StudioActions.Cancel]) in the timeline: cancels a drag, then leaves an open loop, then
+ * clears the timeline selection. Enabled only while there is one of those to cancel, so otherwise
+ * the next binding of the Escape chain gets the key. [keysEnabled] is `false` while a text field has
+ * focus (the field cancels its own edit).
+ */
+internal fun Modifier.timelineCancelBinding(controller: DocumentTimelineController, keysEnabled: Boolean): Modifier =
+    shortcut(
+        StudioActions.Cancel,
+        enabled = keysEnabled && (
+            controller.hasActiveGesture ||
+                controller.activeSubCompLoopId != null ||
+                controller.selection != DocumentTimelineSelection.None
+            ),
+    ) { controller.handleShortcut(Key.Escape) }

@@ -1,0 +1,108 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.ui.shortcut.StageNudge
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+
+/**
+ * `Esc` ([StudioActions.Cancel]) for the element inspector: cancels a gesture, then the inline text
+ * edit, then a stage drag preview, then clears the selection. Enabled only while there is one of
+ * those, so otherwise the next binding of the Escape chain gets the key.
+ */
+internal fun Modifier.elementCancelBinding(controller: DocumentElementInspectorController, enabled: Boolean = true): Modifier =
+    shortcut(
+        StudioActions.Cancel,
+        enabled = enabled && (
+            controller.hasActiveTransaction ||
+                controller.inlineEditingNodeId != null ||
+                controller.dragPreviewNodeId != null ||
+                controller.selectedNodeId != null
+            ),
+    ) { DocumentElementInspectorKeys.handleShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false) }
+
+/**
+ * The element inspector pane's keys: [elementCancelBinding] and `⌘A` / `Ctrl+A` to select everything
+ * on the slide (not while a text field has focus). Arrow nudges belong to the stage alone (#324).
+ */
+internal fun Modifier.elementInspectorPaneBindings(controller: DocumentElementInspectorController): Modifier = this
+    .elementCancelBinding(controller)
+    .shortcut(
+        StudioActions.SelectAllElements,
+        enabled = !controller.textInputHasFocus && controller.inlineEditingNodeId == null,
+    ) { controller.selectAllOnCurrentSlide() }
+
+/**
+ * The stage authoring keys of a [DocumentStageDirectEditOverlay] that owns them, as keymap bindings:
+ * `Enter` edits the selected text, the arrows nudge the selection (by 10 with `Shift` or `Alt`, by 25
+ * with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate, delete, bring forward
+ * and send backward (while [stageFocused]), `⇧⌘A` adds an animation, undo and redo, and `Esc`.
+ *
+ * [enabled] is `false` while a text field or a keyboard specimen holds the keyboard. Studio's Story
+ * window binds the same keys with its own state (`studioStageBindings`), so its overlay does not own them.
+ */
+internal fun Modifier.elementStageBindings(
+    controller: DocumentElementInspectorController,
+    enabled: Boolean,
+    stageFocused: Boolean,
+    allowInlineEnter: Boolean,
+): Modifier {
+    val typing = controller.textInputHasFocus || controller.inlineEditingNodeId != null
+    val free = enabled && !typing
+    val arrange = free && stageFocused
+    val hasSelection = controller.selectedNodeIds.isNotEmpty()
+    val writable = !controller.store.isReadOnly
+
+    fun Modifier.arrange(action: JewelAction, enabledFor: Boolean, block: () -> Unit): Modifier =
+        shortcut(action, enabled = arrange && enabledFor, onInvoke = block)
+
+    var bindings = this
+        .elementCancelBinding(controller, enabled)
+        .shortcut(StudioActions.SelectAllElements, enabled = free) { controller.selectAllOnCurrentSlide() }
+        // Once per press: a held Enter must not commit the editor it opens, nor reopen it after a commit.
+        .shortcut(
+            StudioActions.EditText,
+            enabled = free && allowInlineEnter && !controller.swallowNextEnterKeyUp &&
+                controller.canStartInlineEditForSelection(),
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        ) { if (controller.startInlineEditForSelection()) controller.swallowNextEnterKeyUp = true }
+        .arrange(StudioActions.DeleteElements, hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(controller) }
+        .arrange(StudioActions.CutElements, hasSelection) { DocumentElementArrangeOps.cutSelectedNodes(controller) }
+        .arrange(StudioActions.CopyElements, hasSelection) { DocumentElementArrangeOps.copySelectedNodes(controller) }
+        .arrange(StudioActions.PasteElements, writable) { DocumentElementArrangeOps.pasteNodes(controller) }
+        .arrange(StudioActions.DuplicateElements, hasSelection) { DocumentElementArrangeOps.duplicateSelectedNodes(controller) }
+        .arrange(StudioActions.BringElementsForward, hasSelection) {
+            DocumentElementArrangeOps.bringSelectedNodesForward(controller)
+        }
+        .arrange(StudioActions.SendElementsBackward, hasSelection) {
+            DocumentElementArrangeOps.sendSelectedNodesBackward(controller)
+        }
+        .arrange(
+            StudioActions.AddAnimation,
+            writable && controller.selectedNodeId != null &&
+                DocumentElementArrangeOps.hostCallbacksFor(controller)?.onAddAnimation != null,
+        ) {
+            val id = controller.selectedNodeId
+            if (id != null) DocumentElementArrangeOps.hostCallbacksFor(controller)?.onAddAnimation?.invoke(id)
+        }
+        .shortcut(StudioActions.Undo, enabled = free) { controller.performUndo() }
+        .shortcut(StudioActions.Redo, enabled = free) { controller.performRedo() }
+    val nudges = free && controller.canNudgeSelection()
+    for (nudge in StudioActions.Nudges) {
+        bindings = bindings.shortcut(nudge.action, enabled = nudges) {
+            val step = when (nudge.size) {
+                StageNudge.Size.Small -> StageArrangeMath.nudgeStep(isAltPressed = false, isShiftPressed = false)
+                StageNudge.Size.Medium -> StageArrangeMath.nudgeStep(isAltPressed = false, isShiftPressed = true)
+                StageNudge.Size.Large -> StageArrangeMath.nudgeStep(isAltPressed = true, isShiftPressed = true)
+            }
+            controller.nudgeSelectedNodes(nudge.direction.dx * step, nudge.direction.dy * step)
+        }
+    }
+    return bindings
+}

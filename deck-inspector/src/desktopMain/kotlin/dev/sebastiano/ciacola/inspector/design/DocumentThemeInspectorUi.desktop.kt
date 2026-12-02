@@ -37,10 +37,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -105,6 +101,8 @@ import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 private enum class ThemeInspectorSectionTab(val label: String) {
     Colors("Colors"),
@@ -383,12 +381,10 @@ private fun HexField(
             // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { tryCommit() }
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { tryCommit() }
-            // #329 phase 2: Esc reverts the colour and leaves the field.
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
+            // Esc reverts the colour and leaves the field.
+            .shortcut(StudioActions.Cancel) {
                 revert()
                 focusManager.clearFocus()
-                true
             }
             .semantics { if (invalid) this.error("Enter a colour as #RRGGBB or #AARRGGBB") }
             .trackAuthoringTextInputFocus()

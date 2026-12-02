@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.timeline
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -45,11 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -84,6 +82,7 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /** Formats [timeMs] as `mm:ss.SSS` for the transport bar timecode display. */
 fun formatTransportTimecode(timeMs: Int): String {
@@ -523,15 +522,10 @@ private fun TransportSearchField(
                 }
                 // Esc clears the query and leaves the field, instead of reaching the timeline's own
                 // Esc (which would clear the track selection).
-                // #329 phase 2: the Escape chain moves to keymap bindings.
-                .onPreviewKeyEvent { ev ->
-                    if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-                    if (ev.type == KeyEventType.KeyDown) {
-                        searchState.textFieldState.clearText()
-                        controller.trackSearchQuery = ""
-                        focusManager.clearFocus()
-                    }
-                    true
+                .shortcut(StudioActions.Cancel) {
+                    searchState.textFieldState.clearText()
+                    controller.trackSearchQuery = ""
+                    focusManager.clearFocus()
                 }
                 .studioTextInputFocus()
                 .testTag("ciacola-doc-timeline-search"),

@@ -50,9 +50,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
@@ -226,8 +223,7 @@ fun DocumentTimelineStudioPanel(
                 icon = activeDragCursor ?: PointerIcon.Default,
                 overrideDescendants = activeDragCursor != null,
             )
-            // #329 phase 2: Esc cancels a drag, leaves a loop, then clears the selection.
-            .onPreviewKeyEvent { ev -> ev.key == Key.Escape && controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
+            .timelineCancelBinding(controller, keysEnabled = !focusState.textInputHasFocus)
             .timelinePanelCommandBindings(controller, focusState.textInputHasFocus, onFindTrack = filterFocusRequest::request)
             // Up/Down walk the master rows, never in a loop sub-composition, which shows a single row.
             .shortcut(StudioActions.TimelineNextTrack, enabled = traversalEnabled) {

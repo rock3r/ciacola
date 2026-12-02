@@ -63,8 +63,8 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
-import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 
 /**
  * Inline stage text editor popover with real per-input UTF-16 range provenance and local `⌘Z`.
@@ -119,15 +119,13 @@ internal fun DocumentInlineTextEditorPopover(
     }
 
     fun commit(fromEnterKey: Boolean = false) {
-        controller.commitInlineTextEdits(
-            capturedEdits = recordedEdits.toList(),
-            finalText = textFieldState.text.toString(),
-            fromEnterKey = fromEnterKey,
-        )
+        val edits = recordedEdits.toList()
+        val finalText = textFieldState.text.toString()
+        controller.commitInlineTextEdits(capturedEdits = edits, finalText = finalText, fromEnterKey = fromEnterKey)
         onRestoreStageFocus?.invoke()
     }
 
-    // Enter commits, unless it is the held Enter that opened the editor (the stage swallows its key-up).
+    // Enter commits, unless it is the held Enter that opened the editor (the stage clears the guard on its release).
     fun commitFromEnter() {
         if (!controller.swallowNextEnterKeyUp) commit(fromEnterKey = true)
     }
@@ -180,9 +178,11 @@ internal fun DocumentInlineTextEditorPopover(
                 .onFocusChanged { st -> controller.textInputHasFocus = st.isFocused }
                 .trackAuthoringTextInputFocus()
                 // Enter and ⌘⏎ / Ctrl+Enter commit; Shift+Enter stays a new line, and ⌘Z stays the field's undo.
-                .saveEditShortcut(onSave = ::commitFromEnter)
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitFromEnter)
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter)), onInvoke = ::commitFromEnter)
+                // Once per press. The held Enter that opened the editor cannot commit it, and the one that
+                // commits it cannot reopen it from the stage: both set swallowNextEnterKeyUp until its release.
+                .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                .claimShortcut(NumPadEnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 // The field types a space from the typed-character event, so its Space key-down is claimed
                 // here and never reaches the stage's own keys.
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Spacebar))) {}
@@ -208,3 +208,7 @@ internal fun DocumentInlineTextEditorPopover(
         }
     }
 }
+
+private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
+private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
+private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease

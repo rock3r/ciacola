@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorRow
 import androidx.compose.foundation.layout.RowScope
@@ -22,11 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -72,6 +70,8 @@ import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /** Text alignment values written to `text.align`, with their readable labels and glyphs. */
 internal enum class TextAlignOption(val value: String, val label: String, val glyph: InspectorGlyph) {
@@ -235,12 +235,8 @@ internal fun DocumentTextSection(
                 }
                 // ⌘⏎ / Ctrl+Enter commits; plain Enter still inserts a newline.
                 .saveEditShortcut { commitLiveEdit() }
-                // #329 phase 2: Esc cancels the edit and stays in the field, so the selection is kept.
-                .onPreviewKeyEvent { ev ->
-                    if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-                    if (ev.type == KeyEventType.KeyDown) cancelLiveEdit()
-                    true
-                }
+                // Esc cancels the edit and stays in the field, so the selection is kept.
+                .shortcut(StudioActions.Cancel) { cancelLiveEdit() }
                 .trackAuthoringTextInputFocus()
                 .testTag("ciacola-doc-text-value-input"),
         )

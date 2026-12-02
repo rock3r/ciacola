@@ -150,7 +150,8 @@ internal fun ThemeColorSwatchPicker(
                 popupPositionProvider = positionProvider,
                 onDismissRequest = { close(revert = false) },
                 properties = PopupProperties(focusable = true),
-                // #329 phase 2: Esc reverts the colour and closes the popover.
+                // Esc reverts the colour and closes the popover. Left by hand: the popup treats Esc as a
+                // back press and dismisses itself (committing) before its content would see the key.
                 onPreviewKeyEvent = { ev ->
                     if (ev.key != Key.Escape) return@Popup false
                     if (ev.type == KeyEventType.KeyDown) close(revert = true)

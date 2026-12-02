@@ -227,7 +227,8 @@ fun SuppressInsightPopup(
         }
     }
 
-    // #329 phase 2: the Escape chain moves to keymap bindings.
+    // Left by hand: the popup hands Esc to this callback and swallows it before its content (and the
+    // content's shortcut root) sees it.
     fun handlePopupKeyEvent(ev: KeyEvent): Boolean {
         if (ev.key == Key.Escape) {
             if (ev.type == KeyEventType.KeyUp && swallowEscapeKeyUp) {

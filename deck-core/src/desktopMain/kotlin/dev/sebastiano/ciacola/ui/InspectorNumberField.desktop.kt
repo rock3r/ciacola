@@ -34,7 +34,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -74,6 +73,8 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /** Result of parsing what the user typed into an [InspectorNumberField]. */
 sealed interface NumberFieldInput {
@@ -441,12 +442,10 @@ fun InspectorNumberField(
                     }
                     .claimShortcut(EnterStroke) { commitTyped() }
                     .claimShortcut(NumPadEnterStroke) { commitTyped() }
-                    // #329 phase 2: Esc reverts the edit and leaves the field.
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.key != Key.Escape || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // Esc reverts the edit and leaves the field.
+                    .shortcut(StudioActions.Cancel) {
                         revert()
                         focusManager.clearFocus()
-                        true
                     }
                     .semantics { if (invalid) this.error("Enter a number from ${format(range.start)} to ${format(range.endInclusive)}") }
                     .testTag("ciacola-scrub-input-$tag"),

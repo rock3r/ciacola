@@ -36,7 +36,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,8 +59,6 @@ import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.key
 
 /** Inset around the docked stage preview in Edit mode. */
 internal val EDIT_STAGE_INSET = 8.dp
@@ -304,12 +301,7 @@ class DocumentTimelineWindow(
                                 rootIsFocused = rootIsFocused,
                                 surface = TimelineSurface.Docked,
                             )
-                            .focusable()
-                            // #329 phase 2: Esc cancels a timeline drag, leaves a loop, then clears the selection.
-                            .onPreviewKeyEvent { ev ->
-                                ev.key == Key.Escape && authoringActive && !suppressShortcutsProvider() &&
-                                    controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
-                            },
+                            .focusable(),
                     ) {
                         if (dockedInStoryWindow) {
                             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -508,11 +500,6 @@ class DocumentTimelineWindow(
                         surface = TimelineSurface.Detached,
                     )
                     .focusable()
-                    // #329 phase 2: Esc cancels a timeline drag, leaves a loop, then clears the selection.
-                    .onPreviewKeyEvent { ev ->
-                        ev.key == Key.Escape && !suppressShortcutsProvider() &&
-                            controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
-                    }
                     .testTag("ciacola-timeline-studio"),
             ) {
                 CiacolaJewelTheme(isDark = isDark) {

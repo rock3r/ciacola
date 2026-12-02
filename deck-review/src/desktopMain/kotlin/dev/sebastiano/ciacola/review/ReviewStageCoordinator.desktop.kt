@@ -931,7 +931,7 @@ internal fun Modifier.reviewPinCommentBinding(
     scope: CoroutineScope,
     enabled: Boolean = true,
 ): Modifier = shortcut(
-    StudioActions.ReviewPinComment,
+    StudioActions.PinReviewComment,
     enabled = enabled &&
         coordinator.inspectModeEnabled &&
         coordinator.pendingSelection == null &&

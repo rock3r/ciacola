@@ -10,10 +10,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +37,8 @@ import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /** The fit values the renderer reads (`parseDocumentContentScale`), with how they read. */
 private val ImageFits = listOf(
@@ -148,12 +146,8 @@ private fun ImageSourceField(
             // Enter commits the file name; the field owns it ahead of the stage and timeline keys.
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
-            // #329 phase 2: Esc reverts the edit.
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
-                edit.revert()
-                true
-            }
+            // Esc reverts the edit.
+            .shortcut(StudioActions.Cancel) { edit.revert() }
             .testTag("ciacola-doc-image-source"),
     )
 }

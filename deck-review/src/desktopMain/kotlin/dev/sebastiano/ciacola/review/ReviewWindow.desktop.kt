@@ -347,27 +347,23 @@ private fun ReviewOuterWindowOverlay(
             .shortcut(StudioActions.ReviewInspect, enabled = coordinator.isExternalTextInputActiveProvider()) {
                 coordinator.inspectModeEnabled = !coordinator.inspectModeEnabled
             }
+            // Esc closes the comment composer (keeping its draft) or the selected pin's popup.
+            .shortcut(
+                StudioActions.Cancel,
+                enabled = coordinator.pendingSelection != null || rebuildRestoredSelection != null ||
+                    coordinator.selectedPinCommentId != null,
+            ) {
+                if (coordinator.pendingSelection != null || rebuildRestoredSelection != null) {
+                    dismissComposerPreservingDraft()
+                } else {
+                    coordinator.dismissActivePopups()
+                }
+            }
             // Left by hand: "inspect while Ctrl is held" follows the Ctrl key's own down and up events,
             // and the keymap never sees a lone modifier key.
             .onPreviewKeyEvent { ev ->
                 if (ev.key == Key.CtrlLeft || ev.key == Key.CtrlRight) {
                     coordinator.isCtrlKeyHeld = ev.type == KeyEventType.KeyDown
-                }
-                // #329 phase 2: the Escape chain moves to keymap bindings.
-                if (ev.key == Key.Escape) {
-                    if (coordinator.pendingSelection != null ||
-                        rebuildRestoredSelection != null ||
-                        coordinator.selectedPinCommentId != null
-                    ) {
-                        if (ev.type == KeyEventType.KeyDown) {
-                            if (coordinator.pendingSelection != null || rebuildRestoredSelection != null) {
-                                dismissComposerPreservingDraft()
-                            } else {
-                                coordinator.dismissActivePopups()
-                            }
-                        }
-                        return@onPreviewKeyEvent true
-                    }
                 }
                 false
             }

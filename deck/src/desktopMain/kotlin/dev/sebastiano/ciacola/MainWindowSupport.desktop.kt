@@ -127,6 +127,8 @@ internal fun rememberDirectEditStageDecorator(
             keyboardCapturedProvider = { keyboardController.isCaptured },
             inlineEditBlockedProvider = { studioWorkspace.inlineEditBlockedProvider() },
             onRestoreStageFocus = { studioWorkspace.onRestoreStageFocus?.invoke() },
+            // The Story window binds the stage keys itself (studioStageBindings).
+            ownsStageKeys = false,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 content()
