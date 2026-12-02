@@ -163,6 +163,7 @@ private fun ElementInspectorContent(
                             DocumentChartSection(controller = controller, node = node)
                         }
                         DocumentLayoutSection(controller = controller, targets = presentTargets)
+                        DocumentShapeSection(controller = controller, node = node)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = node)
                         if (node.text != null) {
                             DocumentTextSection(controller = controller, node = node, targets = presentTargets)
