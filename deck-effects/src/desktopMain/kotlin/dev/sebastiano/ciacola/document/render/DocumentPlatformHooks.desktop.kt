@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.effects.connectorStyleOf
+import dev.sebastiano.ciacola.effects.connectorAnchorOf
 import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
 import dev.sebastiano.ciacola.effects.loupeBitmapSource
 import androidx.compose.foundation.Canvas
@@ -599,9 +601,10 @@ actual fun DocumentConnectorPayloadView(
 
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoordsHolder.coords = it }) {
         val activePayload = payloadProvider?.invoke() ?: payload
-        val fromAnchor = parseConnectorAnchor(activePayload.fromAnchor)
-        val toAnchor = parseConnectorAnchor(activePayload.toAnchor)
-        val style = parseConnectorStyle(activePayload.style)
+        // Unknown names fall back to the defaults here; the deck lint reports them.
+        val fromAnchor = connectorAnchorOf(activePayload.fromAnchor) ?: ConnectorAnchor.Auto
+        val toAnchor = connectorAnchorOf(activePayload.toAnchor) ?: ConnectorAnchor.Auto
+        val style = connectorStyleOf(activePayload.style) ?: ConnectorStyle.Arrow
         val strokeSpec = activePayload.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
         val strokeColor = colorResolver.resolve(activePayload.stroke?.color, colorResolver.baseTheme.colors.accent)
         val gapPx = (activePayload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
@@ -758,23 +761,6 @@ private fun buildShapePath(
             }
         }
     }
-}
-
-private fun parseConnectorAnchor(raw: String?): ConnectorAnchor = when (raw?.lowercase()) {
-    "top" -> ConnectorAnchor.Top
-    "bottom" -> ConnectorAnchor.Bottom
-    "start", "left" -> ConnectorAnchor.Start
-    "end", "right" -> ConnectorAnchor.End
-    "center" -> ConnectorAnchor.Center
-    else -> ConnectorAnchor.Auto
-}
-
-private fun parseConnectorStyle(raw: String?): ConnectorStyle = when (raw?.lowercase()) {
-    "line" -> ConnectorStyle.Line
-    "curvedarrow" -> ConnectorStyle.CurvedArrow
-    "orthogonal" -> ConnectorStyle.Orthogonal
-    "treeedge" -> ConnectorStyle.TreeEdge
-    else -> ConnectorStyle.Arrow
 }
 
 actual fun documentFontAxisDefaults(

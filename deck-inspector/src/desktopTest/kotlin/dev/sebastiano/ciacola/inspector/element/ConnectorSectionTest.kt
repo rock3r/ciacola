@@ -60,6 +60,7 @@ class ConnectorSectionTest {
                                 from = "a",
                                 to = "b",
                                 fromAnchor = "topCenter",
+                                toAnchor = "diagonal",
                                 stroke = StrokeSpec(color = "accent", width = 4.0),
                                 heads = LineHeads(end = HeadStyle.Filled),
                             ),
@@ -116,9 +117,12 @@ class ConnectorSectionTest {
     fun anchorsAndStyleWriteWhatTheRendererReads() = runComposeUiTest {
         val (store, c) = setup()
         show(c)
-        // `topCenter` is not an anchor the renderer knows, so it reads as Auto; the picker says so.
-        onNodeWithTag("ciacola-doc-connector-from-anchor").assertTextContains("topCenter · Auto")
-        onNodeWithTag("ciacola-doc-connector-from-anchor-note", useUnmergedTree = true).assertTextContains("reads as Auto", substring = true)
+        // `topCenter` is DECK-SCHEMA's name for the top side: recognised, no note (#321).
+        onNodeWithTag("ciacola-doc-connector-from-anchor").assertTextContains("Top")
+        onNodeWithTag("ciacola-doc-connector-from-anchor-note", useUnmergedTree = true).assertDoesNotExist()
+        // `diagonal` is not a side at all, so it reads as Auto and the picker says so.
+        onNodeWithTag("ciacola-doc-connector-to-anchor").assertTextContains("diagonal · Auto")
+        onNodeWithTag("ciacola-doc-connector-to-anchor-note", useUnmergedTree = true).assertTextContains("reads as Auto", substring = true)
         pick("ciacola-doc-connector-from-anchor", "Top")
         assertEquals("top", store.connector("link").fromAnchor)
         pick("ciacola-doc-connector-style", "Orthogonal")

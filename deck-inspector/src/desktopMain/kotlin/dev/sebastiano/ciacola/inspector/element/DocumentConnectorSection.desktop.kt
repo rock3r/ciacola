@@ -9,6 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.effects.ConnectorAnchor
+import dev.sebastiano.ciacola.effects.ConnectorStyle
+import dev.sebastiano.ciacola.effects.connectorAnchorOf
+import dev.sebastiano.ciacola.effects.connectorStyleOf
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -30,7 +34,7 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.Text
 
-/** The anchors the renderer reads (`parseConnectorAnchor`); `null` is Auto, the facing edges. */
+/** The anchors Studio writes (canonical names, see `connectorAnchorOf`); `null` is Auto, the facing edges. */
 private val ConnectorAnchors = listOf(
     null to "Auto",
     "top" to "Top",
@@ -40,7 +44,7 @@ private val ConnectorAnchors = listOf(
     "center" to "Center",
 )
 
-/** The styles the renderer reads (`parseConnectorStyle`); `null` is Arrow. */
+/** The styles Studio writes (canonical names, see `connectorStyleOf`); `null` is Arrow. */
 private val ConnectorStyles = listOf(
     null to "Arrow",
     "line" to "Line",
@@ -52,20 +56,26 @@ private val ConnectorStyles = listOf(
 /** A stored value as the picker shows it, and a note when the renderer does not recognise it. */
 private class PickerValue(val label: String, val note: String? = null)
 
-/** How a stored anchor reads: its label, or the raw value and the Auto the renderer falls back to. */
-private fun anchorValue(raw: String?): PickerValue {
-    val known = when (raw?.lowercase()) {
-        null -> "Auto"
-        "left" -> "Left"
-        "right" -> "Right"
-        else -> ConnectorAnchors.firstOrNull { it.first == raw.lowercase() }?.second
-    }
-    return known?.let(::PickerValue) ?: PickerValue("$raw · Auto", "\u201C$raw\u201D isn\u2019t a side the renderer knows, so it reads as Auto.")
+/** How a stored anchor reads: its side (DECK-SCHEMA's older names included), or the raw value and Auto. */
+private fun anchorValue(raw: String?): PickerValue = when (connectorAnchorOf(raw)) {
+    null -> PickerValue("$raw · Auto", "\u201C$raw\u201D isn\u2019t a side the renderer knows, so it reads as Auto.")
+    ConnectorAnchor.Auto -> PickerValue("Auto")
+    ConnectorAnchor.Top -> PickerValue("Top")
+    ConnectorAnchor.Bottom -> PickerValue("Bottom")
+    ConnectorAnchor.Start -> PickerValue("Left")
+    ConnectorAnchor.End -> PickerValue("Right")
+    ConnectorAnchor.Center -> PickerValue("Center")
 }
 
-private fun styleValue(raw: String?): PickerValue =
-    ConnectorStyles.firstOrNull { it.first?.lowercase() == raw?.lowercase() }?.second?.let(::PickerValue)
-        ?: PickerValue("$raw · Arrow", "\u201C$raw\u201D isn\u2019t a style the renderer knows, so it reads as Arrow.")
+/** How a stored style reads: its style (DECK-SCHEMA's older names included), or the raw value and Arrow. */
+private fun styleValue(raw: String?): PickerValue = when (connectorStyleOf(raw)) {
+    null -> PickerValue("$raw · Arrow", "\u201C$raw\u201D isn\u2019t a style the renderer knows, so it reads as Arrow.")
+    ConnectorStyle.Arrow -> PickerValue("Arrow")
+    ConnectorStyle.Line -> PickerValue("Line")
+    ConnectorStyle.CurvedArrow -> PickerValue("Curved arrow")
+    ConnectorStyle.Orthogonal -> PickerValue("Orthogonal")
+    ConnectorStyle.TreeEdge -> PickerValue("Tree edge")
+}
 
 /**
  * Writes one field of the `connector` payload at the current build, in one undo step: to [nodeId]
