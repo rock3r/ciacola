@@ -149,4 +149,8 @@ private val CurtainLiftingActions = setOf(
     StudioActions.PresenterTimerToggle.id,
     StudioActions.PresenterTimerReset.id,
     StudioActions.EditNotes.id,
-)
+) +
+    // Studio's stage authoring keys (C pins a comment, Delete removes elements) are off while
+    // presenting, so their keys lift the curtain like any unbound key. Enter, Space, the arrows and
+    // Backspace also step slides, which keeps them out.
+    StudioActions.StageAuthoring.map { it.id }

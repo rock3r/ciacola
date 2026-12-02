@@ -110,6 +110,15 @@ class ClickerKeysTest {
         press(Key.T)
         assertEquals(StageCurtain.None, presenterWindow.controller.curtain)
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+
+        // Studio's stage keys (pin a comment, delete elements) are off while presenting, so they lift it too.
+        for (key in listOf(Key.C, Key.Delete)) {
+            press(Key.B)
+            assertEquals(StageCurtain.Blackout, presenterWindow.controller.curtain)
+            press(key)
+            assertEquals(StageCurtain.None, presenterWindow.controller.curtain, "$key lifts the curtain")
+        }
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
     }
 
     @Test
