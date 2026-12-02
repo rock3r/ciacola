@@ -329,7 +329,11 @@ internal fun EaselOverviewInternal(
                     return@onPreviewKeyEvent true
                 }
                 if (quickJumpOpen && event.key == Key.Escape) {
-                    if (event.type == KeyEventType.KeyDown) closeQuickJump()
+                    if (event.type == KeyEventType.KeyDown) {
+                        // Its repeats must not go on to close the overview.
+                        visibility?.escapePressHeld = true
+                        closeQuickJump()
+                    }
                     return@onPreviewKeyEvent true
                 }
                 false

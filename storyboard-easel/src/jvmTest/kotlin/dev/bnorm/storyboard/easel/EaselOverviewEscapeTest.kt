@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.overview.EaselOverview
@@ -100,5 +101,39 @@ class EaselOverviewEscapeTest {
         waitForIdle()
         onRoot().performKeyInput { pressKey(Key.Escape) }
         waitUntil(conditionDescription = "a new Esc press closes the overview", timeoutMillis = 5_000) { !shown() }
+    }
+
+    @Test
+    fun aHeldEscThatClosesTheQuickJumpFieldDoesNotCloseTheOverview() = runComposeUiTest {
+        val visibility = OverviewVisibility(initiallyVisible = true)
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            EaselOverview(animatic, visibility = visibility) { Easel(animatic) }
+        }
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        assertEquals(true, visibility.isQuickJumpOpen)
+
+        onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        waitForIdle()
+        assertEquals(false, visibility.isQuickJumpOpen, "the press closes the quick jump field")
+        repeat(3) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+            assertEquals(true, visibility.isVisible, "its repeats must not close the overview")
+        }
+        onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+        waitForIdle()
+        assertEquals(false, visibility.escapePressHeld)
+
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(false, visibility.isVisible, "the next press closes the overview")
     }
 }

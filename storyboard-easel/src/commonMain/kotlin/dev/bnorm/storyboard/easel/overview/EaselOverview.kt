@@ -85,10 +85,12 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
         internal set
 
     /**
-     * Set by the Esc key-down that last opened or closed the overview, until its release: the
-     * press's auto-repeats must not toggle the overview again.
+     * Set by an Esc key-down the overview handled itself (opening or closing it, or closing its quick
+     * jump field) until that key's release: the press's auto-repeats must not act again. A host that
+     * binds Esc leaves the press to the overview while this is set.
      */
-    internal var escapePressHeld: Boolean = false
+    var escapePressHeld: Boolean by mutableStateOf(false)
+        internal set
 
     /** Opens the overview on the current slide. */
     fun open() {

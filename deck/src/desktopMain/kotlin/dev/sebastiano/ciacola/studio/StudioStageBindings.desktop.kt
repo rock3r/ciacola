@@ -102,10 +102,11 @@ fun Modifier.studioStageBindings(
     var bindings = this
         // The end of the Escape chain, and the Overview's own Esc: it closes the open Overview (unless
         // its quick jump field is open, which keeps Esc), opens it while presenting full screen, and
-        // otherwise leaves Present. Once per press: a held Esc must not toggle the Overview again.
+        // otherwise leaves Present. Once per press: a held Esc must not toggle the Overview again, nor
+        // close it after closing the quick jump field (the Overview holds that press until release).
         .shortcut(
             StudioActions.Cancel,
-            enabled = !textEditing && !overview.isQuickJumpOpen &&
+            enabled = !textEditing && !overview.isQuickJumpOpen && !overview.escapePressHeld &&
                 (overview.isVisible || workspace.isFullscreenPresenting || workspace.mode == StudioMode.Present),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
