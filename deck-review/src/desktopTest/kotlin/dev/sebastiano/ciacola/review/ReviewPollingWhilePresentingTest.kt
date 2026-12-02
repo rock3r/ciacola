@@ -104,10 +104,13 @@ class ReviewPollingWhilePresentingTest {
             mainClock.advanceTimeByFrame()
 
             // Baseline: normal editing observes WatchService events off the UI thread and loads new comments.
+            // The store updates its lists from its IO dispatcher. Iterating a live SnapshotStateList while
+            // another thread applies a change throws ConcurrentModificationException, so take an immutable
+            // copy with toList() before iterating.
             writeCommentsExternally(store.commentsFile, listOf(comment("rc-1")), mtimeBumpMs = 2_000L)
             waitUntil(timeoutMillis = 5_000) {
                 mainClock.advanceTimeByFrame()
-                store.comments.map { it.id } == listOf("rc-1")
+                store.comments.toList().map { it.id } == listOf("rc-1")
             }
 
             // Enter fullscreen presenting: watcher pauses.
@@ -124,14 +127,14 @@ class ReviewPollingWhilePresentingTest {
             // Wait past the 60ms watcher debounce on IO to prove no reload occurs while paused.
             runBlocking(Dispatchers.IO) { delay(200) }
             mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-1"), store.comments.map { it.id }, "Comments must not reload while fullscreen presenting")
+            assertEquals(listOf("rc-1"), store.comments.toList().map { it.id }, "Comments must not reload while fullscreen presenting")
             assertTrue(store.claimedIds.isEmpty(), "Claims must not reload while fullscreen presenting")
 
             // Exit fullscreen presenting: immediate refresh catches up.
             runOnIdle { fullscreen = false }
             waitUntil(timeoutMillis = 5_000) {
                 mainClock.advanceTimeByFrame()
-                store.comments.map { it.id } == listOf("rc-1", "rc-2") &&
+                store.comments.toList().map { it.id } == listOf("rc-1", "rc-2") &&
                     store.claimedIds.toList() == listOf("rc-1")
             }
 
@@ -143,7 +146,7 @@ class ReviewPollingWhilePresentingTest {
             )
             waitUntil(timeoutMillis = 5_000) {
                 mainClock.advanceTimeByFrame()
-                store.comments.map { it.id } == listOf("rc-1", "rc-2", "rc-3")
+                store.comments.toList().map { it.id } == listOf("rc-1", "rc-2", "rc-3")
             }
         } finally {
             store.close()
@@ -202,7 +205,7 @@ class ReviewPollingWhilePresentingTest {
             runOnIdle { audienceLocal = false }
             waitUntil(timeoutMillis = 5_000) {
                 mainClock.advanceTimeByFrame()
-                store.comments.map { it.id } == listOf("rc-windowed")
+                store.comments.toList().map { it.id } == listOf("rc-windowed")
             }
 
             // 2. Presenter View open (coordinator.isAudiencePresentingProvider = true) also pauses watching.
@@ -216,14 +219,14 @@ class ReviewPollingWhilePresentingTest {
             writeClaimsExternally(store.claimsFile, listOf("rc-presenter"), mtimeBumpMs = 4_000L)
             runBlocking(Dispatchers.IO) { delay(200) }
             mainClock.advanceTimeByFrame()
-            assertEquals(listOf("rc-windowed"), store.comments.map { it.id }, "Watcher must stay paused while Presenter View is open")
+            assertEquals(listOf("rc-windowed"), store.comments.toList().map { it.id }, "Watcher must stay paused while Presenter View is open")
             assertTrue(store.claimedIds.isEmpty())
 
             // Closing Presenter View triggers an immediate refresh.
             runOnIdle { presenterOpen = false }
             waitUntil(timeoutMillis = 5_000) {
                 mainClock.advanceTimeByFrame()
-                store.comments.map { it.id } == listOf("rc-windowed", "rc-presenter") &&
+                store.comments.toList().map { it.id } == listOf("rc-windowed", "rc-presenter") &&
                     store.claimedIds.toList() == listOf("rc-presenter")
             }
         } finally {
