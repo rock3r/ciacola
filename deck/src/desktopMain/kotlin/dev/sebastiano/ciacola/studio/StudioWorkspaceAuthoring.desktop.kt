@@ -6,7 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -295,6 +298,17 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
     // The open Overview owns Esc (it closes the grid), ahead of hidden stage selections, sheets and gestures.
     if (event.key == Key.Escape && (overview.isVisible || overviewOpen)) return false
 
+    // A clicker's start button sends F5 / Shift+F5, which types nothing, so it starts or stops the
+    // show even while a field holds the keyboard; entering Present hands the keyboard to the stage.
+    if (event.key == Key.F5 && !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed) {
+        if (event.type == KeyEventType.KeyDown) {
+            runCommand(StudioActions.PresentMode, StudioCommandGate.Origin.Keyboard) {
+                switchMode(if (mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
+            }
+        }
+        return true
+    }
+
     if (isTextEditingActive) return false
 
     // An entered "interactive": "keyboard" specimen keeps every key except Esc.
@@ -342,11 +356,8 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
     val keymapAction = keymap.actionFor(event)
     val modeIndex = StudioActions.Modes.indexOfFirst { it.id == keymapAction }
     if (modeIndex >= 0) {
-        val target = StudioMode.entries[modeIndex]
-        // A clicker's start button sends F5 (or Shift+F5) both to start and to stop the show.
-        val stopsPresenting = target == StudioMode.Present && mode == StudioMode.Present && event.key == Key.F5
         runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
-            switchMode(if (stopsPresenting) StudioMode.Edit else target)
+            switchMode(StudioMode.entries[modeIndex])
         }
         return true
     }
@@ -605,6 +616,19 @@ fun StudioWorkspaceSyncEffects(
 
     LaunchedEffect(timelineController, workspace.store.revision) {
         timelineController.refreshSnapshot()
+    }
+
+    // switchMode asks for stage focus in the same frame that the mode swaps the chrome, so the request
+    // misses when that chrome held the keyboard (a clicker's F5 while an inspector field is focused, or
+    // Shift+F5 back to Edit). Ask again once the new mode has composed, so the clicker's next key lands.
+    val mode = workspace.mode
+    val lastMode = remember { mutableStateOf(mode) }
+    LaunchedEffect(mode) {
+        if (lastMode.value != mode) {
+            lastMode.value = mode
+            withFrameNanos { }
+            workspace.onRestoreStageFocus?.invoke()
+        }
     }
 
     LaunchedEffect(lintController, insightsController, isAudiencePresenting) {
