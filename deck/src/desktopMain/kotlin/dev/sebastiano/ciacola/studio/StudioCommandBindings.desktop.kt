@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -34,8 +35,13 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
     val keysFree = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
     val editing = workspace.mode == StudioMode.Edit
 
-    fun Modifier.command(action: JewelAction, enabled: Boolean = keysFree, block: () -> Unit): Modifier =
-        shortcut(action, enabled = enabled) {
+    fun Modifier.command(
+        action: JewelAction,
+        enabled: Boolean = keysFree,
+        repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
+        block: () -> Unit,
+    ): Modifier =
+        shortcut(action, enabled = enabled, repeatPolicy = repeatPolicy) {
             workspace.runCommand(action, StudioCommandGate.Origin.Keyboard, block)
         }
 
@@ -48,7 +54,8 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         // presenting, even while a text field has focus. An editor that saves with ⌘⏎ binds SaveEdit
         // (saveEditShortcut), the nearer binding, so it wins while the editor has focus. Entering
         // Present hands the keyboard to the stage.
-        .command(StudioActions.ClickerStart, enabled = true) {
+        // Once per press: a held clicker button or key repeat must not flip between Present and Edit.
+        .command(StudioActions.ClickerStart, enabled = true, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
             workspace.switchMode(if (workspace.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
         }
         .command(StudioActions.PresenterView) { workspace.onTogglePresenter?.invoke() }

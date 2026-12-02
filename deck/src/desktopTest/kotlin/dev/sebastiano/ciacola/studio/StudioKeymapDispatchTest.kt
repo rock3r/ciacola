@@ -10,8 +10,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -46,7 +49,7 @@ import kotlin.test.assertTrue
  * Studio's commands go through the keymap (#329): a focused text field no longer hides every
  * shortcut, only the ones it needs (`⌘Z` / `Ctrl+Z` undoes the typing, not the document).
  */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class StudioKeymapDispatchTest {
     private class Scene(
         val workspace: StudioWorkspaceController,
@@ -163,5 +166,23 @@ class StudioKeymapDispatchTest {
         waitForIdle()
         assertEquals(1, scene.fieldSubmits(), "the focused editor's own binding saves")
         assertEquals(modeBefore, scene.workspace.mode, "the nearer binding wins over the window's presenting binding")
+    }
+
+    @Test
+    fun aHeldClickerStartButtonTogglesOncePerPress() = runComposeUiTest {
+        val scene = showStudio()
+        focus("stage")
+
+        // Key repeat: several key-downs before the key goes up.
+        val stage = onNodeWithTag("stage")
+        repeat(3) { stage.performKeyPress(KeyEvent(Key.F5, KeyEventType.KeyDown)) }
+        stage.performKeyPress(KeyEvent(Key.F5, KeyEventType.KeyUp))
+        waitForIdle()
+        assertEquals(StudioMode.Present, scene.workspace.mode, "one press, however long, starts presenting once")
+
+        stage.performKeyPress(KeyEvent(Key.F5, KeyEventType.KeyDown))
+        stage.performKeyPress(KeyEvent(Key.F5, KeyEventType.KeyUp))
+        waitForIdle()
+        assertEquals(StudioMode.Edit, scene.workspace.mode, "the next press stops presenting")
     }
 }
