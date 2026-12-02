@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,9 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorInset
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -124,14 +128,16 @@ fun DocumentMotionStaggerInspector(
                 val participating = headerInfo?.participatingNodeIds.orEmpty()
                 // A build step nothing takes part in has no stagger or phases to set (#173).
                 if (participating.isEmpty() && stagger.manual.isEmpty()) {
-                    InspectorEmptyState(
-                        message = "This build step has no animations yet. Pick an element to animate on it.",
-                        testTag = "ciacola-animate-beat-empty",
-                        action = { AnimateElementOnStepPicker(controller, slide) },
-                    )
+                    InspectorInset {
+                        InspectorEmptyState(
+                            message = "This build step has no animations yet. Pick an element to animate on it.",
+                            testTag = "ciacola-animate-beat-empty",
+                            action = { AnimateElementOnStepPicker(controller, slide) },
+                        )
+                    }
                     return@Column
                 }
-                TimelineFlatSection(title = "Stagger", tag = "beat-stagger") {
+                InspectorSection(title = "Stagger", testTag = "ciacola-animate-section-beat-stagger") {
                     StaggerControlsSection(
                         stagger = stagger,
                         focusRingColor = focusRingColor,
@@ -145,7 +151,7 @@ fun DocumentMotionStaggerInspector(
                         onReverseChanged = { rev -> controller.updateBeatStagger(selection.slideId, selection.beatIndex, reverse = rev) },
                     )
                 }
-                TimelineFlatSection(title = "Phases", tag = "beat-phases") {
+                InspectorSection(title = "Phases", testTag = "ciacola-animate-section-beat-phases") {
                     InteractivePhaseBarsEditor(
                         resolvedPhases = resolvedPhases,
                         tagPrefix = "beat",
@@ -211,7 +217,7 @@ fun DocumentMotionStaggerInspector(
                     rawId = "${selection.fromSlideId} → ${selection.toSlideId}",
                     tag = "ciacola-animate-transition-header",
                 )
-                TimelineFlatSection(title = "Transition", tag = "transition-type") {
+                InspectorSection(title = "Transition", testTag = "ciacola-animate-section-transition-type") {
                     // One grid for the pane: a fixed label column and controls that end on one edge (#172).
                     InspectorRow("Type", labelStyle = studioLabelStyle()) {
                         Dropdown(
@@ -288,7 +294,7 @@ fun DocumentMotionStaggerInspector(
                             .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
                             .firstOrNull { it.fromSlideId == selection.fromSlideId && it.toSlideId == selection.toSlideId }
                         if (trTrackRef != null) {
-                            TimelineFlatSection(title = "Curve", tag = "transition-curve") {
+                            InspectorSection(title = "Curve", testTag = "ciacola-animate-section-transition-curve") {
                                 DocumentTimelineCurveEditor(
                                     targetKey = "transition:${selection.fromSlideId}",
                                     curve = transition.curve ?: Curve.EaseInOut,
@@ -304,7 +310,7 @@ fun DocumentMotionStaggerInspector(
                         }
                     }
                 } else {
-                    TimelineFlatSection(title = "Unmatched objects", tag = "transition-unmatched") {
+                    InspectorSection(title = "Unmatched objects", testTag = "ciacola-animate-section-transition-unmatched") {
                         CheckboxRow(
                             enabled = LocalInspectorEnabled.current,
                             text = "Fade unmatched objects",
@@ -331,7 +337,7 @@ fun DocumentMotionStaggerInspector(
                             color = JewelTheme.globalColors.text.normal.copy(alpha = 0.8f),
                         )
                     }
-                    TimelineFlatSection(title = "Stagger", tag = "transition-stagger") {
+                    InspectorSection(title = "Stagger", testTag = "ciacola-animate-section-transition-stagger") {
                         StaggerControlsSection(
                             stagger = stagger,
                             focusRingColor = focusRingColor,
@@ -345,7 +351,7 @@ fun DocumentMotionStaggerInspector(
                             onReverseChanged = { rev -> controller.updateTransitionStagger(selection.fromSlideId, reverse = rev) },
                         )
                     }
-                    TimelineFlatSection(title = "Phases", tag = "transition-phases") {
+                    InspectorSection(title = "Phases", testTag = "ciacola-animate-section-transition-phases") {
                         InteractivePhaseBarsEditor(
                             resolvedPhases = resolvedPhases,
                             tagPrefix = "transition",
@@ -413,7 +419,12 @@ internal fun StaggerControlsSection(
             modifier = Modifier.fillMaxWidth(),
             textInputModifier = Modifier.studioTextInputFocus(),
         )
-        Text("Order", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+        Text(
+            "Order",
+            style = studioLabelStyle(),
+            color = JewelTheme.globalColors.text.normal,
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
+        )
         Row(
             modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -454,7 +465,7 @@ private fun ParticipatingNodeManualDelaysSection(
     onResetManual: (nodeId: String) -> Unit,
 ) {
     val colors = JewelTheme.globalColors
-    TimelineFlatSection(title = "Elements · ${nodeIds.size}", tag = "participants") {
+    InspectorSection(title = "Elements · ${nodeIds.size}", testTag = "ciacola-animate-section-participants") {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Element", style = studioCaptionStyle(), color = colors.text.normal.copy(alpha = 0.78f), modifier = Modifier.weight(1f))
             Text("Start", style = studioCaptionStyle(), color = colors.text.normal.copy(alpha = 0.78f))
@@ -511,12 +522,12 @@ fun IntraTextFragmentStaggerEditor(
     val resolvedMorphPhases = controller.resolvedTextMorphPhases(trackRef)
 
     Column(modifier = modifier.fillMaxWidth().testTag("ciacola-intra-text-stagger-editor")) {
-        TimelineFlatSection(title = "Text fragments", tag = "text-fragments") {
+        InspectorSection(title = "Text fragments", testTag = "ciacola-animate-section-text-fragments") {
             Text(
                 text = fragmentSummaryLabel(slots.size, morphSpec?.by, morphSpec?.stagger),
                 style = studioLabelStyle(),
                 color = JewelTheme.globalColors.text.normal,
-                modifier = Modifier.testTag("ciacola-fragment-summary"),
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-fragment-summary"),
             )
             if (morphSpec != null) {
                 StaggerControlsSection(
@@ -552,7 +563,7 @@ fun IntraTextFragmentStaggerEditor(
             }
         }
         if (morphSpec != null) {
-            TimelineFlatSection(title = "Morph phases", tag = "text-morph-phases") {
+            InspectorSection(title = "Morph phases", testTag = "ciacola-animate-section-text-morph-phases") {
                 InteractivePhaseBarsEditor(
                     resolvedPhases = resolvedMorphPhases,
                     tagPrefix = "text-morph",

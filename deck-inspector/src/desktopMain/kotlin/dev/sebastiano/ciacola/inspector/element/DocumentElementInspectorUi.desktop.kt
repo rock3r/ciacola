@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.ui.InspectorHeader
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
@@ -112,7 +113,6 @@ private fun ElementInspectorContent(
     ) {
         if (showHeaderUndoRedo || resolvedNode != null) {
             SelectionHeader(controller, showHeaderUndoRedo)
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
         }
 
         Box(
@@ -209,60 +209,39 @@ private fun ElementInspectorContent(
 
 @Composable
 private fun SelectionHeader(controller: DocumentElementInspectorController, showHeaderUndoRedo: Boolean) {
-    val colors = JewelTheme.globalColors
     val resolved = controller.selectedResolvedNode()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.panelBackground)
-            .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 8.dp)
-            .testTag("ciacola-doc-inspector-sticky-header"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            if (resolved != null) {
-                val name = InspectorDisplayNames.nodeDisplayName(
-                    resolved,
-                    specimenLabel = controller.selectedSpecimenDeclaration()?.label,
-                )
-                Text(
-                    text = name,
-                    style = inspectorBodyStyle().copy(fontSize = InspectorTokens.Title),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("ciacola-doc-inspector-selected-label"),
-                )
-                val subtitle = inspectorSelectionSubtitle(
-                    name = name,
-                    typeLabel = InspectorDisplayNames.nodeTypeLabel(resolved),
-                    selectedCount = controller.selectedNodeIds.size,
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = inspectorCaptionStyle(),
-                        color = colors.text.info,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("ciacola-doc-inspector-selected-kind"),
-                    )
-                }
-            }
-        }
-        if (showHeaderUndoRedo) {
-            OutlinedButton(
-                onClick = { controller.performUndo() },
-                enabled = controller.store.canUndo,
-                modifier = Modifier.testTag("ciacola-doc-inspector-undo"),
-            ) { Text("Undo", style = inspectorBodyStyle()) }
-            OutlinedButton(
-                onClick = { controller.performRedo() },
-                enabled = controller.store.canRedo,
-                modifier = Modifier.testTag("ciacola-doc-inspector-redo"),
-            ) { Text("Redo", style = inspectorBodyStyle()) }
-        }
+    val name = resolved?.let {
+        InspectorDisplayNames.nodeDisplayName(it, specimenLabel = controller.selectedSpecimenDeclaration()?.label)
     }
+    InspectorHeader(
+        title = name.orEmpty(),
+        subtitle = if (resolved != null && name != null) {
+            inspectorSelectionSubtitle(
+                name = name,
+                typeLabel = InspectorDisplayNames.nodeTypeLabel(resolved),
+                selectedCount = controller.selectedNodeIds.size,
+            )
+        } else {
+            null
+        },
+        tag = "ciacola-doc-inspector-sticky-header",
+        trailing = if (showHeaderUndoRedo) {
+            {
+                OutlinedButton(
+                    onClick = { controller.performUndo() },
+                    enabled = controller.store.canUndo,
+                    modifier = Modifier.testTag("ciacola-doc-inspector-undo"),
+                ) { Text("Undo", style = inspectorBodyStyle()) }
+                OutlinedButton(
+                    onClick = { controller.performRedo() },
+                    enabled = controller.store.canRedo,
+                    modifier = Modifier.testTag("ciacola-doc-inspector-redo"),
+                ) { Text("Redo", style = inspectorBodyStyle()) }
+            }
+        } else {
+            null
+        },
+    )
 }
 
 /**

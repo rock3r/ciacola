@@ -87,3 +87,16 @@ fun InspectorSection(
         }
     }
 }
+
+/**
+ * Content that sits between [InspectorSection]s rather than in one (a hint, a link, a row of
+ * buttons), inset by the section padding so it lines up with the sections' content.
+ */
+@Composable
+fun InspectorInset(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(InspectorTokens.RowGap),
+        content = content,
+    )
+}

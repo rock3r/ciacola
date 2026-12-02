@@ -109,12 +109,12 @@ class InspectorSectionTest {
     }
 
     @Test
-    fun rowsLineTheirControlsUpWhateverTheLabelOrTheModifiedDot() = runComposeUiTest {
-        val unmodified: @androidx.compose.runtime.Composable () -> Unit = { ModifiedDot(modified = false, label = "", tag = "", onReset = null) }
+    fun rowsLineTheirLabelsAndControlsUpWithOrWithoutAModifiedDot() = runComposeUiTest {
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Column(Modifier.width(320.dp)) {
-                    InspectorRow(label = "X", leading = unmodified) { Box(Modifier.weight(1f).height(24.dp).testTag("a")) }
+                    // An Animate row (no dot), a Design row with a modified dot, and a number field.
+                    InspectorRow(label = "X") { Box(Modifier.weight(1f).height(24.dp).testTag("a")) }
                     InspectorRow(
                         label = "A much longer label than the column",
                         leading = { ModifiedDot(modified = true, label = "B", tag = "b", onReset = {}) },
@@ -126,7 +126,6 @@ class InspectorSectionTest {
                         value = 0,
                         onValueChange = { _, _ -> },
                         tag = "c",
-                        leading = unmodified,
                         modifier = Modifier.width(320.dp),
                     )
                 }
@@ -135,6 +134,12 @@ class InspectorSectionTest {
         val a = left("a")
         assertEquals(a, left("b"), "a long label is cut, never pushes its control")
         assertEquals(a, left("ciacola-scrub-box-c"), "a number field's box starts in the same column as any row's control")
+        assertEquals(
+            InspectorRowDefaults.LabelInset.value * density.density,
+            left("ciacola-scrub-label-c"),
+            0.5f,
+            "every label starts after the dot column, dot or not",
+        )
     }
 
     private fun ComposeUiTest.state(tag: String): String? =

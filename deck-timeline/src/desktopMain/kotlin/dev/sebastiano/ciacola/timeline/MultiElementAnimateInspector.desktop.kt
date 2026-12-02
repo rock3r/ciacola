@@ -11,6 +11,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -44,7 +45,7 @@ internal fun MultiElementAnimateInspector(controller: DocumentTimelineController
             rawId = nodeIds.joinToString("\n"),
             tag = "ciacola-animate-multi-header",
         )
-        TimelineFlatSection(title = "On ${TimelineDisplayNames.beatLabel(beat)}", tag = "multi-step") {
+        InspectorSection(title = "On ${TimelineDisplayNames.beatLabel(beat)}", testTag = "ciacola-animate-section-multi-step") {
             if (stepTracks.isEmpty()) {
                 InspectorEmptyState(
                     message = "None of these elements animates on ${TimelineDisplayNames.beatLabel(beat)}.",
@@ -56,7 +57,7 @@ internal fun MultiElementAnimateInspector(controller: DocumentTimelineController
         }
         for ((index, id) in nodeIds.withIndex()) {
             val builds = nodes[id]?.builds.orEmpty()
-            TimelineFlatSection(title = names[index], tag = "multi-element-$id") {
+            InspectorSection(title = names[index], testTag = "ciacola-animate-section-multi-element-$id") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("ciacola-animate-multi-element-$id"),
                     verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import java.util.Locale
 import kotlin.math.abs
@@ -79,7 +80,7 @@ internal fun BuildAxesInspectorSection(
     if (build is Build.Change) {
         val targets = DocumentTimelineAxisEdits.changeAxisTargets(build)
         val before = DocumentTimelineAxisEdits.axesBefore(doc, themeName, node, ref.buildIndex)
-        TimelineFlatSection(title = "Axis targets", tag = "track-axes") {
+        InspectorSection(title = "Axis targets", testTag = "ciacola-animate-section-track-axes") {
             for (axis in axes) {
                 val target = targets[axis.tag]
                 AxisSliderRow(
@@ -108,7 +109,7 @@ internal fun BuildAxesInspectorSection(
     val effectId = effect ?: return
     val axisTag = DocumentTimelineAxisEdits.presetAxis(build)
     val driven = axes.firstOrNull { it.tag == axisTag }
-    TimelineFlatSection(title = "Axis", tag = "track-axis-preset") {
+    InspectorSection(title = "Axis", testTag = "ciacola-animate-section-track-axis-preset") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

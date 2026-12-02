@@ -115,7 +115,7 @@ class HotReloadSpecimensControllersTest {
         assertEquals(setOf("sp1"), controller.selectedNodeIds)
         val decl = assertNotNull(controller.selectedSpecimenDeclaration())
         assertEquals("Split Gauge", decl.label)
-        onNodeWithTag("ciacola-doc-inspector-selected-label").assertTextEquals("Split Gauge")
+        onNodeWithTag("ciacola-doc-inspector-sticky-header-title", useUnmergedTree = true).assertTextEquals("Split Gauge")
         onAllNodesWithText("Split Gauge").assertCountEquals(2)
         onNodeWithText("Intensity").assertIsDisplayed()
     }

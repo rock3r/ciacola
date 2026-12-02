@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PathAlignment
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
@@ -151,7 +152,7 @@ internal fun BuildPathInspectorSection(
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
     val (build, _) = DocumentTimelineMotionPathEdits.pathBuild(node, ref.buildIndex) ?: return
     val readOnly = controller.store.isReadOnly
-    TimelineFlatSection(title = "Path", tag = "track-path") {
+    InspectorSection(title = "Path", testTag = "ciacola-animate-section-track-path") {
         CheckboxRow(
             text = "Align to path",
             checked = build.alignToPath,

@@ -115,7 +115,7 @@ fun ModifiedDot(
     onReset: (() -> Unit)?,
 ) {
     if (!modified) {
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(InspectorRowDefaults.DotColumnWidth))
         return
     }
     InspectorTooltip("$label differs from its default. Click to reset.") {

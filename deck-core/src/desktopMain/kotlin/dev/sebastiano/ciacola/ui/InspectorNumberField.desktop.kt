@@ -116,7 +116,7 @@ fun InspectorNumberField(
     textInputModifier: Modifier = Modifier,
     onBeginGesture: () -> Unit = {},
     onCommitGesture: () -> Unit = {},
-    leading: (@Composable () -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
 ) = InspectorNumberField(
     value = value.toDouble(),
     onValueChange = { v, inGesture -> onValueChange(v.roundToInt(), inGesture) },
@@ -182,7 +182,7 @@ fun InspectorNumberField(
     placeholder: String = "Mixed",
     trimTrailingZeros: Boolean = false,
     tooltip: String? = null,
-    leading: (@Composable () -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
     onReset: (() -> Unit)? = null,
     onFocusChanged: (Boolean) -> Unit = {},
 ) {
@@ -288,13 +288,18 @@ fun InspectorNumberField(
     }
 
     // The minimum comes first so a narrower width from the caller is raised to it, not the other way round.
-    val minWidth = MIN_FIELD_WIDTH + if (label.isNotEmpty()) labelWidth + 6.dp else 0.dp
+    val minWidth = MIN_FIELD_WIDTH + if (label.isNotEmpty()) {
+        labelWidth + InspectorRowDefaults.Gap + if (leading != null) InspectorRowDefaults.LabelInset else 0.dp
+    } else {
+        0.dp
+    }
     Row(
         modifier = Modifier.widthIn(min = minWidth).then(modifier).height(InspectorTokens.RowHeight).testTag("ciacola-scrub-field-$tag"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        leading?.invoke()
+        // A labelled field keeps the dot column, so its label lines up with every other row's.
+        if (label.isNotEmpty()) leading?.invoke()
         if (label.isNotEmpty()) {
             val labelText: @Composable () -> Unit = { Text(
                 text = label,

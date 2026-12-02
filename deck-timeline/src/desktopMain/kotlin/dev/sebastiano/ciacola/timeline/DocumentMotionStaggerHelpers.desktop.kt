@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -196,7 +197,7 @@ internal fun InteractivePhaseBarsEditor(
         ) {
             InfoText(
                 "Timing windows for elements exiting, moving or entering",
-                modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-subtitle"),
+                modifier = Modifier.weight(1f).padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-$tagPrefix-phase-subtitle"),
             )
             Text(
                 text = "Total $totalSpanMs ms",

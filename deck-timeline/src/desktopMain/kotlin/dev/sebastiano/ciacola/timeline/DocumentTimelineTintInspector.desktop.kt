@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorSection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +78,7 @@ internal fun BuildTintInspectorSection(
     if (specs.isEmpty()) return
     val args = (build as? Build.Emphasis)?.args ?: (build as? Build.Enter)?.args ?: (build as? Build.Exit)?.args
     val readOnly = controller.store.isReadOnly
-    TimelineFlatSection(title = "Tint", tag = "track-tint") {
+    InspectorSection(title = "Tint", testTag = "ciacola-animate-section-track-tint") {
         for (spec in specs) {
             val current = (args?.get(spec.name) as? JsonPrimitive)?.takeIf { it.isString }?.content
             TintColorRow(

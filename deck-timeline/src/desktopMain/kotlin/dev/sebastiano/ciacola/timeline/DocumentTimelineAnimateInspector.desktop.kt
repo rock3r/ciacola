@@ -43,6 +43,10 @@ import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.ui.InspectorInset
+import dev.sebastiano.ciacola.ui.InspectorHeaderContent
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -198,7 +202,6 @@ private fun LoopWithElementAnimationsSection(
     LoopPeriodInspectorSection(controller = controller, ref = ref)
     val doc = controller.store.document
     if (DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) != null) {
-        Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 4.dp))
         ElementAnimationsSection(
             controller = controller,
             slideId = ref.slideId,
@@ -217,9 +220,6 @@ private fun ElementAnimateInspector(
     nodeId: String,
     activeTrackRef: DocumentTimelineTrackRef?,
 ) {
-    val doc = controller.store.document
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId)
-    val nodeName = TimelineDisplayNames.nodeName(node, nodeId, controller.specimens)
     val row = activeTrackRef?.let { ref ->
         controller.snapshot.snapshot.tracks.firstOrNull { it.trackId == ref.trackId }
     }
@@ -231,14 +231,14 @@ private fun ElementAnimateInspector(
             else -> null
         }
         AnimateInspectorHeader(
-            title = nodeName,
+            title = stageNodeName(controller, slideId, nodeId),
             caption = row?.blocks?.firstOrNull()?.label,
             rawId = "${activeTrackRef.trackId}\nnode: ${plan?.nodeId ?: nodeId}",
             tag = "ciacola-animate-track-header",
         )
     } else {
         AnimateInspectorHeader(
-            title = nodeName,
+            title = stageNodeName(controller, slideId, nodeId),
             caption = "No animations",
             rawId = "$slideId/$nodeId",
             tag = "ciacola-animate-node-header",
@@ -276,10 +276,11 @@ private fun ElementAnimationsSection(
         }
     }
 
-    GroupHeader(
-        text = "Animations",
-        modifier = Modifier.fillMaxWidth().testTag("ciacola-animate-animations-header"),
-        endComponent = {
+    val builds = node?.builds.orEmpty()
+    InspectorSection(
+        title = "Animations",
+        testTag = "ciacola-animate-animations",
+        trailing = {
             Box {
                 IconActionButton(
                     key = AllIconsKeys.General.Add,
@@ -305,44 +306,41 @@ private fun ElementAnimationsSection(
                 }
             }
         },
-    )
-
-    val builds = node?.builds.orEmpty()
-    if (builds.isEmpty() && activeTrackRef == null) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            InspectorEmptyState(
-                message = "This element has no animations yet",
-                testTag = "ciacola-animate-node-no-builds",
+    ) {
+        if (builds.isEmpty() && activeTrackRef == null) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box {
-                    DefaultButton(
-                        onClick = { emptyAddMenuOpen = !emptyAddMenuOpen },
-                        enabled = !readOnly && node != null,
-                        modifier = Modifier.testTag("ciacola-animate-add-empty-button"),
-                    ) {
-                        Text("Add Animation…")
-                    }
-                    if (emptyAddMenuOpen && node != null) {
-                        AddAnimationPopupMenu(
-                            controller = controller,
-                            slideId = slideId,
-                            nodeId = nodeId,
-                            nodeKind = node.kind,
-                            nodeOpacity = node.opacity,
-                            beatCount = slide?.beats?.size ?: 1,
-                            horizontalAlignment = Alignment.Start,
-                            onDismiss = { emptyAddMenuOpen = false },
-                        )
+                InspectorEmptyState(
+                    message = "This element has no animations yet",
+                    testTag = "ciacola-animate-node-no-builds",
+                ) {
+                    Box {
+                        DefaultButton(
+                            onClick = { emptyAddMenuOpen = !emptyAddMenuOpen },
+                            enabled = !readOnly && node != null,
+                            modifier = Modifier.testTag("ciacola-animate-add-empty-button"),
+                        ) {
+                            Text("Add Animation…")
+                        }
+                        if (emptyAddMenuOpen && node != null) {
+                            AddAnimationPopupMenu(
+                                controller = controller,
+                                slideId = slideId,
+                                nodeId = nodeId,
+                                nodeKind = node.kind,
+                                nodeOpacity = node.opacity,
+                                beatCount = slide?.beats?.size ?: 1,
+                                horizontalAlignment = Alignment.Start,
+                                onDismiss = { emptyAddMenuOpen = false },
+                            )
+                        }
                     }
                 }
+                BuildClipboardRow(controller)
             }
-            BuildClipboardRow(controller)
-        }
-    } else {
-        if (builds.isNotEmpty()) {
+        } else if (builds.isNotEmpty()) {
             ElementBuildsList(
                 controller = controller,
                 slideId = slideId,
@@ -352,13 +350,14 @@ private fun ElementAnimationsSection(
                 readOnly = readOnly,
             )
         }
-        if (activeTrackRef != null) {
-            SelectedTrackInspectorSection(
-                controller = controller,
-                ref = activeTrackRef,
-                showHeader = false,
-            )
-        }
+    }
+    // The selected build's own sections follow the list, each a section of its own.
+    if (activeTrackRef != null) {
+        SelectedTrackInspectorSection(
+            controller = controller,
+            ref = activeTrackRef,
+            showHeader = false,
+        )
     }
 
     val outgoingTransition = DocumentTimelineSelectionSupport.outgoingTransitionForNode(
@@ -367,11 +366,10 @@ private fun ElementAnimationsSection(
         nodeId = nodeId,
     )
     if (outgoingTransition != null) {
-        Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(top = 4.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp)
+                .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
                 .testTag("ciacola-animate-transition-link-row"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -698,25 +696,19 @@ private fun AddAnimationPopupMenu(
     }
 }
 
-/** Title + caption header for the `Animate` tab, with the raw id only in the tooltip. */
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * The `Animate` tab's selection header: the same sticky [InspectorHeaderContent] as the Design tab,
+ * with the raw id only in the tooltip.
+ */
 @Composable
 internal fun AnimateInspectorHeader(title: String, caption: String?, rawId: String, tag: String) {
-    Tooltip(tooltip = { Text(rawId) }) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag(tag)) {
-            Text(title, style = studioTitleStyle(), color = JewelTheme.globalColors.text.normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // A caption that only repeats the title says nothing (#174).
-            if (caption != null && caption.trim() != title.trim()) {
-                Text(
-                    caption,
-                    style = studioCaptionStyle(),
-                    color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    modifier = Modifier.testTag("$tag-caption"),
-                )
-            }
-        }
-    }
+    InspectorHeaderContent(
+        title = title,
+        // A caption that only repeats the title says nothing (#174).
+        subtitle = caption?.takeIf { it.trim() != title.trim() },
+        tag = tag,
+        tooltip = rawId,
+    )
 }
 
 /** Section overflow menu (destructive actions live here, never next to the curve fields). */
@@ -802,7 +794,7 @@ private fun LoopPeriodInspectorSection(
         rawId = ref.loopId,
         tag = "ciacola-animate-loop-header",
     )
-    TimelineFlatSection(title = "Timing", tag = "loop-timing") {
+    InspectorSection(title = "Timing", testTag = "ciacola-animate-section-loop-timing") {
         // One label column, so both sliders and the Repeat control start at the same x.
         InspectorRow("Period", labelStyle = studioLabelStyle()) {
             Slider(
@@ -895,8 +887,14 @@ private fun SelectedTrackInspectorSection(
     val nodeName = row?.label ?: TimelineDisplayNames.humanizeId(plan.nodeId)
 
     if (showHeader) {
+        val trackSlideId = when (ref) {
+            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.slideId
+            is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.slideId
+            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.fromSlideId
+            is DocumentTimelineTrackRef.LoopTrackBar -> null
+        }
         AnimateInspectorHeader(
-            title = nodeName,
+            title = trackSlideId?.let { stageNodeName(controller, it, plan.nodeId) } ?: nodeName,
             caption = row?.blocks?.firstOrNull()?.label,
             rawId = "${ref.trackId}\nnode: ${plan.nodeId}",
             tag = "ciacola-animate-track-header",
@@ -924,13 +922,13 @@ private fun SelectedTrackInspectorSection(
     }
 
     if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
-        BuildClipboardRow(controller)
+        InspectorInset { BuildClipboardRow(controller) }
         BuildEffectInspectorSection(controller, ref)
     }
 
-    TimelineFlatSection(
+    InspectorSection(
         title = "Timing",
-        tag = "track-timing",
+        testTag = "ciacola-animate-section-track-timing",
         trailing = { SectionOverflowMenu("track", overflow) },
     ) {
         if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
@@ -992,7 +990,7 @@ private fun SelectedTrackInspectorSection(
         }
     }
 
-    TimelineFlatSection(title = "Curve", tag = "track-curve") {
+    InspectorSection(title = "Curve", testTag = "ciacola-animate-section-track-curve") {
         DocumentTimelineCurveEditor(
             targetKey = ref.trackId,
             curve = plan.curve,

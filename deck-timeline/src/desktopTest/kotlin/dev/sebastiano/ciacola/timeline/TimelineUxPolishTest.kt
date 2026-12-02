@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.pressKey
@@ -481,6 +482,50 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun animateHeaderNamesTheElementAsTheStageShowsItAtThisBuild() = runComposeUiTest {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 1)
+        val base = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, "slide-motion", "headline")!!
+        val onStage = TimelineDisplayNames.nodeName(dev.sebastiano.ciacola.document.JsonMergePatch.resolveNodeAtBeat(base, 1), "headline")
+        assertTrue(onStage != TimelineDisplayNames.nodeName(base, "headline"), "the fixture's headline changes text on Build 1")
+        val morphRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "headline" }
+        controller.selectTrack(morphRef.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 800.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        // The same text the Design tab's header and the stage show on Build 1, not the base text.
+        onNodeWithTag("ciacola-animate-track-header-title", useUnmergedTree = true).assertTextEquals(onStage)
+    }
+
+    @Test
+    fun animateLabelsAboveTheirControlsStartInTheRowsLabelColumn() = runComposeUiTest {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 1)
+        val morphRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "headline" }
+        controller.selectTrack(morphRef.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 2_000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        fun left(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.left
+        val column = left(onNodeWithTag("ciacola-scrub-label-track-delay", useUnmergedTree = true))
+        assertEquals(column, left(onNodeWithText("Shape", useUnmergedTree = true)), "Shape")
+        assertEquals(column, left(onNodeWithText("Order", useUnmergedTree = true)), "Order")
+        assertEquals(column, left(onNodeWithTag("ciacola-fragment-summary", useUnmergedTree = true)), "fragment summary")
+    }
+
+    @Test
     fun animateInspectorHasBottomScrollFadeAndScrollClearance() = runComposeUiTest {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)
@@ -513,7 +558,9 @@ class TimelineUxPolishTest {
         assertEquals(1f, panelBgPixels[0, 0].alpha, "Expected opaque panel background on Animate inspector")
 
         // Scroll to the very bottom: top fade appears, bottom fade hides, and 32dp bottom clearance is observable.
-        onNodeWithTag("ciacola-doc-timeline-inspector", useUnmergedTree = true).performMouseInput {
+        // Wheel over the visible pane, below its sticky header (the scrolling column runs past the viewport).
+        onNodeWithTag("ciacola-doc-animate-panel-root", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
             repeat(25) { scroll(10f) }
         }
         waitForIdle()
