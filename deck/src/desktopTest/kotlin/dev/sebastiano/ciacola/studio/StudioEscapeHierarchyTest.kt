@@ -201,6 +201,32 @@ class StudioEscapeHierarchyTest {
     }
 
     @Test
+    fun `a held Esc takes one step of the chain per press`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle {
+            workspace.switchMode(StudioMode.Present)
+            workspace.themeSheetOpen = true
+        }
+        waitForIdle()
+        fun escape(type: KeyEventType) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+        }
+
+        escape(KeyEventType.KeyDown)
+        assertEquals(false, workspace.themeSheetOpen, "the press closes the sheet")
+        repeat(3) {
+            escape(KeyEventType.KeyDown)
+            assertEquals(StudioMode.Present, workspace.mode, "its repeats must not go on to leave Present")
+        }
+        escape(KeyEventType.KeyUp)
+
+        escape(KeyEventType.KeyDown)
+        assertEquals(StudioMode.Edit, workspace.mode, "the next press takes the next step")
+    }
+
+    @Test
     fun `the App Bar overview button opens the overview and names its chord`() = runComposeUiTest {
         var opened = 0
         setContent {

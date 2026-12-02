@@ -78,6 +78,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -378,7 +379,9 @@ fun Modifier.storyNavigationBindings(
         .claimShortcut(EnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
         .claimShortcut(NumPadEnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
         // Esc inside an entered specimen takes the keyboard back: the nearest step of the Escape chain.
-        .shortcut(StudioActions.Cancel, enabled = captured) { kb?.exitInteractive() }
+        .shortcut(StudioActions.Cancel, enabled = captured, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+            kb?.exitInteractive()
+        }
 }
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))

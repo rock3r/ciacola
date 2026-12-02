@@ -65,12 +65,21 @@ fun Modifier.presenterStageShortcutBindings(
         .presenterCancelBindings(controller, enabled = true)
 }
 
-/** `Esc`: lifts the curtain, and (the nearer binding) closes the quick slide jump. */
+/**
+ * `Esc`: lifts the curtain, and (the nearer binding) closes the quick slide jump. Once per press, so a
+ * held Esc that lifted the curtain does not go on to open the Overview or leave Present.
+ */
 private fun Modifier.presenterCancelBindings(controller: PresenterController, enabled: Boolean): Modifier = this
-    .shortcut(StudioActions.Cancel, enabled = enabled && controller.curtain != StageCurtain.None) {
-        controller.clearCurtain()
-    }
-    .shortcut(StudioActions.Cancel, enabled = enabled && controller.jumpDialogOpen) { controller.closeJumpDialog() }
+    .shortcut(
+        StudioActions.Cancel,
+        enabled = enabled && controller.curtain != StageCurtain.None,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { controller.clearCurtain() }
+    .shortcut(
+        StudioActions.Cancel,
+        enabled = enabled && controller.jumpDialogOpen,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { controller.closeJumpDialog() }
 
 /**
  * The Presenter window's keys, as keymap bindings on its dashboard: build steps (`Page Down` /

@@ -71,6 +71,11 @@ fun Modifier.studioStageBindings(
     val arrangeKeys = elementKeys && stageFocused &&
         ((!overviewOpen && !sheetOpen && !workspace.chromeHasFocus) || designTab)
 
+    // Every step of the Escape chain acts once per press: the latch belongs to the key, so a held Esc
+    // never walks on to the next step (a repeat after clearing the selection must not leave Present).
+    fun Modifier.cancel(enabled: Boolean, block: () -> Unit): Modifier =
+        shortcut(StudioActions.Cancel, enabled = enabled, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = block)
+
     fun Modifier.arrange(action: JewelAction, enabled: Boolean, block: () -> Unit): Modifier =
         shortcut(action, enabled = arrangeKeys && enabled) {
             block()
@@ -116,17 +121,16 @@ fun Modifier.studioStageBindings(
                 else -> workspace.switchMode(StudioMode.Edit)
             }
         }
-        .shortcut(
-            StudioActions.Cancel,
+        .cancel(
             enabled = escapeFree && picking && designTab && !layersFocused && element.dragPreviewNodeId != null,
-            onInvoke = element::cancelStageDragPreview,
+            block = element::cancelStageDragPreview,
         )
-        .shortcut(StudioActions.Cancel, enabled = escapeFree && picking && hasSelection) { element.selectNode(null) }
-        .shortcut(StudioActions.Cancel, enabled = escapeFree && sheetOpen) {
+        .cancel(enabled = escapeFree && picking && hasSelection) { element.selectNode(null) }
+        .cancel(enabled = escapeFree && sheetOpen) {
             workspace.themeSheetOpen = false
             workspace.insightsSettingsOpen = false
         }
-        .shortcut(StudioActions.Cancel, enabled = escapeFree && gestureActive) { workspace.cancelAnyActiveGesture() }
+        .cancel(enabled = escapeFree && gestureActive) { workspace.cancelAnyActiveGesture() }
         // Edit mode: Space on the stage plays or pauses the timeline (while its tracks are open)
         // instead of advancing the slide.
         .shortcut(
