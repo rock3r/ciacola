@@ -128,7 +128,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
-| Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘↩` / `⌘Enter` | `F5` / `Shift+F5` / `Ctrl+Enter` / `Ctrl+Enter` |
+| Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘↩` | `F5` / `Shift+F5` / `Ctrl+Enter` |
 | Slides | Next build step or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
 | Slides | Previous build step or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build step or slide in Show and Present | `␣` | `Space` |

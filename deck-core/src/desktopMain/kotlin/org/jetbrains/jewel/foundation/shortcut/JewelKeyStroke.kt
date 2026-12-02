@@ -70,8 +70,11 @@ public class JewelKeyStroke(
      * (in that order, no separators) and key glyphs like `⌫ ⌦ ↩`, every other OS uses `Ctrl+Alt+Shift+Meta+` text. It
      * is display only — never parse it back.
      */
-    public fun displayText(): String =
-        if (hostOs.isMacOS) {
+    public fun displayText(): String = displayText(isMac = hostOs.isMacOS)
+
+    // Ciacola vendoring: the host check moves to [displayText] so tests can render both notations on one host.
+    internal fun displayText(isMac: Boolean): String =
+        if (isMac) {
             buildString {
                 if (ctrl) append("⌃") // ⌃
                 if (alt) append("⌥") // ⌥
@@ -85,7 +88,7 @@ public class JewelKeyStroke(
                 if (alt) append("Alt+")
                 if (shift) append("Shift+")
                 if (meta) append("Meta+")
-                append(key.canonicalShortcutKey().toString().removePrefix("Key: "))
+                append(shortcutKeyLabel(key.canonicalShortcutKey()))
             }
         }
 
@@ -103,7 +106,12 @@ public class JewelKeyStroke(
             Key.DirectionDown -> "↓" // ↓
             Key.DirectionLeft -> "←" // ←
             Key.DirectionRight -> "→" // →
-            else -> canonicalKey.toString().removePrefix("Key: ")
+            // Ciacola vendoring: the macOS glyphs for the paging keys, which AWT printed only once its toolkit loaded.
+            Key.PageUp -> "⇞"
+            Key.PageDown -> "⇟"
+            Key.MoveHome -> "↖"
+            Key.MoveEnd -> "↘"
+            else -> shortcutKeyLabel(canonicalKey)
         }
     }
 
@@ -179,6 +187,53 @@ public class JewelKeyStroke(
         }
     }
 }
+
+// Ciacola vendoring: punctuation keys print their symbol on every OS. `Key.toString()` reads AWT's key text, which is
+// "Slash", "Open Bracket" or "Back Quote" until the AWT toolkit loads and "/", "[" or "`" afterwards, so the label
+// depended on whether anything had touched the toolkit yet.
+private val punctuationKeyLabels =
+    mapOf(
+        Key.Slash to "/",
+        Key.Backslash to "\\",
+        Key.Equals to "=",
+        Key.Minus to "-",
+        Key.Plus to "+",
+        Key.Comma to ",",
+        Key.Period to ".",
+        Key.Semicolon to ";",
+        Key.Apostrophe to "'",
+        Key.Grave to "`",
+        Key.LeftBracket to "[",
+        Key.RightBracket to "]",
+    )
+
+// Ciacola vendoring: named keys use AWT's own English names on every host. Once the toolkit loads on macOS, AWT prints
+// these as glyphs (⏎, ⎋, ␣, ↑), which leaked into the Windows/Linux notation rendered on a Mac.
+private val namedKeyLabels =
+    mapOf(
+        Key.Enter to "Enter",
+        Key.Escape to "Escape",
+        Key.Spacebar to "Space",
+        Key.Tab to "Tab",
+        Key.Backspace to "Backspace",
+        Key.Delete to "Delete",
+        Key.Insert to "Insert",
+        Key.DirectionUp to "Up",
+        Key.DirectionDown to "Down",
+        Key.DirectionLeft to "Left",
+        Key.DirectionRight to "Right",
+        Key.PageUp to "Page Up",
+        Key.PageDown to "Page Down",
+        Key.MoveHome to "Home",
+        Key.MoveEnd to "End",
+    )
+
+/**
+ * The label for [key] alone, without modifiers: a symbol for punctuation, a fixed English name for the named keys, and
+ * the key name for letters, digits and function keys.
+ */
+internal fun shortcutKeyLabel(key: Key): String =
+    punctuationKeyLabels[key] ?: namedKeyLabels[key] ?: key.toString().removePrefix("Key: ")
 
 /** A one- or two-stroke shortcut, deliberately matching IJPL `KeyboardShortcut`'s arity. */
 @ApiStatus.Experimental
