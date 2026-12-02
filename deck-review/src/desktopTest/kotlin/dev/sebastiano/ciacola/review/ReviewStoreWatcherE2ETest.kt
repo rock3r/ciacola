@@ -68,7 +68,10 @@ class ReviewStoreWatcherE2ETest {
         val burstTargetReady = CompletableDeferred<Long>()
         val recreatedTargetReady = CompletableDeferred<Long>()
         val observerHandle = Snapshot.registerApplyObserver { _, _ ->
-            val commentIds = store.comments.map { it.id }
+            // The store updates its lists from its IO dispatcher. Iterating a live SnapshotStateList while
+            // another thread applies a change throws ConcurrentModificationException, so take an immutable
+            // copy with toList() before iterating.
+            val commentIds = store.comments.toList().map { it.id }
             val claimIds = store.claimedIds.toList()
             observedPairs.add(commentIds to claimIds)
             if (commentIds == listOf("rc-1", "rc-2") && claimIds == listOf("rc-1") && !initialTargetReady.isCompleted) {
@@ -141,7 +144,7 @@ class ReviewStoreWatcherE2ETest {
             // 4. Rename watched directory (replacing directory inode) + recreate -> watcher detects new inode.
             val inodeReplacedReady = CompletableDeferred<Long>()
             val inodeObserver = Snapshot.registerApplyObserver { _, _ ->
-                if (store.comments.map { it.id } == listOf("rc-new-inode") && !inodeReplacedReady.isCompleted) {
+                if (store.comments.toList().map { it.id } == listOf("rc-new-inode") && !inodeReplacedReady.isCompleted) {
                     inodeReplacedReady.complete(System.nanoTime())
                 }
             }
@@ -181,7 +184,7 @@ class ReviewStoreWatcherE2ETest {
                 store.awaitReady()
                 val seen = CompletableDeferred<Unit>()
                 val handle = Snapshot.registerApplyObserver { _, _ ->
-                    if (store.comments.map { it.id } == listOf("rc-dispose-$idx")) {
+                    if (store.comments.toList().map { it.id } == listOf("rc-dispose-$idx")) {
                         seen.complete(Unit)
                     }
                 }
@@ -254,7 +257,7 @@ class ReviewStoreWatcherE2ETest {
                     "All PATH scanning must run off the caller thread, saw $pathLookupThreads",
                 )
                 assertEquals("conv-preloaded", store.config.conversationId)
-                assertEquals(listOf("rc-preloaded"), store.comments.map { it.id })
+                assertEquals(listOf("rc-preloaded"), store.comments.toList().map { it.id })
                 assertEquals(listOf("rc-preloaded"), store.claimedIds.toList())
                 assertTrue(store.agentPushAvailable())
             } finally {
@@ -277,8 +280,8 @@ class ReviewStoreWatcherE2ETest {
         )
         val tornObservations = CopyOnWriteArrayList<String>()
         val observerHandle = Snapshot.registerApplyObserver { _, _ ->
-            val currentComments = store.comments.associateBy { it.id }
-            val currentClaims = store.claimedIds.toSet()
+            val currentComments = store.comments.toList().associateBy { it.id }
+            val currentClaims = store.claimedIds.toList().toSet()
             for (claimId in currentClaims) {
                 val comment = currentComments[claimId]
                 if (comment == null || comment.status == ReviewCommentStatus.Applied) {
@@ -292,7 +295,7 @@ class ReviewStoreWatcherE2ETest {
             store.submitComment(sampleComment("rc-2"), dispatchImmediate = false)
             ReviewClaims.write(store.claimsFile, listOf(ReviewClaim("rc-1"), ReviewClaim("rc-2")))
             store.reloadClaimsAsync()
-            assertEquals(setOf("rc-1", "rc-2"), store.claimedIds.toSet())
+            assertEquals(setOf("rc-1", "rc-2"), store.claimedIds.toList().toSet())
 
             // Hold cross-process queue file lock on another thread while invoking UI-click mutations.
             val lockAcquired = CountDownLatch(1)
@@ -323,8 +326,8 @@ class ReviewStoreWatcherE2ETest {
             holder.join(5_000)
             withTimeout(5_000) { store.awaitIdle() }
 
-            assertEquals(listOf("rc-2"), store.comments.map { it.id })
-            assertEquals(ReviewCommentStatus.Applied, store.comments.single().status)
+            assertEquals(listOf("rc-2"), store.comments.toList().map { it.id })
+            assertEquals(ReviewCommentStatus.Applied, store.comments.toList().single().status)
             assertTrue(store.claimedIds.isEmpty(), "Claims for deleted/applied comments must be cleared atomically")
             assertTrue(tornObservations.isEmpty(), "Observed torn comments/claimedIds snapshots: $tornObservations")
         } finally {
@@ -368,7 +371,7 @@ class ReviewStoreWatcherE2ETest {
                 val initialObserved = CompletableDeferred<Unit>()
                 val fallbackObserved = CompletableDeferred<Long>()
                 val watchHandle = Snapshot.registerApplyObserver { _, _ ->
-                    val ids = store.comments.map { it.id }
+                    val ids = store.comments.toList().map { it.id }
                     if (ids == listOf("rc-stable", "rc-pre-fallback") && !initialObserved.isCompleted) {
                         initialObserved.complete(Unit)
                     }
@@ -531,7 +534,7 @@ class ReviewStoreWatcherE2ETest {
             store.submitComment(sampleComment("rc-trash-1"), dispatchImmediate = false)
             store.submitComment(sampleComment("rc-trash-2"), dispatchImmediate = false)
             store.deleteCommentAsync("rc-trash-1")
-            assertEquals(listOf("rc-trash-1"), store.trashedComments.map { it.id })
+            assertEquals(listOf("rc-trash-1"), store.trashedComments.toList().map { it.id })
 
             val lockAcquired = CountDownLatch(1)
             val releaseLock = CountDownLatch(1)
@@ -549,7 +552,7 @@ class ReviewStoreWatcherE2ETest {
             store.dismissTrashItem("rc-trash-1")
             val dismissMs = (System.nanoTime() - dismissStart) / 1_000_000.0
             assertTrue(dismissMs < 50.0, "dismissTrashItem blocked for ${dismissMs}ms")
-            assertTrue(store.trashedComments.none { it.id == "rc-trash-1" })
+            assertTrue(store.trashedComments.toList().none { it.id == "rc-trash-1" })
 
             releaseLock.countDown()
             holder.join(5_000)

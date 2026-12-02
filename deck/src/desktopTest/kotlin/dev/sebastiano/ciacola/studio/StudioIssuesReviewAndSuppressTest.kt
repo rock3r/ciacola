@@ -285,7 +285,7 @@ class StudioIssuesReviewAndSuppressTest {
             waitUntil(timeoutMillis = 8_000) { reviewStore.comments.size == 1 }
             waitForIdle()
 
-            val immediateComment = reviewStore.comments.single()
+            val immediateComment = reviewStore.comments.toList().single()
             assertEquals(1, immediateComment.sceneIndex)
             assertEquals("s2", immediateComment.slideId)
             assertEquals("second-emoji", immediateComment.nodeId)

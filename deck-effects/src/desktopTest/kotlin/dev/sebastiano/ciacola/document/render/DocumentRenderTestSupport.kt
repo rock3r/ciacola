@@ -182,6 +182,33 @@ internal fun bundledFontsDirPath(): String? {
 }
 
 /**
+ * Runs [block] on the AWT Event Dispatch Thread and returns its result, rethrowing any failure.
+ *
+ * Compose Desktop's internal `RectManager` schedules debounced `RectList.defragment()` callbacks
+ * on the AWT Event Dispatch Thread. An offscreen [ImageComposeScene] that is created, rendered or
+ * closed on the test thread races those callbacks: the `RectList` changes under a frame that is
+ * removing layout nodes, the frame fails with "LayoutNode not found in RectList", the Recomposer
+ * coroutine dies with an uncaught exception (reported to the next coroutine test in the same JVM),
+ * and closing the half-applied composition can then throw inside the slot table. Driving a
+ * scene's whole lifecycle from inside this block keeps it on the same thread as those callbacks.
+ */
+internal fun <T> onComposeUiThread(block: () -> T): T {
+    if (SwingUtilities.isEventDispatchThread()) return block()
+    var result: T? = null
+    var failure: Throwable? = null
+    SwingUtilities.invokeAndWait {
+        try {
+            result = block()
+        } catch (t: Throwable) {
+            failure = t
+        }
+    }
+    failure?.let { throw it }
+    @Suppress("UNCHECKED_CAST")
+    return result as T
+}
+
+/**
  * Deterministic offscreen Compose Desktop test harness mounting a [DeckDocument] through
  * [rememberDocumentStoryboard], [rememberAnimatic], and [Easel].
  */
@@ -225,27 +252,8 @@ internal class DocumentStageHarness(
 
     private var clockNanos: Long = 0L
 
-    /**
-     * Compose Desktop's internal `RectManager` schedules debounced `RectList.defragment()` callbacks
-     * on Skiko's `MainUIDispatcher` (the AWT Event Dispatch Thread). Serializing all offscreen
-     * `ImageComposeScene` lifecycle calls onto the EDT avoids concurrent `RectList` / `SlotTable`
-     * races when tests run off-EDT.
-     */
-    fun <T> onUiThread(block: () -> T): T {
-        if (SwingUtilities.isEventDispatchThread()) return block()
-        var result: T? = null
-        var failure: Throwable? = null
-        SwingUtilities.invokeAndWait {
-            try {
-                result = block()
-            } catch (t: Throwable) {
-                failure = t
-            }
-        }
-        failure?.let { throw it }
-        @Suppress("UNCHECKED_CAST")
-        return result as T
-    }
+    /** Runs [block] on the AWT Event Dispatch Thread; see [onComposeUiThread]. */
+    fun <T> onUiThread(block: () -> T): T = onComposeUiThread(block)
 
     val scene: ImageComposeScene = onUiThread {
         ImageComposeScene(

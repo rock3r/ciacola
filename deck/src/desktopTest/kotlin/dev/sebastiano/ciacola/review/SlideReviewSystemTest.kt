@@ -202,10 +202,10 @@ class SlideReviewSystemTest {
             }
 
             waitUntil(timeoutMillis = 5_000) {
-                store.comments.firstOrNull()?.status == ReviewCommentStatus.Applying && dispatchLog.exists()
+                store.comments.toList().firstOrNull()?.status == ReviewCommentStatus.Applying && dispatchLog.exists()
             }
 
-            val saved = store.comments.single()
+            val saved = store.comments.toList().single()
             assertEquals(0, saved.sceneIndex)
             assertEquals(0, saved.frameIndex)
             assertEquals("Make this headline punchier and warm coral", saved.note)
@@ -312,10 +312,10 @@ class SlideReviewSystemTest {
 
         val changed = store.reloadFromDisk()
         assertTrue(changed)
-        assertEquals(ReviewCommentStatus.Applied, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Applied, store.comments.toList().single().status)
         assertEquals(
             "Rotated KeynoteStamp to -6deg and triggered :deck:reload",
-            store.comments.single().resolution,
+            store.comments.toList().single().resolution,
         )
     }
 }

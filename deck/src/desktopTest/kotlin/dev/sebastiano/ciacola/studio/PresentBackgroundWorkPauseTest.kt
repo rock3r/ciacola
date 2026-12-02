@@ -468,13 +468,13 @@ class PresentBackgroundWorkPauseTest {
             runOnIdle { workspace.switchMode(StudioMode.Edit) }
             waitUntil(timeoutMillis = 5_000) {
                 mainClock.advanceTimeByFrame()
-                reviewStore.comments.map { it.id } == listOf("rc-during-present") &&
+                reviewStore.comments.toList().map { it.id } == listOf("rc-during-present") &&
                     reviewStore.claimedIds.toList() == listOf("rc-during-present")
             }
             mainClock.advanceTimeByFrame()
             assertEquals(
                 listOf("rc-during-present"),
-                reviewStore.comments.map { it.id },
+                reviewStore.comments.toList().map { it.id },
                 "Exiting Present mode must immediately reload review comments from disk",
             )
             assertEquals(

@@ -198,7 +198,7 @@ class ReviewErgonomicsTest {
 
         onNodeWithTag("ciacola-review-send-button").performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 }
-        assertEquals(finalNote, store.comments.single().note)
+        assertEquals(finalNote, store.comments.toList().single().note)
 
         // Reopen after Send (away from Pin #1 at 300,240): composer must be empty with no Draft restored hint.
         onNodeWithTag("ciacola-review-stage", useUnmergedTree = true).performMouseInput {
@@ -280,7 +280,7 @@ class ReviewErgonomicsTest {
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 && coordinator.pendingSelection == null }
         waitForIdle()
 
-        val queuedComment = store.comments.single()
+        val queuedComment = store.comments.toList().single()
         assertTrue(coordinator.inspectModeEnabled, "Precondition: Inspect mode remains active")
         onNodeWithTag("ciacola-review-pin-1").assertIsDisplayed()
 

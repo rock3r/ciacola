@@ -110,7 +110,7 @@ class InsightsIssuesSpectreTest {
                 awtClick(reviewItem.centerOnScreen)
 
                 automator.waitUntil(description = "Review comment queued from Insight", timeout = 12.seconds) {
-                    reviewStore.comments.any {
+                    reviewStore.comments.toList().any {
                         it.nodeId == "spectre-emoji-headline" &&
                             it.note == plainLintSentence(insight, store.document)
                     }

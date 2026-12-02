@@ -1044,249 +1044,252 @@ class DocumentMotionAndWarpTest {
         var animaticRef: Animatic? = null
         var scopeRef: kotlinx.coroutines.CoroutineScope? = null
 
-        val scene = ImageComposeScene(
-            width = 640,
-            height = 360,
-            density = Density(1f),
-            coroutineContext = Dispatchers.Unconfined,
-        ) {
-            scopeRef = androidx.compose.runtime.rememberCoroutineScope()
-            CompositionLocalProvider(
-                LocalStageInspectionRegistry provides inspectionRegistry,
-                LocalWarpTimingObserver provides { observedTimingSnapshots += it },
-                LocalWarpChildConstraintsObserver provides { id, c -> observedConstraints += (id to c) },
+        // Drive the scene on the EDT, like DocumentStageHarness: see onComposeUiThread.
+        onComposeUiThread {
+            val scene = ImageComposeScene(
+                width = 640,
+                height = 360,
+                density = Density(1f),
+                coroutineContext = Dispatchers.Unconfined,
             ) {
-                val sb = rememberDocumentStoryboard(session = session, config = cfg)
-                val a = rememberAnimatic(storyboard = { sb })
-                animaticRef = a
-                Easel(a, mode = SceneMode.Preview)
-            }
-        }
-        try {
-            var nanos = 0L
-            fun step(ms: Long = 10L): RenderedFrame {
-                nanos += ms * 1_000_000L
-                val img = scene.render(nanos)
-                return try { readSkiaImageFrame(img) } finally { img.close() }
-            }
-            repeat(4) { step() }
-            val a = checkNotNull(animaticRef)
-            val sc = checkNotNull(scopeRef)
-            val beat0Idx = a.stateDescriptors.first { it.sceneIndex == 0 && it.frameIndex == 0 && !it.isBoundaryStart }.stateIndex
-
-            val siblingRowRectRest0 = checkNotNull(inspectionRegistry.nodes["row-sibling"]?.stageBounds)
-            val siblingColRectRest0 = checkNotNull(inspectionRegistry.nodes["col-sibling"]?.stageBounds)
-            step(1L)
-
-            fun recordSiblingBounds() {
-                inspectionRegistry.nodes["row-sibling"]?.stageBounds?.let { rowShifts += it }
-                inspectionRegistry.nodes["col-sibling"]?.stageBounds?.let { colShifts += it }
-            }
-
-            // Forward play beat 0 -> beat 1: sample sibling bounds on EVERY frame + capture canonical 0.5
-            var fwdMidFrame: RenderedFrame? = null
-            var bestFwdErr = Float.MAX_VALUE
-            val fwdJob = sc.launch { a.advance(AdvanceDirection.Forward) }
-            var guard = 0
-            while (!fwdJob.isCompleted && guard++ < 400) {
-                val frame = step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
-                    val err = kotlin.math.abs(a.activeFraction - 0.5f)
-                    if (err < bestFwdErr) {
-                        bestFwdErr = err
-                        fwdMidFrame = frame
-                    }
+                scopeRef = androidx.compose.runtime.rememberCoroutineScope()
+                CompositionLocalProvider(
+                    LocalStageInspectionRegistry provides inspectionRegistry,
+                    LocalWarpTimingObserver provides { observedTimingSnapshots += it },
+                    LocalWarpChildConstraintsObserver provides { id, c -> observedConstraints += (id to c) },
+                ) {
+                    val sb = rememberDocumentStoryboard(session = session, config = cfg)
+                    val a = rememberAnimatic(storyboard = { sb })
+                    animaticRef = a
+                    Easel(a, mode = SceneMode.Preview)
                 }
             }
-            assertTrue(fwdJob.isCompleted)
-            repeat(3) { step() }
-            val rest1FrameByPlay = step(1L)
+            try {
+                var nanos = 0L
+                fun step(ms: Long = 10L): RenderedFrame {
+                    nanos += ms * 1_000_000L
+                    val img = scene.render(nanos)
+                    return try { readSkiaImageFrame(img) } finally { img.close() }
+                }
+                repeat(4) { step() }
+                val a = checkNotNull(animaticRef)
+                val sc = checkNotNull(scopeRef)
+                val beat0Idx = a.stateDescriptors.first { it.sceneIndex == 0 && it.frameIndex == 0 && !it.isBoundaryStart }.stateIndex
 
-            // Forward pair family equality: forward play == cold seek == in-place scrub == → ← → reversal at canonical 0.5!
-            val seekJob = sc.launch { a.seekToSegment(beat0Idx, 0.5f, rebuildScene = true) }
-            while (!seekJob.isCompleted) {
-                step(5L)
-                recordSiblingBounds()
-            }
-            val seekMidFrame = step(1L)
-            recordSiblingBounds()
-            assertFramesEqual(
-                checkNotNull(fwdMidFrame),
-                seekMidFrame,
-                "forward play != cold seek inside forward pair family",
-            )
+                val siblingRowRectRest0 = checkNotNull(inspectionRegistry.nodes["row-sibling"]?.stageBounds)
+                val siblingColRectRest0 = checkNotNull(inspectionRegistry.nodes["col-sibling"]?.stageBounds)
+                step(1L)
 
-            // In-place scrub handover (rebuildScene = false) also keeps siblings stationary!
-            val inPlaceScrub = sc.launch { a.seekToSegment(beat0Idx, 0.5f, rebuildScene = false) }
-            while (!inPlaceScrub.isCompleted) {
-                step(5L)
-                recordSiblingBounds()
-            }
-            recordSiblingBounds()
+                fun recordSiblingBounds() {
+                    inspectionRegistry.nodes["row-sibling"]?.stageBounds?.let { rowShifts += it }
+                    inspectionRegistry.nodes["col-sibling"]?.stageBounds?.let { colShifts += it }
+                }
 
-            // Forward → ← → reversal starting from resting beat 0
-            val jump0 = sc.launch { a.jumpTo(Storyboard.Index(0, 0)) }
-            while (!jump0.isCompleted) step(5L)
-            repeat(3) { step() }
-            val fLeg1 = sc.launch { a.advance(AdvanceDirection.Forward) }
-            var ft = 0
-            while (!fLeg1.isCompleted && ft++ < 100) {
-                step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.activeFraction >= 0.35f) break
-            }
-            val fLeg2 = sc.launch { a.advance(AdvanceDirection.Backward) }
-            ft = 0
-            while (!fLeg2.isCompleted && ft++ < 100) {
-                step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.activeFraction <= 0.15f) break
-            }
-            var fwdRevMidFrame: RenderedFrame? = null
-            var bestFwdRevErr = Float.MAX_VALUE
-            val fLeg3 = sc.launch { a.advance(AdvanceDirection.Forward) }
-            guard = 0
-            while (!fLeg3.isCompleted && guard++ < 400) {
-                val frame = step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
-                    val err = kotlin.math.abs(a.activeFraction - 0.5f)
-                    if (err < bestFwdRevErr) {
-                        bestFwdRevErr = err
-                        fwdRevMidFrame = frame
+                // Forward play beat 0 -> beat 1: sample sibling bounds on EVERY frame + capture canonical 0.5
+                var fwdMidFrame: RenderedFrame? = null
+                var bestFwdErr = Float.MAX_VALUE
+                val fwdJob = sc.launch { a.advance(AdvanceDirection.Forward) }
+                var guard = 0
+                while (!fwdJob.isCompleted && guard++ < 400) {
+                    val frame = step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
+                        val err = kotlin.math.abs(a.activeFraction - 0.5f)
+                        if (err < bestFwdErr) {
+                            bestFwdErr = err
+                            fwdMidFrame = frame
+                        }
                     }
                 }
-            }
-            assertTrue(fLeg3.isCompleted)
-            assertFramesEqual(
-                checkNotNull(fwdMidFrame),
-                checkNotNull(fwdRevMidFrame),
-                "forward play != → ← → reversal within forward pair family",
-            )
+                assertTrue(fwdJob.isCompleted)
+                repeat(3) { step() }
+                val rest1FrameByPlay = step(1L)
 
-            // Backward pair family equality: backward play == ← → ← reversal from rest!
-            val jump1 = sc.launch { a.jumpTo(Storyboard.Index(0, 1)) }
-            while (!jump1.isCompleted) step(5L)
-            repeat(3) { step() }
-            val rest1FrameByJump = step(1L)
-            assertFramesEqual(rest1FrameByPlay, rest1FrameByJump, "resting beat 1 jump != play")
-
-            var bwdMidFrame: RenderedFrame? = null
-            var bestBwdErr = Float.MAX_VALUE
-            var bwdEff = -1L
-            val bwdJob = sc.launch { a.advance(AdvanceDirection.Backward) }
-            guard = 0
-            while (!bwdJob.isCompleted && guard++ < 400) {
-                val frame = step(10L)
+                // Forward pair family equality: forward play == cold seek == in-place scrub == → ← → reversal at canonical 0.5!
+                val seekJob = sc.launch { a.seekToSegment(beat0Idx, 0.5f, rebuildScene = true) }
+                while (!seekJob.isCompleted) {
+                    step(5L)
+                    recordSiblingBounds()
+                }
+                val seekMidFrame = step(1L)
                 recordSiblingBounds()
-                if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
-                    val canonical = 1f - a.activeFraction
-                    val err = kotlin.math.abs(canonical - 0.5f)
-                    if (err < bestBwdErr) {
-                        bestBwdErr = err
-                        bwdMidFrame = frame
-                        bwdEff = a.effectiveDurationNanos()
+                assertFramesEqual(
+                    checkNotNull(fwdMidFrame),
+                    seekMidFrame,
+                    "forward play != cold seek inside forward pair family",
+                )
+
+                // In-place scrub handover (rebuildScene = false) also keeps siblings stationary!
+                val inPlaceScrub = sc.launch { a.seekToSegment(beat0Idx, 0.5f, rebuildScene = false) }
+                while (!inPlaceScrub.isCompleted) {
+                    step(5L)
+                    recordSiblingBounds()
+                }
+                recordSiblingBounds()
+
+                // Forward → ← → reversal starting from resting beat 0
+                val jump0 = sc.launch { a.jumpTo(Storyboard.Index(0, 0)) }
+                while (!jump0.isCompleted) step(5L)
+                repeat(3) { step() }
+                val fLeg1 = sc.launch { a.advance(AdvanceDirection.Forward) }
+                var ft = 0
+                while (!fLeg1.isCompleted && ft++ < 100) {
+                    step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.activeFraction >= 0.35f) break
+                }
+                val fLeg2 = sc.launch { a.advance(AdvanceDirection.Backward) }
+                ft = 0
+                while (!fLeg2.isCompleted && ft++ < 100) {
+                    step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.activeFraction <= 0.15f) break
+                }
+                var fwdRevMidFrame: RenderedFrame? = null
+                var bestFwdRevErr = Float.MAX_VALUE
+                val fLeg3 = sc.launch { a.advance(AdvanceDirection.Forward) }
+                guard = 0
+                while (!fLeg3.isCompleted && guard++ < 400) {
+                    val frame = step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
+                        val err = kotlin.math.abs(a.activeFraction - 0.5f)
+                        if (err < bestFwdRevErr) {
+                            bestFwdRevErr = err
+                            fwdRevMidFrame = frame
+                        }
                     }
                 }
-            }
-            assertTrue(bwdJob.isCompleted)
-            repeat(3) { step() }
+                assertTrue(fLeg3.isCompleted)
+                assertFramesEqual(
+                    checkNotNull(fwdMidFrame),
+                    checkNotNull(fwdRevMidFrame),
+                    "forward play != → ← → reversal within forward pair family",
+                )
 
-            // ← → ← reversal starting from resting beat 1
-            val jump1Again = sc.launch { a.jumpTo(Storyboard.Index(0, 1)) }
-            while (!jump1Again.isCompleted) step(5L)
-            repeat(3) { step() }
-            val leg1 = sc.launch { a.advance(AdvanceDirection.Backward) }
-            var t1 = 0
-            while (!leg1.isCompleted && t1++ < 100) {
-                step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.activeFraction >= 0.35f) break
-            }
-            val leg2 = sc.launch { a.advance(AdvanceDirection.Forward) }
-            var t2 = 0
-            while (!leg2.isCompleted && t2++ < 100) {
-                step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.activeFraction <= 0.15f) break
-            }
-            var bwdRevMidFrame: RenderedFrame? = null
-            var bestRevErr = Float.MAX_VALUE
-            var bwdRevEff = -1L
-            val leg3 = sc.launch { a.advance(AdvanceDirection.Backward) }
-            guard = 0
-            while (!leg3.isCompleted && guard++ < 400) {
-                val frame = step(10L)
-                recordSiblingBounds()
-                if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
-                    val canonical = 1f - a.activeFraction
-                    val err = kotlin.math.abs(canonical - 0.5f)
-                    if (err < bestRevErr) {
-                        bestRevErr = err
-                        bwdRevMidFrame = frame
-                        bwdRevEff = a.effectiveDurationNanos()
+                // Backward pair family equality: backward play == ← → ← reversal from rest!
+                val jump1 = sc.launch { a.jumpTo(Storyboard.Index(0, 1)) }
+                while (!jump1.isCompleted) step(5L)
+                repeat(3) { step() }
+                val rest1FrameByJump = step(1L)
+                assertFramesEqual(rest1FrameByPlay, rest1FrameByJump, "resting beat 1 jump != play")
+
+                var bwdMidFrame: RenderedFrame? = null
+                var bestBwdErr = Float.MAX_VALUE
+                var bwdEff = -1L
+                val bwdJob = sc.launch { a.advance(AdvanceDirection.Backward) }
+                guard = 0
+                while (!bwdJob.isCompleted && guard++ < 400) {
+                    val frame = step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
+                        val canonical = 1f - a.activeFraction
+                        val err = kotlin.math.abs(canonical - 0.5f)
+                        if (err < bestBwdErr) {
+                            bestBwdErr = err
+                            bwdMidFrame = frame
+                            bwdEff = a.effectiveDurationNanos()
+                        }
                     }
                 }
-            }
-            assertTrue(leg3.isCompleted)
-            assertEquals(bwdEff, bwdRevEff, "backward play and ← → ← reversal must have identical effectiveDurationNanos")
-            assertFramesEqual(
-                checkNotNull(bwdMidFrame),
-                checkNotNull(bwdRevMidFrame),
-                "backward play != ← → ← reversal within backward pair family",
-            )
+                assertTrue(bwdJob.isCompleted)
+                repeat(3) { step() }
 
-            // Assert 0 px sibling shift across EVERY frame (forward, backward, reversals, and scrub) in Row & Column!
-            assertTrue(rowShifts.size > 20 && colShifts.size > 20)
-            for (r in rowShifts) {
-                assertEquals(siblingRowRectRest0, r, "Row sibling shifted during code morph!")
-            }
-            for (r in colShifts) {
-                assertEquals(siblingColRectRest0, r, "Column sibling shifted during code morph!")
-            }
+                // ← → ← reversal starting from resting beat 1
+                val jump1Again = sc.launch { a.jumpTo(Storyboard.Index(0, 1)) }
+                while (!jump1Again.isCompleted) step(5L)
+                repeat(3) { step() }
+                val leg1 = sc.launch { a.advance(AdvanceDirection.Backward) }
+                var t1 = 0
+                while (!leg1.isCompleted && t1++ < 100) {
+                    step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.activeFraction >= 0.35f) break
+                }
+                val leg2 = sc.launch { a.advance(AdvanceDirection.Forward) }
+                var t2 = 0
+                while (!leg2.isCompleted && t2++ < 100) {
+                    step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.activeFraction <= 0.15f) break
+                }
+                var bwdRevMidFrame: RenderedFrame? = null
+                var bestRevErr = Float.MAX_VALUE
+                var bwdRevEff = -1L
+                val leg3 = sc.launch { a.advance(AdvanceDirection.Backward) }
+                guard = 0
+                while (!leg3.isCompleted && guard++ < 400) {
+                    val frame = step(10L)
+                    recordSiblingBounds()
+                    if (!a.scrubSettling && a.currentIndex != a.targetIndex && a.effectiveDurationNanos() > 0L) {
+                        val canonical = 1f - a.activeFraction
+                        val err = kotlin.math.abs(canonical - 0.5f)
+                        if (err < bestRevErr) {
+                            bestRevErr = err
+                            bwdRevMidFrame = frame
+                            bwdRevEff = a.effectiveDurationNanos()
+                        }
+                    }
+                }
+                assertTrue(leg3.isCompleted)
+                assertEquals(bwdEff, bwdRevEff, "backward play and ← → ← reversal must have identical effectiveDurationNanos")
+                assertFramesEqual(
+                    checkNotNull(bwdMidFrame),
+                    checkNotNull(bwdRevMidFrame),
+                    "backward play != ← → ← reversal within backward pair family",
+                )
 
-            // Assert mounted Warp timing windows (applied ONCE, exact forward/mirrored start, bounded inside span)
-            val fwdSnapshots = observedTimingSnapshots.filter { !it.isBackwardRoot }
-            val bwdSnapshots = observedTimingSnapshots.filter { it.isBackwardRoot }
-            assertTrue(fwdSnapshots.isNotEmpty(), "Expected observed forward Warp timing snapshots")
-            assertTrue(bwdSnapshots.isNotEmpty(), "Expected observed backward Warp timing snapshots")
-            for (s in fwdSnapshots) {
-                assertEquals(40, s.effectiveStartMs, "Forward Warp track startMs must be applied ONCE (=40), got $s")
-                assertEquals(ws60.totalSpanMs, s.totalSpanMs)
-                assertTrue(s.arriveDelayMs + s.arriveDurationMs <= 40 + ws60.totalSpanMs, "Forward arrive window exceeded span: $s")
-            }
-            for (s in bwdSnapshots) {
-                assertEquals(expectedBwdStart, s.effectiveStartMs, "Backward Warp track startMs must match mirroredWarpWindow (=$expectedBwdStart), got $s")
-                assertEquals(ws60.totalSpanMs, s.totalSpanMs)
-                assertTrue(s.arriveDelayMs + s.arriveDurationMs <= expectedBwdStart + ws60.totalSpanMs, "Backward arrive window exceeded span: $s")
-            }
+                // Assert 0 px sibling shift across EVERY frame (forward, backward, reversals, and scrub) in Row & Column!
+                assertTrue(rowShifts.size > 20 && colShifts.size > 20)
+                for (r in rowShifts) {
+                    assertEquals(siblingRowRectRest0, r, "Row sibling shifted during code morph!")
+                }
+                for (r in colShifts) {
+                    assertEquals(siblingColRectRest0, r, "Column sibling shifted during code morph!")
+                }
 
-            // Assert bounded measurement constraints in DocWarpStateHost (never Constraints.Infinity!)
-            assertTrue(observedConstraints.isNotEmpty(), "Expected observed DocWarpStateHost child constraints")
-            for ((nodeId, c) in observedConstraints) {
-                assertTrue(c.hasBoundedWidth, "DocWarpStateHost for $nodeId must pass bounded maxWidth (got $c)")
-            }
+                // Assert mounted Warp timing windows (applied ONCE, exact forward/mirrored start, bounded inside span)
+                val fwdSnapshots = observedTimingSnapshots.filter { !it.isBackwardRoot }
+                val bwdSnapshots = observedTimingSnapshots.filter { it.isBackwardRoot }
+                assertTrue(fwdSnapshots.isNotEmpty(), "Expected observed forward Warp timing snapshots")
+                assertTrue(bwdSnapshots.isNotEmpty(), "Expected observed backward Warp timing snapshots")
+                for (s in fwdSnapshots) {
+                    assertEquals(40, s.effectiveStartMs, "Forward Warp track startMs must be applied ONCE (=40), got $s")
+                    assertEquals(ws60.totalSpanMs, s.totalSpanMs)
+                    assertTrue(s.arriveDelayMs + s.arriveDurationMs <= 40 + ws60.totalSpanMs, "Forward arrive window exceeded span: $s")
+                }
+                for (s in bwdSnapshots) {
+                    assertEquals(expectedBwdStart, s.effectiveStartMs, "Backward Warp track startMs must match mirroredWarpWindow (=$expectedBwdStart), got $s")
+                    assertEquals(ws60.totalSpanMs, s.totalSpanMs)
+                    assertTrue(s.arriveDelayMs + s.arriveDurationMs <= expectedBwdStart + ws60.totalSpanMs, "Backward arrive window exceeded span: $s")
+                }
 
-            // Non-code nodes match across BOTH families (forward vs backward)!
-            // Exclude ONLY the exact two code card boxes so row-sibling, col-sibling, AND non-code-badge are ALL verified!
-            val exactCodeBoxes = listOf(
-                intArrayOf(20, 20, 380, 160),   // code-in-row exact frame
-                intArrayOf(20, 190, 380, 280),  // code-in-col exact frame
-            )
-            val nonCodeDiff = diffFrames(
-                checkNotNull(fwdMidFrame),
-                checkNotNull(bwdMidFrame),
-                tolerance = 2,
-                excludeBoxes = exactCodeBoxes,
-            )
-            assertEquals(
-                0,
-                nonCodeDiff.differingPixelsOutsideBox,
-                "row-sibling, col-sibling, and non-code-badge must match pixel-for-pixel across forward & backward families",
-            )
-        } finally {
-            scene.close()
+                // Assert bounded measurement constraints in DocWarpStateHost (never Constraints.Infinity!)
+                assertTrue(observedConstraints.isNotEmpty(), "Expected observed DocWarpStateHost child constraints")
+                for ((nodeId, c) in observedConstraints) {
+                    assertTrue(c.hasBoundedWidth, "DocWarpStateHost for $nodeId must pass bounded maxWidth (got $c)")
+                }
+
+                // Non-code nodes match across BOTH families (forward vs backward)!
+                // Exclude ONLY the exact two code card boxes so row-sibling, col-sibling, AND non-code-badge are ALL verified!
+                val exactCodeBoxes = listOf(
+                    intArrayOf(20, 20, 380, 160),   // code-in-row exact frame
+                    intArrayOf(20, 190, 380, 280),  // code-in-col exact frame
+                )
+                val nonCodeDiff = diffFrames(
+                    checkNotNull(fwdMidFrame),
+                    checkNotNull(bwdMidFrame),
+                    tolerance = 2,
+                    excludeBoxes = exactCodeBoxes,
+                )
+                assertEquals(
+                    0,
+                    nonCodeDiff.differingPixelsOutsideBox,
+                    "row-sibling, col-sibling, and non-code-badge must match pixel-for-pixel across forward & backward families",
+                )
+            } finally {
+                scene.close()
+            }
         }
     }
 }
