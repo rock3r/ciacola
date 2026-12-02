@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -185,5 +186,28 @@ class CodeSectionTest {
         waitForIdle()
         assertEquals("fun edited() = 0", store.code("snippet").value)
         assertEquals("val other = true", store.code("other").value, "the block added to the selection keeps its code")
+    }
+
+    @Test
+    fun typingAndThenClickingAnotherBlockSavesTheEditToTheFirstBlockOnly() = runComposeUiTest {
+        val (store, c) = setup(withSecond = true)
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("fun edited() = 0")
+        // A plain click on another block: still one selected, but a different one.
+        runOnIdle { c.selectNode("other") }
+        waitForIdle()
+        assertEquals("fun edited() = 0", store.code("snippet").value, "leaving the field saves to the block it was typed for")
+        assertEquals("val other = true", store.code("other").value, "the newly selected block keeps its code")
+        onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true).assertTextEquals("val other = true")
+
+        val lines = onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true)
+        lines.performClick()
+        lines.performTextReplacement("1")
+        runOnIdle { c.selectNode("snippet") }
+        waitForIdle()
+        assertEquals(listOf(0), store.code("other").highlightLines, "the lines go to the block they were typed for")
+        assertEquals(emptyList(), store.code("snippet").highlightLines, "and not to the block selected after")
     }
 }

@@ -7,6 +7,9 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,7 +130,8 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
                 modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-code-single-notice"),
             )
         }
-        CodeSourceEditor(controller, node.id, code, enabled = single)
+        // Keyed by block: selecting another one disposes this editor, which saves to its own block.
+        key(node.id) { CodeSourceEditor(controller, node.id, code, enabled = single) }
         InspectorLabeledRow("Language") {
             val current = code.language?.let(SyntaxLanguage::fromNameOrAlias)
             InspectorMenuComboBox(
@@ -166,7 +170,7 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
             text = "Text size comes from the theme's Code type role (Code Compact when Fit is Compact).",
             modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-code-size-notice"),
         )
-        InspectorLabeledRow("Highlight") { HighlightLinesField(controller, node.id, code, enabled = single, Modifier.weight(1f)) }
+        InspectorLabeledRow("Highlight") { key(node.id) { HighlightLinesField(controller, node.id, code, enabled = single, Modifier.weight(1f)) } }
     }
 }
 
@@ -175,15 +179,21 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
 private fun CodeSourceEditor(controller: DocumentElementInspectorController, nodeId: String, code: CodePayload, enabled: Boolean) {
     val state = rememberTextFieldState(code.value)
     var focused by remember { mutableStateOf(false) }
+    val latestCode by rememberUpdatedState(code)
+    // What this editor last wrote, so leaving the field and being disposed never save the same edit twice.
+    var saved by remember { mutableStateOf(code.value) }
     // Follow the document (undo, another build) unless the author is typing.
     LaunchedEffect(code.value, focused) {
         if (!focused && state.text.toString() != code.value) state.setTextAndPlaceCursorAtEnd(code.value)
     }
     fun commit() {
         val text = state.text.toString()
-        // Only this block: the selection may have grown by the time the field is left.
-        if (text != code.value) controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId)
+        if (text == latestCode.value || text == saved) return
+        // Only this block: the selection may have grown or moved by the time the field is left.
+        controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId)
+        saved = text
     }
+    DisposableEffect(Unit) { onDispose { commit() } }
     TextArea(
         state = state,
         enabled = enabled && LocalInspectorEnabled.current,
@@ -233,6 +243,8 @@ private fun HighlightLinesField(
     val state = rememberTextFieldState(shown)
     var focused by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
+    val latestCode by rememberUpdatedState(code)
+    var saved by remember { mutableStateOf(code.highlightLines) }
     LaunchedEffect(shown, focused) {
         if (!focused && state.text.toString() != shown) {
             state.setTextAndPlaceCursorAtEnd(shown)
@@ -242,10 +254,12 @@ private fun HighlightLinesField(
     fun commit() {
         val lines = parseHighlightLines(state.text.toString())?.map { it - 1 }
         invalid = lines == null
-        if (lines == null || lines == code.highlightLines) return
+        if (lines == null || lines == latestCode.highlightLines || lines == saved) return
         val value = if (lines.isEmpty()) JsonNull else JsonArray(lines.map(::JsonPrimitive))
         controller.setCodeField("highlightLines", value, "Edit highlighted lines", nodeId)
+        saved = lines
     }
+    DisposableEffect(Unit) { onDispose { commit() } }
     TextField(
         state = state,
         enabled = enabled && LocalInspectorEnabled.current,
