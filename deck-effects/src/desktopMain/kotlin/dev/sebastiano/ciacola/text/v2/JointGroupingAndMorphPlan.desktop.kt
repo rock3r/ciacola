@@ -463,6 +463,8 @@ internal object JointGroupingPlanner {
 
         val fromSmallBox = PieceInkBounds.measureLayoutSubpixelInkBox(fromPiece.layout, fromFracX, fromFracY)
         val toSmallBox = PieceInkBounds.measureLayoutSubpixelInkBox(toPiece.layout, toFracX, toFracY)
+        val fromOutlineBox = PieceInkBounds.measureLayoutOutlineInkBox(fromPiece.layout, fromFracX, fromFracY)
+        val toOutlineBox = PieceInkBounds.measureLayoutOutlineInkBox(toPiece.layout, toFracX, toFracY)
         val fromVecAtFromScale = if (fromVectorRuns != null) {
             PieceInkBounds.measureVectorRunsSubpixelInkBox(
                 runs = fromVectorRuns,
@@ -480,6 +482,7 @@ internal object JointGroupingPlanner {
         val (calFromX, calFromY, fitFromSx, fitFromSy) = calibrateEndpointTransformAtScale(
             piece = fromPiece,
             pieceBox = fromSmallBox,
+            pieceOutlineBox = fromOutlineBox,
             scaledVectorBox = fromVecAtFromScale,
             nominalScale = nomFromScale,
         )
@@ -501,6 +504,7 @@ internal object JointGroupingPlanner {
             val (calToX, calToY, fitToSx, fitToSy) = calibrateEndpointTransformAtScale(
                 piece = toPiece,
                 pieceBox = toSmallBox,
+                pieceOutlineBox = toOutlineBox,
                 scaledVectorBox = fromVecAtToScale,
                 nominalScale = nomToScale,
             )
@@ -580,6 +584,7 @@ internal object JointGroupingPlanner {
         val (calToX, calToY, fitToSx, fitToSy) = calibrateEndpointTransformAtScale(
             piece = toPiece,
             pieceBox = toSmallBox,
+            pieceOutlineBox = toOutlineBox,
             scaledVectorBox = toVecAtToScale,
             nominalScale = nomToScale,
         )
@@ -621,9 +626,17 @@ internal object JointGroupingPlanner {
         val scaleY: Float,
     )
 
+    /**
+     * Lines the vector outlines up with [piece] as drawn: scaled so their ink box is as wide and
+     * tall as [pieceBox], the text as drawn, and centred on [pieceOutlineBox], the glyph outlines'
+     * own box, when it differs from the drawn one. On macOS CoreGraphics emboldens drawn glyphs,
+     * which widens the drawn box (so it sets the size) but moves its centre off the outlines (so
+     * it does not set the position).
+     */
     private fun calibrateEndpointTransformAtScale(
         piece: AdmittedPiece,
         pieceBox: SubpixelInkBox?,
+        pieceOutlineBox: SubpixelInkBox?,
         scaledVectorBox: SubpixelInkBox?,
         nominalScale: Float,
     ): EndpointTransform {
@@ -645,8 +658,9 @@ internal object JointGroupingPlanner {
         } else {
             1f
         }
-        val calX = (piece.originX + pieceBox.midX) - ratioX * scaledVectorBox.midX
-        val calY = (piece.originY + pieceBox.midY) - ratioY * scaledVectorBox.midY
+        val centreBox = pieceOutlineBox ?: pieceBox
+        val calX = (piece.originX + centreBox.midX) - ratioX * scaledVectorBox.midX
+        val calY = (piece.originY + centreBox.midY) - ratioY * scaledVectorBox.midY
         return EndpointTransform(
             originX = calX,
             baselineY = calY,
