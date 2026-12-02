@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -29,7 +30,8 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
  * button before the title and an optional [trailing] action after its rule (an icon button, never a
  * `…` text button), then [content] inset by the section padding.
  *
- * The chevron and the rest of the header both toggle the section; whether it is open is kept by
+ * The chevron and the rest of the header both toggle the section, but only the header takes focus
+ * (Enter or Space toggles it), so each section is one tab stop. Whether it is open is kept by
  * [testTag] in the host's shared state, so it survives tab switches. The header is tagged
  * `$testTag-header` and the chevron `$testTag-chevron`.
  */
@@ -62,7 +64,8 @@ fun InspectorSection(
                     key = if (expanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronRight,
                     contentDescription = if (expanded) "Collapse $title" else "Expand $title",
                     onClick = toggle,
-                    modifier = Modifier.testTag("$testTag-chevron"),
+                    // The header already toggles and takes focus (Enter / Space); one tab stop per section.
+                    modifier = Modifier.focusProperties { canFocus = false }.testTag("$testTag-chevron"),
                 )
             },
             // GroupHeader sizes its end slot to the title's line; a 24dp control keeps its own height.

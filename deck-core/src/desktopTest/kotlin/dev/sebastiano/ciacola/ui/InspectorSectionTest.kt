@@ -13,7 +13,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
@@ -23,6 +28,36 @@ import org.jetbrains.jewel.ui.component.Text
 /** The one section header and label column of the Design and Animate panes (#149). */
 @OptIn(ExperimentalTestApi::class)
 class InspectorSectionTest {
+
+    @Test
+    fun theHeaderIsTheOnlyTabStopAndEnterOrSpaceToggleIt() = runComposeUiTest {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column(Modifier.width(320.dp)) {
+                    InspectorSection(title = "Layout", testTag = "layout") {
+                        Text("body", modifier = Modifier.testTag("body"))
+                    }
+                    InspectorSection(title = "Text", testTag = "text") {}
+                }
+            }
+        }
+        val header = onNodeWithTag("layout-header", useUnmergedTree = true)
+        header.requestFocus()
+        waitForIdle()
+        header.assertIsFocused()
+
+        header.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        onNodeWithTag("body").assertDoesNotExist()
+        header.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        onNodeWithTag("body").assertExists()
+
+        // Tab skips the chevron, which does the same as the header, and lands on the next header.
+        header.performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        onNodeWithTag("text-header", useUnmergedTree = true).assertIsFocused()
+    }
 
     @Test
     fun theChevronAndTheHeaderBothCollapseAndExpandTheSection() = runComposeUiTest {

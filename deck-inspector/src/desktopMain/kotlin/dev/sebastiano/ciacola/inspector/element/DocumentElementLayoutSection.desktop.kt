@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.foundation.layout.padding
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -388,9 +390,10 @@ private fun OriginAndScaleRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Starts in the label column, like Opacity above it.
+        Column(Modifier.padding(start = InspectorRowDefaults.LabelInset), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Origin", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
+                Text("Origin", style = inspectorBodyStyle(), color = colors.text.normal)
                 if (origin == null) {
                     Text(
                         MIXED_VALUE_PLACEHOLDER,

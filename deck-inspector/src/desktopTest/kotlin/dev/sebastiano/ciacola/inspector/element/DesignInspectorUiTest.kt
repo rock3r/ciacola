@@ -120,6 +120,20 @@ class DesignInspectorUiTest {
     }
 
     @Test
+    fun layoutLabelsStartInOneColumn() = runComposeUiTest {
+        val (_, c) = setup()
+        c.selectNode("b")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        fun left(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertEquals(left("Opacity"), left("Origin"), "Origin starts in the label column, like Opacity")
+    }
+
+    @Test
     fun labelScrubAndArrowSteppingEditTheValue() = runComposeUiTest {
         val (store, c) = setup()
         c.selectNode("b")
