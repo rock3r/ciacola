@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.nodeTypeLabel
+import dev.sebastiano.ciacola.ui.inspectorSelectionSubtitle
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
@@ -309,8 +311,17 @@ fun formatTimelineRulerLabel(ms: Int, stepMs: Int, maxVisibleMs: Int = ms): Stri
  * [nodeId]'s name as the stage shows it, the same as the Design tab's header: resolved at the
  * presented build when [slideId] is the presented slide, else at Base (#149).
  */
-internal fun stageNodeName(controller: DocumentTimelineController, slideId: String, nodeId: String): String {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
+internal fun stageNodeName(controller: DocumentTimelineController, slideId: String, nodeId: String): String =
+    TimelineDisplayNames.nodeName(stageNode(controller, slideId, nodeId), nodeId, controller.specimens)
+
+/** The subtitle under [stageNodeName] in the header: the element's type, as in the Design tab. */
+internal fun stageNodeSubtitle(controller: DocumentTimelineController, slideId: String, nodeId: String): String? {
+    val node = stageNode(controller, slideId, nodeId) ?: return null
+    return inspectorSelectionSubtitle(stageNodeName(controller, slideId, nodeId), nodeTypeLabel(node), selectedCount = 1)
+}
+
+private fun stageNode(controller: DocumentTimelineController, slideId: String, nodeId: String): NodeSpec? {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId) ?: return null
     val beat = if (slideId == controller.currentPresentedSlideId) controller.currentPresentedBeatIndex else 0
-    return TimelineDisplayNames.nodeName(node?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }, nodeId, controller.specimens)
+    return JsonMergePatch.resolveNodeAtBeat(node, beat)
 }

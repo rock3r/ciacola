@@ -501,6 +501,8 @@ class TimelineUxPolishTest {
         waitForIdle()
         // The same text the Design tab's header and the stage show on Build 1, not the base text.
         onNodeWithTag("ciacola-animate-track-header-title", useUnmergedTree = true).assertTextEquals(onStage)
+        // And the same subtitle: the element's type, as in Design, not the build's effect ("Text morph").
+        onNodeWithTag("ciacola-animate-track-header-subtitle", useUnmergedTree = true).assertTextEquals("Text")
     }
 
     @Test

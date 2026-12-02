@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.inspectorSelectionSubtitle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -242,16 +243,6 @@ private fun SelectionHeader(controller: DocumentElementInspectorController, show
             null
         },
     )
-}
-
-/**
- * Header subtitle under the selection name: the type (`Text`), or `Text · 2 selected`; omitted when
- * the name already starts with the type (`Group · 17 items` needs no second `Group`).
- */
-internal fun inspectorSelectionSubtitle(name: String, typeLabel: String, selectedCount: Int): String? = when {
-    selectedCount > 1 -> "$typeLabel · $selectedCount selected"
-    name.startsWith(typeLabel) -> null
-    else -> typeLabel
 }
 
 /** `“Title” isn’t on Base.`; generic names (`Group · 17 items`) read `This group isn’t on Base.` */
