@@ -64,6 +64,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.ModifiedDot
@@ -114,11 +118,29 @@ internal fun AnchorGrid(
     val accent = inspectorAccent()
     val stops = listOf(0.0, 0.5, 1.0)
     val shape = RoundedCornerShape(InspectorTokens.Corner)
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
+    fun cellName(x: Double, y: Double): String = "${anchorName(y, vertical = true)} ${anchorName(x, vertical = false)}".trim()
+    fun selectedIndex(): Int {
+        if (originX == null || originY == null) return 4
+        val col = stops.indexOfFirst { abs(originX - it) < 0.01 }
+        val row = stops.indexOfFirst { abs(originY - it) < 0.01 }
+        return if (col < 0 || row < 0) 4 else row * 3 + col
+    }
     androidx.compose.foundation.layout.Column(
         modifier = Modifier
             .size(48.dp)
             .clip(shape)
             .border(1.dp, if (editable) colors.borders.normal else colors.borders.disabled, shape)
+            .rovingFocusGroup(
+                state = roving,
+                count = 9,
+                name = "Origin",
+                columns = 3,
+                enabled = editable,
+                startIndex = ::selectedIndex,
+                itemLabel = { cellName(stops[it % 3], stops[it / 3]) },
+            ) { index, _ -> onPick(stops[index % 3], stops[index / 3]) }
             .padding(3.dp)
             .testTag(tag),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -127,12 +149,17 @@ internal fun AnchorGrid(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (x in stops) {
                     val selected = originX != null && originY != null && abs(originX - x) < 0.01 && abs(originY - y) < 0.01
-                    val name = "${anchorName(y, vertical = true)} ${anchorName(x, vertical = false)}".trim()
+                    val name = cellName(x, y)
+                    val index = stops.indexOf(y) * 3 + stops.indexOf(x)
                     Box(
                         modifier = Modifier
                             .size(13.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .clickable(enabled = editable) { onPick(x, y) }
+                            .rovingFocusItem(roving, index, ring, cornerRadius = 2.dp)
+                            .clickable(enabled = editable) {
+                                roving.current = index
+                                onPick(x, y)
+                            }
                             .semantics {
                                 role = Role.RadioButton
                                 contentDescription = "Origin $name"

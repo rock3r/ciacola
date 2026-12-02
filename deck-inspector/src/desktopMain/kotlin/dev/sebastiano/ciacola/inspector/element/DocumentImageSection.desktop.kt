@@ -12,6 +12,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -163,7 +165,7 @@ private fun ClipPlayback(controller: DocumentElementInspectorController, image: 
             checked = image.loop,
             enabled = LocalInspectorEnabled.current,
             onCheckedChange = { controller.setImageField("loop", JsonPrimitive(it), "Edit clip loop") },
-            modifier = Modifier.testTag("ciacola-doc-image-loop"),
+            modifier = Modifier.semantics { contentDescription = "Loop" }.testTag("ciacola-doc-image-loop"),
         )
     }
     val properties = remember {

@@ -92,7 +92,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
-import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
@@ -709,11 +709,12 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Checkbox(
+            CheckboxRow(
+                text = "Italic",
                 checked = resolved.italic,
                 onCheckedChange = { checked -> controller.updateTypographyRole(role) { it.copy(italic = checked) } },
+                textStyle = inspectorBodyStyle(),
             )
-            Text("Italic", style = inspectorBodyStyle())
         }
         // Only the axes the role's face declares in `fvar`; static fonts show none.
         val ownAxes = roleOverride?.axes.orEmpty()

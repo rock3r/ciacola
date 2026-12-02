@@ -229,9 +229,10 @@ class TimelineA11yAndFocusTest {
         assertFalse(rowNode.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty())
         assertEquals(false, rowNode.config.getOrNull(SemanticsProperties.Selected))
         assertEquals(null, rowNode.config.getOrNull(SemanticsProperties.StateDescription))
-        onNodeWithTag("ciacola-doc-node-item-$firstNodeId", useUnmergedTree = true).requestFocus()
+        // The Layers list is one Tab stop; with nothing selected its first row is highlighted.
+        onNodeWithTag("ciacola-doc-layers-list", useUnmergedTree = true).requestFocus()
         waitForIdle()
-        onNodeWithTag("ciacola-doc-node-item-$firstNodeId", useUnmergedTree = true).performKeyInput {
+        onNodeWithTag("ciacola-doc-layers-list", useUnmergedTree = true).performKeyInput {
             pressKey(Key.Enter)
         }
         waitForIdle()
@@ -247,11 +248,26 @@ class TimelineA11yAndFocusTest {
         assertFalse(p1Semantics.config.getOrNull(SemanticsProperties.StateDescription).isNullOrEmpty())
         onNodeWithTag("ciacola-bezier-handle-p2", useUnmergedTree = true).assertIsDisplayed()
 
-        p1.requestFocus()
+        // Both handles are one Tab stop: the arrows nudge P1 first, Space switches to P2.
+        val handles = onNodeWithTag("ciacola-bezier-handles", useUnmergedTree = true)
+        handles.requestFocus()
         waitForIdle()
-        p1.performKeyInput { pressKey(Key.DirectionRight) }
+        handles.performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
         val updated = currentCurve as Curve.Bezier
         assertEquals(0.30, updated.x1, absoluteTolerance = 0.005)
+        handles.performKeyInput { pressKey(Key.Spacebar); pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        val switched = currentCurve as Curve.Bezier
+        assertEquals(0.30, switched.x1, absoluteTolerance = 0.005)
+        assertEquals(0.20, switched.x2, absoluteTolerance = 0.005)
+
+        // The quick curve chips are one Tab stop too: Right moves from Ease to Linear, Space applies it.
+        val quick = onNodeWithTag("ciacola-inspector-curve-quick", useUnmergedTree = true)
+        quick.requestFocus()
+        waitForIdle()
+        quick.performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertEquals(Curve.Preset("linear"), currentCurve)
     }
 }

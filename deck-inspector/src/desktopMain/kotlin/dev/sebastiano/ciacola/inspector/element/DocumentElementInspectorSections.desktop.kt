@@ -67,7 +67,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -395,13 +395,13 @@ internal fun DocumentTextSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Checkbox(
-                    enabled = LocalInspectorEnabled.current,
+                CheckboxRow(
+                    text = "Italic",
                     checked = textPayload.italic == true,
                     onCheckedChange = { controller.setTextProperty("italic", JsonPrimitive(it)) },
-                    modifier = Modifier.semantics { contentDescription = "Italic" },
+                    enabled = LocalInspectorEnabled.current,
+                    textStyle = inspectorBodyStyle(),
                 )
-                Text("Italic", style = inspectorBodyStyle())
             }
         }
 

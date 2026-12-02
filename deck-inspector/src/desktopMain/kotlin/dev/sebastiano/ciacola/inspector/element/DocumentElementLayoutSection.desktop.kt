@@ -35,6 +35,10 @@ import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -49,7 +53,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.Text
 
@@ -416,21 +420,17 @@ private fun OriginAndScaleRow(
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InspectorTokens.RowGap)) {
-            Row(
+            CheckboxRow(
+                text = "Scale X/Y separately",
+                checked = nonUniform,
+                onCheckedChange = { separate ->
+                    // Each node converts its OWN scale (never the primary's baked into all).
+                    controller.applyPatchesToNodes("Edit scale", targets.associate { it.id to scaleModePatch(it, separate) })
+                },
+                enabled = LocalInspectorEnabled.current,
+                textStyle = inspectorBodyStyle(),
                 modifier = Modifier.testTag("ciacola-doc-scale-non-uniform"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Checkbox(
-                    enabled = LocalInspectorEnabled.current,
-                    checked = nonUniform,
-                    onCheckedChange = { separate ->
-                        // Each node converts its OWN scale (never the primary's baked into all).
-                        controller.applyPatchesToNodes("Edit scale", targets.associate { it.id to scaleModePatch(it, separate) })
-                    },
-                )
-                Text("Scale X/Y separately", style = inspectorBodyStyle(), color = if (LocalInspectorEnabled.current) colors.text.normal else colors.text.disabled)
-            }
+            )
             if (nonUniform) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GridPropertyField(controller, NonUniformScaleXProperty, targets, Modifier.weight(1f))
@@ -485,31 +485,61 @@ internal val NonUniformScaleYProperty = nonUniformScaleProperty(isX = false)
 internal fun AlignDistributeToolbar(controller: DocumentElementInspectorController, positionedCount: Int) {
     val colors = JewelTheme.globalColors
     val toSlide = positionedCount == 1
+    val editable = !controller.store.isReadOnly
+    val alignments = NodeAlignment.entries
+    val axes = DistributeAxis.entries
+    val count = alignments.size + axes.size
+    fun isEnabled(index: Int): Boolean = editable && if (index < alignments.size) positionedCount >= 1 else positionedCount >= 3
+    fun activate(index: Int) {
+        if (index < alignments.size) controller.alignSelectedNodes(alignments[index]) else controller.distributeSelectedNodes(axes[index - alignments.size])
+    }
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
     Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-align-toolbar"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(InspectorTokens.RowHeight)
+            .rovingFocusGroup(
+                state = roving,
+                count = count,
+                name = "Align and distribute",
+                enabled = (0 until count).any(::isEnabled),
+                isItemEnabled = ::isEnabled,
+                itemLabel = { if (it < alignments.size) alignments[it].label else axes[it - alignments.size].label },
+            ) { index, _ -> activate(index) }
+            .testTag("ciacola-doc-align-toolbar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        for (alignment in NodeAlignment.entries) {
+        alignments.forEachIndexed { index, alignment ->
             ToolbarGlyphButton(
                 glyph = alignment.glyph(),
                 tooltip = alignment.label + if (toSlide) " to the slide" else " of the selection",
                 tag = "ciacola-doc-align-${alignment.name.lowercase()}",
-                enabled = positionedCount >= 1 && !controller.store.isReadOnly,
-                onClick = { controller.alignSelectedNodes(alignment) },
+                enabled = isEnabled(index),
+                onClick = {
+                    roving.current = index
+                    activate(index)
+                },
+                modifier = Modifier.rovingFocusItem(roving, index, ring),
             )
         }
         Spacer(Modifier.width(6.dp))
         Box(Modifier.width(1.dp).height(14.dp).background(colors.borders.normal))
         Spacer(Modifier.width(6.dp))
-        for (axis in DistributeAxis.entries) {
-            val enabled = positionedCount >= 3 && !controller.store.isReadOnly
+        axes.forEachIndexed { i, axis ->
+            val index = alignments.size + i
+            val enabled = isEnabled(index)
             ToolbarGlyphButton(
                 glyph = if (axis == DistributeAxis.Horizontal) InspectorGlyph.DistributeH else InspectorGlyph.DistributeV,
                 tooltip = if (enabled) axis.label else "${axis.label} (select 3 or more elements)",
                 tag = "ciacola-doc-distribute-${axis.name.lowercase()}",
                 enabled = enabled,
-                onClick = { controller.distributeSelectedNodes(axis) },
+                onClick = {
+                    roving.current = index
+                    activate(index)
+                },
+                modifier = Modifier.rovingFocusItem(roving, index, ring),
             )
         }
         Spacer(Modifier.weight(1f))
@@ -527,6 +557,7 @@ internal fun ToolbarGlyphButton(
     enabled: Boolean,
     selected: Boolean = false,
     isToggle: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = JewelTheme.globalColors
@@ -534,7 +565,7 @@ internal fun ToolbarGlyphButton(
         IconButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier
+            modifier = modifier
                 .size(InspectorTokens.RowHeight)
                 .semantics {
                     contentDescription = tooltip

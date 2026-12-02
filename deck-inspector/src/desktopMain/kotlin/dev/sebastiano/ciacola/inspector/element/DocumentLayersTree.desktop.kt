@@ -4,11 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -36,21 +34,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,11 +60,13 @@ import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
@@ -145,15 +141,6 @@ internal fun Modifier.clickWithShift(key: Any, onClick: (shift: Boolean) -> Unit
         }
     }
 
-private fun isUnmodifiedArrowKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean =
-    !event.isAltPressed &&
-        !event.isCtrlPressed &&
-        !event.isMetaPressed &&
-        (event.key == Key.DirectionLeft ||
-            event.key == Key.DirectionRight ||
-            event.key == Key.DirectionUp ||
-            event.key == Key.DirectionDown)
-
 /**
  * Hierarchical, collapsible Layers tree (max 168dp with its own scrollbar): type glyphs, plain
  * display names (raw IDs in tooltips), `Shift+Click` multi-select, and dimmed rows with a
@@ -186,28 +173,59 @@ internal fun DocumentLayersTree(
             DisposableEffect(controller) {
                 onDispose { controller.layersTreeHasFocus = false }
             }
-            val focusRingColor = rememberAccessibleFocusRingColor()
+            val roving = rememberRovingFocusState()
+            val ring = rememberAccessibleFocusRingColor()
+            fun rowName(row: LayerRow): String {
+                val resolved = JsonMergePatch.resolveNodeAtBeat(row.node, beat)
+                return InspectorDisplayNames.nodeDisplayName(
+                    resolved,
+                    specimenLabel = resolved.specimen?.ref?.let { specimens.find(it)?.label },
+                )
+            }
+            val rowHeightPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
+            // Keep the highlighted row in view while the arrows move it.
+            LaunchedEffect(roving.current, roving.hasFocus) {
+                if (!roving.hasFocus) return@LaunchedEffect
+                val top = roving.current * rowHeightPx
+                val viewport = scroll.viewportSize
+                when {
+                    top < scroll.value -> scroll.animateScrollTo(top)
+                    top + rowHeightPx > scroll.value + viewport -> scroll.animateScrollTo(top + rowHeightPx - viewport)
+                }
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(scroll)
-                    .padding(end = 10.dp)
                     .onFocusChanged { controller.layersTreeHasFocus = it.hasFocus }
-                    .focusGroup(),
+                    .rovingFocusGroup(
+                        state = roving,
+                        count = rows.size,
+                        name = "Layers",
+                        columns = 1,
+                        startIndex = { rows.indexOfFirst { it.node.id == controller.selectedNodeId } },
+                        onOtherKey = { event ->
+                            val row = rows.getOrNull(roving.current)
+                            if (row == null || !row.hasChildren) return@rovingFocusGroup false
+                            when (event.key) {
+                                Key.DirectionRight -> { collapsed[row.node.id] = false; true }
+                                Key.DirectionLeft -> { collapsed[row.node.id] = true; true }
+                                else -> false
+                            }
+                        },
+                        itemLabel = { rowName(rows[it]) },
+                    ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
+                    .testTag("ciacola-doc-layers-list")
+                    .verticalScroll(scroll)
+                    .padding(end = 10.dp),
             ) {
-                for (row in rows) {
+                rows.forEachIndexed { index, row ->
                     val node = row.node
                     val isSelected = node.id in controller.selectedNodeIds
                     val isPrimary = node.id == controller.selectedNodeId
-                    val resolved = JsonMergePatch.resolveNodeAtBeat(node, beat)
                     val typeLabel = InspectorDisplayNames.nodeTypeLabel(node)
-                    val name = InspectorDisplayNames.nodeDisplayName(
-                        resolved,
-                        specimenLabel = resolved.specimen?.ref?.let { specimens.find(it)?.label },
-                    )
+                    val name = rowName(row)
                     val rowInteraction = remember(node.id) { MutableInteractionSource() }
                     val rowHovered by rowInteraction.collectIsHoveredAsState()
-                    val rowFocused by rowInteraction.collectIsFocusedAsState()
                     CiacolaContextMenuArea(
                         entries = {
                             val targetIds = if (node.id in controller.selectedNodeIds) {
@@ -224,7 +242,7 @@ internal fun DocumentLayersTree(
                                 .fillMaxWidth()
                                 .height(LAYER_ROW_HEIGHT_DP.dp)
                                 .clip(RoundedCornerShape(InspectorTokens.Corner))
-                                .accessibleFocusRing(rowFocused, focusRingColor, cornerRadius = InspectorTokens.Corner)
+                                .rovingFocusItem(roving, index, ring, cornerRadius = InspectorTokens.Corner)
                                 .then(
                                     when {
                                         isPrimary -> Modifier.background(accent.copy(alpha = 0.20f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner))
@@ -251,24 +269,14 @@ internal fun DocumentLayersTree(
                         ) {
                             if (row.hasChildren) {
                                 val isCollapsed = collapsed[node.id] == true
-                                val toggleInteraction = remember(node.id) { MutableInteractionSource() }
-                                val toggleFocused by toggleInteraction.collectIsFocusedAsState()
                                 Box(
                                     modifier = Modifier
                                         .size(16.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .accessibleFocusRing(toggleFocused, focusRingColor, cornerRadius = 3.dp)
-                                        .onKeyEvent { event ->
-                                            if (!isUnmodifiedArrowKey(event)) return@onKeyEvent false
-                                            if (event.type == KeyEventType.KeyDown) {
-                                                if (event.key == Key.DirectionRight) collapsed[node.id] = false
-                                                else if (event.key == Key.DirectionLeft) collapsed[node.id] = true
-                                            }
-                                            true
-                                        }
+                                        .focusProperties { canFocus = false }
                                         .clickable(
-                                            interactionSource = toggleInteraction,
                                             indication = null,
+                                            interactionSource = null,
                                             role = Role.Button,
                                             onClick = { collapsed[node.id] = !isCollapsed },
                                         )
@@ -293,22 +301,10 @@ internal fun DocumentLayersTree(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .hoverable(rowInteraction)
-                                    .focusable(interactionSource = rowInteraction)
-                                    .onKeyEvent { event ->
-                                        if (isUnmodifiedArrowKey(event)) {
-                                            // Prevent tree navigation arrows from bubbling into stage X/Y nudging.
-                                            return@onKeyEvent true
-                                        }
-                                        if (event.type == KeyEventType.KeyDown &&
-                                            (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar)
-                                        ) {
-                                            controller.selectNode(node.id, additive = event.isShiftPressed)
-                                            true
-                                        } else {
-                                            false
-                                        }
+                                    .clickWithShift(node.id) { shift ->
+                                        roving.current = index
+                                        controller.selectNode(node.id, additive = shift)
                                     }
-                                    .clickWithShift(node.id) { shift -> controller.selectNode(node.id, additive = shift) }
                                     .semantics {
                                         role = Role.Button
                                         selected = isSelected

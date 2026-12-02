@@ -80,7 +80,8 @@ internal fun DocumentShapeSection(controller: DocumentElementInspectorController
                 label = { it.label() },
                 testTag = { "ciacola-doc-shape-geometry-${it.key()}" },
                 onSelect = { controller.setShapeGeometry(it) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-geometry"),
+                name = "Geometry",
             )
         }
         if (geometry is ShapeGeometry.Path) {
