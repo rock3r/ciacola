@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -293,7 +294,8 @@ internal fun PresenterStageDecorator(
  * host. `Esc` ([StudioActions.Cancel]) closes it once per press: the host latches that press, keeps
  * the latch while the dialog hands focus back to the stage, and sees its release, so the press's
  * repeats cannot walk on through the Escape chain, and the next press does. A click outside the
- * dialog dismisses it.
+ * dialog dismisses it. While the dialog has focus, the window's other commands are off, as they were
+ * when it was a popup.
  */
 @Composable
 internal fun QuickSlideJumpOverlay(
@@ -374,7 +376,10 @@ internal fun QuickSlideJumpOverlay(
     ) {
         Column(
             modifier = Modifier
-                // Before the field's focusable(): the nearest Esc binding while the dialog has focus.
+                // Before the dialog's focusable fields and buttons. Like a modal dialog, it keeps every key
+                // from the window's commands (the presenting keys would take Enter, Space and the arrows from
+                // its results and buttons), except Esc, which closes it once per press.
+                .yieldShortcutsToEditor(except = setOf(StudioActions.Cancel))
                 .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = onDismiss)
                 .width(380.dp)
                 .clip(RoundedCornerShape(8.dp))

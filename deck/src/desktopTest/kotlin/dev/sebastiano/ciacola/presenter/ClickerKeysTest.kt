@@ -373,6 +373,24 @@ class ClickerKeysTest {
         assertEquals(1, escapesReachingTheStage, "the next press goes through at once")
     }
 
+    @Test
+    fun presentingKeysStayOutOfTheQuickSlideJump() = runComposeUiTest {
+        val (animatic, presenterWindow) = showStage()
+        runOnIdle { presenterWindow.controller.openJumpDialog(JumpDialogHost.Story) }
+        waitForIdle()
+        // Focus leaves the text field (a Tab to the dialog's buttons): the arrows still belong to the dialog.
+        onNodeWithTag("ciacola-presenter-jump-cancel").requestFocus()
+        waitForIdle()
+        for (key in listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionUp, Key.DirectionLeft)) {
+            onNodeWithTag("ciacola-presenter-jump-cancel").performKeyInput { pressKey(key) }
+            waitForIdle()
+        }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "the presenting keys must not step slides from the dialog")
+        assertTrue(presenterWindow.controller.jumpDialogOpen)
+    }
+
     /** Each index is the next build step of the one before: the next frame, or the next slide's first. */
     private fun assertSingleSteps(indices: List<Storyboard.Index>) {
         for ((a, b) in indices.zipWithNext()) {
