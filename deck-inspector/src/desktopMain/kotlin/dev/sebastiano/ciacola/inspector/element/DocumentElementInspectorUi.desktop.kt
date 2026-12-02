@@ -108,8 +108,8 @@ private fun ElementInspectorContent(
         modifier = modifier
             .fillMaxSize()
             .background(colors.panelBackground)
-            // Bubble phase: focused sliders and fields consume their own arrow keys first.
-            .onKeyEvent { controller.handleKeyEvent(it) }
+            // Bubble phase: the pane's shortcuts, but no arrow nudge, which only the stage does.
+            .onKeyEvent { controller.handleInspectorKeyEvent(it) }
             .testTag("ciacola-doc-element-inspector-root"),
     ) {
         if (showHeaderUndoRedo || resolvedNode != null) {
