@@ -244,28 +244,19 @@ internal object PieceInkBounds {
     /**
      * Measures the subpixel 50%-coverage ink bounding box `(left, top, right, bottom)` of [layout]
      * in layout-local coordinates at the piece's exact fractional pixel phase `(fracX, fracY)`
-     * once at plan time for size-changing `Move` groups, as the text is drawn.
+     * once at plan time for size-changing `Move` groups.
+     *
+     * On macOS the text is laid out again without hinting before it is drawn (see
+     * [outlineGeometryLayout]), so the box follows the glyph outlines rather than CoreGraphics'
+     * emboldened rasterisation.
      */
     fun measureLayoutSubpixelInkBox(
         layout: TextLayoutResult,
         fracX: Float = 0f,
         fracY: Float = 0f,
-    ): SubpixelInkBox? = measureRasterizedLayoutInkBox(layout, fracX, fracY)
-
-    /**
-     * The same box as [measureLayoutSubpixelInkBox], but of the glyph outlines rather than the
-     * text as drawn, where the two differ: on macOS [layout] is laid out again without hinting
-     * (see [outlineGeometryLayout]). Elsewhere, and if that fails, this is null and the box as
-     * drawn stands for the outlines too.
-     */
-    fun measureLayoutOutlineInkBox(
-        layout: TextLayoutResult,
-        fracX: Float = 0f,
-        fracY: Float = 0f,
     ): SubpixelInkBox? {
-        if (!isMacOs) return null
-        val outlines = outlineGeometryLayout(layout) ?: return null
-        return measureRasterizedLayoutInkBox(outlines, fracX, fracY)
+        val measured = (if (isMacOs) outlineGeometryLayout(layout) else null) ?: layout
+        return measureRasterizedLayoutInkBox(measured, fracX, fracY)
     }
 
     /**
