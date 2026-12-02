@@ -3,21 +3,31 @@ package dev.sebastiano.ciacola.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
+import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.theme.dropdownStyle
 import org.jetbrains.jewel.ui.component.Text
 
 /** The one outlined picker for values that open their own popover, such as colours (#149). */
@@ -63,5 +73,34 @@ class InspectorPickerButtonTest {
             }
         }
         onNodeWithTag("picker", useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    @Test
+    fun focusShowsTheDropdownsFocusedBorderLikeJewelsDropdown() = runComposeUiTest {
+        var focused: Color = Color.Unspecified
+        var resting: Color = Color.Unspecified
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                focused = JewelTheme.dropdownStyle.colors.borderFocused
+                resting = JewelTheme.dropdownStyle.colors.border
+                Box(Modifier.padding(8.dp)) {
+                    InspectorPickerButton(onClick = {}, modifier = Modifier.width(120.dp).testTag("picker")) { Text("Foreground") }
+                }
+            }
+        }
+        val picker = onNodeWithTag("picker", useUnmergedTree = true)
+        fun topBorder(): Color = picker.captureToImage().toPixelMap().let { it[it.width / 2, 0] }
+        assertClose(resting, topBorder(), "at rest the border is the dropdown's border")
+
+        picker.requestFocus()
+        waitForIdle()
+        picker.assertIsFocused()
+        assertClose(focused, topBorder(), "focused (Tab) the border is the dropdown's focused border")
+    }
+
+    private fun assertClose(expected: Color, actual: Color, message: String) {
+        val close = abs(expected.red - actual.red) < 0.08f && abs(expected.green - actual.green) < 0.08f &&
+            abs(expected.blue - actual.blue) < 0.08f
+        assertTrue(close, "$message: expected $expected, was $actual")
     }
 }
