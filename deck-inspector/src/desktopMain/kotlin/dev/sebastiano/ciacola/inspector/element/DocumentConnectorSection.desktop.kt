@@ -2,10 +2,12 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.HeadStyle
@@ -13,15 +15,18 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.Text
 
@@ -44,16 +49,23 @@ private val ConnectorStyles = listOf(
     "treeEdge" to "Tree edge",
 )
 
-/** How a stored anchor reads: its label, or the raw value marked as one the renderer treats as Auto. */
-private fun anchorLabel(raw: String?): String = when (raw?.lowercase()) {
-    null -> "Auto"
-    "left" -> "Left"
-    "right" -> "Right"
-    else -> ConnectorAnchors.firstOrNull { it.first == raw?.lowercase() }?.second ?: "$raw (not recognised, reads as Auto)"
+/** A stored value as the picker shows it, and a note when the renderer does not recognise it. */
+private class PickerValue(val label: String, val note: String? = null)
+
+/** How a stored anchor reads: its label, or the raw value and the Auto the renderer falls back to. */
+private fun anchorValue(raw: String?): PickerValue {
+    val known = when (raw?.lowercase()) {
+        null -> "Auto"
+        "left" -> "Left"
+        "right" -> "Right"
+        else -> ConnectorAnchors.firstOrNull { it.first == raw.lowercase() }?.second
+    }
+    return known?.let(::PickerValue) ?: PickerValue("$raw · Auto", "\u201C$raw\u201D isn\u2019t a side the renderer knows, so it reads as Auto.")
 }
 
-private fun styleLabel(raw: String?): String =
-    ConnectorStyles.firstOrNull { it.first?.lowercase() == raw?.lowercase() }?.second ?: "$raw (reads as Arrow)"
+private fun styleValue(raw: String?): PickerValue =
+    ConnectorStyles.firstOrNull { it.first?.lowercase() == raw?.lowercase() }?.second?.let(::PickerValue)
+        ?: PickerValue("$raw · Arrow", "\u201C$raw\u201D isn\u2019t a style the renderer knows, so it reads as Arrow.")
 
 /**
  * Writes one field of the `connector` payload at the current build, in one undo step: to [nodeId]
@@ -81,6 +93,12 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
     val single = controller.selectedNodeIds.size <= 1
     val ends = flatten(controller.activeSlide()?.nodes.orEmpty()).filter { it.kind != NodeKind.Connector && it.id != node.id }
     InspectorSection(title = "Connector", testTag = "ciacola-doc-inspector-connector-section") {
+        Text(
+            "Position comes from the connected elements.",
+            style = inspectorCaptionStyle(),
+            color = JewelTheme.globalColors.text.info,
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-doc-connector-position-note"),
+        )
         if (!single) {
             InlineInformationBanner(
                 text = "Select one connector to change the elements it joins.",
@@ -112,7 +130,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
             ConnectorPicker(
                 label = if (from) "From side" else "To side",
                 tag = "ciacola-doc-connector-$end-anchor",
-                current = anchorLabel(if (from) connector.fromAnchor else connector.toAnchor),
+                current = anchorValue(if (from) connector.fromAnchor else connector.toAnchor),
                 options = ConnectorAnchors,
                 onPick = { value -> controller.setConnectorField(listOf("${end}Anchor"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector side") },
             )
@@ -120,7 +138,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
         ConnectorPicker(
             label = "Style",
             tag = "ciacola-doc-connector-style",
-            current = styleLabel(connector.style),
+            current = styleValue(connector.style),
             options = ConnectorStyles,
             onPick = { value -> controller.setConnectorField(listOf("style"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector style") },
         )
@@ -130,7 +148,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
             ConnectorPicker(
                 label = if (start) "Start" else "End",
                 tag = "ciacola-doc-connector-head-${if (start) "start" else "end"}",
-                current = current.name,
+                current = PickerValue(current.name),
                 options = HeadStyle.entries.map { it.name.lowercase() to it.name },
                 onPick = { value ->
                     controller.setConnectorField(listOf("heads", if (start) "start" else "end"), JsonPrimitive(value), "Edit connector head")
@@ -159,19 +177,31 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
     }
 }
 
-/** A labelled picker whose [options] pair the stored value (`null` to leave it out) with its label. */
+/**
+ * A labelled picker whose [options] pair the stored value (`null` to leave it out) with its label.
+ * The picker keeps one line; a [PickerValue.note] goes in a caption under the row.
+ */
 @Composable
-private fun <T> ConnectorPicker(label: String, tag: String, current: String, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
+private fun <T> ConnectorPicker(label: String, tag: String, current: PickerValue, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
     InspectorLabeledRow(label) {
         InspectorMenuComboBox(
-            labelContent = { Text(current, style = inspectorBodyStyle()) },
+            labelContent = { Text(current.label, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag(tag),
             content = {
                 for ((value, text) in options) {
-                    selectableItem(selected = text == current, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
+                    selectableItem(selected = text == current.label, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
                 }
             },
+        )
+    }
+    current.note?.let { note ->
+        Text(
+            note,
+            style = inspectorCaptionStyle(),
+            color = JewelTheme.globalColors.text.warning,
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset + InspectorRowDefaults.LabelWidth + InspectorRowDefaults.Gap)
+                .testTag("$tag-note"),
         )
     }
 }

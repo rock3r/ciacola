@@ -117,7 +117,8 @@ class ConnectorSectionTest {
         val (store, c) = setup()
         show(c)
         // `topCenter` is not an anchor the renderer knows, so it reads as Auto; the picker says so.
-        onNodeWithTag("ciacola-doc-connector-from-anchor").assertTextContains("not recognised", substring = true)
+        onNodeWithTag("ciacola-doc-connector-from-anchor").assertTextContains("topCenter · Auto")
+        onNodeWithTag("ciacola-doc-connector-from-anchor-note", useUnmergedTree = true).assertTextContains("reads as Auto", substring = true)
         pick("ciacola-doc-connector-from-anchor", "Top")
         assertEquals("top", store.connector("link").fromAnchor)
         pick("ciacola-doc-connector-style", "Orthogonal")
@@ -136,5 +137,19 @@ class ConnectorSectionTest {
         gap.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(24.0, store.connector("link").gap)
+    }
+
+    @Test
+    fun aConnectorHasNoLayoutBecauseItsEndsPlaceIt() = runComposeUiTest {
+        val (_, c) = setup()
+        show(c)
+        // Its X/Y/W/H would be its container's: editing them would move another element.
+        onNodeWithTag("ciacola-doc-inspector-frame-section").assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-connector-position-note", useUnmergedTree = true).assertExists()
+
+        // With a box selected too, Layout is back for the box.
+        runOnIdle { c.selectNodes(setOf("link", "a"), primaryId = "a") }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-inspector-frame-section").assertExists()
     }
 }

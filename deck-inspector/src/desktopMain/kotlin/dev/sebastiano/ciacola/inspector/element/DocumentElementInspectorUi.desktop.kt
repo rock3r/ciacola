@@ -162,7 +162,9 @@ private fun ElementInspectorContent(
                         if (node.chart != null) {
                             DocumentChartSection(controller = controller, node = node)
                         }
-                        DocumentLayoutSection(controller = controller, targets = presentTargets)
+                        // A connector's ends place it: its X/Y/W/H would be its container's, and editing them
+                        // would move that container. Layout is for the other selected elements only.
+                        DocumentLayoutSection(controller = controller, targets = presentTargets.filter { it.resolved.connector == null })
                         DocumentShapeSection(controller = controller, node = node)
                         DocumentCodeSection(controller = controller, node = node)
                         DocumentImageSection(controller = controller, node = node)
