@@ -113,7 +113,14 @@ class ReviewUnconfiguredConversationTest {
         onNodeWithTag("ciacola-review-queue-button").performClick()
         waitForIdle()
         mainClock.advanceTimeBy(250)
-        waitForIdle()
+        // The store writes the queue, then posts the notice, on its own IO dispatcher, which
+        // neither waitForIdle nor the test clock waits for.
+        waitUntil(conditionDescription = "Queued comment written", timeoutMillis = 5_000) {
+            store.comments.size == 1
+        }
+        waitUntil(conditionDescription = "Queued notice shown", timeoutMillis = 5_000) {
+            onAllNodes(hasText("Queued comment #1")).fetchSemanticsNodes().isNotEmpty()
+        }
 
         assertNull(coordinator.pendingSelection, "Queue should save for later and close composer")
         assertEquals(1, store.comments.size)
@@ -127,6 +134,10 @@ class ReviewUnconfiguredConversationTest {
 
         // Clicking the HUD queued button when unconfigured must open the F4 Review configuration panel
         // instead of silently looping Queued -> Applying -> Queued.
+        // The button needs the push command, which the store finds on its IO dispatcher.
+        waitUntil(conditionDescription = "HUD push button shown", timeoutMillis = 5_000) {
+            onAllNodes(hasText("Set Agent") or hasText("Send now")).fetchSemanticsNodes().isNotEmpty()
+        }
         onNode(hasText("Set Agent") or hasText("Send now")).performClick()
         waitForIdle()
 
