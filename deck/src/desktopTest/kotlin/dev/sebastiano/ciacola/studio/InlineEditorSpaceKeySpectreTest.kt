@@ -67,6 +67,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import org.jetbrains.skiko.hostOs
 import org.junit.Rule
 
 /**
@@ -167,7 +168,8 @@ class InlineEditorSpaceKeySpectreTest {
                 tapAwtKey(KeyEvent.VK_SPACE)
                 tapAwtKey(KeyEvent.VK_Z)
                 delay(80)
-                withHeldKey(KeyEvent.VK_META) {
+                // The keymap's primary modifier: ⌘ on macOS, Ctrl elsewhere.
+                withHeldKey(if (hostOs.isMacOS) KeyEvent.VK_META else KeyEvent.VK_CONTROL) {
                     tapAwtKey(KeyEvent.VK_ENTER)
                 }
                 automator.waitUntil(description = "inline editor closed by ⌘Enter", timeout = 5.seconds) {

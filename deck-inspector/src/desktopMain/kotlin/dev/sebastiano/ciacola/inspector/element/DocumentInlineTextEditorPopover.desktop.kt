@@ -35,8 +35,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -57,6 +55,7 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -181,6 +180,10 @@ internal fun DocumentInlineTextEditorPopover(
                 .focusRequester(focusRequester)
                 .onFocusChanged { st -> controller.textInputHasFocus = st.isFocused }
                 .trackAuthoringTextInputFocus()
+                // ⌘⏎ / Ctrl+Enter commits. The editor is drawn inside the stage, under the window's
+                // shortcut root, so it binds SaveEdit: the nearer binding wins over the window's
+                // ClickerStart, which would otherwise toggle Present.
+                .saveEditShortcut { commit(fromEnterKey = true) }
                 .onPreviewKeyEvent { ev ->
                     val isEnterKey = ev.key == Key.Enter || ev.key == Key.NumPadEnter
                     if (ev.type == KeyEventType.KeyUp && isEnterKey && controller.swallowNextEnterKeyUp) {
@@ -193,10 +196,6 @@ internal fun DocumentInlineTextEditorPopover(
                         ev.key == Key.Escape -> {
                             controller.cancelInlineTextEdit(fromEscapeKey = true)
                             onRestoreStageFocus?.invoke()
-                            true
-                        }
-                        (ev.isMetaPressed || ev.isCtrlPressed) && isEnterKey -> {
-                            commit(fromEnterKey = true)
                             true
                         }
                         !ev.isShiftPressed && !ev.isAltPressed && isEnterKey -> {

@@ -26,10 +26,11 @@ fun rememberStudioShortcutHost(keymap: StudioKeymap = StudioKeymap.Default): Jew
  * keys, and provides the host to the content.
  *
  * The host is deliberately not passed to the window's own key hook. That hook also sees the keys
- * of Compose popups drawn in the window (the quick slide jump, the inline text editor), and the
+ * of Compose popups drawn in the window (such as the quick slide jump), and the
  * window's content keeps its focus while such a popup is open, so window-level dispatch would run
  * the content's bindings on keys meant for the popup. The resolver root only sees keys sent to the
- * window's content.
+ * window's content. Editors drawn inside the content itself, such as the stage's inline text
+ * editor, are under the resolver root and must bind their own keys (see [saveEditShortcut]).
  *
  * Bindings take part only while their subtree has focus, so each window also needs a focused node.
  */
