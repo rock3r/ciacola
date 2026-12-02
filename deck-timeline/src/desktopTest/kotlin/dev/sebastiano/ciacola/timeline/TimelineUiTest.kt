@@ -552,9 +552,10 @@ class TimelineUiTest {
         fun handleY() = handle.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)!!
             .substringAfter("Y ").toDouble()
         val yBefore = handleY()
-        handle.requestFocus()
+        val handles = onNodeWithTag("ciacola-bezier-handles", useUnmergedTree = true)
+        handles.requestFocus()
         waitForIdle()
-        handle.performKeyInput { pressKey(Key.DirectionUp) }
+        handles.performKeyInput { pressKey(Key.DirectionUp) }
         waitForIdle()
         assertEquals(selectionBefore, controller.selection, "Up on a curve handle must not walk the track rows")
         assertTrue(handleY() > yBefore, "Up on a curve handle nudges it up (was $yBefore, now ${handleY()})")

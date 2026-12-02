@@ -50,7 +50,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
@@ -376,15 +376,14 @@ fun ParamSpecRows(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
-                    Checkbox(
-                        enabled = LocalInspectorEnabled.current,
+                    CheckboxRow(
+                        text = spec.label,
                         checked = resolved,
                         onCheckedChange = { editor.setBoolean(spec, it) },
-                        modifier = Modifier
-                            .semantics { contentDescription = spec.label }
-                            .testTag("ciacola-$tagPrefix-${spec.name}"),
+                        enabled = LocalInspectorEnabled.current,
+                        textStyle = inspectorBodyStyle(),
+                        modifier = Modifier.testTag("ciacola-$tagPrefix-${spec.name}"),
                     )
-                    Text(spec.label, style = inspectorBodyStyle())
                 }
             }
             is ParamSpec.ColorParam -> {

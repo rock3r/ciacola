@@ -4,12 +4,9 @@ import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +59,9 @@ import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import java.util.Locale
 import kotlin.math.hypot
@@ -246,23 +247,40 @@ fun DocumentTimelineCurveEditor(
         }
 
         val quickIds = remember { listOf("easeInOut", "linear", "keynote.pop", "spring") }
+        val quickPresets = quickIds.map { id -> DOCUMENT_CURVE_PRESETS.first { it.id == id } }
+        fun isQuickSelected(index: Int): Boolean {
+            val preset = quickPresets[index]
+            return when {
+                preset.curve is Curve.Spring -> curve is Curve.Spring
+                curve is Curve.Preset -> curve.name == preset.id
+                else -> false
+            }
+        }
+        // The quick curves are one Tab stop (#182): the arrows move, Space or Enter applies.
+        val quickRoving = rememberRovingFocusState()
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioActivatableFocus(Color.Transparent)
+                .rovingFocusGroup(
+                    state = quickRoving,
+                    count = quickPresets.size,
+                    name = "Quick curves",
+                    enabled = LocalInspectorEnabled.current,
+                    startIndex = { quickPresets.indices.firstOrNull(::isQuickSelected) ?: 0 },
+                ) { index, _ -> onCurveChanged(quickPresets[index].curve, false) }
+                .testTag("ciacola-inspector-curve-quick"),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (id in quickIds) {
-                val preset = DOCUMENT_CURVE_PRESETS.first { it.id == id }
-                val isSelected = when {
-                    preset.curve is Curve.Spring -> curve is Curve.Spring
-                    curve is Curve.Preset -> curve.name == id
-                    else -> false
-                }
+            quickPresets.forEachIndexed { index, preset ->
                 CurveQuickButton(
-                    label = when (id) { "easeInOut" -> "Ease"; "keynote.pop" -> "Pop"; else -> preset.displayName },
+                    label = when (preset.id) { "easeInOut" -> "Ease"; "keynote.pop" -> "Pop"; else -> preset.displayName },
                     tooltip = preset.tooltip,
-                    selected = isSelected,
+                    selected = isQuickSelected(index),
                     modifier = Modifier.weight(1f),
+                    chipModifier = Modifier.rovingFocusItem(quickRoving, index),
                 ) {
+                    quickRoving.current = index
                     onCurveChanged(preset.curve, false)
                 }
             }
@@ -470,13 +488,47 @@ private fun DocumentBezierCurveCanvas(
     val latestOnCancel by rememberUpdatedState(onCancelGesture)
     val latestOnChanged by rememberUpdatedState(onBezierChanged)
 
+    // Both handles are one Tab stop (#182): the arrows nudge the active handle, Space or Enter
+    // switches between P1 and P2, and Shift makes the step finer.
+    var activeHandle by remember { mutableIntStateOf(0) }
+    var handlesFocused by remember { mutableStateOf(false) }
+    fun nudge(dx: Double, dy: Double) {
+        val cur = latestBezier
+        fun x(v: Double) = ((v + dx).coerceIn(0.0, 1.0) * 100.0).roundToInt() / 100.0
+        fun y(v: Double) = ((v + dy).coerceIn(-0.4, 1.4) * 100.0).roundToInt() / 100.0
+        latestOnBegin()
+        latestOnChanged(if (activeHandle == 0) cur.copy(x1 = x(cur.x1), y1 = y(cur.y1)) else cur.copy(x2 = x(cur.x2), y2 = y(cur.y2)))
+        latestOnCommit()
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(112.dp)
             .border(1.dp, globalColors.borders.normal, RoundedCornerShape(6.dp))
-            .padding(8.dp)
-            .focusGroup(),
+            .studioActivatableFocus(Color.Transparent, onFocusedChanged = { handlesFocused = it })
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) {
+                    return@onKeyEvent event.key in BezierHandleKeys
+                }
+                val step = if (event.isShiftPressed) 0.01 else 0.05
+                when (event.key) {
+                    Key.DirectionLeft -> if (editable) nudge(-step, 0.0)
+                    Key.DirectionRight -> if (editable) nudge(+step, 0.0)
+                    Key.DirectionUp -> if (editable) nudge(0.0, +step)
+                    Key.DirectionDown -> if (editable) nudge(0.0, -step)
+                    Key.Spacebar, Key.Enter, Key.NumPadEnter -> activeHandle = 1 - activeHandle
+                    else -> return@onKeyEvent false
+                }
+                true
+            }
+            .focusable()
+            .semantics {
+                contentDescription = "Bezier control points, $label"
+                stateDescription = "P${activeHandle + 1} active; Space switches"
+            }
+            .testTag("ciacola-bezier-handles")
+            .padding(8.dp),
     ) {
         Canvas(
             modifier = Modifier
@@ -553,7 +605,7 @@ private fun DocumentBezierCurveCanvas(
             drawCircle(color = p1Color, radius = 5.5f, center = p1)
             drawCircle(color = p2Color, radius = 5.5f, center = p2)
         }
-        BezierHandleFocusTarget(
+        BezierHandleTarget(
             tag = "ciacola-bezier-handle-p1",
             description = "Bezier control point P1, $label",
             x = latestBezier.x1,
@@ -561,16 +613,9 @@ private fun DocumentBezierCurveCanvas(
             maxWidth = maxWidth,
             maxHeight = maxHeight,
             accentColor = p1Color,
-            onNudge = { dx, dy ->
-                val cur = latestBezier
-                val nx = ((cur.x1 + dx).coerceIn(0.0, 1.0) * 100.0).roundToInt() / 100.0
-                val ny = ((cur.y1 + dy).coerceIn(-0.4, 1.4) * 100.0).roundToInt() / 100.0
-                latestOnBegin()
-                latestOnChanged(cur.copy(x1 = nx, y1 = ny))
-                latestOnCommit()
-            },
+            ringed = handlesFocused && activeHandle == 0,
         )
-        BezierHandleFocusTarget(
+        BezierHandleTarget(
             tag = "ciacola-bezier-handle-p2",
             description = "Bezier control point P2, $label",
             x = latestBezier.x2,
@@ -578,20 +623,18 @@ private fun DocumentBezierCurveCanvas(
             maxWidth = maxWidth,
             maxHeight = maxHeight,
             accentColor = p2Color,
-            onNudge = { dx, dy ->
-                val cur = latestBezier
-                val nx = ((cur.x2 + dx).coerceIn(0.0, 1.0) * 100.0).roundToInt() / 100.0
-                val ny = ((cur.y2 + dy).coerceIn(-0.4, 1.4) * 100.0).roundToInt() / 100.0
-                latestOnBegin()
-                latestOnChanged(cur.copy(x2 = nx, y2 = ny))
-                latestOnCommit()
-            },
+            ringed = handlesFocused && activeHandle == 1,
         )
     }
 }
 
+private val BezierHandleKeys = setOf(
+    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.Spacebar, Key.Enter, Key.NumPadEnter,
+)
+
+/** One handle of the Bezier canvas: its position for assistive tech and its ring while active. */
 @Composable
-private fun BezierHandleFocusTarget(
+private fun BezierHandleTarget(
     tag: String,
     description: String,
     x: Double,
@@ -599,11 +642,8 @@ private fun BezierHandleFocusTarget(
     maxWidth: Dp,
     maxHeight: Dp,
     accentColor: Color,
-    onNudge: (dx: Double, dy: Double) -> Unit,
+    ringed: Boolean,
 ) {
-    val editable = LocalInspectorEnabled.current
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
     val half = 10.dp
     val cx = maxWidth * x.toFloat().coerceIn(0f, 1f)
     val cy = maxHeight * (1f - y.toFloat().coerceIn(-0.2f, 1.2f))
@@ -611,19 +651,7 @@ private fun BezierHandleFocusTarget(
         modifier = Modifier
             .offset(x = cx - half, y = cy - half)
             .size(20.dp)
-            .accessibleFocusRing(focused, accentColor, cornerRadius = 10.dp)
-            .focusable(interactionSource = interaction)
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || !editable) return@onKeyEvent false
-                val step = if (event.isShiftPressed) 0.01 else 0.05
-                when (event.key) {
-                    Key.DirectionLeft -> { onNudge(-step, 0.0); true }
-                    Key.DirectionRight -> { onNudge(+step, 0.0); true }
-                    Key.DirectionUp -> { onNudge(0.0, +step); true }
-                    Key.DirectionDown -> { onNudge(0.0, -step); true }
-                    else -> false
-                }
-            }
+            .accessibleFocusRing(ringed, accentColor, cornerRadius = 10.dp)
             .semantics {
                 contentDescription = description
                 stateDescription = "X ${"%.2f".format(Locale.US, x)}, Y ${"%.2f".format(Locale.US, y)}"
@@ -680,9 +708,9 @@ private fun CurveQuickButton(
     tooltip: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    chipModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val focusRingColor = rememberAccessibleFocusRingColor()
     // Weight/size modifiers go on the Tooltip (the Row's direct child), selection is a tinted chip.
     // The tooltip goes above the chip so it never covers the Preset row below (#199).
     Tooltip(tooltip = { Text(tooltip) }, modifier = modifier, tooltipPlacement = TooltipAboveComponent) {
@@ -693,7 +721,7 @@ private fun CurveQuickButton(
             tag = "ciacola-inspector-curve-${label.lowercase()}",
             modifier = Modifier
                 .fillMaxWidth()
-                .studioActivatableFocus(focusRingColor)
+                .then(chipModifier)
                 .semantics {
                     this.selected = selected
                     this.role = Role.RadioButton

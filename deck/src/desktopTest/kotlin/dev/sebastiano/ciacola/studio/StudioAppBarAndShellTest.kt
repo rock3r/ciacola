@@ -969,33 +969,18 @@ class StudioAppBarAndShellTest {
         }
         waitForIdle()
 
-        onNodeWithTag("ciacola-doc-node-item-child-router", useUnmergedTree = true).requestFocus()
+        // The Layers list is one Tab stop: none of the 4 arrows may leak into stage nudging, on a
+        // child row or on the parent row, where Left and Right collapse and expand it.
+        val list = onNodeWithTag("ciacola-doc-layers-list", useUnmergedTree = true)
+        list.requestFocus()
         waitForIdle()
-        for (arrowKey in listOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)) {
+        for (arrowKey in listOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)) {
             val before = elementController.selectedResolvedNode()?.frame
-            onNodeWithTag("ciacola-doc-node-item-child-router", useUnmergedTree = true).performKeyInput {
-                pressKey(arrowKey)
-            }
+            list.performKeyInput { pressKey(arrowKey) }
             waitForIdle()
             val after = elementController.selectedResolvedNode()?.frame
-            assertEquals(before?.x, after?.x, "Layers row $arrowKey leaked through Studio preview router to X nudge")
-            assertEquals(before?.y, after?.y, "Layers row $arrowKey leaked through Studio preview router to Y nudge")
-        }
-
-        // Also press all 4 arrows on the parent chevron toggle: none may leak into stage nudging.
-        runOnIdle { elementController.selectNode("grp-router") }
-        waitForIdle()
-        onNodeWithTag("ciacola-doc-node-toggle-grp-router", useUnmergedTree = true).requestFocus()
-        waitForIdle()
-        for (arrowKey in listOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)) {
-            val before = elementController.selectedResolvedNode()?.frame
-            onNodeWithTag("ciacola-doc-node-toggle-grp-router", useUnmergedTree = true).performKeyInput {
-                pressKey(arrowKey)
-            }
-            waitForIdle()
-            val after = elementController.selectedResolvedNode()?.frame
-            assertEquals(before?.x, after?.x, "Chevron $arrowKey leaked through Studio preview router to X nudge")
-            assertEquals(before?.y, after?.y, "Chevron $arrowKey leaked through Studio preview router to Y nudge")
+            assertEquals(before?.x, after?.x, "Layers $arrowKey leaked through Studio preview router to X nudge")
+            assertEquals(before?.y, after?.y, "Layers $arrowKey leaked through Studio preview router to Y nudge")
         }
     }
 
