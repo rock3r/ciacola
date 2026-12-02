@@ -47,15 +47,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -154,7 +145,7 @@ internal fun DocumentTrackRowItem(
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
-            .onPreviewKeyEvent { ev -> handleTrackRowSpace(controller, ev, textInputHasFocus = false) }
+            .trackRowSpaceBinding(controller)
             .then(
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
                     // A loop row selects on click and opens its own timeline on double-click.

@@ -35,7 +35,7 @@ class AnimateNumberFieldsTest {
             .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
             .single { it.slideId == "s001" && it.nodeId == "s1:prose" }
         controller.selectTrack(track.trackId)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 1400.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }

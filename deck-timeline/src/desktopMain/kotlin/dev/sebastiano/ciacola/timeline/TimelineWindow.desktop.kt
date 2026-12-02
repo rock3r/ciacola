@@ -60,6 +60,8 @@ import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 
 /** Inset around the docked stage preview in Edit mode. */
 internal val EDIT_STAGE_INSET = 8.dp
@@ -295,17 +297,18 @@ class DocumentTimelineWindow(
                                 rootIsFocused = state.isFocused
                             }
                             .focusRequester(rootFocusRequester)
+                            .timelineRootCommandBindings(
+                                controller = controller,
+                                keysEnabled = authoringActive && !suppressShortcutsProvider() &&
+                                    !studioFocusState.textInputHasFocus,
+                                rootIsFocused = rootIsFocused,
+                                surface = TimelineSurface.Docked,
+                            )
                             .focusable()
-                            // #329 phase 3: the timeline's own keys move to keymap bindings.
+                            // #329 phase 2: Esc cancels a timeline drag, leaves a loop, then clears the selection.
                             .onPreviewKeyEvent { ev ->
-                                if (authoringActive && !suppressShortcutsProvider()) {
-                                    // The root itself takes focus (during playback, or after the clicked control
-                                    // goes away): it is the timeline's focus target, so transport keys work here too.
-                                    (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Docked)) ||
-                                        controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
-                                } else {
-                                    false
-                                }
+                                ev.key == Key.Escape && authoringActive && !suppressShortcutsProvider() &&
+                                    controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
                             },
                     ) {
                         if (dockedInStoryWindow) {
@@ -498,15 +501,17 @@ class DocumentTimelineWindow(
                     }
                     .focusRequester(rootFocusRequester)
                     .then(commandBindings)
+                    .timelineRootCommandBindings(
+                        controller = controller,
+                        keysEnabled = !suppressShortcutsProvider() && !studioFocusState.textInputHasFocus,
+                        rootIsFocused = rootIsFocused,
+                        surface = TimelineSurface.Detached,
+                    )
                     .focusable()
-                    // #329 phase 3: the timeline's own keys move to keymap bindings.
+                    // #329 phase 2: Esc cancels a timeline drag, leaves a loop, then clears the selection.
                     .onPreviewKeyEvent { ev ->
-                        if (!suppressShortcutsProvider()) {
-                            (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Detached)) ||
-                                controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
-                        } else {
-                            false
-                        }
+                        ev.key == Key.Escape && !suppressShortcutsProvider() &&
+                            controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
                     }
                     .testTag("ciacola-timeline-studio"),
             ) {

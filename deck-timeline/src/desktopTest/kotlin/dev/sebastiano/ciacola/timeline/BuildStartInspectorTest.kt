@@ -34,7 +34,7 @@ class BuildStartInspectorTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         controller.selectTrack(controller.buildTrack("s1:aside").trackId)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }

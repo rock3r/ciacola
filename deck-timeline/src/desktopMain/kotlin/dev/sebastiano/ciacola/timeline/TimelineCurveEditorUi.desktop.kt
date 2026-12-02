@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.timeline
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -39,7 +42,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -79,6 +81,11 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isAltPressed
 
 internal data class DocumentCurvePreset(
     val id: String,
@@ -513,20 +520,17 @@ private fun DocumentBezierCurveCanvas(
             .height(112.dp)
             .border(1.dp, globalColors.borders.normal, RoundedCornerShape(6.dp))
             .studioActivatableFocus(Color.Transparent, onFocusedChanged = { handlesFocused = it })
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) {
-                    return@onKeyEvent event.key in BezierHandleKeys
-                }
+            // The handles own the arrows (and Shift+arrows for finer steps), Space and Enter while
+            // focused, ahead of the timeline's track traversal and play / pause.
+            .claimKeyEvent(matcher = ::isBezierHandleKey) { event ->
                 val step = if (event.isShiftPressed) 0.01 else 0.05
                 when (event.key) {
                     Key.DirectionLeft -> if (editable) nudge(-step, 0.0)
                     Key.DirectionRight -> if (editable) nudge(+step, 0.0)
                     Key.DirectionUp -> if (editable) nudge(0.0, +step)
                     Key.DirectionDown -> if (editable) nudge(0.0, -step)
-                    Key.Spacebar, Key.Enter, Key.NumPadEnter -> activeHandle = 1 - activeHandle
-                    else -> return@onKeyEvent false
+                    else -> activeHandle = 1 - activeHandle
                 }
-                true
             }
             .focusable()
             .semantics {
@@ -634,9 +638,15 @@ private fun DocumentBezierCurveCanvas(
     }
 }
 
-private val BezierHandleKeys = setOf(
-    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.Spacebar, Key.Enter, Key.NumPadEnter,
-)
+private val BezierArrowKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
+private val BezierSwitchKeys = setOf(Key.Spacebar, Key.Enter, Key.NumPadEnter)
+
+/** Unmodified arrows, Shift+arrows, and unmodified Space or Enter. */
+private fun isBezierHandleKey(event: KeyEvent): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return false
+    return event.key in BezierArrowKeys || (event.key in BezierSwitchKeys && !event.isShiftPressed)
+}
 
 /** One handle of the Bezier canvas: its position for assistive tech and its ring while active. */
 @Composable

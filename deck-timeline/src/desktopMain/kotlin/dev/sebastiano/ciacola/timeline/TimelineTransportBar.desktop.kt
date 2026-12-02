@@ -46,12 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -528,6 +523,7 @@ private fun TransportSearchField(
                 }
                 // Esc clears the query and leaves the field, instead of reaching the timeline's own
                 // Esc (which would clear the track selection).
+                // #329 phase 2: the Escape chain moves to keymap bindings.
                 .onPreviewKeyEvent { ev ->
                     if (ev.key != Key.Escape) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown) {
@@ -815,14 +811,6 @@ private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() 
             )
         }
     }
-}
-
-/** Ctrl/Cmd+F (no Alt or Shift) anywhere in the timeline focuses the track filter. */
-internal fun requestTrackFilterFocusOnFind(event: KeyEvent, request: TrackFilterFocusRequest): Boolean {
-    if (event.key != Key.F || event.isAltPressed || event.isShiftPressed) return false
-    if (!event.isCtrlPressed && !event.isMetaPressed) return false
-    if (event.type == KeyEventType.KeyDown) request.request()
-    return true
 }
 
 /** The loop sub-comp's breadcrumb: `Slide 3 › Ambient Vertex Mesh loop`, on the slide the loop was opened from. */

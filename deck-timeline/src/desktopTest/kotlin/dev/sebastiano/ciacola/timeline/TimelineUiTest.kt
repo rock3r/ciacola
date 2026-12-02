@@ -109,7 +109,7 @@ class TimelineUiTest {
     fun transportBarNeverClipsAt1100720And480Widths() = runDesktopComposeUiTest(width = 1_400, height = 400) {
         val controller = TimelineFixtures.controller()
         var width by mutableStateOf(1_100.dp)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(width).height(64.dp)) {
                     // The expanded tracks' bar: the collapsed one has no filter or scope (#185).
@@ -152,7 +152,7 @@ class TimelineUiTest {
         val splits = mutableListOf<Float>()
         window.onSplitFractionChanged = { splits += it }
 
-        setContent {
+        setKeymapContent {
             Box(Modifier.size(1_100.dp, 720.dp)) {
                 window.decorator.decorateInTheme(isDark = true) { Box(Modifier.fillMaxSize().testTag("stage-content")) }
             }
@@ -199,7 +199,7 @@ class TimelineUiTest {
         )
         var overview by mutableStateOf(false)
         var fullscreen by mutableStateOf(false)
-        setContent {
+        setKeymapContent {
             CompositionLocalProvider(LocalOverviewOpen provides overview, LocalPresentingFullscreen provides fullscreen) {
                 Box(Modifier.size(1_100.dp, 720.dp)) {
                     window.decorator.decorateInTheme(isDark = true) { Box(Modifier.fillMaxSize().testTag("stage-content")) }
@@ -243,7 +243,7 @@ class TimelineUiTest {
             trailingPane = { Box(Modifier.width(300.dp).fillMaxHeight().testTag("inspector")) },
             bottomDockHeaderLeading = { Text("Timeline | Issues", modifier = Modifier.testTag("dock-tabs")) },
         )
-        setContent {
+        setKeymapContent {
             Box(Modifier.size(1_100.dp, 720.dp)) {
                 window.decorator.decorateInTheme(isDark = true) { Box(Modifier.fillMaxSize().testTag("stage-content")) }
             }
@@ -268,7 +268,7 @@ class TimelineUiTest {
     fun headerBandRendersSegmentsTicksAndAddBeatButton() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s002", sceneIndex = 1, beatIndex = 0)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = false) {
                 Box(Modifier.size(1_200.dp, 520.dp)) {
                     DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
@@ -300,7 +300,7 @@ class TimelineUiTest {
     fun selectingANodeOnStageScrollsItsRowAndTimeBarIntoView() = runComposeUiTest {
         val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck())
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_000.dp, 360.dp)) {
                     DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
@@ -329,7 +329,7 @@ class TimelineUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         controller.selectTracksForNode("s001", "s1:prose")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(340.dp, 900.dp)) {
                     DocumentTimelineMotionInspector(controller = controller)
@@ -361,7 +361,7 @@ class TimelineUiTest {
 
     @Test
     fun phaseCurveDropdownsShowPresetNamesNotBezierTuples() = runComposeUiTest {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(340.dp, 400.dp)) {
                     InteractivePhaseBarsEditor(
@@ -392,7 +392,7 @@ class TimelineUiTest {
     @Test
     fun compactTransportBarAt640PxKeepsFilterAndScopeReachableWithoutOverflow() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(640.dp, 360.dp)) {
                     DocumentTimelineStudioPanel(
@@ -438,7 +438,7 @@ class TimelineUiTest {
         val controller = TimelineFixtures.controller()
         var widthDp by androidx.compose.runtime.mutableStateOf(640.dp)
         var withLeadingTabs by androidx.compose.runtime.mutableStateOf(false)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(widthDp, 360.dp)) {
                     DocumentTimelineStudioPanel(
@@ -480,7 +480,7 @@ class TimelineUiTest {
     @Test
     fun clickingInsideAFocusedTimelineTextFieldKeepsItFocusedAndItsText() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
                     // Compact width: the search field is opened from its toggle and closes when it blurs.
@@ -513,7 +513,7 @@ class TimelineUiTest {
         controller.updatePresentedLocation("s002", sceneIndex = 0, beatIndex = 0)
         val loopId = controller.snapshot.trackRefsByTrackId.keys.first { it.startsWith("doc:loop:") }.removePrefix("doc:loop:")
         controller.enterLoopSubComp(loopId)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
                     Box(Modifier.size(1_200.dp, 360.dp)) {
@@ -537,7 +537,7 @@ class TimelineUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         controller.selectTracksForNode("s001", "s1:prose")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
                     Box(Modifier.size(1_400.dp, 900.dp)) {
@@ -562,7 +562,7 @@ class TimelineUiTest {
     }
 
     private fun ComposeUiTest.setTimelinePanel(controller: DocumentTimelineController, width: Dp) {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
                     Box(Modifier.size(width, 360.dp)) {
@@ -794,10 +794,10 @@ class TimelineUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         val root = FocusRequester()
-        setContent {
+        setKeymapContent {
             Box(
                 Modifier.size(400.dp, 200.dp)
-                    .onPreviewKeyEvent { ev -> handleRootTransportKey(controller, ev, false, TimelineSurface.Docked) }
+                    .timelineRootTransportBindings(controller, keysEnabled = true, surface = TimelineSurface.Docked)
                     .focusRequester(root)
                     .focusable()
                     .testTag("root"),

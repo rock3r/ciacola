@@ -202,7 +202,7 @@ class TimelineScrollZoomAndScrubTest {
     fun horizontalScrollAndAltZoomWorkOnStudioPanelAndCollapsedBar() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(1_000.dp, 240.dp)) {
                     DocumentTimelineStudioPanel(
@@ -320,7 +320,7 @@ class TimelineScrollZoomAndScrubTest {
     fun retina2xDensityPreservesScrollStepDpAndAltZoomAnchor() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
-        setContent {
+        setKeymapContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
                 IntUiTheme {
                     Box(Modifier.size(1_000.dp, 460.dp)) {
@@ -373,7 +373,7 @@ class TimelineScrollZoomAndScrubTest {
     fun collapsedBarSupportsHorizontalScrollAltZoomAndHeaderDragScrub() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(900.dp, 80.dp)) {
                     DocumentTimelineCollapsedBar(
@@ -497,7 +497,7 @@ class TimelineScrollZoomAndScrubTest {
             .first()
         controller.selectLoop(sharedLoop.loopId)
 
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(1_000.dp, 240.dp)) {
                     DocumentTimelineStudioPanel(
@@ -549,7 +549,7 @@ class TimelineScrollZoomAndScrubTest {
         val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck())
         assertEquals(TimelineTrackFilterMode.CurrentSlide, controller.trackFilterMode)
 
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(1_100.dp, 420.dp)) {
                     DocumentTimelineStudioPanel(
@@ -609,7 +609,7 @@ class TimelineScrollZoomAndScrubTest {
         val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck())
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
 
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(1_100.dp, 340.dp)) {
                     DocumentTimelineStudioPanel(
@@ -672,7 +672,7 @@ class TimelineScrollZoomAndScrubTest {
     fun headerDragVerticalAbortDoesNotScrubAndPillsClearLabels() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.seekToMs(400, allowCrossSlide = true)
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(900.dp, 120.dp)) {
                     DocumentTimelineCollapsedBar(
@@ -1102,7 +1102,7 @@ class TimelineScrollZoomAndScrubTest {
         val controller = DocumentTimelineController(store)
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
 
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 Box(Modifier.size(900.dp, 360.dp)) {
                     DocumentTimelineStudioPanel(

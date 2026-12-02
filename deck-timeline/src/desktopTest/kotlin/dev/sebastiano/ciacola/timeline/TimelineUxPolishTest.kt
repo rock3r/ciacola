@@ -365,7 +365,7 @@ class TimelineUxPolishTest {
         controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 0)
         controller.clearSelection()
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 600.dp)) {
                     DocumentTimelineRightInspector(controller = controller)
@@ -427,7 +427,7 @@ class TimelineUxPolishTest {
         controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
         controller.updatePresentedLocation("slide-static", sceneIndex = 1, beatIndex = 0)
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_100.dp, 420.dp)) {
                     DocumentTimelineStudioPanel(
@@ -461,7 +461,7 @@ class TimelineUxPolishTest {
             .first { it.nodeId == "headline" }
         controller.selectTrack(morphRef.trackId)
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 620.dp)) {
                     IntraTextFragmentStaggerEditor(controller = controller, trackRef = morphRef)
@@ -493,7 +493,7 @@ class TimelineUxPolishTest {
             .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
             .first { it.nodeId == "headline" }
         controller.selectTrack(morphRef.trackId)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 800.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }
@@ -514,7 +514,7 @@ class TimelineUxPolishTest {
             .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
             .first { it.nodeId == "headline" }
         controller.selectTrack(morphRef.trackId)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 2_000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }
@@ -537,7 +537,7 @@ class TimelineUxPolishTest {
             .first { it.nodeId == "headline" }
         controller.selectTrack(morphRef.trackId)
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(320.dp, 260.dp)) {
                     DocumentTimelineMotionInspector(controller = controller)
@@ -742,7 +742,7 @@ class TimelineUxPolishTest {
             .single()
         controller.selectLoop(loopRef.loopId)
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(340.dp, 500.dp)) {
                     DocumentTimelineRightInspector(controller = controller)
@@ -825,7 +825,7 @@ class TimelineUxPolishTest {
             .single()
         controller.enterLoopSubComp(loopRef.loopId)
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(960.dp, 260.dp)) {
                     DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)

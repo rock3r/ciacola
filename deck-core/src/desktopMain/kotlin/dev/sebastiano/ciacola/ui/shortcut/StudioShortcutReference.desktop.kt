@@ -56,7 +56,7 @@ fun shortcutNotation(sequence: JewelKeySequence, isMac: Boolean): String {
 }
 
 /**
- * Keys of the timeline's own handlers (`handleTimelineTransportKey`, the track filter's find chord),
+ * Keys of the timeline's bindings (`timelineTransportBindings`, the track filter's find chord),
  * shared by the shortcut reference and the transport bar's tooltips.
  */
 object TimelineShortcuts {
@@ -192,9 +192,9 @@ object StudioShortcutReference {
             // DocumentKeyboardPolicy (interactive keyboard specimens).
             entry("Interactive specimens", "Give the keyboard to the focused specimen", key(Key.Enter)),
             entry("Interactive specimens", "Take the keyboard back", key(Key.Escape)),
-            // handleTimelineShortcut, TimelineKeyboardTraversal, TimelineCurveEditorUi.
+            // StudioActions.TimelineNextTrack / TimelinePreviousTrack and TimelineCurveEditorUi.
             entry("Timeline", "Select the next / previous track", key(Key.DirectionDown), key(Key.DirectionUp)),
-            // handleTimelineTransportKey (timeline focus, docked, detached or in a loop sub-composition).
+            // StudioActions.Timeline* via timelineTransportBindings (timeline focus, docked, detached or in a loop sub-composition).
             entry("Timeline", "Play or pause", *TimelineShortcuts.PlayPause),
             entry("Timeline", "Previous / next build step", TimelineShortcuts.PreviousBuildStep, TimelineShortcuts.NextBuildStep),
             entry("Timeline", "Go to the start / end", key(Key.MoveHome), key(Key.MoveEnd)),
@@ -205,7 +205,7 @@ object StudioShortcutReference {
             entry("Timeline", "Paste animations onto the inspected element", key(Key.V, primary = true, shift = true)),
             entry("Timeline", "Cancel a drag, leave a loop, then clear the selection", TimelineShortcuts.Escape),
             entry("Timeline", "Move a curve handle (fine with Shift)", arrows),
-            // Track filter (TimelineTransportBar.requestTrackFilterFocusOnFind and the filter's own Esc).
+            // Track filter (StudioActions.TimelineFindTrack and the filter's own Esc).
             entry("Timeline", "Find a track (focus the track filter)", TimelineShortcuts.FindTrack),
             entry("Timeline", "Clear the track filter and leave it", key(Key.Escape)),
             // InspectorPropertyControls / TimelineCompactControls numeric fields.

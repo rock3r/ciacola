@@ -140,7 +140,7 @@ fun Modifier.presenterDashboardShortcutBindings(
 /**
  * Keys that, while a curtain is down, only lift it (as in PowerPoint and Keynote): an unmodified
  * key-down with no keymap action, or one whose action would also make no sense on a blank screen
- * (animated images, the timer, notes). Curtain keys keep toggling, navigation keys lift the curtain
+ * (animated images, the timer, notes, the timeline's and Review's keys). Curtain keys keep toggling, navigation keys lift the curtain
  * and step, and every other command (`F5`, `F2`…) still runs.
  */
 private fun KeyEvent.onlyLiftsCurtain(keymap: StudioKeymap): Boolean {
@@ -159,7 +159,7 @@ private val CurtainLiftingActions = setOf(
     StudioActions.PresenterTimerReset.id,
     StudioActions.EditNotes.id,
 ) +
-    // Studio's stage authoring keys (C pins a comment, Delete removes elements) are off while
-    // presenting, so their keys lift the curtain like any unbound key. Enter, Space, the arrows and
-    // Backspace also step slides, which keeps them out.
-    StudioActions.StageAuthoring.map { it.id }
+    // Studio's stage authoring and panel keys (C pins a comment, Delete removes elements, K plays the
+    // timeline) are off while presenting, so their keys lift the curtain like any unbound key. Enter,
+    // Space, the arrows and Backspace also step slides, which keeps them out.
+    (StudioActions.StageAuthoring + StudioActions.PanelKeys).map { it.id }

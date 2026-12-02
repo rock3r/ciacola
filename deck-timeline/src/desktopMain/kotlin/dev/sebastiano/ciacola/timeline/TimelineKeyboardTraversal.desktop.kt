@@ -1,15 +1,5 @@
 package dev.sebastiano.ciacola.timeline
 
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-
 /**
  * Keyboard track traversal: selects the row [delta] steps away from the selected track or loop
  * within [visibleTrackIds] (the rows the panel currently shows, in order). With nothing selected
@@ -36,25 +26,5 @@ internal fun DocumentTimelineController.selectAdjacentTrack(visibleTrackIds: Lis
     } else {
         selectTrack(targetId, snapshot.snapshot.tracks.firstOrNull { it.trackId == targetId }?.blocks?.firstOrNull()?.id)
     }
-    return true
-}
-
-/**
- * Up/Down with keyboard focus in the timeline step the track selection through the rows the panel
- * shows. Unmodified arrows only; text fields keep their arrows. Left/Right are left to slide
- * navigation (beat stepping).
- */
-internal fun handleTimelineTrackTraversalKey(
-    controller: DocumentTimelineController,
-    ev: KeyEvent,
-    visibleRows: List<TimelineTrackRow>,
-    textInputHasFocus: Boolean,
-): Boolean {
-    if (textInputHasFocus) return false
-    if (ev.key != Key.DirectionUp && ev.key != Key.DirectionDown) return false
-    if (ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed || ev.isShiftPressed) return false
-    // Consume the key-up too so the release never reaches slide navigation.
-    if (ev.type != KeyEventType.KeyDown) return ev.type == KeyEventType.KeyUp
-    controller.selectAdjacentTrack(visibleRows.map { it.trackId }, if (ev.key == Key.DirectionDown) 1 else -1)
     return true
 }

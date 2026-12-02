@@ -1,6 +1,11 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.InspectorHeaderHost
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -46,12 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -211,6 +211,10 @@ fun DocumentTimelineStudioPanel(
     val filterFocusRequest = remember { TrackFilterFocusRequest() }
     val panelFocusRequester = remember { FocusRequester() }
     var childHoldsFocus by remember { mutableStateOf(false) }
+    var panelFocused by remember { mutableStateOf(false) }
+    // Only while the panel itself has focus: a focused row binds its own, curve handles claim the
+    // arrows, and a focused combo box or menu keeps them.
+    val traversalEnabled = openLoopRef == null && !focusState.textInputHasFocus && panelFocused
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
     val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
@@ -222,33 +226,33 @@ fun DocumentTimelineStudioPanel(
                 icon = activeDragCursor ?: PointerIcon.Default,
                 overrideDescendants = activeDragCursor != null,
             )
-            .onPreviewKeyEvent { ev -> controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
-            .onPreviewKeyEvent { ev -> requestTrackFilterFocusOnFind(ev, filterFocusRequest) }
-            // Up/Down walk the master rows only after focused children (curve handles, fields) had
-            // their turn, and never in a loop sub-composition, which shows a single row.
-            .onKeyEvent { ev ->
-                (
-                    openLoopRef == null &&
-                        handleTimelineTrackTraversalKey(controller, ev, filteredTracks, focusState.textInputHasFocus)
-                    ) ||
-                    handleTimelineTransportKey(
-                        controller = controller,
-                        event = ev,
-                        textInputHasFocus = focusState.textInputHasFocus,
-                        zoomIn = {
-                            controller.viewport.markSurfaceActive(surface)
-                            controller.viewport.zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface)
-                        },
-                        zoomOut = {
-                            controller.viewport.markSurfaceActive(surface)
-                            controller.viewport.zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface)
-                        },
-                        fit = {
-                            controller.viewport.markSurfaceActive(surface)
-                            controller.fitCurrentScope(surface)
-                        },
-                    )
+            // #329 phase 2: Esc cancels a drag, leaves a loop, then clears the selection.
+            .onPreviewKeyEvent { ev -> ev.key == Key.Escape && controller.handleKeyEvent(ev, focusState.textInputHasFocus) }
+            .timelinePanelCommandBindings(controller, focusState.textInputHasFocus, onFindTrack = filterFocusRequest::request)
+            // Up/Down walk the master rows, never in a loop sub-composition, which shows a single row.
+            .shortcut(StudioActions.TimelineNextTrack, enabled = traversalEnabled) {
+                controller.selectAdjacentTrack(filteredTracks.map { it.trackId }, +1)
             }
+            .shortcut(StudioActions.TimelinePreviousTrack, enabled = traversalEnabled) {
+                controller.selectAdjacentTrack(filteredTracks.map { it.trackId }, -1)
+            }
+            .timelineTransportBindings(
+                controller = controller,
+                keysEnabled = !focusState.textInputHasFocus,
+                spaceEnabled = panelFocused,
+                zoomIn = {
+                    controller.viewport.markSurfaceActive(surface)
+                    controller.viewport.zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface)
+                },
+                zoomOut = {
+                    controller.viewport.markSurfaceActive(surface)
+                    controller.viewport.zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface)
+                },
+                fit = {
+                    controller.viewport.markSurfaceActive(surface)
+                    controller.fitCurrentScope(surface)
+                },
+            )
             // A press anywhere in the timeline moves keyboard focus here (off the stage), so keys
             // typed after clicking a bar act on the timeline instead of nudging the stage element.
             // Initial pass and no consumption: rows, bars and fields still get the press. While a
@@ -262,7 +266,10 @@ fun DocumentTimelineStudioPanel(
                     }
                 }
             }
-            .onFocusChanged { childHoldsFocus = it.hasFocus && !it.isFocused }
+            .onFocusChanged {
+                childHoldsFocus = it.hasFocus && !it.isFocused
+                panelFocused = it.isFocused
+            }
             .focusRequester(panelFocusRequester)
             .focusable()
             .testTag("ciacola-doc-timeline-panel"),
@@ -501,35 +508,33 @@ fun DocumentTimelineStudioPanel(
                 if (filteredTracks.isEmpty()) {
                     TimelineEmptyState(controller, timelineSnapshot, Modifier.weight(1f).fillMaxWidth())
                 } else {
+                    fun selectTrackRowFromKeyboard(delta: Int) {
+                        val currentTrackId = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
+                        val curIdx = filteredTracks.indexOfFirst { it.trackId == currentTrackId }
+                        val nextIdx = when {
+                            curIdx < 0 -> 0
+                            else -> (curIdx + delta).coerceIn(0, filteredTracks.lastIndex)
+                        }
+                        val targetRow = filteredTracks[nextIdx]
+                        val targetRef = docSnapshot.trackRefsByTrackId[targetRow.trackId]
+                        if (targetRef is DocumentTimelineTrackRef.LoopTrackBar) {
+                            controller.selectLoop(targetRef.loopId)
+                        } else {
+                            controller.selectTrack(targetRow.trackId, targetRow.blocks.firstOrNull()?.id)
+                        }
+                        scope.launch { listState.animateScrollToItem(nextIdx) }
+                    }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .onKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown &&
-                                    !ev.isCtrlPressed && !ev.isMetaPressed && !ev.isAltPressed &&
-                                    !focusState.textInputHasFocus
-                                ) {
-                                    val currentTrackId = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
-                                    val curIdx = filteredTracks.indexOfFirst { it.trackId == currentTrackId }
-                                    val nextIdx = when (ev.key) {
-                                        Key.DirectionDown -> if (curIdx < 0) 0 else (curIdx + 1).coerceAtMost(filteredTracks.lastIndex)
-                                        Key.DirectionUp -> if (curIdx < 0) 0 else (curIdx - 1).coerceAtLeast(0)
-                                        else -> return@onKeyEvent false
-                                    }
-                                    val targetRow = filteredTracks[nextIdx]
-                                    val targetRef = docSnapshot.trackRefsByTrackId[targetRow.trackId]
-                                    if (targetRef is DocumentTimelineTrackRef.LoopTrackBar) {
-                                        controller.selectLoop(targetRef.loopId)
-                                    } else {
-                                        controller.selectTrack(targetRow.trackId, targetRow.blocks.firstOrNull()?.id)
-                                    }
-                                    scope.launch { listState.animateScrollToItem(nextIdx) }
-                                    true
-                                } else {
-                                    false
-                                }
+                            // Up/Down from a focused row step through the rows and scroll the list.
+                            .shortcut(StudioActions.TimelineNextTrack, enabled = !focusState.textInputHasFocus) {
+                                selectTrackRowFromKeyboard(+1)
+                            }
+                            .shortcut(StudioActions.TimelinePreviousTrack, enabled = !focusState.textInputHasFocus) {
+                                selectTrackRowFromKeyboard(-1)
                             }
                             .testTag("ciacola-doc-timeline-track-list"),
                     ) {

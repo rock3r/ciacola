@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.timeline
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorSection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,10 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +38,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 
 /** Colour arguments of motion presets (for example `colorPulse`'s `color`), edited as hex or theme token. */
 internal object DocumentTimelineTintEdits {
@@ -159,14 +162,9 @@ private fun TintColorRow(
                     isFocused = state.isFocused
                     if (wasFocused && !state.isFocused) commitText()
                 }
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                        commitText()
-                        true
-                    } else {
-                        false
-                    }
-                }
+                // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitText)
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter)), onInvoke = ::commitText)
                 .testTag("ciacola-$tag-field"),
         )
         if (value != null && enabled) {
