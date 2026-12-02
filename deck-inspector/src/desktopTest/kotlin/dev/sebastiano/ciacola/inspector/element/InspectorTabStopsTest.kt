@@ -65,7 +65,7 @@ class InspectorTabStopsTest {
     }
 
     private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }

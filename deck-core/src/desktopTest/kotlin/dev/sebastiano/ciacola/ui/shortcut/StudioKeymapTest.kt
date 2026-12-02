@@ -80,6 +80,8 @@ class StudioKeymapTest {
         // editor's binding is the nearer one while it has focus, so it wins there.
         // Enter, Space, the arrows and Backspace step slides while presenting and are stage authoring
         // keys in Studio (edit text, play or pause, nudge, delete): each window enables only one.
+        // The focused timeline also binds Space (play or pause), Up / Down (select a track) and Delete /
+        // Backspace (delete a build): the timeline panel's binding is the nearer one, so it wins there.
         fun shared(keymap: StudioKeymap): Map<JewelKeySequence, Set<JewelActionId>> {
             val enterShared = setOf(StudioActions.ClickerStart.id, StudioActions.SaveEdit.id)
             fun nudge(direction: StageNudge.Direction) = StudioActions.Nudges
@@ -90,11 +92,15 @@ class StudioKeymapTest {
                 plain(Key.Spacebar) to setOf(StudioActions.Continue.id, StudioActions.PlayPause.id),
                 plain(Key.Enter) to setOf(StudioActions.Continue.id, StudioActions.EditText.id),
                 plain(Key.NumPadEnter) to setOf(StudioActions.Continue.id, StudioActions.EditText.id),
-                plain(Key.Backspace) to setOf(StudioActions.GoBack.id, StudioActions.DeleteElements.id),
+                plain(Key.Delete) to setOf(StudioActions.DeleteElements.id, StudioActions.TimelineDelete.id),
+                plain(Key.Backspace) to
+                    setOf(StudioActions.GoBack.id, StudioActions.DeleteElements.id, StudioActions.TimelineDelete.id),
                 plain(Key.DirectionRight) to setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Right)),
-                plain(Key.DirectionDown) to setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Down)),
+                plain(Key.DirectionDown) to
+                    setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Down), StudioActions.TimelineNextTrack.id),
                 plain(Key.DirectionLeft) to setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Left)),
-                plain(Key.DirectionUp) to setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Up)),
+                plain(Key.DirectionUp) to
+                    setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Up), StudioActions.TimelinePreviousTrack.id),
             ) + listOf(Key.Enter, Key.NumPadEnter).associate { key ->
                 JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac)) to enterShared
             }

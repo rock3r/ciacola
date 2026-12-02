@@ -36,7 +36,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -295,18 +294,14 @@ class DocumentTimelineWindow(
                                 rootIsFocused = state.isFocused
                             }
                             .focusRequester(rootFocusRequester)
-                            .focusable()
-                            // #329 phase 3: the timeline's own keys move to keymap bindings.
-                            .onPreviewKeyEvent { ev ->
-                                if (authoringActive && !suppressShortcutsProvider()) {
-                                    // The root itself takes focus (during playback, or after the clicked control
-                                    // goes away): it is the timeline's focus target, so transport keys work here too.
-                                    (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Docked)) ||
-                                        controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
-                                } else {
-                                    false
-                                }
-                            },
+                            .timelineRootCommandBindings(
+                                controller = controller,
+                                keysEnabled = authoringActive && !suppressShortcutsProvider() &&
+                                    !studioFocusState.textInputHasFocus,
+                                rootIsFocused = rootIsFocused,
+                                surface = TimelineSurface.Docked,
+                            )
+                            .focusable(),
                     ) {
                         if (dockedInStoryWindow) {
                             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -497,17 +492,20 @@ class DocumentTimelineWindow(
                         rootIsFocused = state.isFocused
                     }
                     .focusRequester(rootFocusRequester)
+                    // Undo and redo for a window without Studio's command bindings; the window's own
+                    // bindings come after these, so they are nearer and win when present.
+                    .timelineUndoBindings(
+                        controller,
+                        keysEnabled = !suppressShortcutsProvider() && !studioFocusState.textInputHasFocus,
+                    )
                     .then(commandBindings)
+                    .timelineRootCommandBindings(
+                        controller = controller,
+                        keysEnabled = !suppressShortcutsProvider() && !studioFocusState.textInputHasFocus,
+                        rootIsFocused = rootIsFocused,
+                        surface = TimelineSurface.Detached,
+                    )
                     .focusable()
-                    // #329 phase 3: the timeline's own keys move to keymap bindings.
-                    .onPreviewKeyEvent { ev ->
-                        if (!suppressShortcutsProvider()) {
-                            (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Detached)) ||
-                                controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
-                        } else {
-                            false
-                        }
-                    }
                     .testTag("ciacola-timeline-studio"),
             ) {
                 CiacolaJewelTheme(isDark = isDark) {

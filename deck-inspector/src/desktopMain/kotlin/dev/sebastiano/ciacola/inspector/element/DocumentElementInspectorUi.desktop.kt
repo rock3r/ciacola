@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -108,8 +107,8 @@ private fun ElementInspectorContent(
         modifier = modifier
             .fillMaxSize()
             .background(colors.panelBackground)
-            // Bubble phase: the pane's shortcuts, but no arrow nudge, which only the stage does.
-            .onKeyEvent { controller.handleInspectorKeyEvent(it) }
+            // Esc and ⌘A, but no arrow nudge, which only the stage does (#324).
+            .elementInspectorPaneBindings(controller)
             .testTag("ciacola-doc-element-inspector-root"),
     ) {
         if (showHeaderUndoRedo || resolvedNode != null) {

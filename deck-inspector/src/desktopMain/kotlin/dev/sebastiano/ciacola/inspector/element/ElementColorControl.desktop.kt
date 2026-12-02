@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -35,10 +38,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -80,6 +80,10 @@ import org.jetbrains.jewel.ui.component.Popup
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 
 /** Readable name for a colour value: humanized token, uppercase hex, or `None` when unset. */
 internal fun colorValueDisplayName(value: String?): String = when {
@@ -187,19 +191,22 @@ internal fun InspectorColorRow(
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
-                ColorPopoverContent(
-                    label = label,
-                    currentValue = currentValue,
-                    resolved = resolved,
-                    tagPrefix = tagPrefix,
-                    allowClear = allowClear,
-                    tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
-                    onFocusChanged = { controller.textInputHasFocus = it },
-                    onGestureStart = { controller.beginGesture("Adjust $label") },
-                    onGestureEnd = { controller.commitGesture() },
-                    onPick = { value, inGesture -> onChanged(value, inGesture) },
-                    onClose = { open = false },
-                )
+                // A popup is a scene of its own: its pickers' keys need a shortcut root.
+                StudioPopupShortcutRoot {
+                    ColorPopoverContent(
+                        label = label,
+                        currentValue = currentValue,
+                        resolved = resolved,
+                        tagPrefix = tagPrefix,
+                        allowClear = allowClear,
+                        tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
+                        onFocusChanged = { controller.textInputHasFocus = it },
+                        onGestureStart = { controller.beginGesture("Adjust $label") },
+                        onGestureEnd = { controller.commitGesture() },
+                        onPick = { value, inGesture -> onChanged(value, inGesture) },
+                        onClose = { open = false },
+                    )
+                }
             }
         }
     }
@@ -306,14 +313,9 @@ private fun ColorPopoverContent(
                         onFocusChanged(st.isFocused)
                     }
                     .trackAuthoringTextInputFocus()
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                            commitHex()
-                            true
-                        } else {
-                            false
-                        }
-                    }
+                    // Enter commits the hex value; the field owns it ahead of the stage and timeline keys.
+                    .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitHex)
+                    .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter)), onInvoke = ::commitHex)
                     .testTag("ciacola-$tagPrefix-input"),
             )
         }

@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -136,7 +138,7 @@ class InsightsIssuesPanelAndOverlayTest {
             val reviewCalls = mutableListOf<Pair<String, Boolean>>()
             val jumped = mutableListOf<String>()
 
-            setContent {
+            setKeymapContent {
                 val scope = rememberCoroutineScope()
                 CiacolaJewelTheme(isDark = true) {
                     Box(Modifier.size(1100.dp, 360.dp)) {
@@ -270,7 +272,7 @@ class InsightsIssuesPanelAndOverlayTest {
             var selectedFromOverlay: String? = null
             var stageRestoredFocusCount = 0
 
-            setContent {
+            setKeymapContent {
                 CiacolaJewelTheme(isDark = false) {
                     androidx.compose.foundation.layout.Column {
                         Box(Modifier.size(960.dp, 260.dp)) {
@@ -341,7 +343,7 @@ class InsightsIssuesPanelAndOverlayTest {
             runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
             val insight = controller.issues.first { it.severity == LintSeverity.Insight }
 
-            setContent {
+            setKeymapContent {
                 CiacolaJewelTheme(isDark = true) {
                     Box(Modifier.size(1100.dp, 340.dp)) {
                         DocumentDeckLintPanel(
@@ -380,7 +382,7 @@ class InsightsIssuesPanelAndOverlayTest {
             val ignoreStore = InsightsIgnoreStore(tempDir.resolve("insights-ux-doc.insights-ignores.json"))
             val store = DeckDocumentStore(insightsDoc(), initialLoad = DeckLoadState.Loaded)
             val controller = DocumentDeckLintController(store = store, deckDir = tempDir, ignoreStore = ignoreStore)
-            setContent {
+            setKeymapContent {
                 CiacolaJewelTheme(isDark = true) {
                     Box(Modifier.size(1100.dp, 340.dp)) {
                         DocumentDeckLintPanel(

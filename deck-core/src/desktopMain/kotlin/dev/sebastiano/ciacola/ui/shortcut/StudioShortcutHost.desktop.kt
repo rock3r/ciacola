@@ -54,6 +54,25 @@ fun StudioShortcutRoot(
 }
 
 /**
+ * The shortcut root of a focusable popup, which runs in its own scene, so the window's resolver root
+ * never sees its keys (the Jewel popup patches that would attach one are not vendored). Remembers a
+ * host of its own over [keymap], so the popup's bindings and claims dispatch while it has focus and
+ * the window's bindings never run on its keys. Unlike [StudioShortcutRoot] it keeps its content's size,
+ * and [modifier] goes inside the root, so bindings and claims in it dispatch through this host.
+ */
+@Composable
+fun StudioPopupShortcutRoot(
+    modifier: Modifier = Modifier,
+    keymap: StudioKeymap = StudioKeymap.Default,
+    content: @Composable () -> Unit,
+) {
+    val host = rememberStudioShortcutHost(keymap)
+    ProvideJewelShortcutHost(host) {
+        Box(host.resolverRootModifier.then(modifier)) { content() }
+    }
+}
+
+/**
  * Gives a focused editor every key that a keymap action would take from an outer binding, except
  * the actions in [except]: a disabled binding of each action that blocks the outer ones.
  *

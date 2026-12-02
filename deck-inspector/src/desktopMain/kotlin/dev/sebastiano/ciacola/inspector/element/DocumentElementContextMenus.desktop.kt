@@ -621,14 +621,6 @@ internal object DocumentElementAuthoringOps {
 }
 
 /** Keyboard routing for the Design inspector and stage direct-edit overlay. */
-/**
- * The inspector pane's own keys: the same shortcuts as [DocumentElementInspectorController.handleKeyEvent]
- * but never the arrow nudge, which belongs to the stage, so an arrow on an inspector control cannot
- * move the selection (#324).
- */
-internal fun DocumentElementInspectorController.handleInspectorKeyEvent(ev: KeyEvent): Boolean =
-    DocumentElementInspectorKeys.handleKeyEvent(this, ev, allowNudge = false)
-
 internal object DocumentElementInspectorKeys {
 
     private val arrowKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)

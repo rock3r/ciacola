@@ -2,9 +2,13 @@
 
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelShortcutHostState
@@ -40,3 +44,9 @@ val PrimaryModifierKey: androidx.compose.ui.input.key.Key
     } else {
         androidx.compose.ui.input.key.Key.CtrlLeft
     }
+
+/** [ComposeUiTest.setContent] under a shortcut host, like a window's content. */
+@OptIn(ExperimentalTestApi::class)
+fun ComposeUiTest.setKeymapContent(content: @Composable () -> Unit) {
+    setContent { Box(Modifier.shortcutTestHost()) { content() } }
+}

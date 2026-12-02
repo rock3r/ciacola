@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector
 
+import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -332,7 +334,7 @@ class DocumentStudioInspectorTest {
         var closeAllowed = false
 
         try {
-            setContent {
+            setKeymapContent {
                 IntUiTheme {
                     DocumentLoadStateGate(
                         store = store,
@@ -604,7 +606,7 @@ class DocumentStudioInspectorTest {
         val controller = DocumentSyncController(store, sync)
 
         try {
-            setContent {
+            setKeymapContent {
                 IntUiTheme {
                     DocumentLoadStateGate(store = store, controller = controller, onAllowClose = {}) {
                         org.jetbrains.jewel.ui.component.Text("Stage Canvas")
@@ -649,7 +651,7 @@ class DocumentStudioInspectorTest {
         val audiencePresenting = androidx.compose.runtime.mutableStateOf(true)
 
         try {
-            setContent {
+            setKeymapContent {
                 IntUiTheme {
                     DocumentLoadStateGate(
                         store = store,
@@ -713,7 +715,7 @@ class DocumentStudioInspectorTest {
         elementController.selectNode("child-text")
 
         val showInspector = androidx.compose.runtime.mutableStateOf(true)
-        setContent {
+        setKeymapContent {
             IntUiTheme {
                 if (showInspector.value) {
                     dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi(controller = elementController)

@@ -147,7 +147,7 @@ fun Modifier.studioStageBindings(
         .shortcut(
             StudioActions.EditText,
             enabled = stageKeys && picking && !workspace.inlineEditBlockedProvider() &&
-                element.canStartInlineEditForSelection(),
+                !element.swallowNextEnterKeyUp && element.canStartInlineEditForSelection(),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             // The editor swallows this press's repeats until its release.

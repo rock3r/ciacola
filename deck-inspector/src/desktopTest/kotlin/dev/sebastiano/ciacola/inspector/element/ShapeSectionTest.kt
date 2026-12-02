@@ -73,7 +73,7 @@ class ShapeSectionTest {
     @Test
     fun aRectangleShowsItsGeometryAndEditsItsCornerRadiusInOneUndo() = runComposeUiTest {
         val (store, c) = setup("card")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -94,7 +94,7 @@ class ShapeSectionTest {
     @Test
     fun choosingEllipseChangesTheGeometryAndHidesTheCornerRadius() = runComposeUiTest {
         val (store, c) = setup("card")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -109,7 +109,7 @@ class ShapeSectionTest {
     @Test
     fun aPathSaysItsPointsAreNotEditableAndEditsItsHeads() = runComposeUiTest {
         val (store, c) = setup("arrow")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }

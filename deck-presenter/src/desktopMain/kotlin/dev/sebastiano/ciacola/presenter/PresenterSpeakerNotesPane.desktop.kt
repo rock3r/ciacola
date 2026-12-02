@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.presenter
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,13 +35,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +56,7 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
  * Speaker notes pane with inline editing: an empty slide shows "No notes for this slide" with an
@@ -364,12 +364,8 @@ private fun SpeakerNotesEditor(
                 .focusRequester(focusRequester)
                 // ⌘⏎ / Ctrl+Enter saves the notes.
                 .saveEditShortcut { save() }
-                // #329 phase 3: Esc cancels the edit.
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
-                    cancel()
-                    true
-                }
+                // Esc cancels the edit.
+                .shortcut(StudioActions.Cancel) { cancel() }
                 .testTag("ciacola-presenter-notes-input"),
         )
         // Adding build notes on top of slide-wide context: keep that context visible while typing.

@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -7,10 +10,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +34,11 @@ import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /** The fit values the renderer reads (`parseDocumentContentScale`), with how they read. */
 private val ImageFits = listOf(
@@ -139,20 +143,11 @@ private fun ImageSourceField(
         modifier = modifier
             .height(InspectorTokens.RowHeight)
             .elementTextEdit(edit, controller)
-            .onPreviewKeyEvent { ev ->
-                when {
-                    ev.type != KeyEventType.KeyDown -> false
-                    ev.key == Key.Enter || ev.key == Key.NumPadEnter -> {
-                        edit.commit()
-                        true
-                    }
-                    ev.key == Key.Escape -> {
-                        edit.revert()
-                        true
-                    }
-                    else -> false
-                }
-            }
+            // Enter commits the file name; the field owns it ahead of the stage and timeline keys.
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
+            // Esc reverts the edit.
+            .shortcut(StudioActions.Cancel) { edit.revert() }
             .testTag("ciacola-doc-image-source"),
     )
 }

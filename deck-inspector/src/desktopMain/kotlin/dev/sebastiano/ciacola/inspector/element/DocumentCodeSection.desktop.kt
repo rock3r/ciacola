@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -8,10 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -35,6 +34,11 @@ import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /**
  * Reads `1, 3-5` as lines 1, 3, 4 and 5 (sorted, no repeats); `null` for anything that is not a
@@ -179,12 +183,8 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
             .elementTextEdit(edit, controller)
             // Plain Enter is a new line in code; ⌘⏎ / Ctrl+Enter commits.
             .saveEditShortcut { edit.commit() }
-            // #329 phase 3: Esc reverts the edit.
-            .onPreviewKeyEvent { ev ->
-                if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-                if (ev.type == KeyEventType.KeyDown) edit.revert()
-                true
-            }
+            // Esc reverts the edit.
+            .shortcut(StudioActions.Cancel) { edit.revert() }
             .testTag("ciacola-doc-code-source"),
     )
 }
@@ -218,14 +218,9 @@ private fun HighlightLinesField(
         modifier = modifier
             .height(InspectorTokens.RowHeight)
             .elementTextEdit(edit, controller)
-            .onPreviewKeyEvent { ev ->
-                if ((ev.key == Key.Enter || ev.key == Key.NumPadEnter) && ev.type == KeyEventType.KeyDown) {
-                    edit.commit()
-                    true
-                } else {
-                    false
-                }
-            }
+            // Enter writes the lines; the field owns it ahead of the stage and timeline keys.
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
             .testTag("ciacola-doc-code-highlight"),
     )
 }

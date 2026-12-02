@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.ui
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -31,7 +34,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -64,6 +66,15 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /** Result of parsing what the user typed into an [InspectorNumberField]. */
 sealed interface NumberFieldInput {
@@ -214,8 +225,8 @@ fun InspectorNumberField(
     var field by remember(tag) { mutableStateOf(TextFieldValue(shown(value))) }
     var focused by remember(tag) { mutableStateOf(false) }
     var invalid by remember(tag) { mutableStateOf(false) }
-    // The click that focuses the field moves the caret (on press and again on release); until the next
-    // press, key or edit, a caret-only change after a pointer focus is turned back into select-all.
+    // The click that focuses the field moves the caret (on press and again on release); until that
+    // release, or an edit, a caret-only change after a pointer focus is turned back into select-all.
     var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
     // Whether the text holds an edit that is not committed yet. Until it does, the field follows the
     // value (an undo, a stage drag) even while focused, and leaving it commits nothing.
@@ -345,6 +356,13 @@ fun InspectorNumberField(
                             reset()
                         } else {
                             selectAllOnNextCaret = !focused
+                            // The release moves the caret too; once the field has handled it, later
+                            // caret-only changes come from the keyboard and stay as they are.
+                            while (true) {
+                                val next = awaitPointerEvent(PointerEventPass.Final)
+                                if (next.type == PointerEventType.Release) break
+                            }
+                            selectAllOnNextCaret = false
                         }
                     }
                 }
@@ -406,35 +424,28 @@ fun InspectorNumberField(
                         if (focused != state.isFocused) onFocusChanged(state.isFocused)
                         focused = state.isFocused
                     }
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // The field owns Up / Down (stepping, by 10 with Shift) and Enter (commit) while
+                    // focused, ahead of keymap commands such as the timeline's track traversal.
+                    .claimKeyEvent(matcher = ::isNumberFieldStepKey) { ev ->
                         selectAllOnNextCaret = false
-                        when (ev.key) {
-                            Key.DirectionUp, Key.DirectionDown -> {
-                                val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
-                                val delta = round(if (ev.key == Key.DirectionUp) magnitude else -magnitude)
-                                val next = snap(latestValue + delta)
-                                if (!mixed) {
-                                    val text = format(next)
-                                    field = TextFieldValue(text, selection = TextRange(text.length))
-                                }
-                                invalid = false
-                                edited = false
-                                val nudge = latestNudge
-                                if (nudge != null) nudge(delta, false) else emit(next, inGesture = false)
-                                true
-                            }
-                            Key.Enter, Key.NumPadEnter -> {
-                                commitTyped()
-                                true
-                            }
-                            Key.Escape -> {
-                                revert()
-                                focusManager.clearFocus()
-                                true
-                            }
-                            else -> false
+                        val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
+                        val delta = round(if (ev.key == Key.DirectionUp) magnitude else -magnitude)
+                        val next = snap(latestValue + delta)
+                        if (!mixed) {
+                            val text = format(next)
+                            field = TextFieldValue(text, selection = TextRange(text.length))
                         }
+                        invalid = false
+                        edited = false
+                        val nudge = latestNudge
+                        if (nudge != null) nudge(delta, false) else emit(next, inGesture = false)
+                    }
+                    .claimShortcut(EnterStroke) { commitTyped() }
+                    .claimShortcut(NumPadEnterStroke) { commitTyped() }
+                    // Esc reverts the edit and leaves the field.
+                    .shortcut(StudioActions.Cancel) {
+                        revert()
+                        focusManager.clearFocus()
                     }
                     .semantics { if (invalid) this.error("Enter a number from ${format(range.start)} to ${format(range.endInclusive)}") }
                     .testTag("ciacola-scrub-input-$tag"),
@@ -504,3 +515,11 @@ private fun Modifier.scrub(scrubber: NumberScrubber, key: Any, active: () -> Boo
             }
         }
     }
+
+private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
+private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
+
+/** `Up` or `Down` with any of Shift and Alt (they scale the step), not Ctrl or Meta. */
+private fun isNumberFieldStepKey(event: KeyEvent): Boolean =
+    event.type == KeyEventType.KeyDown && !event.isCtrlPressed && !event.isMetaPressed &&
+        (event.key == Key.DirectionUp || event.key == Key.DirectionDown)

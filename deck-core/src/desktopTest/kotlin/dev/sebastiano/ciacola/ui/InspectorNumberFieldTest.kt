@@ -76,7 +76,7 @@ class InspectorNumberFieldTest {
     fun clickingSelectsTheValueSoTypingReplacesItAndOutOfRangeIsNeverCommitted() = runComposeUiTest {
         var value by mutableIntStateOf(175)
         val commits = mutableListOf<Int>()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Column {
                     InspectorNumberField(
@@ -127,7 +127,7 @@ class InspectorNumberFieldTest {
     @Test
     fun arrowsStepADecimalFieldAndShiftStepsTenTimesAsFar() = runComposeUiTest {
         var value by mutableDoubleStateOf(0.2)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
                     label = "x1",
@@ -158,7 +158,7 @@ class InspectorNumberFieldTest {
     fun draggingTheUnfocusedFieldScrubsAsOneGestureAndAClickStillFocusesIt() = runComposeUiTest {
         var value by mutableIntStateOf(100)
         val events = mutableListOf<String>()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
                     label = "Delay",
@@ -215,7 +215,7 @@ class InspectorNumberFieldTest {
 
     @Test
     fun aFiveDigitValueFitsAndTheFieldNeverGoesBelowItsMinimumWidth() = runComposeUiTest {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(value = 20_000, onValueChange = { _, _ -> }, tag = "period", suffix = "ms", modifier = Modifier.width(40.dp))
             }
@@ -229,7 +229,7 @@ class InspectorNumberFieldTest {
     fun aScrubUsesTheRangeTheCallerGivesNowNotTheFirstOne() = runComposeUiTest {
         var value by mutableIntStateOf(100)
         var max by mutableIntStateOf(20_000)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
                     label = "Pause",
@@ -260,7 +260,7 @@ class InspectorNumberFieldTest {
     fun leavingWithoutTypingNeverCommitsTheRoundedDisplay() = runComposeUiTest {
         var commits = 0
         val other = FocusRequester()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Column {
                     InspectorNumberField(
@@ -292,7 +292,7 @@ class InspectorNumberFieldTest {
         var value by mutableIntStateOf(100)
         val commits = mutableListOf<Int>()
         val other = FocusRequester()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Column {
                     InspectorNumberField(
@@ -326,7 +326,7 @@ class InspectorNumberFieldTest {
     @Test
     fun aCommaIsTypedAsADecimalPointAndTrailingZerosCanBeTrimmed() = runComposeUiTest {
         var value by mutableDoubleStateOf(100.0)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
                     value = value,
@@ -353,7 +353,7 @@ class InspectorNumberFieldTest {
     fun withOnNudgeDragsAndArrowsReportAChangeFromTheStartNotAValue() = runComposeUiTest {
         val nudges = mutableListOf<Pair<Double, Boolean>>()
         val values = mutableListOf<Double>()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
                     label = "Y",
@@ -389,7 +389,7 @@ class InspectorNumberFieldTest {
     @Test
     fun aRightClickResetsAndTheEmptyPlaceholderCanBeRenamed() = runComposeUiTest {
         var resets = 0
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
                     label = "Line height",

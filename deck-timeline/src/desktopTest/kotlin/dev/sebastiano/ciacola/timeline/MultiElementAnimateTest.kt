@@ -32,7 +32,7 @@ class MultiElementAnimateTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         controller.stageSelectionIds = listOf("s1:prose", "s1:aside")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 900.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }

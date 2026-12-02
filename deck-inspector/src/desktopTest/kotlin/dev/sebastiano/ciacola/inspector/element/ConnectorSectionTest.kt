@@ -80,7 +80,7 @@ class ConnectorSectionTest {
     private fun DeckDocumentStore.connector(id: String) = document.slides.single().nodes.first { it.id == id }.connector!!
 
     private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }

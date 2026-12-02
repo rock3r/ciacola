@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,13 +36,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -55,13 +51,19 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
-import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 
 /**
  * Inline stage text editor popover with real per-input UTF-16 range provenance and local `⌘Z`.
@@ -116,24 +118,16 @@ internal fun DocumentInlineTextEditorPopover(
     }
 
     fun commit(fromEnterKey: Boolean = false) {
-        controller.commitInlineTextEdits(
-            capturedEdits = recordedEdits.toList(),
-            finalText = textFieldState.text.toString(),
-            fromEnterKey = fromEnterKey,
-        )
+        val edits = recordedEdits.toList()
+        val finalText = textFieldState.text.toString()
+        controller.commitInlineTextEdits(capturedEdits = edits, finalText = finalText, fromEnterKey = fromEnterKey)
         onRestoreStageFocus?.invoke()
     }
 
-    fun isProtectedStageKey(key: Key): Boolean =
-        key == Key.Spacebar ||
-            key == Key.DirectionLeft ||
-            key == Key.DirectionRight ||
-            key == Key.DirectionUp ||
-            key == Key.DirectionDown ||
-            key == Key.Backspace ||
-            key == Key.Enter ||
-            key == Key.NumPadEnter ||
-            key == Key.Escape
+    // Enter commits, unless it is the held Enter that opened the editor (the stage clears the guard on its release).
+    fun commitFromEnter() {
+        if (!controller.swallowNextEnterKeyUp) commit(fromEnterKey = true)
+    }
 
     Column(
         modifier = Modifier
@@ -144,7 +138,9 @@ internal fun DocumentInlineTextEditorPopover(
             .background(colors.panelBackground)
             .border(1.dp, inspectorAccent(), RoundedCornerShape(6.dp))
             .padding(8.dp)
-            .onKeyEvent { ev -> isProtectedStageKey(ev.key) }
+            // While the editor has focus, no window key binding runs on its keys (Space, the arrows,
+            // Backspace, Enter…), except a clicker's start button; ⌘⏎ / Ctrl+Enter saves the edit.
+            .yieldShortcutsToEditor(except = setOf(StudioActions.SaveEdit, StudioActions.ClickerStart))
             .testTag("ciacola-doc-inline-text-popover"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -180,35 +176,16 @@ internal fun DocumentInlineTextEditorPopover(
                 .focusRequester(focusRequester)
                 .onFocusChanged { st -> controller.textInputHasFocus = st.isFocused }
                 .trackAuthoringTextInputFocus()
-                // ⌘⏎ / Ctrl+Enter commits. The editor is drawn inside the stage, under the window's
-                // shortcut root, so it binds SaveEdit: the nearer binding wins over the window's
-                // ClickerStart, which would otherwise toggle Present.
-                .saveEditShortcut { commit(fromEnterKey = true) }
-                .onPreviewKeyEvent { ev ->
-                    val isEnterKey = ev.key == Key.Enter || ev.key == Key.NumPadEnter
-                    if (ev.type == KeyEventType.KeyUp && isEnterKey && controller.swallowNextEnterKeyUp) {
-                        controller.swallowNextEnterKeyUp = false
-                        return@onPreviewKeyEvent true
-                    }
-                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when {
-                        isEnterKey && controller.swallowNextEnterKeyUp -> true
-                        ev.key == Key.Escape -> {
-                            controller.cancelInlineTextEdit()
-                            onRestoreStageFocus?.invoke()
-                            true
-                        }
-                        !ev.isShiftPressed && !ev.isAltPressed && isEnterKey -> {
-                            commit(fromEnterKey = true)
-                            true
-                        }
-                        // Explicitly do NOT intercept ⌘Z / ⇧⌘Z or Shift+Enter: keep local undo & newlines inside TextArea!
-                        else -> false
-                    }
-                }
-                .onKeyEvent { ev ->
-                    // Consume bubble-phase Spacebar/navigation/Enter/Esc keys so inline edits never leak to stage navigation.
-                    isProtectedStageKey(ev.key)
+                // Enter and ⌘⏎ / Ctrl+Enter commit; Shift+Enter stays a new line, and ⌘Z stays the field's undo.
+                // Once per press. The held Enter that opened the editor cannot commit it, and the one that
+                // commits it cannot reopen it from the stage: both set swallowNextEnterKeyUp until its release.
+                .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                .claimShortcut(NumPadEnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                // Esc cancels the edit and returns to the stage.
+                .shortcut(StudioActions.Cancel) {
+                    controller.cancelInlineTextEdit()
+                    onRestoreStageFocus?.invoke()
                 }
                 .testTag("ciacola-doc-inline-text-field"),
         )
@@ -227,3 +204,7 @@ internal fun DocumentInlineTextEditorPopover(
         }
     }
 }
+
+private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
+private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
+private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease

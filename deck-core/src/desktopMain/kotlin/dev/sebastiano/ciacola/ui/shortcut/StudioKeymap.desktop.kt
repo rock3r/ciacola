@@ -116,6 +116,70 @@ object StudioActions {
     val NotesFontLarger: JewelAction = command("presenter.notes.larger", "Larger Speaker Notes", "Presenter")
     val EditNotes: JewelAction = command("presenter.notes.edit", "Edit the Speaker Notes", "Presenter")
 
+    // Timeline: what the keys do while the timeline panel has focus (docked, detached, or inside a loop
+    // sub-composition). Each is bound by the timeline surface it belongs to, so the nearest binding wins
+    // over the stage's presenting keys that share a stroke (Space, the arrows, Backspace).
+
+    /**
+     * Plays or pauses the timeline (`K`), whatever in the timeline has focus. `Space` is [PlayPause],
+     * which a focused button, checkbox or menu in the timeline keeps for itself.
+     */
+    val TimelinePlayPause: JewelAction = command("timeline.playPause", "Play or Pause the Timeline", "Timeline")
+
+
+    /** Moves the playhead to the previous build step (`J`). */
+    val TimelinePreviousStep: JewelAction = command("timeline.previousStep", "Previous Build Step (Timeline)", "Timeline")
+
+    /** Moves the playhead to the next build step (`L`). */
+    val TimelineNextStep: JewelAction = command("timeline.nextStep", "Next Build Step (Timeline)", "Timeline")
+
+    /** Moves the playhead to the start (`Home`). */
+    val TimelineGoToStart: JewelAction = command("timeline.start", "Go to the Start of the Timeline", "Timeline")
+
+    /** Moves the playhead to the end (`End`). */
+    val TimelineGoToEnd: JewelAction = command("timeline.end", "Go to the End of the Timeline", "Timeline")
+
+    /** Zooms the timeline in (`=`, `+`). */
+    val TimelineZoomIn: JewelAction = command("timeline.zoomIn", "Zoom the Timeline In", "Timeline")
+
+    /** Zooms the timeline out (`-`). */
+    val TimelineZoomOut: JewelAction = command("timeline.zoomOut", "Zoom the Timeline Out", "Timeline")
+
+    /** Fits the timeline to the view (`0`). */
+    val TimelineFit: JewelAction = command("timeline.fit", "Fit the Timeline to the View", "Timeline")
+
+    /** Deletes the selected build or build step (`Delete`, `Backspace`). */
+    val TimelineDelete: JewelAction = command("timeline.delete", "Delete the Selected Animation or Build Step", "Timeline")
+
+    /** Selects the next track (`↓`). */
+    val TimelineNextTrack: JewelAction = command("timeline.nextTrack", "Select the Next Track", "Timeline")
+
+    /** Selects the previous track (`↑`). */
+    val TimelinePreviousTrack: JewelAction = command("timeline.previousTrack", "Select the Previous Track", "Timeline")
+
+    /** Focuses the track filter (`⌘F` / `Ctrl+F`). */
+    val TimelineFindTrack: JewelAction = command("timeline.findTrack", "Find a Track", "Timeline")
+
+    /** Copies the inspected element's animations (`⇧⌘C` / `Ctrl+Shift+C`). */
+    val TimelineCopyBuilds: JewelAction = command("timeline.copyBuilds", "Copy the Inspected Element's Animations", "Timeline")
+
+    /** Pastes animations onto the inspected element (`⇧⌘V` / `Ctrl+Shift+V`). */
+    val TimelinePasteBuilds: JewelAction =
+        command("timeline.pasteBuilds", "Paste Animations onto the Inspected Element", "Timeline")
+
+    /**
+     * Queues the review comment being written instead of sending it (`⇧⌘⏎` / `Ctrl+Shift+Enter`); [SaveEdit]
+     * sends it.
+     */
+    val ReviewQueueComment: JewelAction = command("review.queueComment", "Queue the Comment", "Review")
+
+    /** The timeline keys, listed by hand in the shortcut sheet with the rest of the timeline's keys. */
+    val TimelineKeys: List<JewelAction> = listOf(
+        TimelinePlayPause, TimelinePreviousStep, TimelineNextStep,
+        TimelineGoToStart, TimelineGoToEnd, TimelineZoomIn, TimelineZoomOut, TimelineFit, TimelineDelete,
+        TimelineNextTrack, TimelinePreviousTrack, TimelineFindTrack, TimelineCopyBuilds, TimelinePasteBuilds,
+    )
+
     /**
      * The presenting keys. [StudioShortcutReference] lists them with the stage and presenter keys
      * they belong to, so the shortcut sheet does not show them twice.
@@ -179,9 +243,17 @@ object StudioActions {
 
     /**
      * Keys the shortcut sheet lists by hand with the editors and panes they belong to, so it does not
-     * show them twice: the presenting keys, [SaveEdit], [Cancel] and the stage authoring keys.
+     * show them twice: the presenting keys, [SaveEdit], [Cancel], the stage authoring keys and the
+     * [PanelKeys].
      */
-    val ListedByHand: List<JewelAction> = Presenting + SaveEdit + Cancel + StageAuthoring
+    val ListedByHand: List<JewelAction> = Presenting + SaveEdit + Cancel + StageAuthoring + PanelKeys
+
+    /**
+     * Keys bound by Studio panels (the timeline and Review's composer) for their own focus scopes.
+     * Each one only lifts a presenting curtain, like a key with no action.
+     */
+    val PanelKeys: List<JewelAction>
+        get() = TimelineKeys + ReviewQueueComment
 }
 
 /**
@@ -352,6 +424,35 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.AddAnimation, stroke(Key.A, primary = true, shift = true)),
                 define(StudioActions.PlayPause, stroke(Key.Spacebar)),
                 define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true)),
+                // Timeline keys. The arrows and Backspace are shared with the presenting and stage keys;
+                // the focused timeline's binding is the nearer one, so it wins there. Space is PlayPause.
+                define(StudioActions.TimelinePlayPause, stroke(Key.K)),
+                define(StudioActions.TimelinePreviousStep, stroke(Key.J)),
+                define(StudioActions.TimelineNextStep, stroke(Key.L)),
+                define(StudioActions.TimelineGoToStart, stroke(Key.MoveHome)),
+                define(StudioActions.TimelineGoToEnd, stroke(Key.MoveEnd)),
+                // `+` is Shift+`=` on many layouts.
+                define(
+                    StudioActions.TimelineZoomIn,
+                    stroke(Key.Equals),
+                    stroke(Key.Equals, shift = true),
+                    stroke(Key.Plus),
+                    stroke(Key.Plus, shift = true),
+                    stroke(Key.NumPadAdd),
+                ),
+                define(StudioActions.TimelineZoomOut, stroke(Key.Minus), stroke(Key.NumPadSubtract)),
+                define(StudioActions.TimelineFit, stroke(Key.Zero), stroke(Key.NumPad0)),
+                define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace)),
+                define(StudioActions.TimelineNextTrack, stroke(Key.DirectionDown)),
+                define(StudioActions.TimelinePreviousTrack, stroke(Key.DirectionUp)),
+                define(StudioActions.TimelineFindTrack, stroke(Key.F, primary = true)),
+                define(StudioActions.TimelineCopyBuilds, stroke(Key.C, primary = true, shift = true)),
+                define(StudioActions.TimelinePasteBuilds, stroke(Key.V, primary = true, shift = true)),
+                define(
+                    StudioActions.ReviewQueueComment,
+                    stroke(Key.Enter, primary = true, shift = true),
+                    stroke(Key.NumPadEnter, primary = true, shift = true),
+                ),
             ) + StudioActions.Nudges.map { nudge ->
                 define(
                     nudge.action,

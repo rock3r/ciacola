@@ -38,7 +38,7 @@ class InspectorSectionTest {
     fun aFocusedHeaderDrawsJewelsFocusOutlineInBothThemes() {
         for (dark in listOf(true, false)) runComposeUiTest {
             var focusColor = Color.Unspecified
-            setContent {
+            setKeymapContent {
                 CiacolaJewelTheme(isDark = dark) {
                     focusColor = JewelTheme.globalColors.outlines.focused
                     Column(Modifier.width(320.dp)) {
@@ -58,7 +58,7 @@ class InspectorSectionTest {
 
     @Test
     fun theHeaderIsTheOnlyTabStopAndEnterOrSpaceToggleIt() = runComposeUiTest {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Column(Modifier.width(320.dp)) {
                     InspectorSection(title = "Layout", testTag = "layout") {
@@ -88,7 +88,7 @@ class InspectorSectionTest {
 
     @Test
     fun theChevronAndTheHeaderBothCollapseAndExpandTheSection() = runComposeUiTest {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(320.dp)) {
                     InspectorSection(title = "Layout", testTag = "layout") {
@@ -114,7 +114,7 @@ class InspectorSectionTest {
     @Test
     fun aTrailingActionRunsWithoutTogglingTheSection() = runComposeUiTest {
         var clicks = 0
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(320.dp)) {
                     InspectorSection(
@@ -137,7 +137,7 @@ class InspectorSectionTest {
 
     @Test
     fun rowsLineTheirLabelsAndControlsUpWithOrWithoutAModifiedDot() = runComposeUiTest {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Column(Modifier.width(320.dp)) {
                     // An Animate row (no dot), a Design row with a modified dot, and a number field.

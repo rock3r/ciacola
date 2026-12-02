@@ -43,7 +43,7 @@ class PhaseEditorGridTest {
     @Test
     fun `typing a delay or a duration updates that phase, and the fields line up`() = runComposeUiTest {
         val updates = mutableListOf<Triple<SlotPhase, Int?, Int?>>()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(340.dp, 500.dp)) {
                     InteractivePhaseBarsEditor(
@@ -95,7 +95,7 @@ class PhaseEditorGridTest {
             slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()))),
         )
         val controller = DocumentTimelineController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 700.dp)) {
                     DocumentMotionStaggerInspector(controller = controller, selection = DocumentTimelineSelection.BeatHeader("s", 1))
@@ -119,7 +119,7 @@ class PhaseEditorGridTest {
         val controller = DocumentTimelineController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
         val requested = mutableListOf<String>()
         controller.onAddAnimationRequest = { requested += it }
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 700.dp)) {
                     DocumentMotionStaggerInspector(controller = controller, selection = DocumentTimelineSelection.BeatHeader("s", 1))

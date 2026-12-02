@@ -37,10 +37,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -75,6 +72,9 @@ import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 
 /** Draws an accent outline with a contrasting halo on both sides so it reads on dark, light and mid-tone slides. */
 internal fun DrawScope.drawHaloOutline(rect: Rect, accent: Color, halo: Color, strokePx: Float, dashed: Boolean = false) {
@@ -118,6 +118,11 @@ fun DocumentStageDirectEditOverlay(
     inlineEditBlockedProvider: () -> Boolean = { false },
     /** Invoked after inline text editing closes (commit or cancel) to return focus to the stage. */
     onRestoreStageFocus: (() -> Unit)? = null,
+    /**
+     * Whether the overlay binds the stage authoring keys itself (`elementStageBindings`). Studio's
+     * Story window passes `false`: it binds them with its own state.
+     */
+    ownsStageKeys: Boolean = true,
     content: @Composable () -> Unit = {},
 ) {
     if (!enabled) {
@@ -291,28 +296,25 @@ fun DocumentStageDirectEditOverlay(
             .fillMaxSize()
             .onSizeChanged { overlaySizePx = it }
             .onFocusChanged { stageHasFocus = it.hasFocus }
+            // Left by hand: clears the guard against the held Enter that opened or committed the inline
+            // editor (swallowNextEnterKeyUp) when that Enter is released. The keymap has no key-up hook, and
+            // the shortcut host drops its own press latch whenever focus moves into or out of the editor.
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp) {
-                    if (controller.swallowNextEnterKeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                        controller.swallowNextEnterKeyUp = false
-                        return@onPreviewKeyEvent true
-                    }
-                }
-                // Focused text fields and keyboard-captured specimens keep their arrows and `⌘A`.
-                val externalBlocked = textInputTracker?.hasFocusedTextInput == true || latestKeyboardCaptured()
-                if (externalBlocked) {
-                    false
+                val enterUp = ev.type == KeyEventType.KeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                if (enterUp && controller.swallowNextEnterKeyUp) {
+                    controller.swallowNextEnterKeyUp = false
+                    true
                 } else {
-                    val effectiveStageFocus = DocumentElementArrangeOps.hostCallbacksFor(controller)
-                        ?.isStageFocused?.invoke() ?: stageHasFocus
-                    DocumentElementInspectorKeys.handleKeyEvent(
-                        controller = controller,
-                        ev = ev,
-                        allowInlineEnter = controller.inlineEditingNodeId == null && !inlineEditBlockedProvider(),
-                        isStageFocused = effectiveStageFocus,
-                    )
+                    false
                 }
             }
+            // Focused text fields and keyboard-captured specimens keep their arrows and `⌘A`.
+            .elementStageBindings(
+                controller = controller,
+                enabled = ownsStageKeys && textInputTracker?.hasFocusedTextInput != true && !keyboardCapturedProvider(),
+                stageFocused = stageHasFocus,
+                allowInlineEnter = !inlineEditBlockedProvider(),
+            )
             .pointerInput(controller, interactiveRegistry, inspectionRegistry) {
                 // Record right-click target and auto-select unselected targets without consuming the press.
                 awaitPointerEventScope {

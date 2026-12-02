@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.review
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -39,9 +42,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -81,6 +81,10 @@ import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 
 /**
  * Anchored Jewel [PopupContainer] for composing a new slide review comment at the clicked point.
@@ -224,18 +228,13 @@ internal fun AnchoredCommentComposerPopup(
         }
     }
 
+    // Left by hand: the popup hands Esc to this callback and swallows it before its content (and the
+    // content's shortcut root) sees it.
     fun handleComposerKeyEvent(ev: KeyEvent): Boolean {
         if (ev.key == Key.Escape) {
             if (ev.type == KeyEventType.KeyDown) {
                 onDismiss(true)
             }
-            return true
-        }
-        if (ev.type == KeyEventType.KeyDown &&
-            (ev.key == Key.Enter || ev.key == Key.NumPadEnter) &&
-            (ev.isMetaPressed || ev.isCtrlPressed)
-        ) {
-            submit(dispatchImmediate = pushAvailable && !ev.isShiftPressed)
             return true
         }
         return false
@@ -275,8 +274,15 @@ internal fun AnchoredCommentComposerPopup(
                 val globalColors = JewelTheme.globalColors
                 val statusPalette = rememberReviewStatusPalette()
 
-                Column(
-                    modifier = Modifier.padding(12.dp),
+                // The popup is a scene of its own: ⌘⏎ / Ctrl+Enter sends the comment (queues it without a
+                // push command), ⇧⌘⏎ / Ctrl+Shift+Enter queues it.
+                StudioPopupShortcutRoot(
+                    Modifier
+                        .saveEditShortcut { submit(dispatchImmediate = pushAvailable) }
+                        .shortcut(StudioActions.ReviewQueueComment) { submit(dispatchImmediate = false) },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ComposerPopupHeader(
@@ -446,6 +452,7 @@ internal fun AnchoredCommentComposerPopup(
                             }
                         }
                     }
+                }
                 }
             }
         }

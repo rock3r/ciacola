@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.studio.PrimaryModifierKey
+import dev.sebastiano.ciacola.studio.setKeymapContent
 import dev.sebastiano.ciacola.studio.studioKeyTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,7 +81,7 @@ class ReviewErgonomicsTest {
 
         lateinit var coordinator: ReviewStageCoordinator
 
-        setContent {
+        setKeymapContent {
             coordinator = rememberReviewStageCoordinator()
             val deck = buildFoundationTestStoryboard(
                 stageDecorator = coordinator.stageDecorator,
@@ -242,7 +244,7 @@ class ReviewErgonomicsTest {
 
         lateinit var coordinator: ReviewStageCoordinator
 
-        setContent {
+        setKeymapContent {
             coordinator = rememberReviewStageCoordinator()
             val deck = buildFoundationTestStoryboard(
                 stageDecorator = coordinator.stageDecorator,
@@ -371,7 +373,7 @@ class ReviewErgonomicsTest {
         lateinit var coordinator: ReviewStageCoordinator
         lateinit var reviewWindow: SlideReviewWindow
 
-        setContent {
+        setKeymapContent {
             coordinator = rememberReviewStageCoordinator()
             val deck = buildFoundationTestStoryboard(
                 stageDecorator = coordinator.stageDecorator,
@@ -474,7 +476,7 @@ class ReviewErgonomicsTest {
         lateinit var coordinator: ReviewStageCoordinator
         var presenting by mutableStateOf(false)
 
-        setContent {
+        setKeymapContent {
             coordinator = rememberReviewStageCoordinator().apply {
                 inspectModeEnabled = true
                 preferredTargetNodeId = "target-node"
@@ -526,9 +528,9 @@ class ReviewErgonomicsTest {
         onNodeWithTag("ciacola-review-stage").requestFocus()
         waitForIdle()
         onNodeWithTag("ciacola-review-stage").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.M)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertTrue(coordinator.pendingSelection != null, "Expected ⌘M to open pending review selection")
@@ -552,7 +554,7 @@ class ReviewErgonomicsTest {
             lateinit var coordinator: ReviewStageCoordinator
             lateinit var window: SlideReviewWindow
 
-            setContent {
+            setKeymapContent {
                 coordinator = rememberReviewStageCoordinator().apply {
                     inspectModeEnabled = true
                     preferredTargetNodeId = "stale-node-on-other-slide"
@@ -592,7 +594,7 @@ class ReviewErgonomicsTest {
     @Test
     fun cPinsToPreferredSelectedContainerOverChildAtCentreAndResolvesFallbackBounds() = runComposeUiTest {
         lateinit var coordinator: ReviewStageCoordinator
-        setContent {
+        setKeymapContent {
             coordinator = rememberReviewStageCoordinator().apply {
                 inspectModeEnabled = true
                 preferredTargetNodeId = "card"
@@ -659,7 +661,7 @@ class ReviewErgonomicsTest {
                     val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
                     lateinit var coordinator: ReviewStageCoordinator
                     lateinit var tracker: AuthoringTextInputFocusTracker
-                    setContent {
+                    setKeymapContent {
                         tracker = remember { AuthoringTextInputFocusTracker() }
                         coordinator = rememberReviewStageCoordinator().apply {
                             inspectModeEnabled = true
