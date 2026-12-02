@@ -210,4 +210,33 @@ class CodeSectionTest {
         assertEquals(listOf(0), store.code("other").highlightLines, "the lines go to the block they were typed for")
         assertEquals(emptyList(), store.code("snippet").highlightLines, "and not to the block selected after")
     }
+
+    @Test
+    fun theSameEditTypedAgainAfterAnUndoIsSavedAgain() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("fun x() = 0")
+        source.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+        waitForIdle()
+        runOnIdle { store.undo() }
+        waitForIdle()
+        source.performTextReplacement("fun x() = 0")
+        source.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals("fun x() = 0", store.code().value, "the edit the undo took back can be made again")
+
+        val lines = onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true)
+        lines.performClick()
+        lines.performTextReplacement("2")
+        lines.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        runOnIdle { store.undo() }
+        waitForIdle()
+        lines.performTextReplacement("2")
+        lines.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(1), store.code().highlightLines, "and the same for highlighted lines")
+    }
 }

@@ -180,8 +180,10 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
     val state = rememberTextFieldState(code.value)
     var focused by remember { mutableStateOf(false) }
     val latestCode by rememberUpdatedState(code)
-    // What this editor last wrote, so leaving the field and being disposed never save the same edit twice.
+    // What this editor last wrote, so leaving the field and being disposed never save the same edit
+    // twice. It follows the document, so an edit an undo took back can be made again.
     var saved by remember { mutableStateOf(code.value) }
+    LaunchedEffect(code.value) { saved = code.value }
     // Follow the document (undo, another build) unless the author is typing.
     LaunchedEffect(code.value, focused) {
         if (!focused && state.text.toString() != code.value) state.setTextAndPlaceCursorAtEnd(code.value)
@@ -245,6 +247,7 @@ private fun HighlightLinesField(
     var invalid by remember { mutableStateOf(false) }
     val latestCode by rememberUpdatedState(code)
     var saved by remember { mutableStateOf(code.highlightLines) }
+    LaunchedEffect(code.highlightLines) { saved = code.highlightLines }
     LaunchedEffect(shown, focused) {
         if (!focused && state.text.toString() != shown) {
             state.setTextAndPlaceCursorAtEnd(shown)
