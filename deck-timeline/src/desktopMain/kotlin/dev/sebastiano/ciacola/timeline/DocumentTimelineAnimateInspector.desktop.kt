@@ -36,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
-import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.LoupeGlass
@@ -1014,16 +1013,6 @@ private fun SelectedTrackInspectorSection(
     if (fragmentSlots.isNotEmpty() || controller.currentTextMorphSpec(ref) != null) {
         IntraTextFragmentStaggerEditor(controller = controller, trackRef = ref)
     }
-}
-
-/**
- * [nodeId]'s name as the stage shows it, the same as the Design tab's header: resolved at the
- * presented build when [slideId] is the presented slide, else at Base (#149).
- */
-internal fun stageNodeName(controller: DocumentTimelineController, slideId: String, nodeId: String): String {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
-    val beat = if (slideId == controller.currentPresentedSlideId) controller.currentPresentedBeatIndex else 0
-    return TimelineDisplayNames.nodeName(node?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }, nodeId, controller.specimens)
 }
 
 /** `12 words · 45ms cascade` summary for a text track's fragments (bars live in timeline sub-rows). */
