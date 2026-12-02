@@ -26,11 +26,15 @@ object InspectorRowDefaults {
 
     /** The gap between controls in a row. */
     val Gap: Dp = 6.dp
+
+    /** Where labels start in a pane whose rows lead with the 6dp modified dot, for content that lines up with them. */
+    val LabelInset: Dp = 6.dp + Gap
 }
 
 /**
  * An inspector row: [label] in the fixed label column, then [content] filling the rest, so rows
- * with labels of any length line their controls up.
+ * with labels of any length line their controls up. [leading] goes before the label (the Design
+ * pane's modified dot); rows that share a pane either all have it or all leave it out.
  */
 @Composable
 fun InspectorRow(
@@ -38,6 +42,7 @@ fun InspectorRow(
     modifier: Modifier = Modifier,
     labelStyle: TextStyle = JewelTheme.defaultTextStyle,
     labelWidth: Dp = InspectorRowDefaults.LabelWidth,
+    leading: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -45,6 +50,7 @@ fun InspectorRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InspectorRowDefaults.Gap),
     ) {
+        leading?.invoke()
         Text(
             text = label,
             style = labelStyle,

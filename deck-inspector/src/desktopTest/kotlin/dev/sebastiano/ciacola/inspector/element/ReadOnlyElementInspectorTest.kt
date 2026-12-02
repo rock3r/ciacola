@@ -59,7 +59,8 @@ private fun editViolations(root: SemanticsNode): List<String> {
             c.getOrNull(SemanticsActions.SetProgress) != null
         val tag = c.getOrNull(SemanticsProperties.TestTag).orEmpty()
         val navigation = c.getOrNull(SemanticsProperties.Role) == Role.Tab ||
-            listOf("section-header", "node-picker-header", "node-item-", "raw-id-row", "copy").any { it in tag }
+            // Opening and closing a section (its header or chevron) only changes the view.
+            listOf("section-header", "section-chevron", "node-picker-header", "node-picker-chevron", "node-item-", "raw-id-row", "copy").any { it in tag }
         if (acts && c.getOrNull(SemanticsProperties.Disabled) == null && !navigation) {
             out += tag.ifEmpty {
                 c.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }

@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
@@ -75,7 +76,6 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Text
@@ -173,10 +173,10 @@ internal fun DocumentLayersTree(
     val accent = inspectorAccent()
     val scroll = rememberScrollState()
 
-    FlatCollapsibleSection(
+    InspectorSection(
         title = "Layers",
         testTag = "ciacola-doc-inspector-node-picker",
-        headerTrailing = {
+        trailing = {
             Text("${rows.size}", style = inspectorCaptionStyle(), color = colors.text.info)
         },
     ) {

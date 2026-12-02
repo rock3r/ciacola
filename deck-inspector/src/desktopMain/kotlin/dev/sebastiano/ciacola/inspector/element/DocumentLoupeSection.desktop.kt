@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
@@ -45,7 +47,6 @@ import dev.sebastiano.ciacola.document.LoupeModes
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -142,12 +143,12 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         modified = modified(key),
     )
 
-    FlatCollapsibleSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
+    InspectorSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
         LoupeChoiceRow("Mode", "mode", LoupeModes.ALL.toList(), loupe.mode ?: LoupeModes.CALLOUT, modified("mode"), controller)
         if (!loupe.isGlass) {
             slider("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
             slider("diameter", "Diameter", loupe.diameter ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f)
-            return@FlatCollapsibleSection
+            return@InspectorSection
         }
         LoupeChoiceRow("Shape", "shape", LoupeShapes.ALL.toList(), loupe.shape ?: LoupeShapes.CIRCLE, modified("shape"), controller)
         if (loupe.shape == LoupeShapes.ROUNDED_RECT) {
@@ -225,13 +226,7 @@ private fun LoupeChoiceRow(
     modified: Boolean,
     controller: DocumentElementInspectorController,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        ModifiedDot(modified, label, "ciacola-loupe-$field") { controller.resetLoupeField(field) }
-        Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+    InspectorLabeledRow(label, modified = modified, dotTag = "ciacola-loupe-$field", onReset = { controller.resetLoupeField(field) }) {
         Dropdown(
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-loupe-$field"),
@@ -252,7 +247,7 @@ private fun LoupeChoiceRow(
 private fun FollowLiftRow(loupe: LoupePayload, field: String, label: String, controller: DocumentElementInspectorController) {
     if (!loupe.overridesLift(field)) return
     Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = 9.dp),
+        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = InspectorRowDefaults.LabelInset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -304,7 +299,7 @@ private fun LoupeLiftPreview(loupe: LoupePayload) {
         Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .padding(start = 9.dp, top = 4.dp, bottom = 4.dp)
+            .padding(start = InspectorRowDefaults.LabelInset, top = 4.dp, bottom = 4.dp)
             .semantics { contentDescription = description }
             .testTag("ciacola-loupe-lift-preview"),
     ) {

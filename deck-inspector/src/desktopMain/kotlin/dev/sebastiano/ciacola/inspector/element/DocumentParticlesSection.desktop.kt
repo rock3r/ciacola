@@ -24,10 +24,11 @@ import dev.sebastiano.ciacola.document.ParticleGravity
 import dev.sebastiano.ciacola.document.ParticlePhysics
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.PhysicsGroundModes
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.sim.SimClock
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
@@ -100,19 +101,19 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         modified = default != null && value != default,
     )
 
-    FlatCollapsibleSection(title = "Particles", testTag = "ciacola-doc-particles-section") {
+    InspectorSection(title = "Particles", testTag = "ciacola-doc-particles-section") {
         Text(
             "Simulation settings apply to the whole slide; use sim animations to change them on a build step.",
             style = inspectorBodyStyle(),
             color = inspectorSecondaryTextColor(),
-            modifier = Modifier.padding(start = 9.dp, bottom = 4.dp).testTag("ciacola-particles-slide-note"),
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset, bottom = 4.dp).testTag("ciacola-particles-slide-note"),
         )
         Row(
             modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("Seed ${particles.seed}", style = inspectorBodyStyle(), modifier = Modifier.weight(1f).padding(start = 9.dp))
+            Text("Seed ${particles.seed}", style = inspectorBodyStyle(), modifier = Modifier.weight(1f).padding(start = InspectorRowDefaults.LabelInset))
             OutlinedButton(
                 enabled = LocalInspectorEnabled.current,
                 onClick = { controller.editParticles("Reseed particles") { it.copy(seed = it.seed + 1) } },
@@ -189,7 +190,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
                 "${physics.bodies.size} bodies, ${physics.constraints.size} constraints",
                 style = inspectorBodyStyle(),
                 color = inspectorSecondaryTextColor(),
-                modifier = Modifier.padding(start = 9.dp).testTag("ciacola-particles-physics-summary"),
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-particles-physics-summary"),
             )
         }
     }
@@ -197,12 +198,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
 
 @Composable
 private fun PickerRow(label: String, tag: String, choices: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+    InspectorLabeledRow(label) {
         Dropdown(
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-particles-$tag"),
@@ -224,7 +220,7 @@ private fun ChoiceRow(label: String, tag: String, choices: List<String>, current
 @Composable
 private fun CheckRow(label: String, tag: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = 9.dp).testTag("ciacola-particles-$tag"),
+        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-particles-$tag"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

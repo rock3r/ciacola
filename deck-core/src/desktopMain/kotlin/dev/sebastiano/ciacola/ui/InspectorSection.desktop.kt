@@ -1,0 +1,89 @@
+package dev.sebastiano.ciacola.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.jetbrains.jewel.ui.component.GroupHeader
+import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
+
+/**
+ * The Design and Animate panes' one collapsible section (#149): a Jewel [GroupHeader] with a chevron
+ * button before the title and an optional [trailing] action after its rule (an icon button, never a
+ * `…` text button), then [content] inset by the section padding.
+ *
+ * The chevron and the rest of the header both toggle the section, but only the header takes focus
+ * (Enter or Space toggles it), so each section is one tab stop. Whether it is open is kept by
+ * [testTag] in the host's shared state, so it survives tab switches. The header is tagged
+ * `$testTag-header` and the chevron `$testTag-chevron`.
+ */
+@Composable
+fun InspectorSection(
+    title: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by rememberInspectorSectionExpanded(testTag, initiallyExpanded)
+    val toggle = { expanded = !expanded }
+    Column(modifier = modifier.fillMaxWidth().testTag(testTag)) {
+        GroupHeader(
+            text = title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(InspectorTokens.SectionHeaderHeight)
+                .clickable(onClick = toggle)
+                .semantics {
+                    role = Role.Button
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                }
+                .padding(start = 4.dp, end = InspectorTokens.SectionHorizontalPadding)
+                .testTag("$testTag-header"),
+            startComponent = {
+                IconActionButton(
+                    key = if (expanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronRight,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    onClick = toggle,
+                    // The header already toggles and takes focus (Enter / Space); one tab stop per section.
+                    modifier = Modifier.focusProperties { canFocus = false }.testTag("$testTag-chevron"),
+                )
+            },
+            // GroupHeader sizes its end slot to the title's line; a 24dp control keeps its own height.
+            endComponent = trailing?.let { action -> { Box(Modifier.wrapContentHeight(unbounded = true)) { action() } } },
+            textStyle = inspectorBodyStyle().copy(fontWeight = FontWeight.SemiBold),
+        )
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = InspectorTokens.SectionHorizontalPadding,
+                        end = InspectorTokens.SectionHorizontalPadding,
+                        bottom = 10.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(InspectorTokens.RowGap),
+                content = content,
+            )
+        }
+    }
+}

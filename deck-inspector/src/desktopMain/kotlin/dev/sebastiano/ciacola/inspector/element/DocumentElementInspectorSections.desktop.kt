@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorRow
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -42,12 +44,12 @@ import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
@@ -79,18 +81,26 @@ internal enum class TextAlignOption(val value: String, val label: String, val gl
     Right("end", "Align right", InspectorGlyph.TextRight),
 }
 
-/** Labelled 24dp row: 72dp caption column + flexible control. */
+/**
+ * The Design pane's labelled 24dp row: [InspectorRow] with the modified dot before the label, so its
+ * control starts in the same column as every number field's box.
+ */
 @Composable
-internal fun InspectorLabeledRow(label: String, content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        ModifiedDot(modified = false, label = label, tag = "", onReset = null)
-        Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp), maxLines = 1)
-        Row(Modifier.weight(1f)) { content() }
-    }
+internal fun InspectorLabeledRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    modified: Boolean = false,
+    dotTag: String = "",
+    onReset: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    InspectorRow(
+        label = label,
+        modifier = modifier.height(InspectorTokens.RowHeight),
+        labelStyle = inspectorBodyStyle(),
+        leading = { ModifiedDot(modified = modified, label = label, tag = dotTag, onReset = onReset) },
+        content = content,
+    )
 }
 
 private fun textProperty(
@@ -185,10 +195,10 @@ internal fun DocumentTextSection(
         if (beat > 0) isKeyPatchedAtBeat(t.base, beat, listOf("text", field)) else false
     }
 
-    FlatCollapsibleSection(
+    InspectorSection(
         title = "Text",
         testTag = "ciacola-doc-inspector-text-section",
-        headerTrailing = {
+        trailing = {
             IconActionButton(
                 enabled = LocalInspectorEnabled.current,
                 key = AllIconsKeys.Actions.Edit,
@@ -457,7 +467,7 @@ internal fun DocumentFillStrokeSurfaceSection(
     val base = controller.selectedBaseNode()
     fun patched(vararg path: String) = base != null && beat > 0 && isKeyPatchedAtBeat(base, beat, path.toList())
 
-    FlatCollapsibleSection(
+    InspectorSection(
         title = if (shape != null) "Fill & Stroke" else "Surface",
         testTag = "ciacola-doc-inspector-surface-section",
     ) {
@@ -603,7 +613,7 @@ internal fun DocumentSpecimenParamsSection(
         }
     }
 
-    FlatCollapsibleSection(
+    InspectorSection(
         title = "Parameters · ${declaration.label}",
         testTag = "ciacola-doc-specimen-params-section",
     ) {

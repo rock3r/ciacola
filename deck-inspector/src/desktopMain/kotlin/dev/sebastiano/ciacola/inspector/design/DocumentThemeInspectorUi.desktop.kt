@@ -68,6 +68,7 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.ColorSwatch
 import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.syntax.SyntaxHighlighter
 import dev.sebastiano.ciacola.syntax.SyntaxLanguage
@@ -439,7 +440,7 @@ private fun CodeSchemeEditorSection(
     val selectedLabel = if (isImported) "${activeScheme.name} (Imported)" else activeScheme.name
     val isModified = controller.isCodeSchemeModified()
 
-    FlatCollapsibleSection(title = "Code highlighting", testTag = "ciacola-doc-theme-code-scheme-section") {
+    InspectorSection(title = "Code highlighting", testTag = "ciacola-doc-theme-code-scheme-section") {
         Row(
             modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -575,7 +576,7 @@ private fun ThemeColorsEditorSection(
         DOCUMENT_THEME_COLOR_KEYS.mapNotNull { resolvedColors[it] }.distinctBy { it.toArgbLong() }
     }
     val backgroundPairing = ContrastPairing(targetLabel = "Background", primaryBackground = resolvedColors["background"] ?: Color.Black)
-    FlatCollapsibleSection(title = "Theme colors", testTag = "ciacola-doc-theme-colors-section") {
+    InspectorSection(title = "Theme colors", testTag = "ciacola-doc-theme-colors-section") {
         for (token in DOCUMENT_THEME_COLOR_KEYS) {
             val color = resolvedColors[token] ?: Color.Gray
             val hexText = overriddenMap[token] ?: color.toHexString()
@@ -626,10 +627,10 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
     val resolved = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
     val colors = JewelTheme.globalColors
 
-    FlatCollapsibleSection(
+    InspectorSection(
         title = "Type role",
         testTag = "ciacola-doc-theme-typography-section",
-        headerTrailing = {
+        trailing = {
             if (role in themeSpec.typography) {
                 OutlinedButton(
                     onClick = { controller.resetTypographyRole(role) },
@@ -727,7 +728,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
     val durationMs = motion?.durationMs ?: 500
     val colors = JewelTheme.globalColors
 
-    FlatCollapsibleSection(title = "Motion defaults", testTag = "ciacola-doc-theme-motion-section") {
+    InspectorSection(title = "Motion defaults", testTag = "ciacola-doc-theme-motion-section") {
         CompactSliderRow(
             label = "Duration",
             value = durationMs.toFloat().coerceIn(50f, 2000f),
@@ -798,10 +799,10 @@ private fun ThemePalettesEditorSection(
     val paletteSpec = activePaletteName?.let { controller.store.document.palettes[it] }
     val colors = JewelTheme.globalColors
 
-    FlatCollapsibleSection(
+    InspectorSection(
         title = "Slide palettes",
         testTag = "ciacola-doc-theme-palettes-section",
-        headerTrailing = {
+        trailing = {
             OutlinedButton(
                 onClick = { controller.addPalette("palette-${paletteNames.size + 1}") },
                 modifier = Modifier.testTag("ciacola-doc-palette-add"),
@@ -810,7 +811,7 @@ private fun ThemePalettesEditorSection(
     ) {
         if (activePaletteName == null || paletteSpec == null) {
             Text("This deck has no slide palettes yet.", style = inspectorBodyStyle(), color = colors.text.info)
-            return@FlatCollapsibleSection
+            return@InspectorSection
         }
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Dropdown(
