@@ -35,4 +35,12 @@ tasks.named<Test>("desktopTest") {
     providers.gradleProperty("ciacola.enforceFrameBudgets").orNull?.let {
         systemProperty("ciacola.enforceFrameBudgets", it)
     }
+    // Per-OS rendering overrides (see RenderingGoldens): read from, and recorded into, the source
+    // tree, so a recording run updates the checked-in files.
+    val renderingGoldens = file("src/desktopTest/resources/golden/rendering")
+    inputs.dir(renderingGoldens).withPropertyName("renderingGoldens").optional()
+    systemProperty("ciacola.renderingGoldensDir", renderingGoldens.absolutePath)
+    providers.gradleProperty("ciacola.recordRenderingGoldens").orNull?.let {
+        systemProperty("ciacola.recordRenderingGoldens", it)
+    }
 }

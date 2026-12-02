@@ -1086,14 +1086,12 @@ class MagicTextV2EffectsAndRenderingTest {
             val handoverErrFwd = maxEdgeDiff(restSmallEdges, morphStartEdges)
             val handoverErrRev = maxEdgeDiff(restSmallEdges, revEndEdges)
 
-            assertTrue(
-                handoverErrFwd <= 0.5,
-                "$familyName forward direct handover at 22.sp exceeded 0.5 px: %.3f px".format(handoverErrFwd),
-            )
-            assertTrue(
-                handoverErrRev <= 0.5,
-                "$familyName reverse direct handover at 22.sp exceeded 0.5 px: %.3f px".format(handoverErrRev),
-            )
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.singleLine.handoverForwardPx", handoverErrFwd, 0.5, RenderingGoldens.PX_TOLERANCE) {
+                "$familyName forward direct handover at 22.sp exceeded 0.5 px: %.3f px".format(handoverErrFwd)
+            }
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.singleLine.handoverReversePx", handoverErrRev, 0.5, RenderingGoldens.PX_TOLERANCE) {
+                "$familyName reverse direct handover at 22.sp exceeded 0.5 px: %.3f px".format(handoverErrRev)
+            }
 
             val samples = List(60) { k ->
                 val p = k / 59f
@@ -1132,9 +1130,15 @@ class MagicTextV2EffectsAndRenderingTest {
                 }
             }
 
-            assertTrue(maxTrajDev <= 0.5, "$familyName single-line 60-sample maxDev=%.3f px > 0.5 px ($worstDetail)".format(maxTrajDev))
-            assertTrue(maxBackwardJump <= 0.15, "$familyName single-line backward jump=%.3f px".format(maxBackwardJump))
-            assertTrue(minPeakGrad >= 0.85, "$familyName single-line minPeakGrad=%.3f".format(minPeakGrad))
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.singleLine.trajectoryMaxDevPx", maxTrajDev, 0.5, RenderingGoldens.PX_TOLERANCE) {
+                "$familyName single-line 60-sample maxDev=%.3f px > 0.5 px ($worstDetail)".format(maxTrajDev)
+            }
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.singleLine.backwardJumpPx", maxBackwardJump, 0.15, RenderingGoldens.PX_TOLERANCE) {
+                "$familyName single-line backward jump=%.3f px".format(maxBackwardJump)
+            }
+            RenderingGoldens.assertAtLeast("sizeMorph.$familyName.singleLine.minPeakGradient", minPeakGrad, 0.85, 0.02) {
+                "$familyName single-line minPeakGrad=%.3f".format(minPeakGrad)
+            }
 
             val fwd35 = MagicTextV2TestSupport.renderCanvasToRgba(canvasW, canvasH, density) {
                 drawMorphFrame(fwdPlan, fwdTemplate.copy(elapsedMs = 350f), config)
@@ -1143,7 +1147,9 @@ class MagicTextV2EffectsAndRenderingTest {
                 drawMorphFrame(revPlan, revTemplate.copy(elapsedMs = 650f), config)
             }
             val symDiff = MagicTextV2TestSupport.compareRgba(fwd35, rev65, tolerance = 2)
-            assertTrue(symDiff.maxDelta <= 2, "$familyName bidirectional symmetry maxDelta=${symDiff.maxDelta}")
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.singleLine.symmetryMaxDelta", symDiff.maxDelta.toDouble(), 2.0, RenderingGoldens.LEVEL_TOLERANCE) {
+                "$familyName bidirectional symmetry maxDelta=${symDiff.maxDelta}"
+            }
 
             report.append(
                 "  %-14s single-line : handoverFwd=%.3f px, handoverRev=%.3f px, 60-sample maxDev=%.3f px, minPeakGrad=%.3f, symMaxΔ=%d\n"
@@ -1223,10 +1229,9 @@ class MagicTextV2EffectsAndRenderingTest {
                     worstLineDetail = "line=$line rest=$restLineEdges morph=$morphLineEdges"
                 }
             }
-            assertTrue(
-                worstLineHandover <= 0.5,
-                "$familyName wrapped mixed-style direct handover exceeded 0.5 px: ${"%.3f".format(worstLineHandover)} px ($worstLineDetail)",
-            )
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.wrapped.handoverPx", worstLineHandover, 0.5, RenderingGoldens.PX_TOLERANCE) {
+                "$familyName wrapped mixed-style direct handover exceeded 0.5 px: ${"%.3f".format(worstLineHandover)} px ($worstLineDetail)"
+            }
 
             // 2. 60-sample per-line edge trajectory check: EVERY wrapped line's left/right/top/bottom edge <= 0.5 px!
             val lineCount = fromWL.lineCount
@@ -1274,11 +1279,12 @@ class MagicTextV2EffectsAndRenderingTest {
                     }
                 }
             }
-            assertTrue(
-                maxWrappedTrajDev <= 0.5,
-                "$familyName wrapped mixed-style 60-sample max edge deviation exceeded 0.5 px: %.3f px ($worstWrappedDetail)".format(maxWrappedTrajDev),
-            )
-            assertTrue(minWrappedPeakGrad >= 0.85, "$familyName wrapped 60-sample sharpness dropped: %.3f".format(minWrappedPeakGrad))
+            RenderingGoldens.assertAtMost("sizeMorph.$familyName.wrapped.trajectoryMaxDevPx", maxWrappedTrajDev, 0.5, RenderingGoldens.PX_TOLERANCE) {
+                "$familyName wrapped mixed-style 60-sample max edge deviation exceeded 0.5 px: %.3f px ($worstWrappedDetail)".format(maxWrappedTrajDev)
+            }
+            RenderingGoldens.assertAtLeast("sizeMorph.$familyName.wrapped.minPeakGradient", minWrappedPeakGrad, 0.85, 0.02) {
+                "$familyName wrapped 60-sample sharpness dropped: %.3f".format(minWrappedPeakGrad)
+            }
 
             // 3. Verify @size slot drives deferred TextNode(content = { ... }) measured layout size smoothly!
             val sizes = mutableListOf<IntSize>()

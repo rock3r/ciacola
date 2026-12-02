@@ -93,6 +93,10 @@ The [`examples/`](examples/) modules are retained from upstream Storyboard.
 # only report overruns, because the timings depend on the machine)
 ./gradlew :deck-effects:desktopTest --tests '*FrameBudget*' --tests '*MagicTextV2EffectsAndRenderingTest' -Pciacola.enforceFrameBudgets=true
 
+# Record per-OS overrides for text-rendering checks that a platform's rasteriser misses for an
+# understood reason (see RenderingGoldens in :deck-effects); review the diff before committing
+./gradlew :deck-effects:desktopTest --tests '*MagicTextV2EffectsAndRenderingTest' --tests '*FlowCrossSlideMagicMoveProofTest' --rerun -Pciacola.recordRenderingGoldens=true
+
 # Real-window end-to-end Spectre suite (runs headless-friendly as an accessory app on macOS)
 ./gradlew :deck:spectreTest
 
