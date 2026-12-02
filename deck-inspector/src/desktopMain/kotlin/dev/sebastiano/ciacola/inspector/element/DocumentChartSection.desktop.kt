@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
@@ -45,13 +45,8 @@ internal fun DocumentElementInspectorController.setChartType(type: ChartType): B
 @Composable
 internal fun DocumentChartSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val chart = node.chart ?: return
-    FlatCollapsibleSection(title = "Chart", testTag = "ciacola-doc-chart-section") {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text("Type", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+    InspectorSection(title = "Chart", testTag = "ciacola-doc-chart-section") {
+        InspectorLabeledRow("Type") {
             Dropdown(
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-chart-type"),

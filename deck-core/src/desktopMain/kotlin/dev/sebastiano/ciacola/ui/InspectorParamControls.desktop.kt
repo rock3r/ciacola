@@ -169,20 +169,13 @@ fun CompactSliderRow(
             }
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    InspectorRow(
+        label = label,
+        modifier = Modifier.height(InspectorTokens.RowHeight),
+        labelStyle = inspectorBodyStyle(),
+        labelWidth = labelWidth,
+        leading = { ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset) },
     ) {
-        ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset)
-        Text(
-            text = label,
-            style = inspectorBodyStyle(),
-            color = inspectorSecondaryTextColor(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(labelWidth),
-        )
         Slider(
             enabled = LocalInspectorEnabled.current,
             value = if (dragging) local else clampedExternal,

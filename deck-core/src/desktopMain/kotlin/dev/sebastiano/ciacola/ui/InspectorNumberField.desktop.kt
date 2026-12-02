@@ -116,6 +116,7 @@ fun InspectorNumberField(
     textInputModifier: Modifier = Modifier,
     onBeginGesture: () -> Unit = {},
     onCommitGesture: () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null,
 ) = InspectorNumberField(
     value = value.toDouble(),
     onValueChange = { v, inGesture -> onValueChange(v.roundToInt(), inGesture) },
@@ -132,6 +133,7 @@ fun InspectorNumberField(
     textInputModifier = textInputModifier,
     onBeginGesture = onBeginGesture,
     onCommitGesture = onCommitGesture,
+    leading = leading,
 )
 
 /**

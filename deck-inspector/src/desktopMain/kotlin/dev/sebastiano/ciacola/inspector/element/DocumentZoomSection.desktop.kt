@@ -12,7 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
@@ -38,7 +38,7 @@ internal fun DocumentElementInspectorController.setZoomField(field: String, valu
 internal fun DocumentZoomSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val zoom = node.zoom ?: return
     val slides = controller.store.document.slides.filter { it.reprise == null }
-    FlatCollapsibleSection(title = "Zoom", testTag = "ciacola-doc-zoom-section") {
+    InspectorSection(title = "Zoom", testTag = "ciacola-doc-zoom-section") {
         ZoomChoiceRow(
             label = "Target",
             tag = "target",
@@ -62,12 +62,7 @@ internal fun DocumentZoomSection(controller: DocumentElementInspectorController,
 
 @Composable
 private fun ZoomChoiceRow(label: String, tag: String, choices: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Text(label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
+    InspectorLabeledRow(label) {
         Dropdown(
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-zoom-$tag"),

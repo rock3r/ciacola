@@ -26,10 +26,10 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.Vec2
-import dev.sebastiano.ciacola.inspector.design.FlatCollapsibleSection
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -318,10 +318,10 @@ internal fun DocumentLayoutSection(
     val nonUniform = targets.any { it.resolved.scale is ScaleValue.NonUniform }
     val anyPositionable = targets.any { !DocumentElementArrangeOps.isFlowChild(controller, it.id) }
     val flowPositionTooltip = if (anyPositionable) null else "Position is controlled by the parent row or column"
-    FlatCollapsibleSection(
+    InspectorSection(
         title = "Layout",
         testTag = "ciacola-doc-inspector-frame-section",
-        headerTrailing = { ApplyScopeToggle(controller) },
+        trailing = { ApplyScopeToggle(controller) },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GridPropertyField(controller, LayoutXProperty, targets, Modifier.weight(1f), enabled = anyPositionable, tooltipOverride = flowPositionTooltip)
