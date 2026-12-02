@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,6 @@ import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.ui.InspectorRow
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text
 
 /** Studio edits for zoom navigation: the `via` node and PowerPoint's "Return to Zoom". */
@@ -129,16 +129,17 @@ internal fun ZoomTransitionControls(
     val hub = doc.slides.firstOrNull { it.id == (if (outward) toSlideId else fromSlideId) } ?: return
     val nodes = ZoomNavigationEdits.zoomNodes(doc, hub)
     InspectorRow("Through", labelStyle = studioLabelStyle()) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(transition.via?.let(TimelineDisplayNames::humanizeId) ?: "Choose a zoom node", style = studioLabelStyle()) },
             modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-zoom-via"),
-            menuContent = {
+            content = {
                 for (node in nodes) {
                     selectableItem(selected = transition.via == node.id, onClick = { controller.setTransitionVia(fromSlideId, node.id) }) {
                         Text("${TimelineDisplayNames.humanizeId(node.id)} → ${node.zoom!!.target}", style = studioLabelStyle())
                     }
                 }
             },
-        ) { Text(transition.via?.let(TimelineDisplayNames::humanizeId) ?: "Choose a zoom node", style = studioLabelStyle()) }
+        )
     }
     if (nodes.isEmpty()) {
         Text(

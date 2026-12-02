@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.click
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -108,7 +110,8 @@ class TextSectionResolvedValuesTest {
     @Test
     fun `the font menu lists Theme default first, then the deck's fonts, and Theme default clears the node's font`() = runComposeUiTest {
         val store = showInspectorFor("themed")
-        onNodeWithTag("ciacola-doc-text-font-dropdown", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        // A MenuComboBox opens from the pointer or the keyboard, not from a semantics click.
+        onNodeWithTag("ciacola-doc-text-font-dropdown", useUnmergedTree = true).performMouseInput { click() }
         waitForIdle()
         val items = listOf("Theme default", "Inter", "JetBrains Mono")
         for (item in items) onAllNodesWithText(item, useUnmergedTree = true).fetchSemanticsNodes().let { assert(it.isNotEmpty()) { "missing $item" } }

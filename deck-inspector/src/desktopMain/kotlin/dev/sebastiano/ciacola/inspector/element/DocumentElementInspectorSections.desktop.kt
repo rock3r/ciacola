@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorRow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -67,7 +68,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.ui.component.Checkbox
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -254,10 +254,11 @@ internal fun DocumentTextSection(
         )
 
         InspectorLabeledRow("Style") {
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(humanizeTokenKey(textPayload.style ?: "body"), style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-style-dropdown"),
-                menuContent = {
+                content = {
                     for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
                         selectableItem(
                             selected = textPayload.style == role,
@@ -265,7 +266,7 @@ internal fun DocumentTextSection(
                         ) { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) }
                     }
                 },
-            ) { Text(humanizeTokenKey(textPayload.style ?: "body"), style = inspectorBodyStyle()) }
+            )
         }
 
         // The deck's own fonts (the renderer resolves only these), plus the node's font if it is not one of them.
@@ -277,10 +278,11 @@ internal fun DocumentTextSection(
             }
         }
         InspectorLabeledRow("Font") {
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-font-dropdown"),
-                menuContent = {
+                content = {
                     selectableItem(
                         selected = textPayload.font == null,
                         onClick = { controller.setTextProperty("font", JsonNull) },
@@ -293,7 +295,7 @@ internal fun DocumentTextSection(
                         ) { Text(fontName, style = inspectorBodyStyle()) }
                     }
                 },
-            ) { Text(textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) }
+            )
         }
 
         val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
@@ -315,10 +317,11 @@ internal fun DocumentTextSection(
         if (!everyFaceHasWght) {
             val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
             InspectorLabeledRow("Weight") {
-                Dropdown(
+                InspectorMenuComboBox(
+                    labelContent = { Text("${metrics.weight}", style = inspectorBodyStyle()) },
                     enabled = LocalInspectorEnabled.current,
                     modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-weight-dropdown"),
-                    menuContent = {
+                    content = {
                         for (w in weights) {
                             selectableItem(
                                 selected = metrics.weight == w,
@@ -326,7 +329,7 @@ internal fun DocumentTextSection(
                             ) { Text("$w", style = inspectorBodyStyle()) }
                         }
                     },
-                ) { Text("${metrics.weight}", style = inspectorBodyStyle()) }
+                )
             }
         }
 

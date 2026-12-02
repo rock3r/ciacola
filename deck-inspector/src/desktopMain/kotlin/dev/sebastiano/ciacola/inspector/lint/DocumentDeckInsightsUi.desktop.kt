@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,7 +88,6 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
@@ -324,13 +324,21 @@ fun SuppressInsightPopup(
                     style = inspectorBodyStyle(),
                     color = inspectorSecondaryTextColor(isDark),
                 )
-                Dropdown(
+                InspectorMenuComboBox(
+                    labelContent = {
+                    Text(
+                        text = humanSuppressScopeLabel(selectedScope),
+                        style = JewelTheme.typography.regular,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    },
                     enabled = !isReadOnly,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(26.dp)
                         .testTag("ciacola-suppress-scope-dropdown"),
-                    menuContent = {
+                    content = {
                         for (scopeOption in scopeOptions) {
                             selectableItem(
                                 selected = selectedScope == scopeOption,
@@ -344,14 +352,7 @@ fun SuppressInsightPopup(
                             }
                         }
                     },
-                ) {
-                    Text(
-                        text = humanSuppressScopeLabel(selectedScope),
-                        style = JewelTheme.typography.regular,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

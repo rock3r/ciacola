@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,7 +77,6 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.ButtonState
 import org.jetbrains.jewel.ui.component.Divider
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedButton
@@ -219,12 +219,20 @@ fun InsightsSettingsPage(
             }
 
             SettingsLabeledRow(label = "Provider") {
-                Dropdown(
+                InspectorMenuComboBox(
+                    labelContent = {
+                    Text(
+                        text = config.provider.displayName,
+                        style = JewelTheme.typography.regular,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(28.dp)
                         .testTag("ciacola-insights-provider-dropdown"),
-                    menuContent = {
+                    content = {
                         for (kind in InsightsProviderKind.entries) {
                             selectableItem(
                                 selected = config.provider == kind,
@@ -241,14 +249,7 @@ fun InsightsSettingsPage(
                             }
                         }
                     },
-                ) {
-                    Text(
-                        text = config.provider.displayName,
-                        style = JewelTheme.typography.regular,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
 
             SettingsLabeledRow(

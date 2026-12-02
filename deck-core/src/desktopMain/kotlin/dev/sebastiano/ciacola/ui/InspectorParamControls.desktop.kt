@@ -51,7 +51,6 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Checkbox
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
@@ -400,10 +399,11 @@ fun ParamSpecRows(
                 ) {
                     ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
                     Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
-                    Dropdown(
+                    InspectorMenuComboBox(
+                        labelContent = { Text(DeckDisplayNames.tokenDisplayName(resolved), style = inspectorBodyStyle()) },
                         enabled = LocalInspectorEnabled.current,
                         modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-$tagPrefix-${spec.name}"),
-                        menuContent = {
+                        content = {
                             for (choice in spec.choices) {
                                 selectableItem(
                                     selected = resolved == choice,
@@ -411,7 +411,7 @@ fun ParamSpecRows(
                                 ) { Text(DeckDisplayNames.tokenDisplayName(choice), style = inspectorBodyStyle()) }
                             }
                         },
-                    ) { Text(DeckDisplayNames.tokenDisplayName(resolved), style = inspectorBodyStyle()) }
+                    )
                 }
             }
             is ParamSpec.StringParam -> {

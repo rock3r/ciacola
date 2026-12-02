@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +17,6 @@ import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.Text
@@ -124,10 +124,11 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
         )
     }
     InspectorRow("Curve", labelStyle = studioLabelStyle()) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(curves.singleOrNull()?.let(::curveShortLabel) ?: "Mixed", style = studioLabelStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).testTag("ciacola-animate-multi-curve"),
-            menuContent = {
+            content = {
                 for ((name, curve) in TIMELINE_CURVE_CHOICES) {
                     selectableItem(
                         selected = curves.singleOrNull() == curve,
@@ -137,7 +138,7 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
                     ) { Text(name, style = studioLabelStyle()) }
                 }
             },
-        ) { Text(curves.singleOrNull()?.let(::curveShortLabel) ?: "Mixed", style = studioLabelStyle()) }
+        )
     }
 }
 
