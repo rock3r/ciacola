@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,7 +33,7 @@ import kotlin.test.assertNull
 @OptIn(ExperimentalTestApi::class)
 class CodeSectionTest {
 
-    private fun setup(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+    private fun setup(withSecond: Boolean = false): Pair<DeckDocumentStore, DocumentElementInspectorController> {
         val doc = DeckDocument(
             id = "code-doc",
             title = "Code",
@@ -45,7 +46,17 @@ class CodeSectionTest {
                             frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 300.0),
                             code = CodePayload(value = "fun a() = 1\nfun b() = 2\nfun c() = 3\nfun d() = 4", language = "kotlin"),
                         ),
-                    ),
+                    ) + if (withSecond) {
+                        listOf(
+                            NodeSpec(
+                                id = "other",
+                                frame = FrameSpec(x = 100.0, y = 500.0, w = 800.0, h = 200.0),
+                                code = CodePayload(value = "val other = true", language = "kotlin", highlightLines = listOf(0)),
+                            ),
+                        )
+                    } else {
+                        emptyList()
+                    },
                 ),
             ),
         )
@@ -56,7 +67,7 @@ class CodeSectionTest {
         return store to controller
     }
 
-    private fun DeckDocumentStore.code() = document.slides.single().nodes.single().code!!
+    private fun DeckDocumentStore.code(id: String = "snippet") = document.slides.single().nodes.first { it.id == id }.code!!
 
     private fun androidx.compose.ui.test.ComposeUiTest.show(c: DocumentElementInspectorController) {
         setContent {
@@ -139,5 +150,40 @@ class CodeSectionTest {
         source.performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
         assertEquals("fun a() = 1\nfun b() = 2\nfun c() = 3\nfun d() = 4", store.code().value)
+    }
+
+    @Test
+    fun withTwoBlocksSelectedTheSourceAndHighlightAreLockedAndTheSecondBlockKeepsItsCode() = runComposeUiTest {
+        val (store, c) = setup(withSecond = true)
+        c.selectNodes(setOf("snippet", "other"), primaryId = "snippet")
+        show(c)
+        // Writing one block's source or lines to every selected block would overwrite the others.
+        onNodeWithTag("ciacola-doc-code-single-notice", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true).assertIsNotEnabled()
+        onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true).assertIsNotEnabled()
+
+        // Language still applies to every selected block.
+        onNodeWithTag("ciacola-doc-code-language", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        onNodeWithText("Python").performClick()
+        waitForIdle()
+        assertEquals("python", store.code("snippet").language)
+        assertEquals("python", store.code("other").language)
+        assertEquals("val other = true", store.code("other").value, "the second block keeps its own code")
+        assertEquals(listOf(0), store.code("other").highlightLines, "and its own lines")
+    }
+
+    @Test
+    fun typingAndThenSelectingASecondBlockSavesOnlyTheFirstBlock() = runComposeUiTest {
+        val (store, c) = setup(withSecond = true)
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("fun edited() = 0")
+        // Shift-click adds a block while the source still holds the edit: leaving it saves.
+        runOnIdle { c.selectNodes(setOf("snippet", "other"), primaryId = "snippet") }
+        waitForIdle()
+        assertEquals("fun edited() = 0", store.code("snippet").value)
+        assertEquals("val other = true", store.code("other").value, "the block added to the selection keeps its code")
     }
 }

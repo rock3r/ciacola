@@ -100,20 +100,34 @@ private const val PLAIN_TEXT = "Plain text"
 /** Fit values the renderer knows, with how they read; `default` is the field left out. */
 private val CodeFits = listOf("default" to "Default", "fillWidth" to "Fill width", "compact" to "Compact")
 
-/** Writes one field of the selection's `code` payload at the current build, in one undo step. */
-internal fun DocumentElementInspectorController.setCodeField(field: String, value: JsonElement, label: String): Boolean =
-    applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("code", field), value))
+/**
+ * Writes one field of the `code` payload at the current build, in one undo step: to [nodeId] only,
+ * or to every selected block when it is `null`.
+ */
+internal fun DocumentElementInspectorController.setCodeField(field: String, value: JsonElement, label: String, nodeId: String? = null): Boolean =
+    applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("code", field), value), nodeId = nodeId)
 
 /**
  * The **Code** section (#154): the source (the stage edits only text in place, so code is edited
  * here), the language, the fit, and the highlighted lines. The text size is the theme's Code type
  * role, so a banner says where to change it.
+ *
+ * Language and fit apply to every selected block. The source and the highlighted lines belong to one
+ * block, so with several selected they are locked (writing one block's to all would overwrite the
+ * others) and a banner asks for a single block.
  */
 @Composable
 internal fun DocumentCodeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val code = node.code ?: return
+    val single = controller.selectedNodeIds.size <= 1
     InspectorSection(title = "Code", testTag = "ciacola-doc-inspector-code-section") {
-        CodeSourceEditor(controller, code)
+        if (!single) {
+            InlineInformationBanner(
+                text = "Select one code block to edit its source and highlighted lines.",
+                modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-code-single-notice"),
+            )
+        }
+        CodeSourceEditor(controller, node.id, code, enabled = single)
         InspectorLabeledRow("Language") {
             val current = code.language?.let(SyntaxLanguage::fromNameOrAlias)
             InspectorMenuComboBox(
@@ -152,13 +166,13 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
             text = "Text size comes from the theme's Code type role (Code Compact when Fit is Compact).",
             modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-code-size-notice"),
         )
-        InspectorLabeledRow("Highlight") { HighlightLinesField(controller, code, Modifier.weight(1f)) }
+        InspectorLabeledRow("Highlight") { HighlightLinesField(controller, node.id, code, enabled = single, Modifier.weight(1f)) }
     }
 }
 
 /** The source in a monospace area: Cmd/Ctrl+Enter or leaving commits it in one undo step, Esc reverts. */
 @Composable
-private fun CodeSourceEditor(controller: DocumentElementInspectorController, code: CodePayload) {
+private fun CodeSourceEditor(controller: DocumentElementInspectorController, nodeId: String, code: CodePayload, enabled: Boolean) {
     val state = rememberTextFieldState(code.value)
     var focused by remember { mutableStateOf(false) }
     // Follow the document (undo, another build) unless the author is typing.
@@ -167,11 +181,12 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, cod
     }
     fun commit() {
         val text = state.text.toString()
-        if (text != code.value) controller.setCodeField("value", JsonPrimitive(text), "Edit code")
+        // Only this block: the selection may have grown by the time the field is left.
+        if (text != code.value) controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId)
     }
     TextArea(
         state = state,
-        enabled = LocalInspectorEnabled.current,
+        enabled = enabled && LocalInspectorEnabled.current,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 10),
         textStyle = inspectorBodyStyle().copy(fontFamily = FontFamily.Monospace),
         modifier = Modifier
@@ -207,7 +222,13 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, cod
  * written. The field counts lines from 1, as an author reads them; the deck stores 0-based indices.
  */
 @Composable
-private fun HighlightLinesField(controller: DocumentElementInspectorController, code: CodePayload, modifier: Modifier) {
+private fun HighlightLinesField(
+    controller: DocumentElementInspectorController,
+    nodeId: String,
+    code: CodePayload,
+    enabled: Boolean,
+    modifier: Modifier,
+) {
     val shown = formatHighlightLines(code.highlightLines.map { it + 1 })
     val state = rememberTextFieldState(shown)
     var focused by remember { mutableStateOf(false) }
@@ -223,11 +244,11 @@ private fun HighlightLinesField(controller: DocumentElementInspectorController, 
         invalid = lines == null
         if (lines == null || lines == code.highlightLines) return
         val value = if (lines.isEmpty()) JsonNull else JsonArray(lines.map(::JsonPrimitive))
-        controller.setCodeField("highlightLines", value, "Edit highlighted lines")
+        controller.setCodeField("highlightLines", value, "Edit highlighted lines", nodeId)
     }
     TextField(
         state = state,
-        enabled = LocalInspectorEnabled.current,
+        enabled = enabled && LocalInspectorEnabled.current,
         outline = if (invalid) Outline.Error else Outline.None,
         placeholder = { Text("e.g. 2, 4-6", style = inspectorBodyStyle()) },
         textStyle = inspectorBodyStyle(),
