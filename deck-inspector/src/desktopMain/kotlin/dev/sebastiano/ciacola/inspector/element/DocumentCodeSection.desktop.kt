@@ -4,19 +4,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -37,7 +27,6 @@ import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
-import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -177,27 +166,10 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
 /** The source in a monospace area: Cmd/Ctrl+Enter or leaving commits it in one undo step, Esc reverts. */
 @Composable
 private fun CodeSourceEditor(controller: DocumentElementInspectorController, nodeId: String, code: CodePayload, enabled: Boolean) {
-    val state = rememberTextFieldState(code.value)
-    var focused by remember { mutableStateOf(false) }
-    val latestCode by rememberUpdatedState(code)
-    // What this editor last wrote, so leaving the field and being disposed never save the same edit
-    // twice. It follows the document, so an edit an undo took back can be made again.
-    var saved by remember { mutableStateOf(code.value) }
-    LaunchedEffect(code.value) { saved = code.value }
-    // Follow the document (undo, another build) unless the author is typing.
-    LaunchedEffect(code.value, focused) {
-        if (!focused && state.text.toString() != code.value) state.setTextAndPlaceCursorAtEnd(code.value)
-    }
-    fun commit() {
-        val text = state.text.toString()
-        if (text == latestCode.value || text == saved) return
-        // Only this block: the selection may have grown or moved by the time the field is left.
-        controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId)
-        saved = text
-    }
-    DisposableEffect(Unit) { onDispose { commit() } }
+    // Only this block: the selection may have grown or moved by the time the field is left.
+    val edit = rememberElementTextEdit(code.value) { text -> controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId) }
     TextArea(
-        state = state,
+        state = edit.state,
         enabled = enabled && LocalInspectorEnabled.current,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 10),
         textStyle = inspectorBodyStyle().copy(fontFamily = FontFamily.Monospace),
@@ -205,26 +177,21 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
             .fillMaxWidth()
             // TextArea scrolls itself, so it needs a bounded height inside the scrolling inspector.
             .heightIn(min = 64.dp, max = 180.dp)
-            .onFocusChanged { s ->
-                if (focused && !s.hasFocus) commit()
-                focused = s.hasFocus
-                controller.textInputHasFocus = s.hasFocus
-            }
+            .elementTextEdit(edit, controller)
             .onPreviewKeyEvent { ev ->
                 when {
                     ev.key == Key.Escape -> {
-                        if (ev.type == KeyEventType.KeyDown) state.setTextAndPlaceCursorAtEnd(code.value)
+                        if (ev.type == KeyEventType.KeyDown) edit.revert()
                         true
                     }
                     // Plain Enter is a new line in code; Cmd/Ctrl+Enter commits.
                     (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && (ev.isMetaPressed || ev.isCtrlPressed) -> {
-                        if (ev.type == KeyEventType.KeyDown) commit()
+                        if (ev.type == KeyEventType.KeyDown) edit.commit()
                         true
                     }
                     else -> false
                 }
             }
-            .trackAuthoringTextInputFocus()
             .testTag("ciacola-doc-code-source"),
     )
 }
@@ -241,50 +208,31 @@ private fun HighlightLinesField(
     enabled: Boolean,
     modifier: Modifier,
 ) {
-    val shown = formatHighlightLines(code.highlightLines.map { it + 1 })
-    val state = rememberTextFieldState(shown)
-    var focused by remember { mutableStateOf(false) }
-    var invalid by remember { mutableStateOf(false) }
-    val latestCode by rememberUpdatedState(code)
-    var saved by remember { mutableStateOf(code.highlightLines) }
-    LaunchedEffect(code.highlightLines) { saved = code.highlightLines }
-    LaunchedEffect(shown, focused) {
-        if (!focused && state.text.toString() != shown) {
-            state.setTextAndPlaceCursorAtEnd(shown)
-            invalid = false
+    val edit = rememberElementTextEdit(formatHighlightLines(code.highlightLines.map { it + 1 })) { text ->
+        val lines = parseHighlightLines(text)?.map { it - 1 } ?: return@rememberElementTextEdit false
+        if (lines != code.highlightLines) {
+            val value = if (lines.isEmpty()) JsonNull else JsonArray(lines.map(::JsonPrimitive))
+            controller.setCodeField("highlightLines", value, "Edit highlighted lines", nodeId)
         }
+        true
     }
-    fun commit() {
-        val lines = parseHighlightLines(state.text.toString())?.map { it - 1 }
-        invalid = lines == null
-        if (lines == null || lines == latestCode.highlightLines || lines == saved) return
-        val value = if (lines.isEmpty()) JsonNull else JsonArray(lines.map(::JsonPrimitive))
-        controller.setCodeField("highlightLines", value, "Edit highlighted lines", nodeId)
-        saved = lines
-    }
-    DisposableEffect(Unit) { onDispose { commit() } }
     TextField(
-        state = state,
+        state = edit.state,
         enabled = enabled && LocalInspectorEnabled.current,
-        outline = if (invalid) Outline.Error else Outline.None,
+        outline = if (edit.invalid) Outline.Error else Outline.None,
         placeholder = { Text("e.g. 2, 4-6", style = inspectorBodyStyle()) },
         textStyle = inspectorBodyStyle(),
         modifier = modifier
             .height(InspectorTokens.RowHeight)
-            .onFocusChanged { s ->
-                if (focused && !s.hasFocus) commit()
-                focused = s.hasFocus
-                controller.textInputHasFocus = s.hasFocus
-            }
+            .elementTextEdit(edit, controller)
             .onPreviewKeyEvent { ev ->
                 if ((ev.key == Key.Enter || ev.key == Key.NumPadEnter) && ev.type == KeyEventType.KeyDown) {
-                    commit()
+                    edit.commit()
                     true
                 } else {
                     false
                 }
             }
-            .trackAuthoringTextInputFocus()
             .testTag("ciacola-doc-code-highlight"),
     )
 }
