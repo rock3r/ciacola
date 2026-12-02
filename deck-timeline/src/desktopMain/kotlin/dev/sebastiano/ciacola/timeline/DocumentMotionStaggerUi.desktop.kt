@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorInset
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
@@ -417,7 +419,12 @@ internal fun StaggerControlsSection(
             modifier = Modifier.fillMaxWidth(),
             textInputModifier = Modifier.studioTextInputFocus(),
         )
-        Text("Order", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
+        Text(
+            "Order",
+            style = studioLabelStyle(),
+            color = JewelTheme.globalColors.text.normal,
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
+        )
         Row(
             modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -520,7 +527,7 @@ fun IntraTextFragmentStaggerEditor(
                 text = fragmentSummaryLabel(slots.size, morphSpec?.by, morphSpec?.stagger),
                 style = studioLabelStyle(),
                 color = JewelTheme.globalColors.text.normal,
-                modifier = Modifier.testTag("ciacola-fragment-summary"),
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-fragment-summary"),
             )
             if (morphSpec != null) {
                 StaggerControlsSection(

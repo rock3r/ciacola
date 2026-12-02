@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +18,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,7 +91,7 @@ fun InspectorHeader(
 }
 
 /** What an [InspectorHeaderContent] deep in a pane asks its [InspectorHeaderHost] to show. */
-private class InspectorHeaderSpec(val title: String, val subtitle: String?, val tag: String, val tooltip: String?)
+private data class InspectorHeaderSpec(val title: String, val subtitle: String?, val tag: String, val tooltip: String?)
 
 private class InspectorHeaderSlot {
     var spec by mutableStateOf<InspectorHeaderSpec?>(null)
@@ -100,6 +103,10 @@ private val LocalInspectorHeaderSlot = staticCompositionLocalOf<InspectorHeaderS
  * A pane with a sticky [InspectorHeader] whose contents are decided inside [content] (by an
  * [InspectorHeaderContent] in whichever view the selection shows), drawn above it. [content] should
  * scroll on its own and fill the rest of the height. The header's area is tagged [tag].
+ *
+ * [content] is composed before the header, so the header of a view's first frame is already that
+ * view's: switching views or tabs never draws a frame without it. The last header stays until a
+ * view sets another.
  */
 @Composable
 fun InspectorHeaderHost(
@@ -108,7 +115,37 @@ fun InspectorHeaderHost(
     content: @Composable () -> Unit,
 ) {
     val slot = remember { InspectorHeaderSlot() }
-    Column(modifier) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box {
+                CompositionLocalProvider(LocalInspectorHeaderSlot provides slot, content = content)
+            }
+            HostedHeader(slot, tag)
+        },
+    ) { measurables, constraints ->
+        val header = measurables[1].measure(constraints.copy(minHeight = 0))
+        val bodyMax = if (constraints.hasBoundedHeight) (constraints.maxHeight - header.height).coerceAtLeast(0) else constraints.maxHeight
+        val body = measurables[0].measure(
+            constraints.copy(minHeight = (constraints.minHeight - header.height).coerceAtLeast(0), maxHeight = bodyMax),
+        )
+        val width = maxOf(header.width, body.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (header.height + body.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            header.place(0, 0)
+            body.place(0, header.height)
+        }
+    }
+}
+
+/**
+ * The host's header, in a scope of its own after the content: a view that sets the header while
+ * composing invalidates this scope, which then recomposes in the same pass rather than a frame later.
+ */
+@Composable
+private fun HostedHeader(slot: InspectorHeaderSlot, tag: String) {
+    // Read in reading order before the content it heads.
+    Box(Modifier.semantics { isTraversalGroup = true; traversalIndex = -1f }) {
         slot.spec?.let { spec ->
             InspectorHeader(
                 title = spec.title,
@@ -118,15 +155,12 @@ fun InspectorHeaderHost(
                 modifier = Modifier.testTag(tag),
             )
         }
-        Box(Modifier.weight(1f)) {
-            CompositionLocalProvider(LocalInspectorHeaderSlot provides slot, content = content)
-        }
     }
 }
 
 /**
  * The selection header for the view that draws it: shown in the enclosing [InspectorHeaderHost]'s
- * sticky header while this is composed, or drawn here when there is no host.
+ * sticky header, or drawn here when there is no host.
  */
 @Composable
 fun InspectorHeaderContent(title: String, subtitle: String?, tag: String, tooltip: String? = null) {
@@ -135,10 +169,8 @@ fun InspectorHeaderContent(title: String, subtitle: String?, tag: String, toolti
         InspectorHeader(title = title, subtitle = subtitle, tag = tag, tooltip = tooltip)
         return
     }
-    val spec = remember(title, subtitle, tag, tooltip) { InspectorHeaderSpec(title, subtitle, tag, tooltip) }
-    DisposableEffect(slot, spec) {
-        slot.spec = spec
-        // A newer view may already have put its own header in the slot; leave that one alone.
-        onDispose { if (slot.spec === spec) slot.spec = null }
-    }
+    // Set while composing, not in an effect: the host composes the header after its content, so it
+    // already has this one in the same frame.
+    val spec = InspectorHeaderSpec(title, subtitle, tag, tooltip)
+    if (slot.spec != spec) slot.spec = spec
 }

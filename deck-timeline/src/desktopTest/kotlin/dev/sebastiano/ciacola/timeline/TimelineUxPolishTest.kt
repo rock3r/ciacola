@@ -481,6 +481,28 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun animateLabelsAboveTheirControlsStartInTheRowsLabelColumn() = runComposeUiTest {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 1)
+        val morphRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "headline" }
+        controller.selectTrack(morphRef.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 2_000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        fun left(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.left
+        val column = left(onNodeWithTag("ciacola-scrub-label-track-delay", useUnmergedTree = true))
+        assertEquals(column, left(onNodeWithText("Shape", useUnmergedTree = true)), "Shape")
+        assertEquals(column, left(onNodeWithText("Order", useUnmergedTree = true)), "Order")
+        assertEquals(column, left(onNodeWithTag("ciacola-fragment-summary", useUnmergedTree = true)), "fragment summary")
+    }
+
+    @Test
     fun animateInspectorHasBottomScrollFadeAndScrollClearance() = runComposeUiTest {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)

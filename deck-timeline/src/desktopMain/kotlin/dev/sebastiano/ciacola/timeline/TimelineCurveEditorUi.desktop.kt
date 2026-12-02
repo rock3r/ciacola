@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -203,7 +204,8 @@ fun DocumentTimelineCurveEditor(
                 text = "Shape",
                 style = studioLabelStyle(),
                 color = globalColors.text.normal,
-                modifier = Modifier.weight(1f),
+                // In the label column, like the rows below it.
+                modifier = Modifier.weight(1f).padding(start = InspectorRowDefaults.LabelInset),
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
