@@ -6,16 +6,33 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.GenerateDataFunctions
 
 /** Input source that triggered an action invocation. */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
 public sealed interface ActionTrigger {
     /** Action triggered from a keyboard shortcut or key sequence [sequence]. */
-    public data class Keyboard(
+    @GenerateDataFunctions
+    public class Keyboard(
         /** The matching key sequence, or `null` when invoked directly without one. */
-        val sequence: JewelKeySequence?
-    ) : ActionTrigger
+        public val sequence: JewelKeySequence?
+    ) : ActionTrigger {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as Keyboard
+
+            if (sequence != other.sequence) return false
+
+            return true
+        }
+
+        override fun hashCode(): Int = sequence?.hashCode() ?: 0
+
+        override fun toString(): String = "Keyboard(sequence=$sequence)"
+    }
 
     /** Action triggered by pointer input on an action-bound control. */
     public data object Pointer : ActionTrigger
@@ -31,14 +48,37 @@ public sealed interface ActionTrigger {
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class ActionInvocation(
+@GenerateDataFunctions
+public class ActionInvocation(
     /** Identifier of the invoked action, or `null` for an anonymous shortcut claim. */
-    val actionId: JewelActionId?,
+    public val actionId: JewelActionId?,
     /** Key sequence that matched the invocation, or `null` for non-keyboard triggers. */
-    val sequence: JewelKeySequence?,
+    public val sequence: JewelKeySequence?,
     /** Input source that triggered the invocation. */
-    val trigger: ActionTrigger,
-)
+    public val trigger: ActionTrigger,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as ActionInvocation
+
+        if (actionId != other.actionId) return false
+        if (sequence != other.sequence) return false
+        if (trigger != other.trigger) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = actionId?.hashCode() ?: 0
+        result = 31 * result + (sequence?.hashCode() ?: 0)
+        result = 31 * result + trigger.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ActionInvocation(actionId=$actionId, sequence=$sequence, trigger=$trigger)"
+}
 
 /** Host-neutral observation point for Presentation Assistant-style overlays, logging, and tests. */
 @ApiStatus.Experimental
@@ -72,8 +112,15 @@ public enum class ActionDispatchRejection {
     /** No focused Jewel binding handles the requested action. */
     NoFocusedBinding,
 
-    /** A focused binding exists, but it is currently disabled. */
+    /**
+     * A focused binding exists, but it is currently disabled. In the IntelliJ Platform bridge, this also covers
+     * platform or mapped actions whose `update()` disables them (including when no focused handler or provider
+     * applies).
+     */
     Disabled,
+
+    /** The host accepted the action as registered, but rejected or ignored its execution. */
+    RejectedByHost,
 
     /** No shortcut host is attached to the active surface. */
     HostUnavailable,
@@ -87,10 +134,26 @@ public sealed interface ActionDispatchResult {
     public data object Dispatched : ActionDispatchResult
 
     /** The action could not be dispatched for [reason]. */
-    public data class Rejected(
+    @GenerateDataFunctions
+    public class Rejected(
         /** Why the dispatch request was rejected. */
-        val reason: ActionDispatchRejection
-    ) : ActionDispatchResult
+        public val reason: ActionDispatchRejection
+    ) : ActionDispatchResult {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as Rejected
+
+            if (reason != other.reason) return false
+
+            return true
+        }
+
+        override fun hashCode(): Int = reason.hashCode()
+
+        override fun toString(): String = "Rejected(reason=$reason)"
+    }
 }
 
 /**

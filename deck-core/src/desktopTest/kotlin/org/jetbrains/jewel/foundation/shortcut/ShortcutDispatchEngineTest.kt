@@ -352,12 +352,19 @@ internal class ShortcutDispatchEngineTest {
         engine.onKeyDown(ctrlS)
         assertEquals(1, invocations)
 
-        // Modifier-first release: Ctrl goes up first, then S goes up without Ctrl.
+        // Modifier-first release via onKeyUp(Key): Ctrl goes up first, then S goes up without Ctrl.
         engine.onKeyUp(Key.CtrlLeft)
         engine.onKeyUp(Key.S)
 
         engine.onKeyDown(ctrlS)
         assertEquals(2, invocations)
+
+        // Modifier-first release via onKeyUp(JewelKeyStroke) delegates identically to onKeyUp(Key).
+        engine.onKeyDown(ctrlS)
+        assertEquals(2, invocations)
+        engine.onKeyUp(JewelKeyStroke(Key.CtrlLeft))
+        engine.onKeyDown(ctrlS)
+        assertEquals(3, invocations)
     }
 
     @Test
@@ -436,64 +443,241 @@ internal class ShortcutDispatchEngineTest {
         assertFalse(engine.cancelPendingChord())
     }
 
-    // Ciacola vendoring: several actions on one stroke resolve from the focused node outward.
-    private val startPresenting = JewelActionId("test.startPresenting")
-    private val saveEdit = JewelActionId("test.saveEdit")
-
-    private fun sharedStrokeEngine(bindings: () -> List<EngineBinding>): ShortcutDispatchEngine {
-        // The window-level action is registered first, so keymap order alone would pick it.
+    @Test
+    fun `two different actions sharing a one-stroke shortcut run the innermost focused binding`() {
+        val closeDialog = JewelActionId("test.closeDialog")
+        val cancelEdit = JewelActionId("test.cancelEdit")
+        val escape = JewelKeySequence(JewelKeyStroke(Key.Escape))
         val sharedKeymap =
             InMemoryJewelKeymap("shared").apply {
-                bind(startPresenting, JewelKeySequence(ctrlEnter))
-                bind(saveEdit, JewelKeySequence(ctrlEnter))
+                // Bind outer action first so keymap order disagrees with nesting depth.
+                bind(closeDialog, escape)
+                bind(cancelEdit, escape)
             }
-        return ShortcutDispatchEngine({ sharedKeymap }, bindings, { emptyList() })
+        val recorder = Recorder()
+        val engine =
+            ShortcutDispatchEngine(
+                { sharedKeymap },
+                { listOf(recorder.binding(closeDialog, "outer dialog"), recorder.binding(cancelEdit, "inner editor")) },
+                { emptyList() },
+            )
+
+        val decision = engine.onKeyDown(JewelKeyStroke(Key.Escape))
+
+        assertEquals(DispatchDecision.Consumed(cancelEdit, escape, DispatchDecision.Consumed.Route.Keymap), decision)
+        assertEquals(listOf("inner editor"), recorder.invocations)
     }
 
     @Test
-    fun `innermost binding wins when different actions share a stroke`() {
+    fun `two different actions sharing a chord run the innermost focused binding`() {
+        val outerChord = JewelActionId("test.outerChord")
+        val innerChord = JewelActionId("test.innerChord")
+        val chord = JewelKeySequence(ctrlK, ctrlD)
+        val sharedKeymap =
+            InMemoryJewelKeymap("shared-chord").apply {
+                bind(outerChord, chord)
+                bind(innerChord, chord)
+            }
         val recorder = Recorder()
         val engine =
-            sharedStrokeEngine({
-                listOf(recorder.binding(startPresenting, "window"), recorder.binding(saveEdit, "editor"))
-            })
+            ShortcutDispatchEngine(
+                { sharedKeymap },
+                { listOf(recorder.binding(outerChord, "outer"), recorder.binding(innerChord, "inner")) },
+                { emptyList() },
+            )
 
-        val decision = engine.onKeyDown(ctrlEnter)
-
-        assertEquals(saveEdit, (decision as DispatchDecision.Consumed).invokedActionId)
-        assertEquals(listOf("editor"), recorder.invocations)
+        assertEquals(
+            DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordPrefix),
+            engine.onKeyDown(ctrlK),
+        )
+        val completion = engine.onKeyDown(ctrlD)
+        assertEquals(DispatchDecision.Consumed(innerChord, chord, DispatchDecision.Consumed.Route.Keymap), completion)
+        assertEquals(listOf("inner"), recorder.invocations)
     }
 
     @Test
-    fun `a disabled inner action on a shared stroke falls through to an outer action`() {
+    fun `blocksOuterBindings on one action does not block an unrelated outer action sharing the stroke`() {
+        val outerAction = JewelActionId("test.outerAction")
+        val innerAction = JewelActionId("test.innerAction")
+        val escape = JewelKeySequence(JewelKeyStroke(Key.Escape))
+        val sharedKeymap =
+            InMemoryJewelKeymap("shared-block").apply {
+                bind(innerAction, escape)
+                bind(outerAction, escape)
+            }
         val recorder = Recorder()
         val engine =
-            sharedStrokeEngine({
-                listOf(
-                    recorder.binding(startPresenting, "window"),
-                    recorder.binding(saveEdit, "editor", enabled = false),
-                )
-            })
+            ShortcutDispatchEngine(
+                { sharedKeymap },
+                {
+                    listOf(
+                        recorder.binding(innerAction, "outer-innerAction"),
+                        recorder.binding(outerAction, "outer-otherAction"),
+                        recorder.binding(innerAction, "disabled-inner", enabled = false, blocksOuter = true),
+                    )
+                },
+                { emptyList() },
+            )
 
-        engine.onKeyDown(ctrlEnter)
-
-        assertEquals(listOf("window"), recorder.invocations)
+        val decision = engine.onKeyDown(JewelKeyStroke(Key.Escape))
+        assertEquals(DispatchDecision.Consumed(outerAction, escape, DispatchDecision.Consumed.Route.Keymap), decision)
+        assertEquals(listOf("outer-otherAction"), recorder.invocations)
     }
 
     @Test
-    fun `a blocking disabled binding hides only its own action on a shared stroke`() {
-        val recorder = Recorder()
+    fun `OnceUntilRelease on Enter clears when NumPadEnter is released`() {
+        val submit = JewelActionId("test.submit")
+        val submitKeymap = InMemoryJewelKeymap("enter").apply { bind(submit, JewelKeySequence(ctrlEnter)) }
+        var invocations = 0
         val engine =
-            sharedStrokeEngine({
-                listOf(
-                    recorder.binding(startPresenting, "window"),
-                    recorder.binding(saveEdit, "outer editor"),
-                    recorder.binding(saveEdit, "inner editor", enabled = false, blocksOuter = true),
-                )
-            })
+            ShortcutDispatchEngine(
+                { submitKeymap },
+                {
+                    listOf(
+                        EngineBinding(submit, true, false, "submit", ShortcutRepeatPolicy.OnceUntilRelease) {
+                            invocations++
+                        }
+                    )
+                },
+                { emptyList() },
+            )
 
-        engine.onKeyDown(ctrlEnter)
+        assertEquals(
+            DispatchDecision.Consumed(submit, JewelKeySequence(ctrlEnter), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(ctrlEnter),
+        )
+        assertEquals(
+            DispatchDecision.Consumed(
+                submit,
+                JewelKeySequence(ctrlEnter),
+                DispatchDecision.Consumed.Route.RepeatSuppressed,
+            ),
+            engine.onKeyDown(ctrlEnter),
+        )
+        assertEquals(1, invocations)
 
-        assertEquals(listOf("window"), recorder.invocations)
+        engine.onKeyUp(Key.NumPadEnter)
+
+        assertEquals(
+            DispatchDecision.Consumed(submit, JewelKeySequence(ctrlEnter), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(ctrlEnter),
+        )
+        assertEquals(2, invocations)
+    }
+
+    @Test
+    fun `overlapping OnceUntilRelease strokes stay latched independently across claims, commands, and bridge helper`() {
+        val copyId = JewelActionId("test.overlap.copy")
+        val pasteId = JewelActionId("test.overlap.paste")
+        val ctrlC = JewelKeyStroke(Key.C, ctrl = true)
+        val ctrlV = JewelKeyStroke(Key.V, ctrl = true)
+        val overlapKeymap =
+            InMemoryJewelKeymap("overlap").apply {
+                bind(copyId, JewelKeySequence(ctrlC))
+                bind(pasteId, JewelKeySequence(ctrlV))
+            }
+
+        // 1) Keymap commands: Ctrl+C down -> Ctrl+V down -> V up -> Ctrl+C repeat stays suppressed.
+        var copyRuns = 0
+        var pasteRuns = 0
+        val cmdEngine =
+            ShortcutDispatchEngine(
+                { overlapKeymap },
+                {
+                    listOf(
+                        EngineBinding(copyId, true, false, "copy", ShortcutRepeatPolicy.OnceUntilRelease) {
+                            copyRuns++
+                        },
+                        EngineBinding(pasteId, true, false, "paste", ShortcutRepeatPolicy.OnceUntilRelease) {
+                            pasteRuns++
+                        },
+                    )
+                },
+                { emptyList() },
+            )
+        assertEquals(
+            DispatchDecision.Consumed.Route.Keymap,
+            (cmdEngine.onKeyDown(ctrlC) as DispatchDecision.Consumed).route,
+        )
+        assertEquals(
+            DispatchDecision.Consumed.Route.Keymap,
+            (cmdEngine.onKeyDown(ctrlV) as DispatchDecision.Consumed).route,
+        )
+        cmdEngine.onKeyUp(Key.V)
+        assertEquals(
+            DispatchDecision.Consumed.Route.RepeatSuppressed,
+            (cmdEngine.onKeyDown(ctrlC) as DispatchDecision.Consumed).route,
+        )
+        assertEquals("releasing V must re-arm Ctrl+V", 1, pasteRuns)
+        assertEquals(
+            DispatchDecision.Consumed.Route.Keymap,
+            (cmdEngine.onKeyDown(ctrlV) as DispatchDecision.Consumed).route,
+        )
+        assertEquals(1, copyRuns)
+        assertEquals(2, pasteRuns)
+        cmdEngine.onKeyUp(Key.CtrlLeft)
+        assertEquals(
+            DispatchDecision.Consumed.Route.Keymap,
+            (cmdEngine.onKeyDown(ctrlC) as DispatchDecision.Consumed).route,
+        )
+        assertEquals("releasing Ctrl must re-arm Ctrl+C", 2, copyRuns)
+
+        // 2) Focused claims: overlapping Ctrl+C and Ctrl+V claims keep independent latches.
+        var claimC = 0
+        var claimV = 0
+        val claimEngine =
+            ShortcutDispatchEngine(
+                { InMemoryJewelKeymap("empty") },
+                { emptyList() },
+                {
+                    listOf(
+                        EngineClaim(JewelKeySequence(ctrlC), true, false, ShortcutRepeatPolicy.OnceUntilRelease) {
+                            claimC++
+                        },
+                        EngineClaim(JewelKeySequence(ctrlV), true, false, ShortcutRepeatPolicy.OnceUntilRelease) {
+                            claimV++
+                        },
+                    )
+                },
+            )
+        assertEquals(
+            DispatchDecision.Consumed.Route.Claim,
+            (claimEngine.onKeyDown(ctrlC) as DispatchDecision.Consumed).route,
+        )
+        assertEquals(
+            DispatchDecision.Consumed.Route.Claim,
+            (claimEngine.onKeyDown(ctrlV) as DispatchDecision.Consumed).route,
+        )
+        claimEngine.onKeyUp(ctrlV)
+        assertEquals(
+            DispatchDecision.Consumed.Route.RepeatSuppressed,
+            (claimEngine.onKeyDown(ctrlC) as DispatchDecision.Consumed).route,
+        )
+        assertEquals(1, claimC)
+        claimEngine.onKeyUp(ctrlC)
+        assertEquals(
+            DispatchDecision.Consumed.Route.Claim,
+            (claimEngine.onKeyDown(ctrlC) as DispatchDecision.Consumed).route,
+        )
+        assertEquals(2, claimC)
+        assertEquals(1, claimV)
+
+        // 3) Bridge consumeIfRepeatSuppressed: overlapping Ctrl+C and Ctrl+V keep independent latches.
+        cmdEngine.reset()
+        assertFalse(cmdEngine.consumeIfRepeatSuppressed(copyId, ctrlC))
+        assertFalse(cmdEngine.consumeIfRepeatSuppressed(pasteId, ctrlV))
+        cmdEngine.onKeyUp(Key.V)
+        assertTrue("Ctrl+C must stay latched after V releases", cmdEngine.consumeIfRepeatSuppressed(copyId, ctrlC))
+        assertFalse("Ctrl+V must re-arm after V releases", cmdEngine.consumeIfRepeatSuppressed(pasteId, ctrlV))
+        cmdEngine.onKeyUp(Key.C)
+        assertFalse("Ctrl+C must re-arm after C releases", cmdEngine.consumeIfRepeatSuppressed(copyId, ctrlC))
+    }
+
+    @Test
+    fun `resolveFocusedBindingRejection distinguishes disabled focused bindings from absent bindings`() {
+        val disabledEngine =
+            engine({ listOf(EngineBinding(selectAll, enabled = false, blocksOuterBindings = false, "t") {}) })
+        assertEquals(ActionDispatchRejection.Disabled, disabledEngine.resolveFocusedBindingRejection(selectAll))
+        assertEquals(ActionDispatchRejection.NoFocusedBinding, disabledEngine.resolveFocusedBindingRejection(reformat))
     }
 }

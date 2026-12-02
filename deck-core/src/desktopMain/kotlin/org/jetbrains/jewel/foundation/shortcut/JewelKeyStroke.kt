@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.jewel.foundation.shortcut
 
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isAltPressed
@@ -9,9 +10,12 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.nativeKeyLocation
 import androidx.compose.ui.input.key.utf16CodePoint
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.GenerateDataFunctions
+import org.jetbrains.skiko.OS
 import org.jetbrains.skiko.hostOs
 
 /**
@@ -19,36 +23,55 @@ import org.jetbrains.skiko.hostOs
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class JewelKeyStroke(
+@GenerateDataFunctions
+public class JewelKeyStroke(
     /** Primary Compose key for this stroke. */
-    val key: Key,
+    public val key: Key,
     /** Whether Control must be held. */
-    val ctrl: Boolean = false,
+    public val ctrl: Boolean = false,
     /** Whether Shift must be held. */
-    val shift: Boolean = false,
+    public val shift: Boolean = false,
     /** Whether Alt or Option must be held. */
-    val alt: Boolean = false,
+    public val alt: Boolean = false,
     /** Whether Meta or Command must be held. */
-    val meta: Boolean = false,
+    public val meta: Boolean = false,
 ) {
     /** Returns `true` when [event] matches this key and all modifier flags. */
     public fun matches(event: KeyEvent): Boolean =
-        event.key == key &&
+        event.key.canonicalShortcutKey() == key.canonicalShortcutKey() &&
             event.isCtrlPressed == ctrl &&
             event.isShiftPressed == shift &&
             event.isAltPressed == alt &&
             event.isMetaPressed == meta
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is JewelKeyStroke) return false
+        return key.canonicalShortcutKey() == other.key.canonicalShortcutKey() &&
+            ctrl == other.ctrl &&
+            shift == other.shift &&
+            alt == other.alt &&
+            meta == other.meta
+    }
+
+    override fun hashCode(): Int {
+        var result = key.canonicalShortcutKey().hashCode()
+        result = 31 * result + ctrl.hashCode()
+        result = 31 * result + shift.hashCode()
+        result = 31 * result + alt.hashCode()
+        result = 31 * result + meta.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "JewelKeyStroke(key=$key, ctrl=$ctrl, shift=$shift, alt=$alt, meta=$meta)"
 
     /**
      * A human-readable label for the stroke, rendered the way the host OS does: macOS uses the modifier glyphs `⌃⌥⇧⌘`
      * (in that order, no separators) and key glyphs like `⌫ ⌦ ↩`, every other OS uses `Ctrl+Alt+Shift+Meta+` text. It
      * is display only — never parse it back.
      */
-    public fun displayText(): String = displayText(isMac = hostOs.isMacOS)
-
-    // Ciacola vendoring: the host check moves to [displayText] so tests can render both notations on one host.
-    internal fun displayText(isMac: Boolean): String =
-        if (isMac) {
+    public fun displayText(): String =
+        if (hostOs.isMacOS) {
             buildString {
                 if (ctrl) append("⌃") // ⌃
                 if (alt) append("⌥") // ⌥
@@ -62,13 +85,14 @@ public data class JewelKeyStroke(
                 if (alt) append("Alt+")
                 if (shift) append("Shift+")
                 if (meta) append("Meta+")
-                append(shortcutKeyLabel(key))
+                append(key.canonicalShortcutKey().toString().removePrefix("Key: "))
             }
         }
 
     /** macOS shows a handful of keys as glyphs; everything else keeps its plain key label. */
-    private fun macKeyText(): String =
-        when (key) {
+    private fun macKeyText(): String {
+        val canonicalKey = key.canonicalShortcutKey()
+        return when (canonicalKey) {
             Key.Backspace -> "⌫" // ⌫
             Key.Delete -> "⌦" // ⌦
             Key.Enter -> "↩" // ↩
@@ -79,13 +103,9 @@ public data class JewelKeyStroke(
             Key.DirectionDown -> "↓" // ↓
             Key.DirectionLeft -> "←" // ←
             Key.DirectionRight -> "→" // →
-            // Ciacola vendoring: the macOS glyphs for the paging keys, which AWT printed only once its toolkit loaded.
-            Key.PageUp -> "⇞"
-            Key.PageDown -> "⇟"
-            Key.MoveHome -> "↖"
-            Key.MoveEnd -> "↘"
-            else -> shortcutKeyLabel(key)
+            else -> canonicalKey.toString().removePrefix("Key: ")
         }
+    }
 
     /** Factory and event-conversion helpers for [JewelKeyStroke]. */
     public companion object {
@@ -100,115 +120,161 @@ public data class JewelKeyStroke(
             )
 
         /**
-         * The stroke represented by a key-down event, or null for modifier-only or unmappable key-downs.
+         * The stroke represented by a key-down event, or `null` when it must not participate in shortcut matching:
+         * - Modifier-only key-downs (for example, Ctrl arriving ahead of a chord's second stroke).
+         * - Unmappable key-downs (for example, macOS `fn`, which arrives as [Key.Unknown] / `VK_UNDEFINED`).
+         * - AltGr / level-three typing key-downs: returning `null` prevents stroke-based claims, open menu scopes, and
+         *   keymap bindings from matching either `Ctrl+Alt+<key>` or a bare `<key>` and stealing the typed character.
+         *     - On Windows, both an explicit `isAltGraphDown` flag on the underlying AWT event and the `Ctrl+Alt` +
+         *       printable-character heuristic (non-zero, non-`CHAR_UNDEFINED`, non-ISO-control) count as AltGr typing,
+         *       because Windows JBR reports physical AltGr `KEY_PRESSED` as `Ctrl+Alt` + printable char without setting
+         *       the AltGraph bit.
+         *     - On Linux, only an explicit `isAltGraphDown` (`ISO_Level3_Shift`) on the underlying AWT event is treated
+         *       as AltGr; plain `Ctrl+Alt` is preserved.
+         *     - On macOS, Option and `Ctrl+Option` (even with a spurious AltGraph bit) are never treated as AltGr;
+         *       original modifiers are preserved.
          *
-         * Modifier-only key-downs must never participate in stroke matching: the Ctrl arriving ahead of a chord's
-         * second stroke would otherwise register as a nonmatching second stroke and cancel the pending chord. An
-         * unmappable key-down — macOS `fn`, for instance, arrives as [Key.Unknown] (VK_UNDEFINED) — is likewise
-         * dropped: it can never form a real binding, so it must not be recorded as "Unknown keyCode: 0x0" nor match on
-         * the live path.
-         *
-         * ### AltGr aliasing
-         *
-         * On Windows, AltGr is reported as Ctrl+Alt, and AltGr is a *typing* modifier, not a chord modifier — e.g. on
-         * the Italian layout AltGr+E types `€`/`é`. Reporting such a key-down as `Ctrl+Alt+<key>` would let a Ctrl+Alt
-         * claim or binding steal the typed character. On the KEY_PRESSED the AltGraph modifier bit is NOT set (it only
-         * appears on the following KEY_TYPED); what marks the key-down as AltGr typing is that it carries a printable
-         * code point. We therefore drop the Ctrl and Alt flags when a Ctrl+Alt key-down carries a printable character,
-         * so it resolves to a bare stroke and never matches a Ctrl+Alt claim/binding. A genuine Ctrl+Alt chord — or an
-         * AltGr combination with no printable output, such as AltGr+G — carries no printable code point and is
-         * unaffected. (The bridge's [toComposeKeyEvent] applies the same rule at the AWT boundary.)
+         * Numpad keys that share a virtual key code with a main-keyboard key (such as [Key.NumPadEnter], numpad arrows,
+         * Home/End, Page Up/Down, Insert, Delete) are normalized to standard key location so they match main-keyboard
+         * bindings consistently with Swing `KeyStroke`.
          */
-        public fun fromKeyDownOrNull(event: KeyEvent): JewelKeyStroke? {
-            if (event.key.nativeKeyCode in modifierKeyCodes || event.key == Key.Unknown) {
+        public fun fromKeyDownOrNull(event: KeyEvent): JewelKeyStroke? = fromKeyDownOrNull(event, hostOs)
+
+        internal fun fromKeyDownOrNull(event: KeyEvent, os: OS): JewelKeyStroke? {
+            if (isModifierOrUnmappable(event) || isAltGrKeyDown(event, os)) {
                 return null
             }
-            val altGrTyping = event.isAltGrTyping()
             return JewelKeyStroke(
-                key = event.key,
-                ctrl = event.isCtrlPressed && !altGrTyping,
+                key = event.key.canonicalShortcutKey(),
+                ctrl = event.isCtrlPressed,
                 shift = event.isShiftPressed,
-                alt = event.isAltPressed && !altGrTyping,
+                alt = event.isAltPressed,
                 meta = event.isMetaPressed,
             )
         }
 
-        /**
-         * Whether this Compose key-down is a Windows AltGr *typing* event: Ctrl+Alt held while a printable character is
-         * produced (the AltGraph bit is not set on the KEY_PRESSED, so the printable code point is the reliable
-         * signal).
-         */
-        private fun KeyEvent.isAltGrTyping(): Boolean {
-            // Ciacola vendoring: only Windows reports AltGr as Ctrl+Alt. Linux reports it as AltGraph, so a
-            // Ctrl+Alt key-down there is a genuine chord even when it carries a printable character (Ctrl+Alt+1).
-            if (!hostOs.isWindows) return false
-            if (!isCtrlPressed || !isAltPressed) return false
-            val codePoint = utf16CodePoint
-            return codePoint != 0 &&
+        internal fun isModifierOrUnmappable(event: KeyEvent): Boolean =
+            event.key.nativeKeyCode in modifierKeyCodes || event.key == Key.Unknown
+
+        internal fun isAltGrKeyDown(event: KeyEvent, os: OS = hostOs): Boolean {
+            if (isModifierOrUnmappable(event)) return false
+            val awtEvent = event.awtEventOrNull
+            return when (os) {
+                OS.Linux -> awtEvent?.isAltGraphDown == true
+                OS.Windows -> isWindowsAltGrKeyDown(event, awtEvent)
+                else -> false
+            }
+        }
+
+        private fun isWindowsAltGrKeyDown(event: KeyEvent, awtEvent: java.awt.event.KeyEvent?): Boolean {
+            if (awtEvent?.isAltGraphDown == true) return true
+            val ctrl = awtEvent?.isControlDown ?: event.isCtrlPressed
+            val alt = awtEvent?.isAltDown ?: event.isAltPressed
+            val codePoint = awtEvent?.keyChar?.code ?: event.utf16CodePoint
+            return ctrl &&
+                alt &&
+                codePoint != 0 &&
                 codePoint != java.awt.event.KeyEvent.CHAR_UNDEFINED.code &&
                 !Character.isISOControl(codePoint)
         }
     }
 }
 
-// Ciacola vendoring: punctuation keys print their symbol on every OS. `Key.toString()` reads AWT's key text, which is
-// "Slash", "Open Bracket" or "Back Quote" until the AWT toolkit loads and "/", "[" or "`" afterwards, so the label
-// depended on whether anything had touched the toolkit yet.
-private val punctuationKeyLabels =
-    mapOf(
-        Key.Slash to "/",
-        Key.Backslash to "\\",
-        Key.Equals to "=",
-        Key.Minus to "-",
-        Key.Plus to "+",
-        Key.Comma to ",",
-        Key.Period to ".",
-        Key.Semicolon to ";",
-        Key.Apostrophe to "'",
-        Key.Grave to "`",
-        Key.LeftBracket to "[",
-        Key.RightBracket to "]",
-    )
-
-// Ciacola vendoring: named keys use AWT's own English names on every host. Once the toolkit loads on macOS, AWT prints
-// these as glyphs (⏎, ⎋, ␣, ↑), which leaked into the Windows/Linux notation rendered on a Mac.
-private val namedKeyLabels =
-    mapOf(
-        Key.Enter to "Enter",
-        Key.NumPadEnter to "Enter",
-        Key.Escape to "Escape",
-        Key.Spacebar to "Space",
-        Key.Tab to "Tab",
-        Key.Backspace to "Backspace",
-        Key.Delete to "Delete",
-        Key.Insert to "Insert",
-        Key.DirectionUp to "Up",
-        Key.DirectionDown to "Down",
-        Key.DirectionLeft to "Left",
-        Key.DirectionRight to "Right",
-        Key.PageUp to "Page Up",
-        Key.PageDown to "Page Down",
-        Key.MoveHome to "Home",
-        Key.MoveEnd to "End",
-    )
-
-/**
- * The label for [key] alone, without modifiers: a symbol for punctuation, a fixed English name for the named keys, and
- * the key name for letters, digits and function keys.
- */
-internal fun shortcutKeyLabel(key: Key): String =
-    punctuationKeyLabels[key] ?: namedKeyLabels[key] ?: key.toString().removePrefix("Key: ")
-
 /** A one- or two-stroke shortcut, deliberately matching IJPL `KeyboardShortcut`'s arity. */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class JewelKeySequence(
+@GenerateDataFunctions
+public class JewelKeySequence(
     /** First (or sole) stroke in the sequence. */
-    val first: JewelKeyStroke,
+    public val first: JewelKeyStroke,
     /** Optional second stroke for a chord shortcut. */
-    val second: JewelKeyStroke? = null,
+    public val second: JewelKeyStroke? = null,
 ) {
     /** Formats this sequence for user display using the host OS conventions. */
     public fun displayText(): String =
         if (second == null) first.displayText() else "${first.displayText()}, ${second.displayText()}"
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as JewelKeySequence
+
+        if (first != other.first) return false
+        if (second != other.second) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = first.hashCode()
+        result = 31 * result + (second?.hashCode() ?: 0)
+        return result
+    }
+
+    override fun toString(): String = "JewelKeySequence(first=$first, second=$second)"
+}
+
+private val keyCodesSharedWithNumpad =
+    setOf(
+        java.awt.event.KeyEvent.VK_ENTER,
+        java.awt.event.KeyEvent.VK_UP,
+        java.awt.event.KeyEvent.VK_DOWN,
+        java.awt.event.KeyEvent.VK_LEFT,
+        java.awt.event.KeyEvent.VK_RIGHT,
+        java.awt.event.KeyEvent.VK_HOME,
+        java.awt.event.KeyEvent.VK_END,
+        java.awt.event.KeyEvent.VK_PAGE_UP,
+        java.awt.event.KeyEvent.VK_PAGE_DOWN,
+        java.awt.event.KeyEvent.VK_INSERT,
+        java.awt.event.KeyEvent.VK_DELETE,
+        java.awt.event.KeyEvent.VK_COMMA,
+        java.awt.event.KeyEvent.VK_EQUALS,
+        java.awt.event.KeyEvent.VK_LEFT_PARENTHESIS,
+        java.awt.event.KeyEvent.VK_RIGHT_PARENTHESIS,
+    )
+
+private val dedicatedNumpadKeyCodes =
+    setOf(
+        java.awt.event.KeyEvent.VK_NUMPAD0,
+        java.awt.event.KeyEvent.VK_NUMPAD1,
+        java.awt.event.KeyEvent.VK_NUMPAD2,
+        java.awt.event.KeyEvent.VK_NUMPAD3,
+        java.awt.event.KeyEvent.VK_NUMPAD4,
+        java.awt.event.KeyEvent.VK_NUMPAD5,
+        java.awt.event.KeyEvent.VK_NUMPAD6,
+        java.awt.event.KeyEvent.VK_NUMPAD7,
+        java.awt.event.KeyEvent.VK_NUMPAD8,
+        java.awt.event.KeyEvent.VK_NUMPAD9,
+        java.awt.event.KeyEvent.VK_DIVIDE,
+        java.awt.event.KeyEvent.VK_MULTIPLY,
+        java.awt.event.KeyEvent.VK_SUBTRACT,
+        java.awt.event.KeyEvent.VK_ADD,
+        java.awt.event.KeyEvent.VK_DECIMAL,
+        java.awt.event.KeyEvent.VK_NUM_LOCK,
+        java.awt.event.KeyEvent.VK_SEPARATOR,
+        java.awt.event.KeyEvent.VK_KP_UP,
+        java.awt.event.KeyEvent.VK_KP_DOWN,
+        java.awt.event.KeyEvent.VK_KP_LEFT,
+        java.awt.event.KeyEvent.VK_KP_RIGHT,
+    )
+
+/**
+ * Canonicalizes numpad key locations so Compose [Key] equality agrees with Swing `KeyStroke` (which ignores key
+ * location) across bindings, claims, key-down dispatch, key-up latch release, and Swing conversions:
+ * - Keys whose AWT virtual key code is shared with the main keyboard (e.g. [Key.NumPadEnter], numpad arrows, Home/End,
+ *   Page Up/Down, Insert, Delete) canonicalize to `KEY_LOCATION_STANDARD`.
+ * - Dedicated numpad virtual key codes (`VK_NUMPAD0..9`, `VK_ADD`, `VK_SUBTRACT`, etc.) canonicalize to
+ *   `KEY_LOCATION_NUMPAD` so Swing `KeyStroke` round-trips equal Compose `Key.NumPad*` constants while staying distinct
+ *   from main-keyboard digits and operators.
+ */
+internal fun Key.canonicalShortcutKey(): Key {
+    val code = nativeKeyCode
+    return when {
+        nativeKeyLocation == java.awt.event.KeyEvent.KEY_LOCATION_NUMPAD && code in keyCodesSharedWithNumpad ->
+            Key(code, java.awt.event.KeyEvent.KEY_LOCATION_STANDARD)
+        nativeKeyLocation != java.awt.event.KeyEvent.KEY_LOCATION_NUMPAD && code in dedicatedNumpadKeyCodes ->
+            Key(code, java.awt.event.KeyEvent.KEY_LOCATION_NUMPAD)
+        else -> this
+    }
 }

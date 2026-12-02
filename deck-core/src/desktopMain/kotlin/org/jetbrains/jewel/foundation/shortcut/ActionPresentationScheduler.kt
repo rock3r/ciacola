@@ -5,15 +5,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
@@ -132,7 +130,7 @@ public fun <T> JewelAction.collectPresentationAsState(
     selector: (ActionPresentation) -> T,
 ): State<T> {
     val holder = remember(scheduler, id) { PresentationDemandHolder(scheduler, id) }
-    val currentSelector by rememberUpdatedState(selector)
-    val projected = remember(holder.flow) { holder.flow.map { currentSelector(it) }.distinctUntilChanged() }
-    return projected.collectAsState(initial = currentSelector(holder.flow.value))
+    val presentationState = holder.flow.collectAsState()
+    val currentSelectorState = rememberUpdatedState(selector)
+    return remember(holder) { derivedStateOf { currentSelectorState.value(presentationState.value) } }
 }

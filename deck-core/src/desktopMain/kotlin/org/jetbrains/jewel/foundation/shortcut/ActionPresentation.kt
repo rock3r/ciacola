@@ -4,6 +4,7 @@ package org.jetbrains.jewel.foundation.shortcut
 import com.intellij.platform.icons.IconDescriptor
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.GenerateDataFunctions
 
 /**
  * Whether performing an action from an open menu dismisses the menu, mirroring the four states of IJPL's
@@ -83,16 +84,42 @@ public object ActionPropertyNames {
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class ActionTemplatePresentation(
+@GenerateDataFunctions
+public class ActionTemplatePresentation(
     /** Default display label for the action. */
-    val text: String,
+    public val text: String,
     /** Default longer description, shown in tooltips and status bars. */
-    val description: String? = null,
+    public val description: String? = null,
     /** Default cross-frontend icon descriptor for controls and menus. */
-    val icon: IconDescriptor? = null,
+    public val icon: IconDescriptor? = null,
     /** Additional presentation client properties shared across hosts. */
-    val properties: Map<String, Any> = emptyMap(),
-)
+    public val properties: Map<String, Any> = emptyMap(),
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as ActionTemplatePresentation
+
+        if (text != other.text) return false
+        if (description != other.description) return false
+        if (icon != other.icon) return false
+        if (properties != other.properties) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = text.hashCode()
+        result = 31 * result + (description?.hashCode() ?: 0)
+        result = 31 * result + (icon?.hashCode() ?: 0)
+        result = 31 * result + properties.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "ActionTemplatePresentation(text=$text, description=$description, icon=$icon, properties=$properties)"
+}
 
 /**
  * An immutable sample of one action's renderable state for one place — the Compose analogue of the per-place
@@ -110,23 +137,24 @@ public data class ActionTemplatePresentation(
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class ActionPresentation(
+@GenerateDataFunctions
+public class ActionPresentation(
     /** Current display label for this place. */
-    val text: String,
+    public val text: String,
     /** Current tooltip or status description, or `null`. */
-    val description: String? = null,
+    public val description: String? = null,
     /** Whether invoking or clicking the action is currently enabled. */
-    val enabled: Boolean = true,
+    public val enabled: Boolean = true,
     /** Whether controls bound to this action should be visible. */
-    val visible: Boolean = true,
+    public val visible: Boolean = true,
     /** Current icon descriptor, or `null` when none is supplied. */
-    val icon: IconDescriptor? = null,
+    public val icon: IconDescriptor? = null,
     /** Menu dismissal behavior when invoked from an open menu. */
-    val menuDismissPolicy: MenuDismissPolicy? = null,
+    public val menuDismissPolicy: MenuDismissPolicy? = null,
     /** Client properties carrying extra flags such as toggle selection. */
-    val properties: Map<String, Any> = emptyMap(),
+    public val properties: Map<String, Any> = emptyMap(),
     /** Resolution status explaining how this sample was produced. */
-    val resolution: ActionResolution = ActionResolution.Unregistered,
+    public val resolution: ActionResolution = ActionResolution.Unregistered,
 ) {
     /**
      * Reads a boolean presentation property, absent meaning `false` — the semantics of IJPL's client-property flags.
@@ -135,7 +163,50 @@ public data class ActionPresentation(
 
     /** Returns a copy with one property set, the value-level equivalent of `Presentation.putClientProperty`. */
     public fun withProperty(name: String, value: Any): ActionPresentation =
-        copy(properties = properties + (name to value))
+        ActionPresentation(
+            text = text,
+            description = description,
+            enabled = enabled,
+            visible = visible,
+            icon = icon,
+            menuDismissPolicy = menuDismissPolicy,
+            properties = properties + (name to value),
+            resolution = resolution,
+        )
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as ActionPresentation
+
+        if (enabled != other.enabled) return false
+        if (visible != other.visible) return false
+        if (text != other.text) return false
+        if (description != other.description) return false
+        if (icon != other.icon) return false
+        if (menuDismissPolicy != other.menuDismissPolicy) return false
+        if (properties != other.properties) return false
+        if (resolution != other.resolution) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = enabled.hashCode()
+        result = 31 * result + visible.hashCode()
+        result = 31 * result + text.hashCode()
+        result = 31 * result + (description?.hashCode() ?: 0)
+        result = 31 * result + (icon?.hashCode() ?: 0)
+        result = 31 * result + (menuDismissPolicy?.hashCode() ?: 0)
+        result = 31 * result + properties.hashCode()
+        result = 31 * result + resolution.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "ActionPresentation(text=$text, description=$description, enabled=$enabled, visible=$visible, " +
+            "icon=$icon, menuDismissPolicy=$menuDismissPolicy, properties=$properties, resolution=$resolution)"
 
     /** Factory methods for fallback [ActionPresentation] instances. */
     public companion object {
@@ -192,10 +263,26 @@ public sealed interface PresentationValue<out T> {
     public data object Inherit : PresentationValue<Nothing>
 
     /** Replace the underlying value with [value]. */
-    public data class Set<T>(
+    @GenerateDataFunctions
+    public class Set<T>(
         /** Replacement value to write into the presentation. */
-        val value: T
-    ) : PresentationValue<T>
+        public val value: T
+    ) : PresentationValue<T> {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as Set<*>
+
+            if (value != other.value) return false
+
+            return true
+        }
+
+        override fun hashCode(): Int = value?.hashCode() ?: 0
+
+        override fun toString(): String = "Set(value=$value)"
+    }
 }
 
 /**
@@ -207,21 +294,22 @@ public sealed interface PresentationValue<out T> {
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
-public data class ActionPresentationOverride(
+@GenerateDataFunctions
+public class ActionPresentationOverride(
     /** Override for the display label. */
-    val text: PresentationValue<String> = PresentationValue.Inherit,
+    public val text: PresentationValue<String> = PresentationValue.Inherit,
     /** Override for the action description. */
-    val description: PresentationValue<String?> = PresentationValue.Inherit,
+    public val description: PresentationValue<String?> = PresentationValue.Inherit,
     /** Override for visibility. */
-    val visible: PresentationValue<Boolean> = PresentationValue.Inherit,
+    public val visible: PresentationValue<Boolean> = PresentationValue.Inherit,
     /** Override for toggle selection state. */
-    val selected: PresentationValue<Boolean> = PresentationValue.Inherit,
+    public val selected: PresentationValue<Boolean> = PresentationValue.Inherit,
     /** Override for the action icon descriptor. */
-    val icon: PresentationValue<IconDescriptor?> = PresentationValue.Inherit,
+    public val icon: PresentationValue<IconDescriptor?> = PresentationValue.Inherit,
     /** Override for open-menu dismissal behavior. */
-    val menuDismissPolicy: PresentationValue<MenuDismissPolicy?> = PresentationValue.Inherit,
+    public val menuDismissPolicy: PresentationValue<MenuDismissPolicy?> = PresentationValue.Inherit,
     /** Extra client properties merged over the base properties. */
-    val properties: Map<String, Any> = emptyMap(),
+    public val properties: Map<String, Any> = emptyMap(),
 ) {
     /** Merges this override onto [base] and returns the resulting [ActionPresentation]. */
     public fun mergeOver(base: ActionPresentation): ActionPresentation {
@@ -235,16 +323,50 @@ public data class ActionPresentationOverride(
                 put(ActionPropertyNames.Selected, selectedOverride.value)
             }
         }
-        return base.copy(
+        return ActionPresentation(
             text = (text as? PresentationValue.Set)?.value ?: base.text,
             description = if (description is PresentationValue.Set) description.value else base.description,
+            enabled = base.enabled,
             visible = (visible as? PresentationValue.Set)?.value ?: base.visible,
             icon = if (icon is PresentationValue.Set) icon.value else base.icon,
             menuDismissPolicy =
                 if (menuDismissPolicy is PresentationValue.Set) menuDismissPolicy.value else base.menuDismissPolicy,
             properties = mergedProperties,
+            resolution = base.resolution,
         )
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+
+        other as ActionPresentationOverride
+
+        if (text != other.text) return false
+        if (description != other.description) return false
+        if (visible != other.visible) return false
+        if (selected != other.selected) return false
+        if (icon != other.icon) return false
+        if (menuDismissPolicy != other.menuDismissPolicy) return false
+        if (properties != other.properties) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = text.hashCode()
+        result = 31 * result + description.hashCode()
+        result = 31 * result + visible.hashCode()
+        result = 31 * result + selected.hashCode()
+        result = 31 * result + icon.hashCode()
+        result = 31 * result + menuDismissPolicy.hashCode()
+        result = 31 * result + properties.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "ActionPresentationOverride(text=$text, description=$description, visible=$visible, selected=$selected, " +
+            "icon=$icon, menuDismissPolicy=$menuDismissPolicy, properties=$properties)"
 
     /** Standard empty [ActionPresentationOverride] instance. */
     public companion object {

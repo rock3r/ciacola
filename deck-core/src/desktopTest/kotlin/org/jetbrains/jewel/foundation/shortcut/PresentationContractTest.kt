@@ -178,4 +178,35 @@ internal class PresentationContractTest {
         val b = ActionPresentation(text = "T", properties = mapOf("k" to "v"), icon = FakeIcon("i"))
         assertEquals(a, b)
     }
+
+    @Test
+    fun `native host-sampled presentation without a focused Compose binding keeps ActionResolution Resolved`() {
+        val nativeRegistry =
+            object : JewelActionRegistry {
+                override fun register(definition: JewelActionDefinition) = error("unused")
+
+                override fun definition(id: JewelActionId): JewelActionDefinition? =
+                    if (id == actionId) JewelActionDefinition(action) else null
+
+                override fun definitions(): List<JewelActionDefinition> = listOf(JewelActionDefinition(action))
+
+                override fun sampledPresentation(id: JewelActionId): ActionPresentation? =
+                    if (id == actionId) {
+                        ActionPresentation(
+                            text = "Native IDE Action",
+                            enabled = true,
+                            resolution = ActionResolution.Resolved,
+                        )
+                    } else {
+                        null
+                    }
+            }
+        val host = JewelShortcutHostState(nativeRegistry) { keymap }
+
+        val presentation = host.presentationFor(actionId)
+
+        assertEquals(ActionResolution.Resolved, presentation.resolution)
+        assertEquals("Native IDE Action", presentation.text)
+        assertTrue(presentation.enabled)
+    }
 }

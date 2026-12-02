@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -17,12 +18,24 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.TraversableNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.node.traverseAncestors
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.IntSize
+import java.awt.Component
+import java.awt.EventQueue
+import java.awt.Window
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -30,8 +43,11 @@ import kotlinx.coroutines.launch
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.InternalJewelApi
-// Ciacola vendoring: Jewel 0.42 has no JewelFlags.strictMode; JewelFlags resolves to the vendored stand-in in this package.
+import org.jetbrains.jewel.foundation.JewelFlags
+import org.jetbrains.jewel.foundation.LocalComponent
 import org.jetbrains.jewel.foundation.util.myLogger
+import org.jetbrains.skiko.OS
+import org.jetbrains.skiko.hostOs
 
 /**
  * One shortcut-dispatch host per Compose surface (a standalone window, or a bridge panel).
@@ -51,9 +67,9 @@ import org.jetbrains.jewel.foundation.util.myLogger
  * run there too. Violations are logged as errors, or thrown when [org.jetbrains.jewel.foundation.JewelFlags.strictMode]
  * is enabled. Presentation sampling is different: [presentationFor] and [presentations] read an atomically published
  * snapshot of the focused bindings that may be up to one UI frame stale. That snapshot read is thread-safe, but whether
- * sampling as a whole is depends on the backing: the IJPL bridge runs platform action updates on the EDT
- * (`ActionUpdateThread.EDT`) and falls back to an empty context off-EDT; with the standalone default backing, resolving
- * a binding that computes its presentation from the focused Compose tree must run on the surface's UI thread.
+ * sampling as a whole is depends on the backing: the IJPL bridge schedules platform action updates asynchronously via
+ * the platform updater and returns cached samples off-EDT; with the standalone default backing, resolving a binding
+ * that computes its presentation from the focused Compose tree must run on the surface's UI thread.
  */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
@@ -79,15 +95,32 @@ public class JewelShortcutHostState(
     private var awaitingSecondStrokeState by mutableStateOf(false)
     private var chordTimeoutJob: Job? = null
 
+    private fun isActionRegistered(actionId: JewelActionId): Boolean =
+        registry == null || registry.definition(actionId) != null
+
+    private fun activeRoots(): List<ShortcutResolverRootNode> {
+        val roots = attachedRoots
+        val focusedRoots = roots.filter { it.isWindowFocusedState }
+        if (focusedRoots.isEmpty()) return roots
+        // Keep focused-window roots (including popups tracking a focused owner's WindowInfo) and any
+        // non-focusable AWT overlay windows owned by a focused window; unfocused focusable windows (such as an
+        // inactive modeless dialog or its open popups) are excluded.
+        val focusedWindows = focusedRoots.mapNotNullTo(HashSet()) { it.hostWindow }
+        return roots.filter { root -> root.isWindowFocusedState || root.isNonFocusableOverlayOwnedBy(focusedWindows) }
+    }
+
     private val engine: ShortcutDispatchEngine =
         ShortcutDispatchEngine(
             keymap = keymapProvider,
-            focusedBindings = { attachedRoots.flatMap(ShortcutResolverRootNode::engineBindings) },
-            // Claims resolve only against the topmost attached root so outer surface claims cannot swallow keys
-            // while a focusable popup is active (including bridge JBPopups whose AWT focus remains on the owner).
-            focusedClaims = { attachedRoots.lastOrNull()?.engineClaims().orEmpty() },
+            focusedBindings = { activeRoots().flatMap(ShortcutResolverRootNode::engineBindings) },
+            // Claims resolve only against the topmost active root so outer surface claims cannot swallow keys
+            // while a focusable popup is active (including bridge JBPopups whose AWT focus remains on the owner),
+            // while unfocused focusable windows cannot steal claims from the focused window.
+            focusedClaims = { activeRoots().lastOrNull()?.engineClaims().orEmpty() },
             chordTimeoutMillis = chordTimeoutMillis,
+            clockMillis = System::currentTimeMillis,
             onPendingChordChanged = ::handlePendingChordChanged,
+            isActionRegistered = ::isActionRegistered,
         )
 
     private fun handlePendingChordChanged(pending: JewelKeyStroke?) {
@@ -123,6 +156,17 @@ public class JewelShortcutHostState(
      */
     public val presentations: ActionPresentationScheduler = ActionPresentationScheduler(::samplePresentation)
 
+    // Keep the registration listener strongly referenced only for this host's lifetime so DefaultJewelActionRegistry
+    // holds only a WeakReference and cannot retain disposed hosts.
+    @Suppress("UnusedPrivateProperty")
+    private val registryChangeListener: ((JewelActionId) -> Unit)? =
+        (registry as? DefaultJewelActionRegistry)?.let { defaultRegistry ->
+            val hostRef = WeakReference(this)
+            val listener: (JewelActionId) -> Unit = { id -> hostRef.get()?.presentations?.invalidate(id) }
+            defaultRegistry.addRegistrationListener(listener)
+            listener
+        }
+
     /**
      * Normal host action execution. The standalone default resolves the nearest focused enabled Jewel binding and emits
      * through [events]; the IJPL bridge substitutes a platform-routing invoker so `ActionManager` update, enablement,
@@ -131,9 +175,12 @@ public class JewelShortcutHostState(
     public var invoker: ActionInvoker =
         object : ActionInvoker {
             override fun invoke(action: JewelAction, trigger: ActionTrigger): ActionDispatchResult {
+                if (!isActionRegistered(action.id)) {
+                    return ActionDispatchResult.Rejected(ActionDispatchRejection.Unregistered)
+                }
                 val binding =
                     engine.resolveFocusedBinding(action.id)
-                        ?: return ActionDispatchResult.Rejected(ActionDispatchRejection.NoFocusedBinding)
+                        ?: return ActionDispatchResult.Rejected(engine.resolveFocusedBindingRejection(action.id))
                 runResolvedInvocation(action.id, trigger, binding.onInvoke)
                 return ActionDispatchResult.Dispatched
             }
@@ -164,6 +211,34 @@ public class JewelShortcutHostState(
         engine.resolveFocusedBinding(actionId)?.onInvoke
 
     /**
+     * Innermost focused enabled handler for [actionId] scoped to resolver roots attached to [targetComponent]. When no
+     * root matches [targetComponent], falls back to [resolveFocusedHandler] only if [allowCrossSurfaceFallback] is
+     * `true`.
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun resolveFocusedHandlerForComponent(
+        actionId: JewelActionId,
+        targetComponent: Component?,
+        allowCrossSurfaceFallback: Boolean,
+        excludedComponents: Set<Component> = emptySet(),
+    ): (() -> Unit)? {
+        if (targetComponent != null) {
+            val matchingRoots =
+                if (allowCrossSurfaceFallback) {
+                    activeRoots().filter { it.ownerComponent !in excludedComponents }
+                } else {
+                    attachedRoots.filter { it.ownerComponent === targetComponent }
+                }
+            if (matchingRoots.isNotEmpty()) {
+                return resolveBindingIn(matchingRoots.flatMap(ShortcutResolverRootNode::engineBindings), actionId)
+                    ?.onInvoke
+            }
+        }
+        return if (allowCrossSurfaceFallback) resolveFocusedHandler(actionId) else null
+    }
+
+    /**
      * The active keymap's shortcuts for [actionId], delegating to [registry] when the host manages bindings externally.
      */
     public fun shortcutsFor(actionId: JewelActionId): List<JewelKeySequence> =
@@ -175,10 +250,10 @@ public class JewelShortcutHostState(
      * [ActionPresentationOverride] merged over the action's template.
      *
      * **Threading:** reads an atomically published snapshot of the focused bindings; the result may be up to one UI
-     * frame stale, which the next demand-driven sample corrects. The IJPL bridge backing runs platform action updates
-     * on the EDT and safely falls back to an empty context off-EDT; with the standalone default backing, resolving a
-     * binding that computes its presentation from the focused Compose tree must run on the surface's UI thread.
-     * Presentation is advisory: dispatch itself never consults it.
+     * frame stale, which the next demand-driven sample corrects. The IJPL bridge schedules platform action updates
+     * asynchronously via the platform updater and returns cached samples off-EDT; with the standalone default backing,
+     * resolving a binding that computes its presentation from the focused Compose tree must run on the surface's UI
+     * thread. Presentation is advisory: dispatch itself never consults it.
      */
     public fun presentationFor(actionId: JewelActionId): ActionPresentation = samplePresentation(actionId)
 
@@ -187,22 +262,6 @@ public class JewelShortcutHostState(
         // authored flags survive regardless of how the action resolved — the template is the shared base, and
         // resolution only decides enablement and which overrides apply on top.
         val definition = registry?.definition(actionId)
-        val template = definition?.action?.template
-
-        // A host-computed sample (the platform's update() in the bridge) replaces the template as the base:
-        // it is the same layer, only recomputed, so a binding override still applies on top of it.
-        val live = registry?.sampledPresentation(actionId)
-
-        val binding = engine.resolveFocusedBinding(actionId)
-        if (binding != null) {
-            val base =
-                live?.copy(enabled = true, resolution = ActionResolution.Resolved)
-                    ?: template?.sampled(enabled = true, resolution = ActionResolution.Resolved)
-                    // No registry: the binding itself is the only source of authored text.
-                    ?: ActionPresentation(text = binding.origin, enabled = true, resolution = ActionResolution.Resolved)
-            return binding.presentationOverride.mergeOver(base)
-        }
-
         if (registry != null && definition == null) {
             if (reportedUnregistered.add(actionId)) {
                 logger.warn(
@@ -216,8 +275,41 @@ public class JewelShortcutHostState(
                 resolution = ActionResolution.Unregistered,
             )
         }
+        val template = definition?.action?.template
 
-        return live?.copy(resolution = ActionResolution.NoFocusedBinding)
+        // A host-computed sample (the platform's update() in the bridge) replaces the template as the base:
+        // it is the same layer, only recomputed, so a binding override still applies on top of it.
+        val live =
+            registry?.sampledPresentation(actionId)?.takeIf {
+                it.resolution != ActionResolution.Unregistered && it.resolution != ActionResolution.HostUnavailable
+            }
+
+        val binding = engine.resolveFocusedBinding(actionId)
+        if (binding != null) {
+            // Preserve a host-computed sample's own enablement (for mapped platform actions, the platform's
+            // update() stays authoritative); template-derived samples are enabled because a focused binding resolved.
+            val base =
+                live?.let {
+                    ActionPresentation(
+                        text = it.text,
+                        description = it.description,
+                        enabled = it.enabled,
+                        visible = it.visible,
+                        icon = it.icon,
+                        menuDismissPolicy = it.menuDismissPolicy,
+                        properties = it.properties,
+                        resolution = ActionResolution.Resolved,
+                    )
+                }
+                    ?: template?.sampled(enabled = true, resolution = ActionResolution.Resolved)
+                    // No registry: the binding itself is the only source of authored text.
+                    ?: ActionPresentation(text = binding.origin, enabled = true, resolution = ActionResolution.Resolved)
+            return binding.presentationOverride.mergeOver(base)
+        }
+
+        // Native host-sampled actions (e.g. IDE actions with no Compose Modifier.shortcut binding) keep their own
+        // resolution so controls bound to them see ActionResolution.Resolved rather than NoFocusedBinding.
+        return live
             ?: template?.sampled(enabled = false, resolution = ActionResolution.NoFocusedBinding)
             ?: ActionPresentation(
                 text = actionId.value,
@@ -228,6 +320,11 @@ public class JewelShortcutHostState(
 
     public val resolverRootModifier: Modifier
         get() = Modifier then ShortcutResolverRootElement(this)
+
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun popupResolverRootModifier(ownerWindowInfo: WindowInfo): Modifier =
+        Modifier then ShortcutResolverRootElement(this, ownerWindowInfo = ownerWindowInfo)
 
     private val menuScopes = ArrayDeque<MenuShortcutScope>()
 
@@ -254,16 +351,32 @@ public class JewelShortcutHostState(
     }
 
     /** Window-level AWT pre-scene handler; consumes menu, claim, and mapped strokes plus suppressed typed events. */
-    public fun onPreviewKeyEvent(event: KeyEvent): Boolean {
+    public fun onPreviewKeyEvent(event: KeyEvent): Boolean = onPreviewKeyEvent(event, hostOs)
+
+    internal fun onPreviewKeyEvent(event: KeyEvent, os: OS): Boolean {
         checkUiThread("onPreviewKeyEvent")
         when (event.type) {
             KeyEventType.KeyDown -> {
-                val stroke = JewelKeyStroke.fromKeyDownOrNull(event)
+                val isAltGr = JewelKeyStroke.isAltGrKeyDown(event, os)
+                val stroke = if (isAltGr) null else JewelKeyStroke.fromKeyDownOrNull(event, os)
+                // An AltGr typing press yields no stroke, so `onClaimKeyDown(null)` will skip its normal
+                // `suppressNextTyped = false` reset. Clear any stale latch here without disturbing a live chord
+                // or repeat latch; a matching raw claim at step 3 still re-arms suppression for this press.
+                if (isAltGr) {
+                    engine.clearTypedSuppression()
+                }
                 // 1) Open Jewel menu scope.
                 resolveMenuScopeAction(stroke)?.let { action ->
                     engine.cancelPendingChord()
                     engine.armTypedSuppression()
                     action()
+                    onDispatch?.invoke(
+                        DispatchDecision.Consumed(
+                            invokedActionId = null,
+                            invokedSequence = stroke?.let(::JewelKeySequence),
+                            route = DispatchDecision.Consumed.Route.Claim,
+                        )
+                    )
                     presentations.invalidate()
                     return true
                 }
@@ -277,6 +390,13 @@ public class JewelShortcutHostState(
                 resolveRawClaim(event)?.let { claim ->
                     engine.onRawClaimConsumed()
                     claim.onKeyEvent(event)
+                    notifyConsumedDispatch(
+                        DispatchDecision.Consumed(
+                            invokedActionId = null,
+                            invokedSequence = null,
+                            route = DispatchDecision.Consumed.Route.Claim,
+                        )
+                    )
                     return true
                 }
                 // 4) Pending two-stroke chord / exact keymap command / chord prefix.
@@ -292,7 +412,19 @@ public class JewelShortcutHostState(
                 return false
             }
             // KEY_TYPED and other unknown AWT events surface as Unknown at this hook.
-            else -> return engine.onTypedEvent()
+            else -> {
+                val suppressed = engine.onTypedEvent()
+                if (suppressed) {
+                    onDispatch?.invoke(
+                        DispatchDecision.Consumed(
+                            invokedActionId = null,
+                            invokedSequence = null,
+                            route = DispatchDecision.Consumed.Route.TypedSuppressed,
+                        )
+                    )
+                }
+                return suppressed
+            }
         }
     }
 
@@ -317,14 +449,64 @@ public class JewelShortcutHostState(
      * The IJPL bridge veto: true when an open menu scope or focused claim owns this key-down. Only claims and open menu
      * scopes veto the IDE keymap; commands remain IJPL actions resolved through the platform keymap.
      */
-    public fun claimsKeyDown(event: KeyEvent): Boolean {
+    public fun claimsKeyDown(event: KeyEvent): Boolean = claimsKeyDown(event, hostOs)
+
+    internal fun claimsKeyDown(event: KeyEvent, os: OS): Boolean {
         checkUiThread("claimsKeyDown")
-        val stroke = JewelKeyStroke.fromKeyDownOrNull(event)
+        val stroke = JewelKeyStroke.fromKeyDownOrNull(event, os)
         // Delegates to the engine's claim resolution so veto and delivery can never disagree: a disabled inner
         // claim with blocksOuterClaims suppresses both, and only one-stroke claims veto.
         return (stroke != null && (resolveMenuScopeAction(stroke) != null || engine.claimsStroke(stroke))) ||
             resolveRawClaim(event) != null
     }
+
+    /**
+     * Retires any stale `KEY_TYPED` suppression latch when the IJPL bridge observes an unclaimed non-modifier key-down
+     * ahead of IDE keymap dispatch (for example, a Windows AltGr press held by `IdeKeyEventDispatcher` whose
+     * `KEY_PRESSED` never reaches the bridge's delivery dispatcher before the resulting `KEY_TYPED`).
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun retireStaleTypedSuppressionForUnclaimedKeyDown(event: KeyEvent) {
+        checkUiThread("retireStaleTypedSuppressionForUnclaimedKeyDown")
+        if (!JewelKeyStroke.isModifierOrUnmappable(event)) {
+            engine.clearTypedSuppression()
+        }
+    }
+
+    /**
+     * Applies `OnceUntilRelease` repeat suppression for a host-dispatched command `KEY_PRESSED` event (used by the IJPL
+     * bridge). Returns `true` when the press is an auto-repeat of an already-latched stroke and must be skipped.
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun consumeIfRepeatSuppressed(actionId: JewelActionId, event: KeyEvent): Boolean {
+        checkUiThread("consumeIfRepeatSuppressed")
+        return engine.consumeIfRepeatSuppressed(actionId, JewelKeyStroke.fromKeyDownOrNull(event))
+    }
+
+    /**
+     * Nesting-depth index of the winning focused enabled binding for [actionId] (higher is deeper/innermost), or `-1`
+     * when none resolves. Used by the IJPL bridge to resolve shortcut collisions across competing Jewel actions.
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun focusedBindingDepth(actionId: JewelActionId): Int = engine.resolveFocusedBindingIndex(actionId)
+
+    /**
+     * Per-place presentation override of the winning focused enabled binding for [actionId], or `null` when no focused
+     * enabled binding resolves. Used by the IJPL bridge to distinguish explicit [PresentationValue.Set] overrides from
+     * inherited template values.
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun focusedPresentationOverride(actionId: JewelActionId): ActionPresentationOverride? =
+        engine.resolveFocusedBinding(actionId)?.presentationOverride
+
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun focusedBindingRejection(actionId: JewelActionId): ActionDispatchRejection =
+        engine.resolveFocusedBindingRejection(actionId)
 
     /** Clears chord/typed state; call on focus loss or host disposal. */
     public fun reset() {
@@ -333,7 +515,10 @@ public class JewelShortcutHostState(
 
     internal fun attachRoot(node: ShortcutResolverRootNode) {
         if (attachedRoots.any { it === node }) return
-        attachedRoots = attachedRoots + node
+        // Stable sort by ancestor-root depth keeps nested resolver roots outermost-first even when Compose runs
+        // child onAttach() before parent onAttach() during initial composition, while preserving attach order for
+        // separate-window overlays (which all have depth 0).
+        attachedRoots = (attachedRoots + node).sortedBy(ShortcutResolverRootNode::rootNestingDepth)
     }
 
     internal fun detachRoot(node: ShortcutResolverRootNode) {
@@ -343,10 +528,11 @@ public class JewelShortcutHostState(
             if (updated.isEmpty() || node.subtreeHadFocusState) {
                 reset()
             }
+            presentations.invalidate()
         }
     }
 
-    private fun resolveRawClaim(event: KeyEvent): RawKeyClaimNode? = attachedRoots.lastOrNull()?.rawClaimFor(event)
+    private fun resolveRawClaim(event: KeyEvent): RawKeyClaimNode? = activeRoots().lastOrNull()?.rawClaimFor(event)
 
     /**
      * Dispatch entry points and the handlers they invoke are bound to the surface's UI thread — the thread the resolver
@@ -396,25 +582,53 @@ public class MenuShortcutScope internal constructor(private val host: JewelShort
     }
 }
 
-/** Remembers a [JewelShortcutHostState] for [keymap]; the state survives keymap switches via the lambda. */
+/** Remembers a [JewelShortcutHostState] for [registry] and [keymap]; updates cleanly when either parameter changes. */
 @ApiStatus.Experimental
 @ExperimentalJewelApi
 @Composable
 public fun rememberJewelShortcutHostState(
     registry: JewelActionRegistry? = null,
     keymap: () -> JewelKeymap,
-): JewelShortcutHostState = remember { JewelShortcutHostState(registry, keymap) }
+): JewelShortcutHostState {
+    val currentKeymap by rememberUpdatedState(keymap)
+    return remember(registry) { JewelShortcutHostState(registry) { currentKeymap() } }
+}
 
 @InternalJewelApi
 @ApiStatus.Internal
-public class ShortcutResolverRootNode(public var state: JewelShortcutHostState) :
-    Modifier.Node(), TraversableNode, KeyInputModifierNode, FocusEventModifierNode, PointerInputModifierNode {
+public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, ownerWindowInfo: WindowInfo? = null) :
+    Modifier.Node(),
+    TraversableNode,
+    KeyInputModifierNode,
+    FocusEventModifierNode,
+    PointerInputModifierNode,
+    CompositionLocalConsumerModifierNode,
+    ObserverModifierNode {
     override val traverseKey: TraverseKey = TraverseKey
 
     private var subtreeHadFocus = false
 
+    @Volatile internal var ownerWindowInfo: WindowInfo? = ownerWindowInfo
+
+    @Volatile private var windowWasFocused = false
+
+    @Volatile private var windowRef: WeakReference<Window>? = null
+
+    @Volatile private var nonFocusableWindowOverlay = false
+
+    @Volatile private var ownerWindowRefs: List<WeakReference<Window>> = emptyList()
+
     internal val subtreeHadFocusState: Boolean
         get() = subtreeHadFocus
+
+    internal val isWindowFocusedState: Boolean
+        get() = windowWasFocused
+
+    internal val hostWindow: Window?
+        get() = windowRef?.get()
+
+    internal fun isNonFocusableOverlayOwnedBy(focusedWindows: Set<Window>): Boolean =
+        ownerWindowInfo == null && nonFocusableWindowOverlay && ownerWindowRefs.any { it.get() in focusedWindows }
 
     /**
      * Focus-driven registrations replace per-keystroke subtree traversal: participant nodes register on focus-gain and
@@ -439,7 +653,22 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState) 
     internal var uiThread: Thread? = null
         private set
 
+    /** The Swing/Compose host component providing [LocalComponent] for this root, or `null` in headless tests. */
+    @Volatile
+    internal var ownerComponent: Component? = null
+        private set
+
     internal fun activeCoroutineScope(): CoroutineScope? = if (isAttached) coroutineScope else null
+
+    internal fun rootNestingDepth(): Int {
+        if (!isAttached) return 0
+        var depth = 0
+        traverseAncestors(TraverseKey) {
+            depth++
+            true
+        }
+        return depth
+    }
 
     internal fun register(node: ShortcutRegistrarNode) {
         registerNode(node)
@@ -539,13 +768,68 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState) 
         subtreeHadFocus = hasFocus
     }
 
+    internal fun refreshWindowOverlayState() {
+        if (!EventQueue.isDispatchThread()) return
+        val window =
+            ownerComponent?.let { component -> SwingUtilities.getWindowAncestor(component) ?: (component as? Window) }
+        windowRef = window?.let(::WeakReference)
+        val isNonFocusable = window != null && !window.focusableWindowState
+        nonFocusableWindowOverlay = isNonFocusable
+        ownerWindowRefs =
+            if (isNonFocusable) {
+                buildList {
+                    var owner = window.owner
+                    while (owner != null) {
+                        add(WeakReference(owner))
+                        owner = owner.owner
+                    }
+                }
+            } else {
+                emptyList()
+            }
+    }
+
+    internal fun observeWindowFocus() {
+        var focused = false
+        observeReads { focused = (ownerWindowInfo ?: currentValueOf(LocalWindowInfo)).isWindowFocused }
+        val changed = windowWasFocused != focused
+        // Opening a modal dialog or Alt-Tab/Cmd-Tab triggers a temporary AWT focus loss that ComposeSceneMediator
+        // intentionally leaves Compose focus intact across; resetting on window deactivation ensures a held
+        // OnceUntilRelease latch or pending chord never survives a missing key-up.
+        if (windowWasFocused && !focused) {
+            state.reset()
+        }
+        windowWasFocused = focused
+        if (changed) {
+            refreshWindowOverlayState()
+            state.presentations.invalidate()
+        }
+    }
+
+    override fun onObservedReadsChanged() {
+        observeWindowFocus()
+    }
+
     override fun onAttach() {
         uiThread = Thread.currentThread()
+        ownerComponent =
+            try {
+                currentValueOf(LocalComponent)
+            } catch (_: IllegalStateException) {
+                null
+            }
+        refreshWindowOverlayState()
         state.attachRoot(this)
+        observeWindowFocus()
     }
 
     override fun onDetach() {
         state.detachRoot(this)
+        windowWasFocused = false
+        windowRef = null
+        nonFocusableWindowOverlay = false
+        ownerWindowRefs = emptyList()
+        ownerComponent = null
         uiThread = null
     }
 
@@ -576,11 +860,18 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState) 
     public companion object TraverseKey
 }
 
-private class ShortcutResolverRootElement(private val state: JewelShortcutHostState) :
-    ModifierNodeElement<ShortcutResolverRootNode>() {
-    override fun create() = ShortcutResolverRootNode(state)
+private class ShortcutResolverRootElement(
+    private val state: JewelShortcutHostState,
+    private val ownerWindowInfo: WindowInfo? = null,
+) : ModifierNodeElement<ShortcutResolverRootNode>() {
+    override fun create() = ShortcutResolverRootNode(state, ownerWindowInfo)
 
     override fun update(node: ShortcutResolverRootNode) {
+        val ownerChanged = node.ownerWindowInfo != ownerWindowInfo
+        node.ownerWindowInfo = ownerWindowInfo
+        if (ownerChanged && node.isAttached) {
+            node.observeWindowFocus()
+        }
         if (node.state === state) return
         node.state.detachRoot(node)
         node.state = state
@@ -592,7 +883,8 @@ private class ShortcutResolverRootElement(private val state: JewelShortcutHostSt
         name = "jewelShortcutResolverRoot"
     }
 
-    override fun equals(other: Any?): Boolean = other is ShortcutResolverRootElement && other.state === state
+    override fun equals(other: Any?): Boolean =
+        other is ShortcutResolverRootElement && other.state === state && other.ownerWindowInfo == ownerWindowInfo
 
-    override fun hashCode(): Int = state.hashCode()
+    override fun hashCode(): Int = 31 * state.hashCode() + (ownerWindowInfo?.hashCode() ?: 0)
 }
