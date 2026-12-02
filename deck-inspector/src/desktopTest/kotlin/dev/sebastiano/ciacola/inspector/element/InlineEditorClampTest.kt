@@ -484,7 +484,10 @@ class InlineEditorClampTest {
                             if (DocumentElementInspectorKeys.handleKeyEvent(controller, ev, allowInlineEnter = true)) {
                                 return@onKeyEvent true
                             }
-                            if (ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Escape) {
+                            // Esc acts on key-down only (the Escape chain and the Overview), so the
+                            // release of the Esc that cancelled the editor is inert on the stage.
+                            val escapeDown = ev.key == Key.Escape && ev.type == KeyEventType.KeyDown
+                            if (ev.key == Key.Enter || ev.key == Key.NumPadEnter || escapeDown) {
                                 leakedStageKeys++
                                 true
                             } else {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,7 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** The stage's Enter binding under a window's shortcut root, as production wires it. */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class StudioStageBindingsTest {
     @Test
     fun anEditClosedWithoutEnterDoesNotSwallowTheNextEnter() = runComposeUiTest {
