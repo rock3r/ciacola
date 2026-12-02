@@ -59,54 +59,6 @@ internal fun studioTitleStyle(): TextStyle =
 internal fun studioAccentColor(): Color = JewelTheme.globalColors.outlines.focused
 
 /**
- * Flat collapsible section matching the `Design` inspector: 1dp rule above, 24dp header with a
- * chevron and 13sp semibold title, optional trailing actions (e.g. an overflow `…` menu).
- */
-@Composable
-internal fun TimelineFlatSection(
-    title: String,
-    tag: String,
-    initiallyExpanded: Boolean = true,
-    trailing: (@Composable RowScope.() -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    // Kept by section id in the host's shared state, the same store the Design tab uses.
-    var expanded by rememberInspectorSectionExpanded("ciacola-animate-section-$tag", initiallyExpanded)
-    val colors = JewelTheme.globalColors
-    Column(modifier = Modifier.fillMaxWidth().testTag("ciacola-animate-section-$tag")) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borders.normal))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(STUDIO_CONTROL_HEIGHT + 4.dp)
-                .clickable { expanded = !expanded }
-                .testTag("ciacola-animate-section-header-$tag"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(if (expanded) "▾" else "▸", style = studioCaptionStyle(), color = colors.text.normal)
-            Text(
-                text = title,
-                style = studioTitleStyle(),
-                color = colors.text.normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            trailing?.invoke(this)
-        }
-        if (expanded) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-/**
  * Selection chip/segment: tinted fill + 1dp accent border when selected (never a solid primary
  * button fill), 1dp neutral border otherwise. 24dp tall, 4dp radius.
  */

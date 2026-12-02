@@ -14,6 +14,8 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.ui.InspectorInset
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.InfoText
@@ -30,7 +32,7 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
     val slide = controller.store.document.slides.firstOrNull { it.id == slideId }
     val hint = "Select an element on stage, or a build, transition or track in the timeline, to edit its motion."
     if (slide == null) {
-        InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty")
+        InspectorInset { InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty") }
         return
     }
     val sceneIndex = controller.currentPresentedSceneIndex
@@ -42,9 +44,9 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
             rawId = slide.id,
             tag = "ciacola-animate-slide-header",
         )
-        InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty")
+        InspectorInset { InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty") }
 
-        TimelineFlatSection(title = "Build steps", tag = "slide-build-steps") {
+        InspectorSection(title = "Build steps", testTag = "ciacola-animate-section-slide-build-steps") {
             if (slide.beats.size <= 1) {
                 InspectorEmptyState(
                     message = "This slide has no build steps yet",
@@ -77,7 +79,7 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
             }
         }
 
-        TimelineFlatSection(title = "Transition", tag = "slide-transition") {
+        InspectorSection(title = "Transition", testTag = "ciacola-animate-section-slide-transition") {
             val outgoing = controller.snapshot.transitionHeaders.firstOrNull { it.fromSceneIndex == sceneIndex }
             if (outgoing == null) {
                 InspectorEmptyState(message = "This is the last slide: it has no outgoing transition", testTag = "ciacola-animate-slide-no-transition")

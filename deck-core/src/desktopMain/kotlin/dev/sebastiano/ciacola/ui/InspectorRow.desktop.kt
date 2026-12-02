@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -27,14 +28,21 @@ object InspectorRowDefaults {
     /** The gap between controls in a row. */
     val Gap: Dp = 6.dp
 
-    /** Where labels start in a pane whose rows lead with the 6dp modified dot, for content that lines up with them. */
-    val LabelInset: Dp = 6.dp + Gap
+    /** The column before every label where the Design pane shows its modified dot. */
+    val DotColumnWidth: Dp = 6.dp
+
+    /** Where every row's label starts, for content that lines up with the labels. */
+    val LabelInset: Dp = DotColumnWidth + Gap
+
+    /** The default `leading` of a row: the dot column, empty, so labels share one column in both panes. */
+    val EmptyLeading: @Composable () -> Unit = { Spacer(Modifier.width(DotColumnWidth)) }
 }
 
 /**
  * An inspector row: [label] in the fixed label column, then [content] filling the rest, so rows
- * with labels of any length line their controls up. [leading] goes before the label (the Design
- * pane's modified dot); rows that share a pane either all have it or all leave it out.
+ * with labels of any length line their controls up. [leading] fills the dot column before the label
+ * (the Design pane's modified dot); it is empty by default, so every label in either pane starts at
+ * [InspectorRowDefaults.LabelInset].
  */
 @Composable
 fun InspectorRow(
@@ -42,7 +50,7 @@ fun InspectorRow(
     modifier: Modifier = Modifier,
     labelStyle: TextStyle = JewelTheme.defaultTextStyle,
     labelWidth: Dp = InspectorRowDefaults.LabelWidth,
-    leading: (@Composable () -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(

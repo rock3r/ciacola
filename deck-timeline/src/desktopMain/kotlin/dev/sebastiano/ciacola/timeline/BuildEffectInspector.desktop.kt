@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -54,7 +55,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
         }
     }
 
-    TimelineFlatSection(title = "Effect", tag = "track-effect") {
+    InspectorSection(title = "Effect", testTag = "ciacola-animate-section-track-effect") {
         Column(modifier = Modifier.fillMaxWidth()) {
             InspectorRow("Effect", labelStyle = studioLabelStyle()) {
                 EffectPicker(controller.effects, node.kind, kind, effect) { nextKind, next ->

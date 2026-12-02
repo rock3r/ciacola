@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorHeaderHost
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -819,40 +820,45 @@ fun DocumentTimelineMotionInspector(
     val showTopFade by remember(scroll) { derivedStateOf { scroll.value > 0 } }
     val showBottomFade by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
     val panelBg = JewelTheme.globalColors.panelBackground
-    Box(modifier = modifier.background(panelBg).testTag("ciacola-doc-animate-panel-root")) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 32.dp)
-                .testTag("ciacola-doc-timeline-inspector"),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            DocumentTimelineRightInspector(controller = controller)
-        }
-        if (showTopFade) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(16.dp)
-                    .background(Brush.verticalGradient(listOf(panelBg, panelBg.copy(alpha = 0f))))
-                    .testTag("ciacola-doc-animate-scroll-fade"),
+    // The selection header stays put above the scrolling sections, as in the Design tab (#149).
+    InspectorHeaderHost(
+        tag = "ciacola-doc-animate-sticky-header",
+        modifier = modifier.background(panelBg).testTag("ciacola-doc-animate-panel-root"),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(end = 8.dp, bottom = 32.dp)
+                    .testTag("ciacola-doc-timeline-inspector"),
+            ) {
+                DocumentTimelineRightInspector(controller = controller)
+            }
+            if (showTopFade) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .background(Brush.verticalGradient(listOf(panelBg, panelBg.copy(alpha = 0f))))
+                        .testTag("ciacola-doc-animate-scroll-fade"),
+                )
+            }
+            if (showBottomFade) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .background(Brush.verticalGradient(listOf(panelBg.copy(alpha = 0f), panelBg)))
+                        .testTag("ciacola-doc-animate-bottom-fade"),
+                )
+            }
+            VerticalScrollbar(
+                scrollState = scroll,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp),
             )
         }
-        if (showBottomFade) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(20.dp)
-                    .background(Brush.verticalGradient(listOf(panelBg.copy(alpha = 0f), panelBg)))
-                    .testTag("ciacola-doc-animate-bottom-fade"),
-            )
-        }
-        VerticalScrollbar(
-            scrollState = scroll,
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp),
-        )
     }
 }

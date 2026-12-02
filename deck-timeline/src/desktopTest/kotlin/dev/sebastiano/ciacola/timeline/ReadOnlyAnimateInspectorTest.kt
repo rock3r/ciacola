@@ -104,6 +104,9 @@ private fun isNavigation(node: SemanticsNode): Boolean {
     val role = node.config.getOrNull(SemanticsProperties.Role)
     // Section headers fold, build rows and sub-comps select or open, copy and overflow menus only read
     // (the menus' edit items are gated themselves): none of them edits the deck.
-    return role == androidx.compose.ui.semantics.Role.Tab ||
+    // An InspectorSection's header and chevron are tagged `<section>-header` and `<section>-chevron`.
+    val sectionToggle = (tag.startsWith("ciacola-animate-section-") || tag.startsWith("ciacola-animate-animations")) &&
+        (tag.endsWith("-header") || tag.endsWith("-chevron"))
+    return role == androidx.compose.ui.semantics.Role.Tab || sectionToggle ||
         listOf("section-header", "-build-row-", "copy", "-overflow-", "-subcomp-", "fragment-toggle").any { it in tag }
 }

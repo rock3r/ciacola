@@ -111,7 +111,7 @@ class LoopPaneLayoutTest {
         val (controller, loopId) = loopController()
         controller.setLoopIterations(loopId, null)
         showPane(controller)
-        val caption = onNodeWithTag("ciacola-animate-loop-header-caption").fetchSemanticsNode().config
+        val caption = onNodeWithTag("ciacola-animate-loop-header-subtitle").fetchSemanticsNode().config
             .let { cfg -> cfg[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString { it.text } }
         assertTrue("∞" !in caption && "Repeats forever" in caption, "caption: $caption")
     }

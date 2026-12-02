@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
@@ -71,7 +72,7 @@ internal fun BuildRepeatInspectorSection(
     val build = node.builds.getOrNull(ref.buildIndex) as? Build.Emphasis ?: return
     val readOnly = controller.store.isReadOnly
     val loops = build.repeat == BuildRepeat.Loop
-    TimelineFlatSection(title = "Repeat", tag = "track-repeat") {
+    InspectorSection(title = "Repeat", testTag = "ciacola-animate-section-track-repeat") {
         InspectorNumberField(
             label = "Times",
             value = DocumentTimelineRepeatEdits.count(build),

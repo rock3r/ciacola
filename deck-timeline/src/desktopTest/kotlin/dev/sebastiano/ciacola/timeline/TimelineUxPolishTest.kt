@@ -513,7 +513,9 @@ class TimelineUxPolishTest {
         assertEquals(1f, panelBgPixels[0, 0].alpha, "Expected opaque panel background on Animate inspector")
 
         // Scroll to the very bottom: top fade appears, bottom fade hides, and 32dp bottom clearance is observable.
-        onNodeWithTag("ciacola-doc-timeline-inspector", useUnmergedTree = true).performMouseInput {
+        // Wheel over the visible pane, below its sticky header (the scrolling column runs past the viewport).
+        onNodeWithTag("ciacola-doc-animate-panel-root", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
             repeat(25) { scroll(10f) }
         }
         waitForIdle()
