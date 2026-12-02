@@ -5,13 +5,20 @@ package dev.sebastiano.ciacola.ui.shortcut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelShortcutHostState
 import org.jetbrains.jewel.foundation.shortcut.ProvideJewelShortcutHost
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -80,5 +87,40 @@ fun Modifier.saveEditShortcut(enabled: Boolean = true, onSave: () -> Unit): Modi
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         onInvoke = onSave,
     )
+
+/**
+ * Holds back the next press of [sequence] once while [holding], for a key press whose release this
+ * window cannot see: one that closed a popup (which has its own scene), or one after which focus
+ * moved inside the window (which resets the shortcut host and with it the key's repeat latch).
+ *
+ * While [holding], a once-until-release claim swallows the next key-down of [sequence] (that press's
+ * first auto-repeat) and latches the key, so its later repeats stay suppressed for every
+ * once-until-release binding until the key is released. [onHoldEnd] runs then, or after
+ * [timeoutMillis] if no repeat came (a quick tap), so a later deliberate press goes through. A
+ * second press within [timeoutMillis] of a quick tap is swallowed too: without a release signal it
+ * cannot be told from a repeat.
+ *
+ * Like any claim, it must come before `focusable()` in the modifier chain.
+ */
+fun Modifier.holdKeyAfterUnseenPress(
+    sequence: JewelKeySequence,
+    holding: Boolean,
+    timeoutMillis: Long = UNSEEN_PRESS_HOLD_MILLIS,
+    onHoldEnd: () -> Unit,
+): Modifier = composed {
+    val currentOnHoldEnd by rememberUpdatedState(onHoldEnd)
+    LaunchedEffect(holding) {
+        if (holding) {
+            delay(timeoutMillis)
+            currentOnHoldEnd()
+        }
+    }
+    claimShortcut(sequence, enabled = holding, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+        currentOnHoldEnd()
+    }
+}
+
+/** Longer than the usual key-repeat delay, shorter than a deliberate second press. */
+const val UNSEEN_PRESS_HOLD_MILLIS: Long = 1_000L
 
 private val NoOp: () -> Unit = {}

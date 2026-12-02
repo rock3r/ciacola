@@ -176,19 +176,26 @@ class StudioEscapeHierarchyTest {
             workspace.syncFullscreenPresenting(true)
         }
         waitForIdle()
-        fun escape(type: KeyEventType) {
+        // Auto-repeat runs every few tens of milliseconds; a pause lets the Overview's animation finish.
+        fun escape(type: KeyEventType, thenMillis: Long = 100) {
             onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(thenMillis)
+            waitForIdle()
+        }
+        fun settle() {
             mainClock.advanceTimeBy(1_000)
             waitForIdle()
         }
 
         escape(KeyEventType.KeyDown)
+        settle()
         assertEquals(true, workspace.overview.isVisible, "the key-down opens the overview")
         repeat(3) {
             escape(KeyEventType.KeyDown)
             assertEquals(true, workspace.overview.isVisible, "auto-repeat of the same press must not close it")
         }
         escape(KeyEventType.KeyUp)
+        settle()
 
         escape(KeyEventType.KeyDown)
         assertEquals(false, workspace.overview.isVisible, "a new press closes it")
@@ -197,7 +204,14 @@ class StudioEscapeHierarchyTest {
             assertEquals(false, workspace.overview.isVisible, "auto-repeat of the closing press must not reopen it")
         }
         escape(KeyEventType.KeyUp)
+        settle()
+        assertEquals(false, workspace.overview.isVisible)
         assertEquals(StudioMode.Present, workspace.mode)
+
+        // After the release, the next press opens it again.
+        escape(KeyEventType.KeyDown)
+        assertEquals(true, workspace.overview.isVisible, "a later press opens it again")
+        escape(KeyEventType.KeyUp)
     }
 
     @Test
