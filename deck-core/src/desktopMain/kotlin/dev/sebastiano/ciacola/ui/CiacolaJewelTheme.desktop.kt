@@ -1,5 +1,11 @@
 package dev.sebastiano.ciacola.ui
 
+import org.jetbrains.jewel.ui.theme.dropdownStyle
+import org.jetbrains.jewel.ui.theme.comboBoxStyle
+import org.jetbrains.jewel.ui.component.styling.LocalDefaultComboBoxStyle
+import org.jetbrains.jewel.ui.component.styling.ComboBoxStyle
+import org.jetbrains.jewel.ui.component.styling.ComboBoxMetrics
+import org.jetbrains.jewel.ui.component.styling.ComboBoxColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -90,7 +96,51 @@ fun CiacolaJewelTheme(
         theme = themeDefinition,
         styling = ComponentStyling.default(),
         swingCompatMode = false,
-        content = content,
+    ) {
+        CompositionLocalProvider(LocalDefaultComboBoxStyle provides inspectorComboBoxStyle(), content = content)
+    }
+}
+
+/**
+ * Jewel's combo box with the metrics and background the deprecated `Dropdown` had (#315): 24dp tall,
+ * the dropdown's padding and arrow area, and its background when not editable, so the inspector's
+ * pickers did not change when they moved to `MenuComboBox`. Everything else is Jewel's own.
+ */
+@Composable
+private fun inspectorComboBoxStyle(): ComboBoxStyle {
+    val combo = JewelTheme.comboBoxStyle
+    val dropdown = JewelTheme.dropdownStyle
+    val colors = combo.colors
+    return ComboBoxStyle(
+        colors = ComboBoxColors(
+            background = colors.background,
+            nonEditableBackground = dropdown.colors.background,
+            backgroundDisabled = colors.backgroundDisabled,
+            backgroundFocused = colors.backgroundFocused,
+            backgroundPressed = colors.backgroundPressed,
+            backgroundHovered = colors.backgroundHovered,
+            content = colors.content,
+            contentDisabled = colors.contentDisabled,
+            contentFocused = colors.contentFocused,
+            contentPressed = colors.contentPressed,
+            contentHovered = colors.contentHovered,
+            border = colors.border,
+            borderDisabled = colors.borderDisabled,
+            borderFocused = colors.borderFocused,
+            borderPressed = colors.borderPressed,
+            borderHovered = colors.borderHovered,
+        ),
+        metrics = ComboBoxMetrics(
+            arrowAreaSize = dropdown.metrics.arrowMinSize,
+            minSize = dropdown.metrics.minSize,
+            cornerSize = combo.metrics.cornerSize,
+            contentPadding = dropdown.metrics.contentPadding,
+            popupContentPadding = combo.metrics.popupContentPadding,
+            borderWidth = combo.metrics.borderWidth,
+            maxPopupHeight = combo.metrics.maxPopupHeight,
+            maxPopupRowCount = combo.metrics.maxPopupRowCount,
+        ),
+        icons = combo.icons,
     )
 }
 

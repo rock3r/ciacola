@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,6 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlinx.serialization.json.JsonPrimitive
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text
 
 /** Each chart type with its label and its value in the deck file. */
@@ -47,17 +47,18 @@ internal fun DocumentChartSection(controller: DocumentElementInspectorController
     val chart = node.chart ?: return
     InspectorSection(title = "Chart", testTag = "ciacola-doc-chart-section") {
         InspectorLabeledRow("Type") {
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(chartTypeLabels.first { it.first == chart.type }.second, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-chart-type"),
-                menuContent = {
+                content = {
                     for ((type, text) in chartTypeLabels) {
                         selectableItem(selected = chart.type == type, onClick = { controller.setChartType(type) }) {
                             Text(text, style = inspectorBodyStyle())
                         }
                     }
                 },
-            ) { Text(chartTypeLabels.first { it.first == chart.type }.second, style = inspectorBodyStyle()) }
+            )
         }
         val series = chart.series.size
         val categories = chart.categories.size

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -27,7 +28,6 @@ import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
@@ -116,10 +116,16 @@ internal fun BuildAxesInspectorSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Axis", style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = {
+                Text(
+                    text = driven?.let { FontAxes.displayName(it) } ?: "$axisTag (not in this font)",
+                    style = studioLabelStyle(),
+                )
+                },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.width(160.dp).testTag("ciacola-track-axis-dropdown"),
-                menuContent = {
+                content = {
                     for (axis in axes) {
                         selectableItem(
                             selected = axis.tag == axisTag,
@@ -127,12 +133,7 @@ internal fun BuildAxesInspectorSection(
                         ) { Text(FontAxes.displayName(axis), style = studioLabelStyle()) }
                     }
                 },
-            ) {
-                Text(
-                    text = driven?.let { FontAxes.displayName(it) } ?: "$axisTag (not in this font)",
-                    style = studioLabelStyle(),
-                )
-            }
+            )
         }
         if (driven != null) {
             for (name in DocumentTimelineAxisEdits.axisUnitArgs(effectId)) {

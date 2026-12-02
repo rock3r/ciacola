@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -132,6 +134,45 @@ class DesignInspectorUiTest {
         waitForIdle()
         fun left(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         assertEquals(left("Opacity"), left("Origin"), "Origin starts in the label column, like Opacity")
+    }
+
+    @Test
+    fun theStylePickerWorksFromTheKeyboard() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectNode("a")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        fun style() = store.document.slides.first().nodes.first { it.id == "a" }.text?.style
+        val picker = onNodeWithTag("ciacola-doc-text-style-dropdown", useUnmergedTree = true)
+        picker.requestFocus()
+        waitForIdle()
+
+        // Space opens the menu and Escape closes it without choosing anything.
+        picker.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        onNodeWithText("Title", useUnmergedTree = true).assertExists()
+        picker.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        onNodeWithText("Title", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(null, style())
+
+        // Space opens it again (Jewel's combo box, like IntelliJ's, opens on Space or the arrows, not
+        // Enter); the open menu takes the keys: arrows move and Enter picks.
+        picker.requestFocus()
+        waitForIdle()
+        picker.assertIsFocused()
+        picker.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        val menu = onNodeWithText("Title", useUnmergedTree = true)
+        menu.performKeyInput { pressKey(Key.DirectionDown) }
+        menu.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertTrue(style() != null, "a role was picked from the keyboard")
+        onNodeWithText("Title", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

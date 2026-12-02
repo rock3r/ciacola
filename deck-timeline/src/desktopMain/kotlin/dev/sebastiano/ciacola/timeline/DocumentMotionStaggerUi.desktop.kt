@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,7 +48,6 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 
@@ -220,13 +220,14 @@ fun DocumentMotionStaggerInspector(
                 InspectorSection(title = "Transition", testTag = "ciacola-animate-section-transition-type") {
                     // One grid for the pane: a fixed label column and controls that end on one edge (#172).
                     InspectorRow("Type", labelStyle = studioLabelStyle()) {
-                        Dropdown(
+                        InspectorMenuComboBox(
+                            labelContent = { Text(TimelineDisplayNames.transitionTypeName(transition.type), style = studioLabelStyle()) },
                             enabled = LocalInspectorEnabled.current,
                             modifier = Modifier
                                 .weight(1f)
                                 .studioActivatableFocus(focusRingColor)
                                 .testTag("ciacola-transition-type-dropdown"),
-                            menuContent = {
+                            content = {
                                 for (type in TransitionType.entries) {
                                     selectableItem(
                                         selected = transition.type == type,
@@ -234,19 +235,20 @@ fun DocumentMotionStaggerInspector(
                                     ) { Text(TimelineDisplayNames.transitionTypeName(type), style = studioLabelStyle()) }
                                 }
                             },
-                        ) { Text(TimelineDisplayNames.transitionTypeName(transition.type), style = studioLabelStyle()) }
+                        )
                     }
                     if (directionOptions.isNotEmpty()) {
                         val (currentDir, currentDirLabel) = resolveTransitionDirection(transition.type, transition.direction)
                             ?: directionOptions.first()
                         InspectorRow("Direction", labelStyle = studioLabelStyle()) {
-                            Dropdown(
+                            InspectorMenuComboBox(
+                                labelContent = { Text(currentDirLabel, style = studioLabelStyle()) },
                                 enabled = LocalInspectorEnabled.current,
                                 modifier = Modifier
                                     .weight(1f)
                                     .studioActivatableFocus(focusRingColor)
                                     .testTag("ciacola-transition-direction-dropdown"),
-                                menuContent = {
+                                content = {
                                     for ((value, label) in directionOptions) {
                                         selectableItem(
                                             selected = currentDir == value,
@@ -254,7 +256,7 @@ fun DocumentMotionStaggerInspector(
                                         ) { Text(label, style = studioLabelStyle()) }
                                     }
                                 },
-                            ) { Text(currentDirLabel, style = studioLabelStyle()) }
+                            )
                         }
                     }
                     if (transition.type == TransitionType.Wipe) {
@@ -647,10 +649,11 @@ private fun WipeShapeControls(
 ) {
     val shape = transition.shape ?: WipeShape.Edge
     InspectorRow("Shape", labelStyle = studioLabelStyle()) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(TimelineDisplayNames.humanizeId(shape.name), style = studioLabelStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-wipe-shape"),
-            menuContent = {
+            content = {
                 for (option in WipeShape.entries) {
                     selectableItem(
                         selected = shape == option,
@@ -658,7 +661,7 @@ private fun WipeShapeControls(
                     ) { Text(TimelineDisplayNames.humanizeId(option.name), style = studioLabelStyle()) }
                 }
             },
-        ) { Text(TimelineDisplayNames.humanizeId(shape.name), style = studioLabelStyle()) }
+        )
     }
     if (shape == WipeShape.Bars) {
         InspectorRow("Bars", labelStyle = studioLabelStyle()) {
@@ -703,10 +706,11 @@ internal val UNMATCHED_EFFECT_IDS: List<String> by lazy {
 @Composable
 private fun UnmatchedEffectRow(label: String, current: String?, tag: String, focusRingColor: Color, onPick: (String?) -> Unit) {
     InspectorRow(label, labelStyle = studioLabelStyle()) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(current?.let(TimelineDisplayNames::humanizeId) ?: "Fade", style = studioLabelStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag(tag),
-            menuContent = {
+            content = {
                 selectableItem(selected = current == null, onClick = { onPick(null) }) { Text("Fade", style = studioLabelStyle()) }
                 for (id in UNMATCHED_EFFECT_IDS) {
                     selectableItem(selected = current == id, onClick = { onPick(id) }) {
@@ -714,7 +718,7 @@ private fun UnmatchedEffectRow(label: String, current: String?, tag: String, foc
                     }
                 }
             },
-        ) { Text(current?.let(TimelineDisplayNames::humanizeId) ?: "Fade", style = studioLabelStyle()) }
+        )
     }
 }
 
@@ -766,10 +770,16 @@ private fun TransitionColorRow(controller: DocumentTimelineController, fromSlide
     val label = TRANSITION_COLOR_CHOICES.firstOrNull { it.first == current }?.second ?: current.orEmpty()
     val swatch = transitionColorSwatch(current)
     InspectorRow("Colour", labelStyle = studioLabelStyle()) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ColorSwatch(swatch)
+                Text(label, style = studioLabelStyle())
+            }
+            },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-color"),
-            menuContent = {
+            content = {
                 for ((value, name) in TRANSITION_COLOR_CHOICES) {
                     selectableItem(selected = current == value, onClick = { controller.updateTransitionColor(fromSlideId, value) }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -779,12 +789,7 @@ private fun TransitionColorRow(controller: DocumentTimelineController, fromSlide
                     }
                 }
             },
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ColorSwatch(swatch)
-                Text(label, style = studioLabelStyle())
-            }
-        }
+        )
     }
 }
 
@@ -811,10 +816,11 @@ private fun AnimateElementOnStepPicker(controller: DocumentTimelineController, s
         }
         visit(slide.nodes)
     }.sortedByDescending { it.id == selected }
-    Dropdown(
+    InspectorMenuComboBox(
+        labelContent = { Text("Animate an element…", style = studioLabelStyle()) },
         enabled = request != null && !controller.store.isReadOnly && nodes.isNotEmpty() && LocalInspectorEnabled.current,
         modifier = Modifier.testTag("ciacola-animate-beat-empty-pick"),
-        menuContent = {
+        content = {
             for (node in nodes) {
                 val name = TimelineDisplayNames.nodeName(node, node.id, controller.specimens)
                 selectableItem(selected = false, onClick = { request?.invoke(node.id) }) {
@@ -826,5 +832,5 @@ private fun AnimateElementOnStepPicker(controller: DocumentTimelineController, s
                 }
             }
         },
-    ) { Text("Animate an element…", style = studioLabelStyle()) }
+    )
 }

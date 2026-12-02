@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +31,6 @@ import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
@@ -112,10 +112,11 @@ private fun EffectPicker(
     effect: String,
     onPick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit,
 ) {
-    Dropdown(
+    InspectorMenuComboBox(
+        labelContent = { Text("${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}", style = studioLabelStyle()) },
         enabled = LocalInspectorEnabled.current,
         modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect"),
-        menuContent = {
+        content = {
             for (group in BuildEffectEdits.Kind.entries) {
                 val effects = BuildEffectEdits.effectsFor(registry, group, nodeKind)
                 val key = group.name.lowercase()
@@ -138,7 +139,7 @@ private fun EffectPicker(
                 ) { Text(group.name, style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-track-effect-group-$key")) }
             }
         },
-    ) { Text("${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}", style = studioLabelStyle()) }
+    )
 }
 
 /** A segmented control for up to [MAX_SEGMENTS] options (or any number of one-glyph ones), else a dropdown. */
@@ -180,10 +181,11 @@ private fun <T> ChoiceRow(
             )
         }
     } else {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(selected?.let(label) ?: "Default", style = studioLabelStyle()) },
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
-            menuContent = {
+            content = {
                 for (option in options) {
                     selectableItem(
                         selected = option == selected,
@@ -194,7 +196,7 @@ private fun <T> ChoiceRow(
                     }
                 }
             },
-        ) { Text(selected?.let(label) ?: "Default", style = studioLabelStyle()) }
+        )
     }
 }
 

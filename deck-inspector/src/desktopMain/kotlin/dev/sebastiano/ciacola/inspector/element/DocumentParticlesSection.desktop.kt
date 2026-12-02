@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +36,6 @@ import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import org.jetbrains.jewel.ui.component.Checkbox
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
@@ -199,15 +199,16 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
 @Composable
 private fun PickerRow(label: String, tag: String, choices: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     InspectorLabeledRow(label) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(choices.getOrElse(selected) { "" }, style = inspectorBodyStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-particles-$tag"),
-            menuContent = {
+            content = {
                 choices.forEachIndexed { i, choice ->
                     selectableItem(selected = i == selected, onClick = { onSelect(i) }) { Text(choice, style = inspectorBodyStyle()) }
                 }
             },
-        ) { Text(choices.getOrElse(selected) { "" }, style = inspectorBodyStyle()) }
+        )
     }
 }
 

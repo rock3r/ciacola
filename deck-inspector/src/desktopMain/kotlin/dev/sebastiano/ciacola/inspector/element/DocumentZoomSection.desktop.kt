@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,6 @@ import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text
 
 /** Writes `zoom.<field>` at the active beat (`null` clears it back to the default). */
@@ -63,14 +63,15 @@ internal fun DocumentZoomSection(controller: DocumentElementInspectorController,
 @Composable
 private fun ZoomChoiceRow(label: String, tag: String, choices: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
     InspectorLabeledRow(label) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(choices.firstOrNull { it.first == current }?.second ?: current, style = inspectorBodyStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-zoom-$tag"),
-            menuContent = {
+            content = {
                 for ((value, text) in choices) {
                     selectableItem(selected = current == value, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
                 }
             },
-        ) { Text(choices.firstOrNull { it.first == current }?.second ?: current, style = inspectorBodyStyle()) }
+        )
     }
 }

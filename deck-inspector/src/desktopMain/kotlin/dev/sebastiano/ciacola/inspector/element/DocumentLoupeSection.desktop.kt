@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +56,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
@@ -227,10 +227,11 @@ private fun LoupeChoiceRow(
     controller: DocumentElementInspectorController,
 ) {
     InspectorLabeledRow(label, modified = modified, dotTag = "ciacola-loupe-$field", onReset = { controller.resetLoupeField(field) }) {
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = { Text(humanizeTokenKey(current), style = inspectorBodyStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-loupe-$field"),
-            menuContent = {
+            content = {
                 for (choice in choices) {
                     selectableItem(
                         selected = current == choice,
@@ -238,7 +239,7 @@ private fun LoupeChoiceRow(
                     ) { Text(humanizeTokenKey(choice), style = inspectorBodyStyle()) }
                 }
             },
-        ) { Text(humanizeTokenKey(current), style = inspectorBodyStyle()) }
+        )
     }
 }
 

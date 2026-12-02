@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -68,7 +69,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.InfoText
@@ -269,13 +269,20 @@ fun DocumentTimelineCurveEditor(
         }
 
         InspectorRow("Preset", labelStyle = studioLabelStyle()) {
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = {
+                Text(
+                    text = displayNameForDocumentCurve(curve),
+                    style = JewelTheme.typography.small,
+                    maxLines = 1,
+                )
+                },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier
                     .weight(1f)
                     .studioActivatableFocus(focusRingColor)
                     .testTag("ciacola-inspector-curve-preset-dropdown"),
-                menuContent = {
+                content = {
                     for (preset in DOCUMENT_CURVE_PRESETS) {
                         val isSelected = when {
                             preset.curve is Curve.Spring -> curve is Curve.Spring
@@ -290,13 +297,7 @@ fun DocumentTimelineCurveEditor(
                         }
                     }
                 },
-            ) {
-                Text(
-                    text = displayNameForDocumentCurve(curve),
-                    style = JewelTheme.typography.small,
-                    maxLines = 1,
-                )
-            }
+            )
         }
 
         if (curve is Curve.Spring) {

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,7 +53,6 @@ import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.max
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.Text
@@ -507,9 +507,17 @@ private fun PhaseTimingGrid(
                     modifier = Modifier.width(PhaseFieldColumn),
                     textInputModifier = Modifier.studioTextInputFocus(),
                 )
-                Dropdown(
+                InspectorMenuComboBox(
+                    labelContent = {
+                    Text(
+                        text = curveShortLabel(timing.curve),
+                        style = studioLabelStyle(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    },
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
-                    menuContent = {
+                    content = {
                         for ((label, curve) in TIMELINE_CURVE_CHOICES) {
                             selectableItem(
                                 selected = timing.curve == curve,
@@ -519,14 +527,7 @@ private fun PhaseTimingGrid(
                             }
                         }
                     },
-                ) {
-                    Text(
-                        text = curveShortLabel(timing.curve),
-                        style = studioLabelStyle(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
         }
     }

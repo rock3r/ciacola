@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +22,6 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.typography
@@ -85,12 +85,21 @@ internal fun HectorStyleGuidePicker(
             style = JewelTheme.typography.small,
             color = insightsSecondaryTextColor(isDark),
         )
-        Dropdown(
+        InspectorMenuComboBox(
+            labelContent = {
+            Text(
+                text = model.selectedName,
+                style = JewelTheme.typography.regular,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("ciacola-hector-style-guide-selected"),
+            )
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(28.dp)
                 .testTag("ciacola-hector-style-guide-dropdown"),
-            menuContent = {
+            content = {
                 for (option in model.options) {
                     selectableItem(
                         selected = option.id == model.selectedId,
@@ -121,15 +130,7 @@ internal fun HectorStyleGuidePicker(
                     )
                 }
             },
-        ) {
-            Text(
-                text = model.selectedName,
-                style = JewelTheme.typography.regular,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("ciacola-hector-style-guide-selected"),
-            )
-        }
+        )
         model.notice?.let { notice ->
             Text(
                 text = notice.message,

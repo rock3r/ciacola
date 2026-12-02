@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,7 +94,6 @@ import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Divider
-import org.jetbrains.jewel.ui.component.Dropdown
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
@@ -187,9 +187,10 @@ fun DocumentThemeInspectorUi(
                 ) {
                     if (visibility.showSelector) {
                         Text("Theme", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
-                        Dropdown(
+                        InspectorMenuComboBox(
+                            labelContent = { Text(humanizeTokenKey(controller.activeThemeName), style = inspectorBodyStyle()) },
                             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-selector"),
-                            menuContent = {
+                            content = {
                                 for (name in themeNames) {
                                     selectableItem(
                                         selected = controller.activeThemeName == name,
@@ -197,7 +198,7 @@ fun DocumentThemeInspectorUi(
                                     ) { Text(humanizeTokenKey(name), style = inspectorBodyStyle()) }
                                 }
                             },
-                        ) { Text(humanizeTokenKey(controller.activeThemeName), style = inspectorBodyStyle()) }
+                        )
                     } else {
                         Box(Modifier.weight(1f))
                     }
@@ -456,13 +457,21 @@ private fun CodeSchemeEditorSection(
                 resolvedTestTag = "ciacola-doc-theme-code-scheme-reset",
             )
             Text("Scheme", style = inspectorBodyStyle(), color = colors.text.info)
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = {
+                Text(
+                    text = selectedLabel,
+                    style = inspectorBodyStyle(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                },
                 enabled = !controller.store.isReadOnly,
                 modifier = Modifier
                     .weight(1f)
                     .height(InspectorTokens.RowHeight)
                     .testTag("ciacola-doc-theme-code-scheme-selector"),
-                menuContent = {
+                content = {
                     if (isImported) {
                         selectableItem(selected = true, onClick = {}) {
                             Text("${activeScheme.name} (Imported)", style = inspectorBodyStyle())
@@ -505,14 +514,7 @@ private fun CodeSchemeEditorSection(
                         }
                     }
                 },
-            ) {
-                Text(
-                    text = selectedLabel,
-                    style = inspectorBodyStyle(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            )
         }
 
         if (onPickCodeSchemeFile != null) {
@@ -648,16 +650,17 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
     ) {
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             Text("Role", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) },
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-role-dropdown"),
-                menuContent = {
+                content = {
                     for (r in DOCUMENT_TYPOGRAPHY_ROLES) {
                         selectableItem(selected = role == r, onClick = { controller.selectedTypographyRole = r }) {
                             Text(humanizeTokenKey(r), style = inspectorBodyStyle())
                         }
                     }
                 },
-            ) { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) }
+            )
         }
         // Compare against the CURRENT resolved size (no stale dedupe state across undo or theme switches).
         val latestSize by rememberUpdatedState(resolved.size)
@@ -688,16 +691,17 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
             val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
                 Text("Weight", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-                Dropdown(
+                InspectorMenuComboBox(
+                    labelContent = { Text("${resolved.weight}", style = inspectorBodyStyle()) },
                     modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-weight"),
-                    menuContent = {
+                    content = {
                         for (w in weights) {
                             selectableItem(selected = resolved.weight == w, onClick = { controller.updateTypographyRole(role) { it.copy(weight = w) } }) {
                                 Text("$w", style = inspectorBodyStyle())
                             }
                         }
                     },
-                ) { Text("${resolved.weight}", style = inspectorBodyStyle()) }
+                )
             }
         }
         Row(
@@ -757,9 +761,10 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
         )
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             Text("Curve", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(themeCurveLabel(motion?.curve), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-theme-motion-curve-label")) },
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-motion-curve"),
-                menuContent = {
+                content = {
                     val current = motion?.curve
                     if (isCustomThemeCurve(current)) {
                         // A non-preset curve stays listed (and selected) so it is never silently replaced.
@@ -778,21 +783,22 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
                         ) { Text(curveDisplayName(curve), style = inspectorBodyStyle()) }
                     }
                 },
-            ) { Text(themeCurveLabel(motion?.curve), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-theme-motion-curve-label")) }
+            )
         }
         val currentTransType = motion?.transition?.type ?: TransitionType.Dissolve
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             Text("Transition", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(transitionDisplayName(TransitionSpec(type = currentTransType)), style = inspectorBodyStyle()) },
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-motion-transition"),
-                menuContent = {
+                content = {
                     for (t in TransitionType.entries) {
                         selectableItem(selected = currentTransType == t, onClick = { controller.setMotionDefaultTransition(type = t) }) {
                             Text(transitionDisplayName(TransitionSpec(type = t)), style = inspectorBodyStyle())
                         }
                     }
                 },
-            ) { Text(transitionDisplayName(TransitionSpec(type = currentTransType)), style = inspectorBodyStyle()) }
+            )
         }
     }
 }
@@ -826,16 +832,17 @@ private fun ThemePalettesEditorSection(
             return@InspectorSection
         }
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Dropdown(
+            InspectorMenuComboBox(
+                labelContent = { Text(humanizeTokenKey(activePaletteName), style = inspectorBodyStyle()) },
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-palette-selector"),
-                menuContent = {
+                content = {
                     for (p in paletteNames) {
                         selectableItem(selected = p == activePaletteName, onClick = { controller.selectedPaletteName = p }) {
                             Text(humanizeTokenKey(p), style = inspectorBodyStyle())
                         }
                     }
                 },
-            ) { Text(humanizeTokenKey(activePaletteName), style = inspectorBodyStyle()) }
+            )
             OutlinedButton(
                 onClick = { controller.removePalette(activePaletteName) },
                 modifier = Modifier.testTag("ciacola-doc-palette-remove"),
