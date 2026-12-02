@@ -75,10 +75,32 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
     var isVisible: Boolean by mutableStateOf(initiallyVisible)
 
     /**
-     * Decides what an Esc that nothing else handled does while the overview is closed: return `true`
-     * to consume it and keep the overview closed. When `null` (the default), that Esc opens the overview.
+     * Whether an Esc that reaches the story opens the overview (on key-down). A host that binds Esc
+     * itself, for example through a keymap, sets this to `false` and calls [open] from its binding.
      */
-    var onUnhandledEscape: (() -> Boolean)? = null
+    var opensOnEscape: Boolean = true
+
+    /** Whether the overview's quick jump field is open (it keeps Esc for itself while it is). */
+    var isQuickJumpOpen: Boolean by mutableStateOf(false)
+        internal set
+
+    /**
+     * Set by an Esc key-down the overview handled itself (opening or closing it, or closing its quick
+     * jump field) until that key's release: the press's auto-repeats must not act again. A host that
+     * binds Esc leaves the press to the overview while this is set.
+     */
+    var escapePressHeld: Boolean by mutableStateOf(false)
+        internal set
+
+    /** Opens the overview on the current slide. */
+    fun open() {
+        isVisible = true
+    }
+
+    /** Closes the overview without moving. */
+    fun close() {
+        isVisible = false
+    }
 
     fun toggle() {
         isVisible = !isVisible
@@ -135,10 +157,17 @@ fun EaselOverview(
     }
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
-        if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
-            if (visibility.onUnhandledEscape?.invoke() == true) return true
+        if (event.key != Key.Escape) return false
+        if (event.type == KeyEventType.KeyUp) {
+            visibility.escapePressHeld = false
+            return false
+        }
+        if (visibility.opensOnEscape && event.type == KeyEventType.KeyDown) {
+            // A held Esc that just closed the overview must not reopen it.
+            if (visibility.escapePressHeld) return true
+            visibility.escapePressHeld = true
             overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.currentIndex))
-            overviewVisible = true
+            visibility.open()
             return true
         }
         return false
@@ -186,6 +215,7 @@ fun EaselOverview(
                                 }
                             },
                             onDismiss = { overviewVisible = false },
+                            visibility = visibility,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

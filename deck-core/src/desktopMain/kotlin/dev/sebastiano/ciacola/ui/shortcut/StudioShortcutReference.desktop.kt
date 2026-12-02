@@ -73,7 +73,7 @@ object TimelineShortcuts {
 }
 
 /**
- * Keys handled for stage-focused authoring (`DocumentElementArrangeOps.handleShortcut` and
+ * Keys handled for stage-focused authoring (the [StudioActions.StageAuthoring] keymap actions and
  * `DocumentElementInspectorKeys`), shared by the shortcut reference, Animate inspector, and
  * Stage/Layers context menus.
  */
@@ -168,7 +168,7 @@ object StudioShortcutReference {
             entry("Overview", "Move between slides and build steps", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
             entry("Overview", "Quick jump", key(Key.K, primary = true)),
-            // StudioWorkspace.handleStudioPreviewKey + DocumentElementInspectorKeys (Design tab, stage focused).
+            // StudioActions.StageAuthoring and Cancel on the Story window (studioStageBindings; Design tab, stage focused).
             entry("Stage editing", "Nudge the selection by 1", arrows),
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),
             entry("Stage editing", "Nudge the selection by 25", ShortcutKeys.Label("⌥⇧ Arrow", "Alt+Shift+Arrow")),
@@ -183,7 +183,7 @@ object StudioShortcutReference {
             entry("Stage editing", "Edit the selected text", StageEditingShortcuts.EditText),
             entry("Stage editing", "Add an animation to the selected element", StageEditingShortcuts.AddAnimation),
             entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
-            // StudioWorkspace.handleStudioPreviewKey: Edit-mode Space on the stage.
+            // StudioActions.PlayPause: Edit-mode Space on the stage.
             entry("Stage editing", "Play or pause the timeline (Edit mode)", key(Key.Spacebar)),
             // DocumentInlineTextEditorPopover.
             entry("Inline text editor", "Save the edit", key(Key.Enter), key(Key.Enter, primary = true)),
@@ -215,7 +215,7 @@ object StudioShortcutReference {
             // StudioActions.Blackout / Whiteout / RestartClip / ToggleClipPause on the stage (show mode: no authoring tools open).
             entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.Period), key(Key.W)),
             entry("Show", "Lift the curtain without moving on", ShortcutKeys.Label("Any other key")),
-            // StudioWorkspaceController.handleUnhandledEscape (after curtains and dialogs).
+            // StudioActions.Cancel at the end of the Escape chain (after curtains and dialogs).
             entry("Show", "Return to Edit mode from Present", key(Key.Escape)),
             entry("Show", "Restart the slide's animated images", key(Key.R)),
             entry("Show", "Pause or resume the slide's animated images", key(Key.P)),

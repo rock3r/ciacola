@@ -78,11 +78,23 @@ class StudioKeymapTest {
         // only the second, so a press never has two actions to choose from.
         // ⌘⏎ / Ctrl+Enter starts presenting (a held clicker button) and saves in an editor: the
         // editor's binding is the nearer one while it has focus, so it wins there.
+        // Enter, Space, the arrows and Backspace step slides while presenting and are stage authoring
+        // keys in Studio (edit text, play or pause, nudge, delete): each window enables only one.
         fun shared(keymap: StudioKeymap): Map<JewelKeySequence, Set<JewelActionId>> {
             val enterShared = setOf(StudioActions.ClickerStart.id, StudioActions.SaveEdit.id)
+            fun nudge(direction: StageNudge.Direction) = StudioActions.Nudges
+                .single { it.direction == direction && it.size == StageNudge.Size.Small }.action.id
+            fun plain(key: Key) = JewelKeySequence(JewelKeyStroke(key))
             return mapOf(
-                JewelKeySequence(JewelKeyStroke(Key.R)) to
-                    setOf(StudioActions.RestartClip.id, StudioActions.PresenterTimerReset.id),
+                plain(Key.R) to setOf(StudioActions.RestartClip.id, StudioActions.PresenterTimerReset.id),
+                plain(Key.Spacebar) to setOf(StudioActions.Continue.id, StudioActions.PlayPause.id),
+                plain(Key.Enter) to setOf(StudioActions.Continue.id, StudioActions.EditText.id),
+                plain(Key.NumPadEnter) to setOf(StudioActions.Continue.id, StudioActions.EditText.id),
+                plain(Key.Backspace) to setOf(StudioActions.GoBack.id, StudioActions.DeleteElements.id),
+                plain(Key.DirectionRight) to setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Right)),
+                plain(Key.DirectionDown) to setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Down)),
+                plain(Key.DirectionLeft) to setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Left)),
+                plain(Key.DirectionUp) to setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Up)),
             ) + listOf(Key.Enter, Key.NumPadEnter).associate { key ->
                 JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac)) to enterShared
             }
@@ -112,8 +124,13 @@ class StudioKeymapTest {
         for (keymap in listOf(linux, mac)) {
             assertEquals(listOf(StudioActions.NextStep.id), actions(keymap, JewelKeyStroke(Key.PageDown)))
             assertEquals(listOf(StudioActions.PreviousStep.id), actions(keymap, JewelKeyStroke(Key.PageUp)))
-            for (key in listOf(Key.Spacebar, Key.Enter, Key.NumPadEnter)) {
-                assertEquals(listOf(StudioActions.Continue.id), actions(keymap, JewelKeyStroke(key)))
+            // Studio's stage binds these keys too (play or pause, edit text): see everyBindingResolvesToExactlyOneAction.
+            assertEquals(
+                setOf(StudioActions.Continue.id, StudioActions.PlayPause.id),
+                actions(keymap, JewelKeyStroke(Key.Spacebar)).toSet(),
+            )
+            for (key in listOf(Key.Enter, Key.NumPadEnter)) {
+                assertEquals(setOf(StudioActions.Continue.id, StudioActions.EditText.id), actions(keymap, JewelKeyStroke(key)).toSet())
             }
             assertEquals(listOf(StudioActions.Blackout.id), actions(keymap, JewelKeyStroke(Key.B)))
             assertEquals(listOf(StudioActions.Blackout.id), actions(keymap, JewelKeyStroke(Key.Period)))

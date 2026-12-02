@@ -36,12 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyShortcut
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalFocusManager
@@ -83,6 +78,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -327,7 +323,8 @@ fun DeckSessionAnimaticPersistenceEffect(
  *   `"interactive": "keyboard"` specimen, which they leave first.
  * - The arrows, `Space`, `Enter` and `Backspace` ([StudioActions.Advance], [StudioActions.Continue],
  *   [StudioActions.GoBack]) step while presenting, and leave Studio's panels their own keys.
- * - `Enter` on a focused keyboard specimen gives it the keyboard (a claim ahead of the keymap).
+ * - `Enter` on a focused keyboard specimen gives it the keyboard (a claim ahead of the keymap), and
+ *   `Esc` ([StudioActions.Cancel]) inside an entered one takes it back.
  *
  * All of them yield to a focused text field (a captured specimen keeps every key but `Page Down`,
  * `Page Up` and `Esc`), and to the Overview, which navigates on its own. Apply this at or above
@@ -381,35 +378,14 @@ fun Modifier.storyNavigationBindings(
         .shortcut(StudioActions.GoBack, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Backward) }
         .claimShortcut(EnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
         .claimShortcut(NumPadEnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
+        // Esc inside an entered specimen takes the keyboard back: the nearest step of the Escape chain.
+        .shortcut(StudioActions.Cancel, enabled = captured, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+            kb?.exitInteractive()
+        }
 }
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
 private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
-
-/**
- * `Esc` inside an entered `"interactive": "keyboard"` specimen takes the keyboard back and
- * swallows the matching KeyUp, so the Overview does not open.
- */
-// #329 phase 2: the Escape chain moves to keymap bindings.
-private fun Modifier.specimenEscapeCapture(
-    keyboardController: DocumentKeyboardCaptureController?,
-): Modifier = composed {
-    var swallowNextEscapeKeyUp by remember { mutableStateOf(false) }
-    onPreviewKeyEvent { ev ->
-        if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-        if (ev.type == KeyEventType.KeyUp && swallowNextEscapeKeyUp) {
-            swallowNextEscapeKeyUp = false
-            return@onPreviewKeyEvent true
-        }
-        val kb = keyboardController
-        if (ev.type == KeyEventType.KeyDown && kb != null && kb.isCaptured) {
-            kb.exitInteractive()
-            swallowNextEscapeKeyUp = true
-            return@onPreviewKeyEvent true
-        }
-        false
-    }
-}
 
 /**
  * App Bar deck switcher (`<title> ▾`) allowing instant switching across [entries] (defaulting to
@@ -592,12 +568,11 @@ class DeckMenuWindow(
     var keyboardController: DocumentKeyboardCaptureController? = null,
     var onBeforeNavigate: () -> Unit = {},
     /**
-     * The window's other keymap bindings (Studio commands, the presenter's stage keys), applied with
-     * the navigation bindings at the window's focus root.
+     * The window's other keymap bindings (Studio commands, the Escape chain, the stage authoring
+     * keys, the presenter's stage keys), applied with the navigation bindings at the window's focus
+     * root. The navigation bindings are nearer, so their Esc (leaving a keyboard specimen) comes first.
      */
     var shortcutBindings: Modifier = Modifier,
-    // #329 phase 2: the stage's Escape chain and authoring keys, still hand-written.
-    var extraPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     var entries: List<DeckEntry> = DeckCatalog.entries,
     var entriesProvider: (() -> List<DeckEntry>)? = null,
 ) : EaselWindow {
@@ -641,11 +616,7 @@ class DeckMenuWindow(
                     keyboardController = keyboardController,
                     onBeforeNavigate = onBeforeNavigate,
                 )
-                .focusable()
-                .onPreviewKeyEvent { ev ->
-                    extraPreviewKeyHandler?.invoke(ev) == true
-                }
-                .specimenEscapeCapture(keyboardController),
+                .focusable(),
         ) {
             content()
         }
@@ -680,7 +651,6 @@ fun rememberDeckMenuWindow(
     keyboardController: DocumentKeyboardCaptureController? = null,
     onBeforeNavigate: () -> Unit = {},
     shortcutBindings: Modifier = Modifier,
-    extraPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
     entries: List<DeckEntry> = DeckCatalog.entries,
     entriesProvider: (() -> List<DeckEntry>)? = null,
 ): DeckMenuWindow = remember {
@@ -693,7 +663,6 @@ fun rememberDeckMenuWindow(
         keyboardController = keyboardController,
         onBeforeNavigate = onBeforeNavigate,
         shortcutBindings = shortcutBindings,
-        extraPreviewKeyHandler = extraPreviewKeyHandler,
         entries = entries,
         entriesProvider = entriesProvider,
     )
@@ -707,7 +676,6 @@ fun rememberDeckMenuWindow(
     it.keyboardController = keyboardController
     it.onBeforeNavigate = onBeforeNavigate
     it.shortcutBindings = shortcutBindings
-    it.extraPreviewKeyHandler = extraPreviewKeyHandler
     it.entries = entries
     it.entriesProvider = entriesProvider
 }

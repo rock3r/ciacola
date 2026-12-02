@@ -5,7 +5,6 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelShortcutHostState
@@ -21,8 +20,8 @@ fun Modifier.shortcutTestHost(keymap: StudioKeymap = StudioKeymap.Default): Modi
 
 /**
  * The Story window's keys for tests, as production wires them: a shortcut host over the
- * workspace's keymap, Studio's command bindings, any [extraBindings], and the stage's remaining
- * hand-written keys (`handleStudioPreviewKey`: the Escape chain and the authoring keys).
+ * workspace's keymap, Studio's command bindings, the Escape chain and stage authoring bindings
+ * ([studioStageBindings]), then any [extraBindings] (nearer, as the presenter's stage keys are).
  */
 fun Modifier.studioKeyTestHost(
     workspace: StudioWorkspaceController,
@@ -31,8 +30,8 @@ fun Modifier.studioKeyTestHost(
 ): Modifier = this
     .shortcutTestHost(workspace.keymap)
     .studioCommandBindings(workspace)
+    .studioStageBindings(workspace, allowStageAuthoringShortcuts)
     .then(extraBindings)
-    .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it, allowStageAuthoringShortcuts) }
 
 /** The keymap's primary modifier key on the host OS: `⌘` on macOS, `Ctrl` elsewhere. */
 val PrimaryModifierKey: androidx.compose.ui.input.key.Key

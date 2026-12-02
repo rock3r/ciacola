@@ -1,9 +1,12 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.presenter
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,13 +57,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Icon
@@ -218,14 +223,6 @@ internal fun PresenterStageDecorator(
         }
     }
 
-    // Safety guard: clear swallowNextEscapeKeyUp if focus moved before KeyUp arrived.
-    LaunchedEffect(controller.swallowNextEscapeKeyUp) {
-        if (controller.swallowNextEscapeKeyUp) {
-            delay(500L)
-            controller.swallowNextEscapeKeyUp = false
-        }
-    }
-
     // Restore keyboard focus to the stage when the Quick Slide Jump dialog closes.
     var wasJumpOpen by remember { mutableStateOf(false) }
     val isStoryJumpOpen = controller.jumpDialogHost == JumpDialogHost.Story
@@ -243,13 +240,9 @@ internal fun PresenterStageDecorator(
         wasJumpOpen = isStoryJumpOpen
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // Every other stage key is a keymap binding: PresenterWindow.stageShortcutBindings, applied
-            // at the Story window's focus root.
-            .onPreviewKeyEvent { ev -> controller.handleStoryEscapeKeyEvent(ev) },
-    ) {
+    // Every stage key, Esc included, is a keymap binding: PresenterWindow.stageShortcutBindings,
+    // applied at the Story window's focus root.
+    Box(modifier = Modifier.fillMaxSize()) {
         content()
 
         val activeCurtain = controller.curtain
@@ -288,7 +281,7 @@ internal fun PresenterStageDecorator(
             QuickSlideJumpOverlay(
                 controller = controller,
                 navigationScope = scope,
-                onDismiss = { fromEsc -> controller.closeJumpDialog(fromEscapeKey = fromEsc) },
+                onDismiss = controller::closeJumpDialog,
             )
         }
     }
@@ -296,12 +289,19 @@ internal fun PresenterStageDecorator(
 
 /**
  * Jewel dialog overlay for the `Cmd+G` quick slide jump by slide number (`1..N`) or fuzzy title query.
+ *
+ * It is drawn in the window's own tree, not in a popup, so its keys go through the window's shortcut
+ * host. `Esc` ([StudioActions.Cancel]) closes it once per press: the host latches that press, keeps
+ * the latch while the dialog hands focus back to the stage, and sees its release, so the press's
+ * repeats cannot walk on through the Escape chain, and the next press does. A click outside the
+ * dialog dismisses it. While the dialog has focus, the window's other commands are off, as they were
+ * when it was a popup.
  */
 @Composable
 internal fun QuickSlideJumpOverlay(
     controller: PresenterController,
     navigationScope: CoroutineScope,
-    onDismiss: (fromEscapeKey: Boolean) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
     val slideCount = controller.slideCount.coerceAtLeast(1)
@@ -368,13 +368,19 @@ internal fun QuickSlideJumpOverlay(
         controller.jumpToSlide(navigationScope, target)
     }
 
-    Popup(
-        alignment = Alignment.Center,
-        onDismissRequest = { onDismiss(false) },
-        properties = PopupProperties(focusable = true),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
     ) {
         Column(
             modifier = Modifier
+                // Before the dialog's focusable fields and buttons. Like a modal dialog, it keeps every key
+                // from the window's commands (the presenting keys would take Enter, Space and the arrows from
+                // its results and buttons), except Esc, which closes it once per press.
+                .yieldShortcutsToEditor(except = setOf(StudioActions.Cancel))
+                .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = onDismiss)
                 .width(380.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(globalColors.panelBackground)
@@ -404,15 +410,16 @@ internal fun QuickSlideJumpOverlay(
                                 true
                             }
 
-                            Key.Escape -> {
-                                onDismiss(true)
-                                true
-                            }
-
                             else -> false
                         }
                     } else {
                         false
+                    }
+                }
+                // Clicks inside the dialog stay inside it: only a click outside dismisses it.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
                     }
                 }
                 .testTag("ciacola-presenter-jump-dialog"),
@@ -499,7 +506,7 @@ internal fun QuickSlideJumpOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
-                    onClick = { onDismiss(false) },
+                    onClick = onDismiss,
                     modifier = Modifier.testTag("ciacola-presenter-jump-cancel"),
                 ) {
                     Text("Cancel")

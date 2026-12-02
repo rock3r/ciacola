@@ -3,6 +3,7 @@
 package dev.sebastiano.ciacola.qa
 
 import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import androidx.compose.foundation.layout.Box
@@ -1539,10 +1540,11 @@ fun launchStudio(
                 isStudioOpenProvider = { studioWorkspace.isStudioOpen },
                 keyboardController = keyboardController,
                 onBeforeNavigate = { presenterWinHolder?.controller?.clearCurtain() },
-                shortcutBindings = remember(studioCommandKeys, presenterWindow) {
-                    studioCommandKeys.then(presenterWindow.stageShortcutBindings)
+                shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
+                    studioCommandKeys
+                        .studioStageBindings(studioWorkspace)
+                        .then(presenterWindow.stageShortcutBindings)
                 },
-                extraPreviewKeyHandler = { ev -> studioWorkspace.handleStudioPreviewKey(ev) },
                 entries = DeckCatalog.discoverEntries(decksDir),
             )
 

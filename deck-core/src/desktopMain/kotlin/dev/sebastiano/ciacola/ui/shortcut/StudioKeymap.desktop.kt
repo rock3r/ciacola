@@ -126,10 +126,82 @@ object StudioActions {
     )
 
     /**
-     * Keys the shortcut sheet lists by hand with the editors and panes they belong to, so it does not
-     * show them twice: the presenting keys and [SaveEdit].
+     * `Esc`: cancels the nearest thing that can be cancelled. Every surface that cancels something
+     * binds it, enabled only while it has something to cancel, so the binding nearest the focus with
+     * something to cancel wins: leave a keyboard specimen, cancel a gesture, close a sheet, clear the
+     * stage selection, close the quick slide jump, lift a curtain, and finally leave Present (or open
+     * the Overview while presenting full screen).
      */
-    val ListedByHand: List<JewelAction> = Presenting + SaveEdit
+    val Cancel: JewelAction = command("edit.cancel", "Cancel", "Edit")
+
+    // Stage authoring: the Story window's stage keys in Edit mode (and Review pinning).
+
+    /** Edits the selected text element in place (`Enter`). */
+    val EditText: JewelAction = command("stage.editText", "Edit the Selected Text", "Stage")
+
+    /** Selects every element on the slide (`⌘A` / `Ctrl+A`). */
+    val SelectAllElements: JewelAction = command("stage.selectAll", "Select Everything on the Slide", "Stage")
+    val CutElements: JewelAction = command("stage.cut", "Cut the Selected Elements", "Stage")
+    val CopyElements: JewelAction = command("stage.copy", "Copy the Selected Elements", "Stage")
+    val PasteElements: JewelAction = command("stage.paste", "Paste Elements", "Stage")
+    val DuplicateElements: JewelAction = command("stage.duplicate", "Duplicate the Selected Elements", "Stage")
+    val DeleteElements: JewelAction = command("stage.delete", "Delete the Selected Elements", "Stage")
+    val BringElementsForward: JewelAction = command("stage.bringForward", "Bring the Selected Elements Forward", "Stage")
+    val SendElementsBackward: JewelAction = command("stage.sendBackward", "Send the Selected Elements Backward", "Stage")
+    val AddAnimation: JewelAction = command("stage.addAnimation", "Add an Animation to the Selected Element", "Stage")
+
+    /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
+    val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")
+
+    /** Pins a review comment at the stage selection in Review mode (`C`, `⌘M` / `Ctrl+M`). */
+    val PinReviewComment: JewelAction = command("review.pinComment", "Pin a Comment at the Selection", "Review")
+
+    /** The arrow-key nudges of the stage selection: each direction by 1, 10 and 25 stage units. */
+    val Nudges: List<StageNudge> = StageNudge.Direction.entries.flatMap { direction ->
+        StageNudge.Size.entries.map { size ->
+            StageNudge(
+                action = command(
+                    "stage.nudge.${direction.name.lowercase()}.${size.name.lowercase()}",
+                    "Nudge the Selection ${direction.name} (${size.name})",
+                    "Stage",
+                ),
+                direction = direction,
+                size = size,
+            )
+        }
+    }
+
+    /** The stage authoring keys, in the order the shortcut sheet lists them. */
+    val StageAuthoring: List<JewelAction> = listOf(
+        EditText, SelectAllElements, CutElements, CopyElements, PasteElements, DuplicateElements, DeleteElements,
+        BringElementsForward, SendElementsBackward, AddAnimation, PlayPause, PinReviewComment,
+    ) + Nudges.map { it.action }
+
+    /**
+     * Keys the shortcut sheet lists by hand with the editors and panes they belong to, so it does not
+     * show them twice: the presenting keys, [SaveEdit], [Cancel] and the stage authoring keys.
+     */
+    val ListedByHand: List<JewelAction> = Presenting + SaveEdit + Cancel + StageAuthoring
+}
+
+/**
+ * One arrow-key nudge of the stage selection: [direction] by the step [size] stands for (plain
+ * arrow, `Shift` or `Alt`/`Option` arrow, `Alt+Shift` arrow).
+ */
+class StageNudge(val action: JewelAction, val direction: Direction, val size: Size) {
+    enum class Direction(val key: Key, val dx: Int, val dy: Int) {
+        Left(Key.DirectionLeft, -1, 0),
+        Right(Key.DirectionRight, 1, 0),
+        Up(Key.DirectionUp, 0, -1),
+        Down(Key.DirectionDown, 0, 1),
+    }
+
+    /** The modifiers of each step: `Shift` and `Alt` both pick the medium step. */
+    enum class Size(val modifiers: List<Pair<Boolean, Boolean>>) {
+        Small(listOf(false to false)),
+        Medium(listOf(true to false, false to true)),
+        Large(listOf(true to true)),
+    }
 }
 
 /**
@@ -265,7 +337,29 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     stroke(Key.NumPadAdd, primary = true),
                 ),
                 define(StudioActions.EditNotes, stroke(Key.N)),
-            ) + StudioActions.SwitchToDeck.mapIndexed { index, action ->
+                define(StudioActions.Cancel, stroke(Key.Escape)),
+                // Stage authoring. Enter, Space, the arrows and Backspace also step slides while
+                // presenting; the stage binds these only in Studio, where presenting keys are off.
+                define(StudioActions.EditText, stroke(Key.Enter), stroke(Key.NumPadEnter)),
+                define(StudioActions.SelectAllElements, stroke(Key.A, primary = true)),
+                define(StudioActions.CutElements, stroke(Key.X, primary = true)),
+                define(StudioActions.CopyElements, stroke(Key.C, primary = true)),
+                define(StudioActions.PasteElements, stroke(Key.V, primary = true)),
+                define(StudioActions.DuplicateElements, stroke(Key.D, primary = true)),
+                define(StudioActions.DeleteElements, stroke(Key.Delete), stroke(Key.Backspace)),
+                define(StudioActions.BringElementsForward, stroke(Key.RightBracket, primary = true)),
+                define(StudioActions.SendElementsBackward, stroke(Key.LeftBracket, primary = true)),
+                define(StudioActions.AddAnimation, stroke(Key.A, primary = true, shift = true)),
+                define(StudioActions.PlayPause, stroke(Key.Spacebar)),
+                define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true)),
+            ) + StudioActions.Nudges.map { nudge ->
+                define(
+                    nudge.action,
+                    *nudge.size.modifiers.map { (shift, alt) ->
+                        stroke(nudge.direction.key, shift = shift, alt = alt)
+                    }.toTypedArray(),
+                )
+            } + StudioActions.SwitchToDeck.mapIndexed { index, action ->
                 define(
                     action,
                     stroke(digits[index], primary = true, alt = true),
@@ -294,14 +388,14 @@ fun JewelKeyStroke.toKeyShortcut(): KeyShortcut =
 /**
  * Runs each Studio command once per physical key press.
  *
- * A menu-bar accelerator and the window's preview key handler can both see the same key press
- * (the macOS screen menu bar handles accelerators natively, ahead of Compose). Commands invoked
- * from both routes go through [run], and an invocation is dropped only when it is the other
- * route's echo of the same press:
- * - a menu invocation is an echo while the key press that ran the action from the keyboard is
- *   still held (no [onKeyReleased] since). Once a key is released, a menu click always runs.
- * - a keyboard invocation is an echo when a menu accelerator ran the action within [windowNanos],
- *   which is far shorter than a person can click a menu item and then press its shortcut.
+ * A menu-bar accelerator and the window's keymap binding can both see the same key press (the
+ * macOS screen menu bar handles accelerators natively, ahead of Compose). Commands invoked from
+ * both routes go through [run], and an invocation is dropped only when it is the other route's
+ * echo of the same press, which arrives within [windowNanos], far shorter than a person can click
+ * a menu item and then press its shortcut (or the other way round):
+ * - a menu invocation is an echo when the keyboard ran the action within [windowNanos] and no key
+ *   was released since ([onKeyReleased], for a caller that sees key releases).
+ * - a keyboard invocation is an echo when a menu accelerator ran the action within [windowNanos].
  * Repeated invocations from one route always run.
  */
 class StudioCommandGate(

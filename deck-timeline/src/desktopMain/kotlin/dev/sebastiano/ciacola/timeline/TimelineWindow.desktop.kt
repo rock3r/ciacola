@@ -296,7 +296,7 @@ class DocumentTimelineWindow(
                             }
                             .focusRequester(rootFocusRequester)
                             .focusable()
-                            // #329 phase 2: the timeline's own keys move to keymap bindings.
+                            // #329 phase 3: the timeline's own keys move to keymap bindings.
                             .onPreviewKeyEvent { ev ->
                                 if (authoringActive && !suppressShortcutsProvider()) {
                                     // The root itself takes focus (during playback, or after the clicked control
@@ -499,7 +499,7 @@ class DocumentTimelineWindow(
                     .focusRequester(rootFocusRequester)
                     .then(commandBindings)
                     .focusable()
-                    // #329 phase 2: the timeline's own keys move to keymap bindings.
+                    // #329 phase 3: the timeline's own keys move to keymap bindings.
                     .onPreviewKeyEvent { ev ->
                         if (!suppressShortcutsProvider()) {
                             (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Detached)) ||

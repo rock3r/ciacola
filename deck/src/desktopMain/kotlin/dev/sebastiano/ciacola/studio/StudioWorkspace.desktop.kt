@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -165,10 +164,11 @@ class StudioWorkspaceController(
     var overviewOpen: Boolean by mutableStateOf(false)
 
     /**
-     * The Story window's Overview: opened by the App Bar button, View ▸ Overview and `⇧⌘O`. An Esc
-     * nothing else handled goes to [handleUnhandledEscape] instead of opening it.
+     * The Story window's Overview: opened by the App Bar button, View ▸ Overview and `⇧⌘O`, and by
+     * Esc only while presenting full screen. Esc is a keymap binding ([studioStageBindings]), so the
+     * Overview does not open on Esc by itself.
      */
-    val overview: OverviewVisibility = OverviewVisibility().also { it.onUnhandledEscape = ::handleUnhandledEscape }
+    val overview: OverviewVisibility = OverviewVisibility().also { it.opensOnEscape = false }
 
     /** `true` while focus sits on Studio chrome (App Bar, Theme sheet, Issues dock) outside the timeline. */
     var chromeHasFocus: Boolean by mutableStateOf(false)
@@ -176,7 +176,6 @@ class StudioWorkspaceController(
     var inspectorWidthDp: Float by mutableFloatStateOf(
         initialInspectorWidthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP),
     )
-    var swallowNextEscapeKeyUp: Boolean by mutableStateOf(false)
 
     /** Top-center stage toast `(seq, message)` emitted on `⌘Z`/`⇧⌘Z`/gesture cancel. */
     var lastShortcutToast: Pair<Long, String>? by mutableStateOf(null)
@@ -271,7 +270,10 @@ class StudioWorkspaceController(
         }
     }
 
-    /** Reports whether the Story stage currently owns keyboard focus (guards stage-local Enter-to-edit). */
+    /**
+     * Reports whether the Story stage currently owns keyboard focus. The stage keys' bindings
+     * ([studioStageBindings]) read it in composition, so it must read Compose state.
+     */
     var isStageFocusedProvider: () -> Boolean = { false }
 
     /** Reports whether stage chrome or Review inspect/pin state blocks Enter-to-edit. */
@@ -629,37 +631,14 @@ class StudioWorkspaceController(
     /** Unified redo on [DeckDocumentStore]. */
     fun redo(): Boolean = redoImpl()
 
-    /**
-     * The stage's remaining hand-written keys, below the keymap: the Escape chain (cancel a gesture,
-     * close a sheet, clear the selection, leave a keyboard specimen), Edit-mode Space play/pause,
-     * Enter to edit text, arrange keys, nudges and Review pinning. They yield to a focused text field.
-     * Studio commands are keymap bindings instead ([studioCommandBindings]).
-     */
-    // #329 phase 2: the Escape chain and the stage authoring keys move to keymap bindings.
-    fun handleStudioPreviewKey(
-        event: KeyEvent,
-        allowStageAuthoringShortcuts: Boolean = true,
-    ): Boolean = handleStudioPreviewKeyImpl(event, allowStageAuthoringShortcuts)
-
     /** Opens or closes the Overview grid. */
     fun toggleOverview() {
         overview.toggle()
     }
 
     /**
-     * The end of the Esc chain, for an Esc no drag, edit, sheet, popup, curtain or selection took:
-     * in-window Present returns to Edit, Edit and Review stop here, and only fullscreen presenting
-     * still opens the Overview. Returns whether the Esc was consumed.
-     */
-    internal fun handleUnhandledEscape(): Boolean {
-        if (isFullscreenPresenting) return false
-        if (mode == StudioMode.Present) switchMode(StudioMode.Edit)
-        return true
-    }
-
-    /**
-     * Runs [action] through [commandGate], so a menu-bar accelerator and this window's preview key
-     * handler seeing the same key press run it once.
+     * Runs [action] through [commandGate], so a menu-bar accelerator and this window's keymap
+     * binding seeing the same key press run it once.
      */
     fun runCommand(action: JewelAction, origin: StudioCommandGate.Origin, block: () -> Unit): Boolean =
         commandGate.run(action.id, origin, block)

@@ -8,14 +8,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -43,13 +49,17 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.decorateInTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The keys a presentation clicker sends (#327): enter and leave Present, step build steps, blank the screen. */
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalJewelApi::class)
 class ClickerKeysTest {
 
     private fun ComposeUiTest.showStage(): Pair<Animatic, PresenterWindow> {
@@ -109,6 +119,15 @@ class ClickerKeysTest {
         assertEquals(StageCurtain.Whiteout, presenterWindow.controller.curtain)
         press(Key.T)
         assertEquals(StageCurtain.None, presenterWindow.controller.curtain)
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
+
+        // Studio's stage keys (pin a comment, delete elements) are off while presenting, so they lift it too.
+        for (key in listOf(Key.C, Key.Delete)) {
+            press(Key.B)
+            assertEquals(StageCurtain.Blackout, presenterWindow.controller.curtain)
+            press(key)
+            assertEquals(StageCurtain.None, presenterWindow.controller.curtain, "$key lifts the curtain")
+        }
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
     }
 
@@ -279,11 +298,10 @@ class ClickerKeysTest {
         send(Key.F5, shift = true)
         assertEquals(StudioMode.Edit, workspace.mode)
         send(Key.F5)
-        // The end of the stage's Esc chain still stops presenting. This calls the chain's last step
-        // directly: Esc is still handled by hand in this part of #329, and the key path is covered
-        // by StudioEscapeHierarchyTest.
-        runOnIdle { workspace.handleUnhandledEscape() }
-        assertEquals(StudioMode.Edit, workspace.mode, "the end of the Esc chain stops presenting")
+        assertEquals(StudioMode.Present, workspace.mode)
+        // Esc reaches the end of the stage's Esc chain, which still stops presenting.
+        send(Key.Escape)
+        assertEquals(StudioMode.Edit, workspace.mode, "Esc still stops presenting")
 
         // The Timeline moved from F5 to F9.
         waitForIdle()
@@ -292,6 +310,85 @@ class ClickerKeysTest {
         waitForIdle()
         assertEquals(!expanded, timelineWindow.timelineExpanded, "F9 toggles the Timeline tracks")
         assertFalse(workspace.mode == StudioMode.Present)
+    }
+
+    @Test
+    fun theEscThatClosesTheQuickSlideJumpTakesOneStepPerPress() = runComposeUiTest {
+        val deck = buildFoundationTestStoryboard()
+        lateinit var presenterWindow: PresenterWindow
+        val stageFocus = FocusRequester()
+        var escapesReachingTheStage = 0
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            presenterWindow = rememberPresenterWindow(
+                animatic = animatic,
+                isStudioOpenProvider = { false },
+                isInspectOpenProvider = { false },
+                onRestoreStageFocus = { runCatching { stageFocus.requestFocus() }.isSuccess },
+            )
+            Box(
+                Modifier.size(960.dp, 540.dp)
+                    .shortcutTestHost()
+                    // Stands in for the rest of the Escape chain (outer, once per press, as Studio binds it).
+                    .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                        escapesReachingTheStage++
+                    }
+                    .then(presenterWindow.stageShortcutBindings),
+            ) {
+                presenterWindow.decorator.decorateInTheme(isDark = true) {
+                    Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        val controller = presenterWindow.controller
+        fun escape(type: KeyEventType) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(50)
+            waitForIdle()
+        }
+        fun openJump() {
+            runOnIdle { controller.openJumpDialog(JumpDialogHost.Story) }
+            waitForIdle()
+            onNodeWithTag("ciacola-presenter-jump-input").assertIsFocused()
+        }
+
+        // A held Esc closes the dialog once; its repeats stay held until release.
+        openJump()
+        escape(KeyEventType.KeyDown)
+        assertFalse(controller.jumpDialogOpen, "the press closes the dialog")
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        assertEquals(0, escapesReachingTheStage, "the closing press's repeats do not walk on through the chain")
+        escape(KeyEventType.KeyUp)
+
+        // A tap closes it, and an immediate second tap runs the next step of the chain.
+        openJump()
+        escape(KeyEventType.KeyDown)
+        escape(KeyEventType.KeyUp)
+        assertFalse(controller.jumpDialogOpen)
+        escape(KeyEventType.KeyDown)
+        escape(KeyEventType.KeyUp)
+        assertEquals(1, escapesReachingTheStage, "the next press goes through at once")
+    }
+
+    @Test
+    fun presentingKeysStayOutOfTheQuickSlideJump() = runComposeUiTest {
+        val (animatic, presenterWindow) = showStage()
+        runOnIdle { presenterWindow.controller.openJumpDialog(JumpDialogHost.Story) }
+        waitForIdle()
+        // Focus leaves the text field (a Tab to the dialog's buttons): the arrows still belong to the dialog.
+        onNodeWithTag("ciacola-presenter-jump-cancel").requestFocus()
+        waitForIdle()
+        for (key in listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionUp, Key.DirectionLeft)) {
+            onNodeWithTag("ciacola-presenter-jump-cancel").performKeyInput { pressKey(key) }
+            waitForIdle()
+        }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "the presenting keys must not step slides from the dialog")
+        assertTrue(presenterWindow.controller.jumpDialogOpen)
     }
 
     /** Each index is the next build step of the one before: the next frame, or the next slide's first. */

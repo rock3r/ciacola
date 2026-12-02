@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.Text
 import androidx.compose.runtime.remember
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -43,14 +47,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Esc ends at deselect in Edit, returns Present to Edit, and the Overview has its own button and chord (#161). */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class StudioEscapeHierarchyTest {
     private val deck = Storyboard.build(title = "Esc") {
         scene(frames = listOf("a", "b")) { Text("Scene 0") }
         scene(frames = listOf("c")) { Text("Scene 1") }
     }
 
-    /** The Story window's key chain: Studio's preview handler around the Easel overview and a focusable stage. */
+    /**
+     * The Story window's key chain: Studio's bindings around a focusable stage that wraps the Easel
+     * overview, as the review stage does in production.
+     */
     private fun ComposeUiTest.showStudio(): StudioWorkspaceController {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
@@ -72,13 +79,14 @@ class StudioEscapeHierarchyTest {
             workspace.timelineWindow = rememberDocumentTimelineWindow(controller = timelineController, initialDocked = true)
             val animatic = rememberAnimatic(storyboard = { deck })
             Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
-                EaselOverview(animatic, visibility = workspace.overview) {
-                    Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage")) { Easel(animatic) }
+                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage")) {
+                    EaselOverview(animatic, visibility = workspace.overview) { Easel(animatic) }
                 }
             }
         }
         runOnIdle {
             workspace.isStageFocusedProvider = { true }
+            workspace.onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } }
             stageFocus.requestFocus()
         }
         waitForIdle()
@@ -158,6 +166,78 @@ class StudioEscapeHierarchyTest {
         press(Key.Escape)
         assertEquals(true, workspace.overview.isVisible, "fullscreen presenting keeps Esc for the overview")
         assertEquals(StudioMode.Present, workspace.mode)
+    }
+
+    @Test
+    fun `a held Esc toggles the overview once per press while presenting full screen`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle {
+            workspace.switchMode(StudioMode.Present)
+            workspace.syncFullscreenPresenting(true)
+        }
+        waitForIdle()
+        // Auto-repeat runs every few tens of milliseconds; a pause lets the Overview's animation finish.
+        fun escape(type: KeyEventType, thenMillis: Long = 100) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(thenMillis)
+            waitForIdle()
+        }
+        fun settle() {
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+        }
+
+        escape(KeyEventType.KeyDown)
+        settle()
+        assertEquals(true, workspace.overview.isVisible, "the key-down opens the overview")
+        repeat(3) {
+            escape(KeyEventType.KeyDown)
+            assertEquals(true, workspace.overview.isVisible, "auto-repeat of the same press must not close it")
+        }
+        escape(KeyEventType.KeyUp)
+        settle()
+
+        escape(KeyEventType.KeyDown)
+        assertEquals(false, workspace.overview.isVisible, "a new press closes it")
+        repeat(3) {
+            escape(KeyEventType.KeyDown)
+            assertEquals(false, workspace.overview.isVisible, "auto-repeat of the closing press must not reopen it")
+        }
+        escape(KeyEventType.KeyUp)
+        settle()
+        assertEquals(false, workspace.overview.isVisible)
+        assertEquals(StudioMode.Present, workspace.mode)
+
+        // After the release, the next press opens it again.
+        escape(KeyEventType.KeyDown)
+        assertEquals(true, workspace.overview.isVisible, "a later press opens it again")
+        escape(KeyEventType.KeyUp)
+    }
+
+    @Test
+    fun `a held Esc takes one step of the chain per press`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle {
+            workspace.switchMode(StudioMode.Present)
+            workspace.themeSheetOpen = true
+        }
+        waitForIdle()
+        fun escape(type: KeyEventType) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+        }
+
+        escape(KeyEventType.KeyDown)
+        assertEquals(false, workspace.themeSheetOpen, "the press closes the sheet")
+        repeat(3) {
+            escape(KeyEventType.KeyDown)
+            assertEquals(StudioMode.Present, workspace.mode, "its repeats must not go on to leave Present")
+        }
+        escape(KeyEventType.KeyUp)
+
+        escape(KeyEventType.KeyDown)
+        assertEquals(StudioMode.Edit, workspace.mode, "the next press takes the next step")
     }
 
     @Test

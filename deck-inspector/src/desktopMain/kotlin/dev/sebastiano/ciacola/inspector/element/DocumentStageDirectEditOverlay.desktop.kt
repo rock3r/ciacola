@@ -191,13 +191,11 @@ fun DocumentStageDirectEditOverlay(
     LaunchedEffect(controller, windowFocused) {
         if (!windowFocused) {
             controller.swallowNextEnterKeyUp = false
-            controller.swallowNextEscapeKeyUp = false
         }
     }
     DisposableEffect(controller) {
         onDispose {
             controller.swallowNextEnterKeyUp = false
-            controller.swallowNextEscapeKeyUp = false
         }
     }
 
@@ -295,10 +293,6 @@ fun DocumentStageDirectEditOverlay(
             .onFocusChanged { stageHasFocus = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp) {
-                    if (controller.swallowNextEscapeKeyUp && ev.key == Key.Escape) {
-                        controller.swallowNextEscapeKeyUp = false
-                        return@onPreviewKeyEvent true
-                    }
                     if (controller.swallowNextEnterKeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
                         controller.swallowNextEnterKeyUp = false
                         return@onPreviewKeyEvent true

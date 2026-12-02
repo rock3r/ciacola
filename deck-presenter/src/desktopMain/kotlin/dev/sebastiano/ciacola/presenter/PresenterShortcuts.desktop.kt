@@ -29,7 +29,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * The presenter's show-mode keys on the Story window's stage, as keymap bindings: blackout (`B`,
  * `.`) and whiteout (`W`) curtains, restarting (`R`) and pausing (`P`) the slide's animated images,
  * and the quick slide jump (`⌘G` / `Ctrl+G`). While a curtain is down, any other unmodified key
- * only lifts it.
+ * only lifts it. `Esc` ([StudioActions.Cancel]) closes the quick slide jump, or else lifts the curtain.
  *
  * Bindings take part only while their subtree has focus: apply this at or above the Story
  * window's fallback focus target, before its `focusable()`.
@@ -62,14 +62,31 @@ fun Modifier.presenterStageShortcutBindings(
             matcher = { event -> event.onlyLiftsCurtain(keymap) },
             enabled = curtainDown && showMode,
         ) { controller.clearCurtain() }
+        .presenterCancelBindings(controller, enabled = true)
 }
+
+/**
+ * `Esc`: lifts the curtain, and (the nearer binding) closes the quick slide jump. Once per press, so a
+ * held Esc that lifted the curtain does not go on to open the Overview or leave Present.
+ */
+private fun Modifier.presenterCancelBindings(controller: PresenterController, enabled: Boolean): Modifier = this
+    .shortcut(
+        StudioActions.Cancel,
+        enabled = enabled && controller.curtain != StageCurtain.None,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { controller.clearCurtain() }
+    .shortcut(
+        StudioActions.Cancel,
+        enabled = enabled && controller.jumpDialogOpen,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { controller.closeJumpDialog() }
 
 /**
  * The Presenter window's keys, as keymap bindings on its dashboard: build steps (`Page Down` /
  * `Page Up`, arrows, `Backspace`, and `Space` / `Enter` while no button has focus), curtains,
  * animated images (`P`, `Shift+R`), the talk timer (`T`, `R`), the quick slide jump, the notes
  * font size (`⌘-` / `⌘=`) and editing the notes (`N`). While a curtain is down, any other
- * unmodified key only lifts it.
+ * unmodified key only lifts it. `Esc` closes the quick slide jump, or else lifts the curtain.
  *
  * [dashboardFocused] is whether the dashboard itself, not one of its buttons, holds focus: a focused
  * button keeps `Space` and `Enter`. The inline notes editor yields its keys with
@@ -116,6 +133,8 @@ fun Modifier.presenterDashboardShortcutBindings(
             matcher = { event -> event.onlyLiftsCurtain(keymap) },
             enabled = curtainDown && free && !controller.isEditingNotes,
         ) { controller.clearCurtain() }
+        // While typing notes, Esc belongs to the notes editor (it cancels the edit).
+        .presenterCancelBindings(controller, enabled = !controller.isEditingNotes)
 }
 
 /**
@@ -127,7 +146,7 @@ fun Modifier.presenterDashboardShortcutBindings(
 private fun KeyEvent.onlyLiftsCurtain(keymap: StudioKeymap): Boolean {
     if (type != KeyEventType.KeyDown) return false
     if (isCtrlPressed || isMetaPressed || isAltPressed || isShiftPressed) return false
-    // #329 phase 2: Esc lifts the curtain in the Escape chain (handleStoryEscapeKeyEvent).
+    // Esc lifts the curtain through the Escape chain (StudioActions.Cancel).
     if (key == Key.Escape) return false
     val stroke = JewelKeyStroke.fromKeyDownOrNull(this) ?: return false
     return keymap.keymap.actionIdsFor(JewelKeySequence(stroke)).all { it in CurtainLiftingActions }
@@ -139,4 +158,8 @@ private val CurtainLiftingActions = setOf(
     StudioActions.PresenterTimerToggle.id,
     StudioActions.PresenterTimerReset.id,
     StudioActions.EditNotes.id,
-)
+) +
+    // Studio's stage authoring keys (C pins a comment, Delete removes elements) are off while
+    // presenting, so their keys lift the curtain like any unbound key. Enter, Space, the arrows and
+    // Backspace also step slides, which keeps them out.
+    StudioActions.StageAuthoring.map { it.id }

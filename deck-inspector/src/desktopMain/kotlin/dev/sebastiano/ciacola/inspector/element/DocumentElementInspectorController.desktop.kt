@@ -130,7 +130,6 @@ class DocumentElementInspectorController(
         private set
     var inlineOriginalText: String by mutableStateOf("")
         private set
-    var swallowNextEscapeKeyUp: Boolean by mutableStateOf(false)
     var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
 
     /** Notices emitted when manual fragment delays are pruned after a text edit. */
@@ -969,14 +968,11 @@ class DocumentElementInspectorController(
      * Starts inline stage text editing for the current single selection when it resolves to an
      * editable text node present on the active beat.
      */
-    fun startInlineEditForSelection(): Boolean {
-        if (store.isReadOnly || inlineEditingNodeId != null || textInputHasFocus) return false
-        val id = selectedNodeIds.singleOrNull() ?: return false
-        val slide = activeSlide() ?: return false
-        val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return false
-        if (!JsonMergePatch.isNodePresentAtBeat(base, activeBeat)) return false
-        return startInlineTextEdit(id)
-    }
+    fun startInlineEditForSelection(): Boolean =
+        DocumentElementInspectorKeys.inlineEditableSelectionId(this)?.let(::startInlineTextEdit) ?: false
+
+    /** Whether [startInlineEditForSelection] would start an edit: one text element, present on this build, selected. */
+    fun canStartInlineEditForSelection(): Boolean = DocumentElementInspectorKeys.inlineEditableSelectionId(this) != null
 
     fun startInlineTextEdit(nodeId: String): Boolean {
         if (store.isReadOnly) return false
@@ -1062,10 +1058,7 @@ class DocumentElementInspectorController(
         )
     }
 
-    fun cancelInlineTextEdit(fromEscapeKey: Boolean = false) {
-        if (fromEscapeKey && inlineEditingNodeId != null) {
-            swallowNextEscapeKeyUp = true
-        }
+    fun cancelInlineTextEdit() {
         inlineEditingNodeId = null
         inlineOriginalText = ""
         inlineStartSlideId = null
@@ -1089,6 +1082,9 @@ class DocumentElementInspectorController(
 
     /** Arrow-key nudging of the selection; consumes the key so nudging never advances slides. */
     fun handleStageNudgeKeyEvent(ev: KeyEvent): Boolean = DocumentElementInspectorKeys.handleNudge(this, ev)
+
+    /** Whether the arrow keys nudge the selection (see [DocumentElementInspectorKeys.canNudge]). */
+    fun canNudgeSelection(): Boolean = DocumentElementInspectorKeys.canNudge(this)
 
     fun handleShortcut(
         key: Key,

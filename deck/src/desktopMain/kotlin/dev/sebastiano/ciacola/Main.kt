@@ -52,6 +52,7 @@ import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
@@ -866,10 +867,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isStudioOpenProvider = { studioWorkspace.isStudioOpen },
         keyboardController = keyboardController,
         onBeforeNavigate = { presenterWindowHolder?.controller?.clearCurtain() },
-        shortcutBindings = remember(studioCommandKeys, presenterWindow) {
-            studioCommandKeys.then(presenterWindow.stageShortcutBindings)
+        // Outermost first: the nearer binding wins where actions share a key (Esc, Enter, Space, arrows).
+        shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
+            studioCommandKeys
+                .studioStageBindings(studioWorkspace)
+                .then(presenterWindow.stageShortcutBindings)
         },
-        extraPreviewKeyHandler = { ev -> workspaceHolder?.handleStudioPreviewKey(ev) == true },
         entries = currentAvailableDecks(),
         entriesProvider = { currentAvailableDecks() },
     )
