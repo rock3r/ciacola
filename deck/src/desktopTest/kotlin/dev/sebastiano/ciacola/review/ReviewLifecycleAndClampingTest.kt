@@ -103,7 +103,7 @@ class ReviewLifecycleAndClampingTest {
             )
             store.reloadFromDisk()
         }
-        assertEquals(ReviewCommentStatus.Applying, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Applying, store.comments.toList().single().status)
 
         lateinit var coordinator: ReviewStageCoordinator
         lateinit var overviewVisibility: OverviewVisibility
@@ -349,7 +349,7 @@ class ReviewLifecycleAndClampingTest {
             )
         }
         waitForIdle()
-        assertEquals(ReviewCommentStatus.Applying, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Applying, store.comments.toList().single().status)
 
         // 1. Clicking Resolve on unapplied comment inside ReviewWindow asks confirmation instead of vaporizing!
         onNodeWithTag("ciacola-review-resolve-rc-life-1", useUnmergedTree = true).performClick()
@@ -367,12 +367,12 @@ class ReviewLifecycleAndClampingTest {
         onNodeWithTag("ciacola-review-restore-trash-button", useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 }
         waitForIdle()
-        assertEquals("Never silently drop me", store.comments.single().note)
+        assertEquals("Never silently drop me", store.comments.toList().single().note)
 
         // 2. Stuck in Applying -> manual "Mark Applied" resolves status cleanly!
         onNodeWithTag("ciacola-review-mark-applied-rc-life-1", useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.singleOrNull()?.status == ReviewCommentStatus.Applied }
         waitForIdle()
-        assertEquals(ReviewCommentStatus.Applied, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Applied, store.comments.toList().single().status)
     }
 }

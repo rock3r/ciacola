@@ -129,7 +129,7 @@ class ReviewStoreAgentRaceTest {
 
         runBlocking { store.retryComment("rc-held") }
 
-        assertEquals(ReviewCommentStatus.Queued, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Queued, store.comments.toList().single().status)
         assertTrue(
             store.activityNotice?.title.orEmpty().contains("already with an agent"),
             "expected a notice, got ${store.activityNotice?.title}",

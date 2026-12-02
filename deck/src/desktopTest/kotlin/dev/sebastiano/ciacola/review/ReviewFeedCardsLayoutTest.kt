@@ -99,10 +99,10 @@ class ReviewFeedCardsLayoutTest {
                 queuedStore.submitComment(queued, dispatchImmediate = false)
                 failedStore.submitComment(failed, dispatchImmediate = true)
             }
-            assertEquals(ReviewCommentStatus.Queued, queuedStore.comments.first { it.id == queued.id }.status)
+            assertEquals(ReviewCommentStatus.Queued, queuedStore.comments.toList().first { it.id == queued.id }.status)
             assertEquals(
                 ReviewCommentStatus.Failed,
-                failedStore.comments.first { it.id == failed.id }.status,
+                failedStore.comments.toList().first { it.id == failed.id }.status,
                 "Failed dispatch must persist ReviewCommentStatus.Failed so Retry Send renders",
             )
 

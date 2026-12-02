@@ -113,7 +113,7 @@ class ReviewPromptUiIntegrationTest {
             // 2. Queue the comment so it appears in the Review Feed header + card.
             onNodeWithTag("ciacola-review-queue-button").performClick()
             waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
-            val savedId = store.comments.single().id
+            val savedId = store.comments.toList().single().id
 
             // 3. Copy Prompt from Review Feed header.
             onNodeWithTag("ciacola-review-copy-all-prompt").performClick()
