@@ -54,7 +54,10 @@ class StudioEscapeHierarchyTest {
         scene(frames = listOf("c")) { Text("Scene 1") }
     }
 
-    /** The Story window's key chain: Studio's preview handler around the Easel overview and a focusable stage. */
+    /**
+     * The Story window's key chain: Studio's bindings around a focusable stage that wraps the Easel
+     * overview, as the review stage does in production.
+     */
     private fun ComposeUiTest.showStudio(): StudioWorkspaceController {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
@@ -76,13 +79,14 @@ class StudioEscapeHierarchyTest {
             workspace.timelineWindow = rememberDocumentTimelineWindow(controller = timelineController, initialDocked = true)
             val animatic = rememberAnimatic(storyboard = { deck })
             Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
-                EaselOverview(animatic, visibility = workspace.overview) {
-                    Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage")) { Easel(animatic) }
+                Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage")) {
+                    EaselOverview(animatic, visibility = workspace.overview) { Easel(animatic) }
                 }
             }
         }
         runOnIdle {
             workspace.isStageFocusedProvider = { true }
+            workspace.onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } }
             stageFocus.requestFocus()
         }
         waitForIdle()

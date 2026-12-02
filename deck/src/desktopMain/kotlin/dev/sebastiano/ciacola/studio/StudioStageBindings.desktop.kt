@@ -105,7 +105,13 @@ fun Modifier.studioStageBindings(
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             when {
-                overview.isVisible -> overview.close()
+                overview.isVisible -> {
+                    // Give the keyboard back to the stage first: the Overview holds focus, and if it
+                    // were removed while focused, focus would leave the window's shortcut root, whose
+                    // reset clears this press's latch, and a repeat would reopen the Overview.
+                    workspace.onRestoreStageFocus?.invoke()
+                    overview.close()
+                }
                 workspace.isFullscreenPresenting -> overview.open()
                 else -> workspace.switchMode(StudioMode.Edit)
             }
