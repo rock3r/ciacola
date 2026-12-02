@@ -4,6 +4,9 @@
 
 pluginManagement {
     repositories {
+        // Google's mirror of Maven Central first: Maven Central rate-limits heavy downloaders
+        // (HTTP 429). Maven Central stays next as the fallback for anything not mirrored yet.
+        maven(url = uri("https://maven-central.storage-download.googleapis.com/maven2/"))
         mavenCentral()
         google()
         gradlePluginPortal()
@@ -16,6 +19,9 @@ plugins {
 
 dependencyResolutionManagement {
     repositories {
+        // Google's mirror of Maven Central first: Maven Central rate-limits heavy downloaders
+        // (HTTP 429). Maven Central stays next as the fallback for anything not mirrored yet.
+        maven(url = uri("https://maven-central.storage-download.googleapis.com/maven2/"))
         mavenCentral()
         google()
         maven(url = uri("https://www.jetbrains.com/intellij-repository/releases"))
