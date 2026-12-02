@@ -90,9 +90,8 @@ fun Modifier.saveEditShortcut(enabled: Boolean = true, onSave: () -> Unit): Modi
 
 /**
  * Holds back the next press of [sequence] once while [holding], for a key press this window's
- * shortcut host did not latch: one that a popup handled in its own scene (closing the popup), so the
- * window never saw it. When that popup then hands focus back to the window, outside the window's own
- * key dispatch, the host resets and drops any latch the key had.
+ * shortcut host did not latch: one that a popup handled in its own scene, so the window never saw
+ * it, or one that a component handled in its own key handler rather than through a binding.
  *
  * While [holding], a once-until-release claim swallows the next key-down of [sequence] (that press's
  * first auto-repeat) and latches the key, so its later repeats stay suppressed for every

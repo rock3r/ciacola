@@ -654,8 +654,8 @@ class StudioAppBarAndShellTest {
             assertEquals(editableTextNode.id, elementController.inlineEditingNodeId, "Held repeat must not cycle the editor")
         }
 
-        // The editor popup holds the keyboard, so it sees that release and disarms its guard; then a
-        // commit via Enter closes the editor while Enter is down again.
+        // The editor disarms its guard on that Enter's release (this test has no editor, so it does
+        // that by hand); then a commit via Enter closes the editor while Enter is down again.
         runOnIdle { elementController.swallowNextEnterKeyUp = false }
         runOnIdle { elementController.commitInlineTextEdit("Edited", fromEnterKey = true) }
         waitForIdle()

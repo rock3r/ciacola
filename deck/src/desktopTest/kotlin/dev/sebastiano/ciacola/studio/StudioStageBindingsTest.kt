@@ -80,11 +80,13 @@ class StudioStageBindingsTest {
         }
         waitForIdle()
 
-        // Enter opens the editor; its popup takes the keyboard, so this window never sees the release.
+        // Enter opens the editor, which guards against that press's repeats until its release.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
         assertEquals(textNode.id, element.inlineEditingNodeId)
-        assertTrue(element.swallowNextEnterKeyUp, "the editor popup swallows the opening Enter's repeats")
+        assertTrue(element.swallowNextEnterKeyUp, "the editor swallows the opening Enter's repeats")
+        onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyUp))
+        waitForIdle()
         runOnIdle { element.swallowNextEnterKeyUp = false }
 
         // The edit ends without Enter (Esc or a click), so the next Enter press edits again.

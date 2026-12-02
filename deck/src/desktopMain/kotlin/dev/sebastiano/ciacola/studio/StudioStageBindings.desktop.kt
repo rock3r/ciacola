@@ -19,7 +19,6 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
-import org.jetbrains.jewel.foundation.shortcut.LocalJewelShortcutHost
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
@@ -86,20 +85,17 @@ fun Modifier.studioStageBindings(
             workspace.timelineController.refreshSnapshot()
         }
 
-    // The Enter that starts an inline edit latches [StudioActions.EditText] until it is released,
-    // and the editor popup, not this window, sees that release. When the edit ends any other way, that
-    // stale latch is cleared, or it would swallow the next Enter. When it ends with Enter
-    // (swallowNextEnterKeyUp), this window never saw that press either: the editor popup handles it in
-    // its own scene and then hands focus back to the stage, outside this window's key dispatch, which
-    // resets the shortcut host. So that press's repeats are held back here (holdEnter) until release.
-    // The editor's own Enter guard has no use once it is closed.
-    val shortcutHost = LocalJewelShortcutHost.current
+    // The inline editor commits plain Enter in its own key handler, not through a keymap binding, so the
+    // host never latches that press. Its auto-repeats would reach the stage's Enter binding and
+    // reopen the editor, so they are held back here (holdEnter) until release. Part 3 moves the
+    // editor's keys onto the keymap, which makes this unnecessary. The editor's own Enter guard has
+    // no use once it is closed.
     val inlineEditing = element.inlineEditingNodeId != null
     var wasInlineEditing by remember { mutableStateOf(false) }
     var holdEnter by remember { mutableStateOf(false) }
     LaunchedEffect(inlineEditing) {
         if (wasInlineEditing && !inlineEditing) {
-            if (element.swallowNextEnterKeyUp) holdEnter = true else shortcutHost?.reset()
+            if (element.swallowNextEnterKeyUp) holdEnter = true
             element.swallowNextEnterKeyUp = false
         }
         wasInlineEditing = inlineEditing
@@ -147,14 +143,14 @@ fun Modifier.studioStageBindings(
         ) {
             if (workspace.isTimelineTracksOpen) workspace.timelineController.togglePlayback()
         }
-        // Once per press: the editor popup takes the keyboard, and a held Enter must not commit or reopen it.
+        // Once per press: the editor takes the keyboard, and a held Enter must not commit or reopen it.
         .shortcut(
             StudioActions.EditText,
             enabled = stageKeys && picking && !workspace.inlineEditBlockedProvider() &&
                 element.canStartInlineEditForSelection(),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
-            // The editor popup swallows this press's repeats and release.
+            // The editor swallows this press's repeats until its release.
             if (element.startInlineEditForSelection()) element.swallowNextEnterKeyUp = true
         }
         .arrange(StudioActions.DeleteElements, hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(element) }
