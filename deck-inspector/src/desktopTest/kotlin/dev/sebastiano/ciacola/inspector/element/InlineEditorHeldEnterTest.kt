@@ -12,6 +12,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import org.jetbrains.jewel.foundation.InternalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.toComposeKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -33,6 +35,9 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performTextReplacement
+import java.awt.event.KeyEvent as AwtKeyEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -41,7 +46,7 @@ import kotlin.test.assertNull
  * A held Enter that commits the inline text editor must not reopen it from the stage: the editor's
  * commit and the stage's Enter-to-edit share one press latch on the window's shortcut host (#329).
  */
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class, InternalJewelApi::class)
 class InlineEditorHeldEnterTest {
     private val doc = DeckDocument(
         id = "held-enter-doc",
@@ -117,6 +122,46 @@ class InlineEditorHeldEnterTest {
         onNodeWithTag("test-stage").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals("s1:headline", controller.inlineEditingNodeId, "A new Enter press edits the text again")
+    }
+
+    @Test
+    fun spacesTypeIntoTheInlineEditorUnderTheShortcutHost() = runComposeUiTest {
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    DocumentStageDirectEditOverlay(controller = controller, stageScale = 0.5f) {
+                        Box(Modifier.fillMaxSize().focusable().testTag("test-stage"))
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle { controller.startInlineTextEdit("s1:headline") }
+        waitForIdle()
+        val field = onNodeWithTag("ciacola-doc-inline-text-field")
+        field.assertIsFocused()
+        field.performTextReplacement("")
+        waitForIdle()
+
+        // What a real keyboard sends for each character: key-down, the typed character, key-up.
+        for (char in "a b") {
+            val keyCode = if (char == ' ') AwtKeyEvent.VK_SPACE else AwtKeyEvent.getExtendedKeyCodeForChar(char.code)
+            field.performKeyPress(awtKey(AwtKeyEvent.KEY_PRESSED, keyCode, char))
+            field.performKeyPress(awtKey(AwtKeyEvent.KEY_TYPED, AwtKeyEvent.VK_UNDEFINED, char))
+            field.performKeyPress(awtKey(AwtKeyEvent.KEY_RELEASED, keyCode, char))
+            waitForIdle()
+        }
+        field.assertTextEquals("a b")
+    }
+
+    private val awtSource = object : java.awt.Component() {}
+
+    private fun awtKey(id: Int, keyCode: Int, char: Char): KeyEvent {
+        val location = if (id == AwtKeyEvent.KEY_TYPED) AwtKeyEvent.KEY_LOCATION_UNKNOWN else AwtKeyEvent.KEY_LOCATION_STANDARD
+        return AwtKeyEvent(awtSource, id, 0L, 0, keyCode, char, location).toComposeKeyEvent()
     }
 
     private fun enterDown(): KeyEvent = KeyEvent(Key.Enter, KeyEventType.KeyDown)

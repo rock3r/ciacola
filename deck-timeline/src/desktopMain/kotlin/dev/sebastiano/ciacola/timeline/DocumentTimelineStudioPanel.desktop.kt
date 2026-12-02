@@ -3,6 +3,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.InspectorHeaderHost
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -211,7 +212,11 @@ fun DocumentTimelineStudioPanel(
     var panelFocused by remember { mutableStateOf(false) }
     // Only while the panel itself has focus: a focused row binds its own, curve handles claim the
     // arrows, and a focused combo box or menu keeps them.
-    val traversalEnabled = openLoopRef == null && !focusState.textInputHasFocus && panelFocused
+    // A focused text field keeps its keys: the timeline's own fields register with focusState, and
+    // shared controls (such as an effect's text parameters) with the app's text-input tracker.
+    val textInputHasFocus = focusState.textInputHasFocus ||
+        LocalAuthoringTextInputTracker.current?.hasFocusedTextInput == true
+    val traversalEnabled = openLoopRef == null && !textInputHasFocus && panelFocused
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
     val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
@@ -223,8 +228,8 @@ fun DocumentTimelineStudioPanel(
                 icon = activeDragCursor ?: PointerIcon.Default,
                 overrideDescendants = activeDragCursor != null,
             )
-            .timelineCancelBinding(controller, keysEnabled = !focusState.textInputHasFocus)
-            .timelinePanelCommandBindings(controller, focusState.textInputHasFocus, onFindTrack = filterFocusRequest::request)
+            .timelineCancelBinding(controller, keysEnabled = !textInputHasFocus)
+            .timelinePanelCommandBindings(controller, textInputHasFocus, onFindTrack = filterFocusRequest::request)
             // Up/Down walk the master rows, never in a loop sub-composition, which shows a single row.
             .shortcut(StudioActions.TimelineNextTrack, enabled = traversalEnabled) {
                 controller.selectAdjacentTrack(filteredTracks.map { it.trackId }, +1)
@@ -234,7 +239,7 @@ fun DocumentTimelineStudioPanel(
             }
             .timelineTransportBindings(
                 controller = controller,
-                keysEnabled = !focusState.textInputHasFocus,
+                keysEnabled = !textInputHasFocus,
                 spaceEnabled = panelFocused,
                 zoomIn = {
                     controller.viewport.markSurfaceActive(surface)
@@ -526,10 +531,10 @@ fun DocumentTimelineStudioPanel(
                             .weight(1f)
                             .fillMaxWidth()
                             // Up/Down from a focused row step through the rows and scroll the list.
-                            .shortcut(StudioActions.TimelineNextTrack, enabled = !focusState.textInputHasFocus) {
+                            .shortcut(StudioActions.TimelineNextTrack, enabled = !textInputHasFocus) {
                                 selectTrackRowFromKeyboard(+1)
                             }
-                            .shortcut(StudioActions.TimelinePreviousTrack, enabled = !focusState.textInputHasFocus) {
+                            .shortcut(StudioActions.TimelinePreviousTrack, enabled = !textInputHasFocus) {
                                 selectTrackRowFromKeyboard(-1)
                             }
                             .testTag("ciacola-doc-timeline-track-list"),
