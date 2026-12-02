@@ -843,10 +843,10 @@ class FlowCrossSlideMagicMoveProofTest {
                     "Scenario 3 $label weighted vector glyph centroid ($handoverCx, $handoverCy) must match rest ($restCx, $restCy)"
                 }
                 RenderingGoldens.assertAtMost(
-                    "scenario3.$label.centroidDxPx", abs(handoverCx - restCx), 1.5, RenderingGoldens.PX_TOLERANCE, centroidMessage,
+                    "scenario3.${label.replace("=", "")}.centroidDxPx", abs(handoverCx - restCx), 1.5, RenderingGoldens.PX_TOLERANCE, centroidMessage,
                 )
                 RenderingGoldens.assertAtMost(
-                    "scenario3.$label.centroidDyPx", abs(handoverCy - restCy), 1.0, RenderingGoldens.PX_TOLERANCE, centroidMessage,
+                    "scenario3.${label.replace("=", "")}.centroidDyPx", abs(handoverCy - restCy), 1.0, RenderingGoldens.PX_TOLERANCE, centroidMessage,
                 )
                 val handoverInk = measureColorCentroid(frame, 0xF8, 0xFA, 0xFC, tolerance = 90, region = searchRegion)
                 val boundsDiff = maxOf(
@@ -856,7 +856,7 @@ class FlowCrossSlideMagicMoveProofTest {
                     abs(handoverInk.maxY - restInk.maxY),
                 )
                 // Whole pixels: a golden can only be a whole pixel away, so no extra tolerance.
-                RenderingGoldens.assertAtMost("scenario3.$label.boundsDiffPx", boundsDiff.toDouble(), 2.0, 0.0) {
+                RenderingGoldens.assertAtMost("scenario3.${label.replace("=", "")}.boundsDiffPx", boundsDiff.toDouble(), 2.0, 0.0) {
                     "Scenario 3 $label vector glyph bounds [${handoverInk.minX}..${handoverInk.maxX}, ${handoverInk.minY}..${handoverInk.maxY}] must match rest [${restInk.minX}..${restInk.maxX}, ${restInk.minY}..${restInk.maxY}] within 2 px"
                 }
             }

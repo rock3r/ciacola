@@ -65,6 +65,7 @@ internal object RenderingGoldens {
         message: () -> String,
         withinOverride: (Double) -> Boolean,
     ) {
+        require('=' !in key && '#' !in key) { "Rendering golden keys cannot contain '=' or '#': $key" }
         if (recording) {
             record(key, measured)
             println("Recorded $os rendering golden $key=$measured")
