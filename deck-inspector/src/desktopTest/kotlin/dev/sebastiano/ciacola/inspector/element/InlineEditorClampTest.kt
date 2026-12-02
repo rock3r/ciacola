@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -86,21 +87,24 @@ class InlineEditorClampTest {
 
     private fun ComposeUiTest.mountHeldEnterStage(controller: DocumentElementInspectorController) {
         val stageFocusRequester = FocusRequester()
+        // The overlay binds the stage keys (Enter edits the selected text), so the stage inside it
+        // dispatches them through the keymap, as Studio's stage does.
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(
-                    modifier = Modifier
-                        .size(960.dp, 540.dp)
-                        .focusRequester(stageFocusRequester)
-                        .focusable()
-                        .onKeyEvent { ev -> DocumentElementInspectorKeys.handleKeyEvent(controller, ev, allowInlineEnter = true) }
-                        .testTag("test-stage-root"),
-                ) {
+                Box(Modifier.size(960.dp, 540.dp)) {
                     DocumentStageDirectEditOverlay(
                         controller = controller,
                         stageScale = 0.5f,
                         onRestoreStageFocus = { runCatching { stageFocusRequester.requestFocus() } },
-                    )
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .focusRequester(stageFocusRequester)
+                                .focusable()
+                                .testTag("test-stage-root"),
+                        )
+                    }
                 }
             }
         }

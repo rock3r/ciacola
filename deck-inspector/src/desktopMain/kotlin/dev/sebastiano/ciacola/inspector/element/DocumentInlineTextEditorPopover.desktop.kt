@@ -124,10 +124,7 @@ internal fun DocumentInlineTextEditorPopover(
         onRestoreStageFocus?.invoke()
     }
 
-    // Enter commits, unless it is the held Enter that opened the editor (the stage clears the guard on its release).
-    fun commitFromEnter() {
-        if (!controller.swallowNextEnterKeyUp) commit(fromEnterKey = true)
-    }
+    fun commitFromEnter() = commit(fromEnterKey = true)
 
     Column(
         modifier = Modifier
@@ -177,8 +174,8 @@ internal fun DocumentInlineTextEditorPopover(
                 .onFocusChanged { st -> controller.textInputHasFocus = st.isFocused }
                 .trackAuthoringTextInputFocus()
                 // Enter and ⌘⏎ / Ctrl+Enter commit; Shift+Enter stays a new line, and ⌘Z stays the field's undo.
-                // Once per press. The held Enter that opened the editor cannot commit it, and the one that
-                // commits it cannot reopen it from the stage: both set swallowNextEnterKeyUp until its release.
+                // Once per press: the window's host latches a held Enter, so the press that opened the editor
+                // cannot commit it, and the one that commits it cannot reopen it from the stage.
                 .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 .claimShortcut(NumPadEnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
