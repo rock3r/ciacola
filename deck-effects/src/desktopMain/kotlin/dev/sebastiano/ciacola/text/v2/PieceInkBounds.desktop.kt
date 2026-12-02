@@ -3,9 +3,17 @@ package dev.sebastiano.ciacola.text.v2
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.FontHinting as ComposeFontHinting
+import androidx.compose.ui.text.FontRasterizationSettings
+import androidx.compose.ui.text.PlatformParagraphStyle
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextPainter
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
@@ -23,6 +31,8 @@ import org.jetbrains.skia.Surface as SkiaSurface
 
 private const val INK_BOUNDS_SAFETY_HALO_PX = 4f
 private const val MAX_SCRATCH_SURFACE_PIXELS = 4_000_000L
+
+private val isMacOs: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
 
 /**
  * Empirically measures the exact non-zero alpha (`(alpha and 0xFF) != 0`) bounding box of every
@@ -235,11 +245,66 @@ internal object PieceInkBounds {
      * Measures the subpixel 50%-coverage ink bounding box `(left, top, right, bottom)` of [layout]
      * in layout-local coordinates at the piece's exact fractional pixel phase `(fracX, fracY)`
      * once at plan time for size-changing `Move` groups.
+     *
+     * On macOS the text is laid out again without hinting before it is drawn (see
+     * [outlineGeometryLayout]), so the box follows the glyph outlines rather than CoreGraphics'
+     * emboldened rasterisation.
      */
     fun measureLayoutSubpixelInkBox(
         layout: TextLayoutResult,
         fracX: Float = 0f,
         fracY: Float = 0f,
+    ): SubpixelInkBox? {
+        val measured = (if (isMacOs) outlineGeometryLayout(layout) else null) ?: layout
+        return measureRasterizedLayoutInkBox(measured, fracX, fracY)
+    }
+
+    /**
+     * [layout] laid out again with hinting off, or null if that fails.
+     *
+     * Skia's CoreText backend supports two hinting levels only: none, or any other level, which
+     * lets CoreGraphics embolden ("dilate") glyph outlines as it rasterises them. Compose's macOS
+     * default is Normal hinting, so measured as drawn the ink box is wider than the vector
+     * outlines the size-morph draws, and the morph lands off the still text. Elsewhere hinting
+     * does not dilate, and the default rasterisation is what the still text is drawn with, so
+     * the measurement stays as drawn.
+     */
+    @OptIn(ExperimentalTextApi::class)
+    private fun outlineGeometryLayout(layout: TextLayoutResult): TextLayoutResult? = try {
+        val input = layout.layoutInput
+        val platformDefault = FontRasterizationSettings.PlatformDefault
+        val geometry = FontRasterizationSettings(
+            smoothing = platformDefault.smoothing,
+            hinting = ComposeFontHinting.None,
+            subpixelPositioning = true,
+            autoHintingForced = false,
+        )
+        val style = input.style.merge(
+            TextStyle(platformStyle = PlatformTextStyle(null, PlatformParagraphStyle(geometry))),
+        )
+        TextMeasurer(
+            defaultFontFamilyResolver = input.fontFamilyResolver,
+            defaultLocaleList = input.style.localeList ?: LocaleList(java.util.Locale.getDefault().toLanguageTag()),
+            defaultDensity = input.density,
+            defaultLayoutDirection = input.layoutDirection,
+            cacheSize = 0,
+        ).measure(
+            text = input.text,
+            style = style,
+            overflow = input.overflow,
+            softWrap = input.softWrap,
+            maxLines = input.maxLines,
+            placeholders = input.placeholders,
+            constraints = input.constraints,
+        )
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun measureRasterizedLayoutInkBox(
+        layout: TextLayoutResult,
+        fracX: Float,
+        fracY: Float,
     ): SubpixelInkBox? {
         val pad = 24
         val ox = pad.toFloat() + fracX
