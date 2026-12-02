@@ -703,7 +703,23 @@ internal object DocumentElementInspectorKeys {
         return true
     }
 
-    /** Whether the arrow keys nudge the selection (see [DocumentElementInspectorController.canNudgeSelection]). */
+    /**
+     * The one selected text element that Enter would edit in place, present on this build, or `null`
+     * while the deck is read-only, a text field holds the keyboard or the selection is anything else.
+     */
+    fun inlineEditableSelectionId(controller: DocumentElementInspectorController): String? {
+        if (controller.store.isReadOnly || controller.inlineEditingNodeId != null || controller.textInputHasFocus) return null
+        val id = controller.selectedNodeIds.singleOrNull() ?: return null
+        val slide = controller.activeSlide() ?: return null
+        val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
+        if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null
+        return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text?.value?.plainText != null }
+    }
+
+    /**
+     * Whether the arrow keys nudge the selection: something positionable is selected on this build,
+     * the deck is writable and no text field holds the keyboard. Otherwise the arrows are left alone.
+     */
     fun canNudge(controller: DocumentElementInspectorController): Boolean {
         if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
         if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false

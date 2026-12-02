@@ -968,22 +968,11 @@ class DocumentElementInspectorController(
      * Starts inline stage text editing for the current single selection when it resolves to an
      * editable text node present on the active beat.
      */
-    fun startInlineEditForSelection(): Boolean {
-        val id = inlineEditableSelectionId() ?: return false
-        return startInlineTextEdit(id)
-    }
+    fun startInlineEditForSelection(): Boolean =
+        DocumentElementInspectorKeys.inlineEditableSelectionId(this)?.let(::startInlineTextEdit) ?: false
 
     /** Whether [startInlineEditForSelection] would start an edit: one text element, present on this build, selected. */
-    fun canStartInlineEditForSelection(): Boolean = inlineEditableSelectionId() != null
-
-    private fun inlineEditableSelectionId(): String? {
-        if (store.isReadOnly || inlineEditingNodeId != null || textInputHasFocus) return null
-        val id = selectedNodeIds.singleOrNull() ?: return null
-        val slide = activeSlide() ?: return null
-        val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
-        if (!JsonMergePatch.isNodePresentAtBeat(base, activeBeat)) return null
-        return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, activeBeat).text?.value?.plainText != null }
-    }
+    fun canStartInlineEditForSelection(): Boolean = DocumentElementInspectorKeys.inlineEditableSelectionId(this) != null
 
     fun startInlineTextEdit(nodeId: String): Boolean {
         if (store.isReadOnly) return false
@@ -1094,10 +1083,7 @@ class DocumentElementInspectorController(
     /** Arrow-key nudging of the selection; consumes the key so nudging never advances slides. */
     fun handleStageNudgeKeyEvent(ev: KeyEvent): Boolean = DocumentElementInspectorKeys.handleNudge(this, ev)
 
-    /**
-     * Whether the arrow keys nudge the selection: something positionable is selected on this build,
-     * the deck is writable and no text field holds the keyboard. Otherwise the arrows are left alone.
-     */
+    /** Whether the arrow keys nudge the selection (see [DocumentElementInspectorKeys.canNudge]). */
     fun canNudgeSelection(): Boolean = DocumentElementInspectorKeys.canNudge(this)
 
     fun handleShortcut(

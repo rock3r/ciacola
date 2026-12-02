@@ -589,9 +589,9 @@ class StudioAppBarAndShellTest {
         assertEquals(1, pinCount)
 
         onNodeWithTag("review-stage").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.M)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertEquals(2, pinCount)
