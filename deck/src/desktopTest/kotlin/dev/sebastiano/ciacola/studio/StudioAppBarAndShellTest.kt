@@ -1006,7 +1006,8 @@ class StudioAppBarAndShellTest {
         val store = createLoadedTestDeckStore(doc)
         val specimens = AllDocumentDecks.foundation.specimens
         lateinit var elementController: DocumentElementInspectorController
-        var stageFocused = false
+        // Compose state, like the production provider (ReviewStageCoordinator.stageHasFocus).
+        var stageFocused by mutableStateOf(false)
 
         setContent {
             val timelineController = remember { DocumentTimelineController(store = store, specimens = specimens) }
@@ -1051,6 +1052,7 @@ class StudioAppBarAndShellTest {
 
         // Stage focused: the same arrow nudges by one unit.
         stageFocused = true
+        waitForIdle()
         onNodeWithTag("key-host").performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
         assertEquals(before!!.x!! + 1.0, elementController.selectedResolvedNode()?.frame?.x)

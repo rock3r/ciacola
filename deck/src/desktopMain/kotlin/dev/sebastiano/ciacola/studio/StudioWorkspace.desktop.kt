@@ -270,7 +270,10 @@ class StudioWorkspaceController(
         }
     }
 
-    /** Reports whether the Story stage currently owns keyboard focus (guards stage-local Enter-to-edit). */
+    /**
+     * Reports whether the Story stage currently owns keyboard focus. The stage keys' bindings
+     * ([studioStageBindings]) read it in composition, so it must read Compose state.
+     */
     var isStageFocusedProvider: () -> Boolean = { false }
 
     /** Reports whether stage chrome or Review inspect/pin state blocks Enter-to-edit. */
