@@ -603,7 +603,7 @@ class StudioAppBarAndShellTest {
 
     @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
     @Test
-    fun heldEnterRepeatThroughStudioPreviewKeyDoesNotCycleEditor() = runComposeUiTest {
+    fun heldEnterRepeatOnTheStageDoesNotCycleEditor() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
         lateinit var elementController: DocumentElementInspectorController
@@ -643,21 +643,23 @@ class StudioAppBarAndShellTest {
         onNodeWithTag("inspector-host").requestFocus()
         waitForIdle()
 
-        // Held Enter opens inline edit once; repeat KeyDown while armed does not re-open/cycle until KeyUp.
+        // Held Enter opens inline edit once and arms the editor popup's guard against its repeats.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
         assertEquals(editableTextNode.id, elementController.inlineEditingNodeId)
         assertTrue(elementController.swallowNextEnterKeyUp)
+        repeat(3) {
+            onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+            waitForIdle()
+            assertEquals(editableTextNode.id, elementController.inlineEditingNodeId, "Held repeat must not cycle the editor")
+        }
 
-        onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyUp))
-        waitForIdle()
-        assertFalse(elementController.swallowNextEnterKeyUp)
-
-        // Simulating commit via Enter arms the guard on StudioWorkspace.handleStudioPreviewKey as well.
+        // The editor popup holds the keyboard, so it sees that release and disarms its guard; then a
+        // commit via Enter closes the editor while Enter is down again.
+        runOnIdle { elementController.swallowNextEnterKeyUp = false }
         runOnIdle { elementController.commitInlineTextEdit("Edited", fromEnterKey = true) }
         waitForIdle()
         assertEquals(null, elementController.inlineEditingNodeId)
-        assertTrue(elementController.swallowNextEnterKeyUp)
 
         mainClock.advanceTimeBy(1_800)
         waitForIdle()
@@ -665,11 +667,11 @@ class StudioAppBarAndShellTest {
             onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
             waitForIdle()
             assertEquals(null, elementController.inlineEditingNodeId, "Held repeat after commit must not reopen editor")
-            assertTrue(elementController.swallowNextEnterKeyUp)
             mainClock.advanceTimeBy(1_800)
             waitForIdle()
         }
 
+        // The window sees that Enter's release: the next press edits again.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyUp))
         waitForIdle()
         assertFalse(elementController.swallowNextEnterKeyUp)
@@ -1056,7 +1058,7 @@ class StudioAppBarAndShellTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun handleStudioPreviewKeySkipsReviewPinningWhileAudiencePresenting() = runComposeUiTest {
+    fun stagePinKeySkipsReviewPinningWhileAudiencePresenting() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
         lateinit var coordinator: dev.sebastiano.ciacola.review.ReviewStageCoordinator
@@ -1105,7 +1107,7 @@ class StudioAppBarAndShellTest {
         waitForIdle()
         assertEquals(null, coordinator.pendingSelection)
 
-        // Control: once audiencePresenting is false, C pins cleanly through handleStudioPreviewKey.
+        // Control: once audiencePresenting is false, C pins cleanly through the stage's pin binding.
         audiencePresenting = false
         waitForIdle()
         onNodeWithTag("preview-stage-host").performKeyInput { pressKey(Key.C) }

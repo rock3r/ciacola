@@ -35,7 +35,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
@@ -139,7 +138,6 @@ fun PresenterDashboard(
             .focusRequester(dashboardFocusRequester)
             .presenterDashboardShortcutBindings(controller, scope, dashboardFocused = dashboardIsFocused)
             .focusable()
-            .onPreviewKeyEvent { ev -> controller.handlePresenterEscapeKeyEvent(ev) }
             .testTag("ciacola-presenter-dashboard"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -206,7 +204,7 @@ fun PresenterDashboard(
             QuickSlideJumpOverlay(
                 controller = controller,
                 navigationScope = scope,
-                onDismiss = { fromEsc -> controller.closeJumpDialog(fromEscapeKey = fromEsc) },
+                onDismiss = controller::closeJumpDialog,
             )
         }
     }

@@ -7,11 +7,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -253,8 +248,6 @@ class PresenterController(
 
     var availableDisplays: List<DisplayScreenInfo> by mutableStateOf(displayRouter.screens())
         private set
-
-    internal var swallowNextEscapeKeyUp: Boolean by mutableStateOf(false)
 
     private var advanceJob: Job? = null
 
@@ -568,11 +561,8 @@ class PresenterController(
         jumpDialogHost = host
     }
 
-    fun closeJumpDialog(fromEscapeKey: Boolean = false) {
+    fun closeJumpDialog() {
         val host = jumpDialogHost
-        if (fromEscapeKey && host == JumpDialogHost.Story) {
-            swallowNextEscapeKeyUp = true
-        }
         jumpDialogHost = null
         if (host == JumpDialogHost.Story) {
             onRestoreStageFocus()
@@ -593,59 +583,6 @@ class PresenterController(
             notesFontSizeSp = next
             onNotesFontSizeChanged?.invoke(next)
         }
-    }
-
-    /**
-     * Esc on the Story window: closes the quick slide jump, or lifts the curtain, and swallows the
-     * matching KeyUp so `EaselOverview` never opens. Every other key reaches the presenter through
-     * keymap bindings (`presenterStageShortcutBindings`).
-     */
-    // #329 phase 2: the Escape chain moves to keymap bindings.
-    fun handleStoryEscapeKeyEvent(event: KeyEvent): Boolean {
-        if (event.key != Key.Escape) return false
-        if (swallowNextEscapeKeyUp) {
-            if (event.type == KeyEventType.KeyUp) {
-                swallowNextEscapeKeyUp = false
-            }
-            return true
-        }
-        if (jumpDialogOpen) {
-            if (event.type == KeyEventType.KeyDown) {
-                closeJumpDialog(fromEscapeKey = true)
-            }
-            return true
-        }
-        if (curtain != StageCurtain.None) {
-            if (event.type == KeyEventType.KeyDown) {
-                curtain = StageCurtain.None
-                swallowNextEscapeKeyUp = true
-            }
-            return true
-        }
-        return false
-    }
-
-    /**
-     * Esc on the Presenter window: closes the quick slide jump, or lifts the curtain. Every other key
-     * reaches the presenter through keymap bindings (`presenterDashboardShortcutBindings`).
-     */
-    // #329 phase 2: the Escape chain moves to keymap bindings.
-    fun handlePresenterEscapeKeyEvent(event: KeyEvent): Boolean {
-        // While typing notes, Esc belongs to the notes field (it cancels the edit).
-        if (isEditingNotes || event.key != Key.Escape) return false
-        if (jumpDialogOpen) {
-            if (event.type == KeyEventType.KeyDown) {
-                closeJumpDialog(fromEscapeKey = false)
-            }
-            return true
-        }
-        if (curtain != StageCurtain.None) {
-            if (event.type == KeyEventType.KeyDown) {
-                curtain = StageCurtain.None
-            }
-            return true
-        }
-        return false
     }
 
     companion object {

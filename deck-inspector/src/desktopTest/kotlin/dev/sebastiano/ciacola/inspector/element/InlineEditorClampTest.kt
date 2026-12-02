@@ -266,7 +266,7 @@ class InlineEditorClampTest {
     }
 
     @Test
-    fun windowBlurClearsEnterAndEscapeGuards() = runComposeUiTest {
+    fun windowBlurClearsTheEnterGuard() = runComposeUiTest {
         val controller = newHeldEnterController()
         var windowFocused by mutableStateOf(true)
         val stageFocusRequester = FocusRequester()
@@ -306,13 +306,11 @@ class InlineEditorClampTest {
         waitForIdle()
         assertEquals("s1:headline", controller.inlineEditingNodeId)
         assertTrue(controller.swallowNextEnterKeyUp)
-        runOnIdle { controller.swallowNextEscapeKeyUp = true }
 
-        // Window losing focus clears both orphaned key-up guards immediately.
+        // Window losing focus clears the orphaned Enter key-up guard immediately.
         windowFocused = false
         waitForIdle()
         assertTrue(!controller.swallowNextEnterKeyUp, "Expected window blur to clear swallowNextEnterKeyUp")
-        assertTrue(!controller.swallowNextEscapeKeyUp, "Expected window blur to clear swallowNextEscapeKeyUp")
 
         // After refocusing, a single Enter press commits cleanly without needing an extra KeyUp.
         windowFocused = true
@@ -323,7 +321,7 @@ class InlineEditorClampTest {
     }
 
     @Test
-    fun overlayDisposeClearsEnterAndEscapeGuards() = runComposeUiTest {
+    fun overlayDisposeClearsTheEnterGuard() = runComposeUiTest {
         val controller = newHeldEnterController()
         var showOverlay by mutableStateOf(true)
         setContent {
@@ -336,17 +334,13 @@ class InlineEditorClampTest {
             }
         }
         waitForIdle()
-        runOnIdle {
-            controller.swallowNextEnterKeyUp = true
-            controller.swallowNextEscapeKeyUp = true
-        }
+        runOnIdle { controller.swallowNextEnterKeyUp = true }
         waitForIdle()
         assertTrue(controller.swallowNextEnterKeyUp, "Guard stays armed while the overlay is mounted")
 
         showOverlay = false
         waitForIdle()
         assertTrue(!controller.swallowNextEnterKeyUp, "Overlay dispose must clear swallowNextEnterKeyUp")
-        assertTrue(!controller.swallowNextEscapeKeyUp, "Overlay dispose must clear swallowNextEscapeKeyUp")
     }
 
     @Test

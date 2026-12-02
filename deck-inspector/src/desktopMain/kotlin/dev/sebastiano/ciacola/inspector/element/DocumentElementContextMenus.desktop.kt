@@ -642,10 +642,6 @@ internal object DocumentElementInspectorKeys {
         allowNudge: Boolean = true,
     ): Boolean {
         if (ev.type == KeyEventType.KeyUp) {
-            if (controller.swallowNextEscapeKeyUp && ev.key == Key.Escape) {
-                controller.swallowNextEscapeKeyUp = false
-                return true
-            }
             if (controller.swallowNextEnterKeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
                 controller.swallowNextEnterKeyUp = false
                 return true
@@ -694,12 +690,7 @@ internal object DocumentElementInspectorKeys {
     fun handleNudge(controller: DocumentElementInspectorController, ev: KeyEvent): Boolean {
         if (ev.key !in arrowKeys) return false
         if (ev.isMetaPressed || ev.isCtrlPressed) return false
-        if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
-        if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false
-        // Nothing positionable is selected on this build: leave the arrows to slide navigation.
-        if (DocumentElementArrangeOps.presentTargetIds(controller).none { !DocumentElementArrangeOps.isFlowChild(controller, it) }) {
-            return false
-        }
+        if (!canNudge(controller)) return false
         if (ev.type != KeyEventType.KeyDown) return ev.type == KeyEventType.KeyUp
         val step = StageArrangeMath.nudgeStep(isAltPressed = ev.isAltPressed, isShiftPressed = ev.isShiftPressed)
         val (dx, dy) = when (ev.key) {
@@ -712,6 +703,14 @@ internal object DocumentElementInspectorKeys {
         return true
     }
 
+    /** Whether the arrow keys nudge the selection (see [DocumentElementInspectorController.canNudgeSelection]). */
+    fun canNudge(controller: DocumentElementInspectorController): Boolean {
+        if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
+        if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false
+        // Nothing positionable is selected on this build: leave the arrows to slide navigation.
+        return DocumentElementArrangeOps.presentTargetIds(controller).any { !DocumentElementArrangeOps.isFlowChild(controller, it) }
+    }
+
     fun handleShortcut(
         controller: DocumentElementInspectorController,
         key: Key,
@@ -721,7 +720,7 @@ internal object DocumentElementInspectorKeys {
         if (!isCommandDown && key == Key.Escape) {
             if (controller.cancelGesture()) return true
             if (controller.inlineEditingNodeId != null) {
-                controller.cancelInlineTextEdit(fromEscapeKey = true)
+                controller.cancelInlineTextEdit()
                 return true
             }
             if (controller.dragPreviewNodeId != null) {

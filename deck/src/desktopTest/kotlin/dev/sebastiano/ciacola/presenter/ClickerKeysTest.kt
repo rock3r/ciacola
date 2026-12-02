@@ -279,11 +279,10 @@ class ClickerKeysTest {
         send(Key.F5, shift = true)
         assertEquals(StudioMode.Edit, workspace.mode)
         send(Key.F5)
-        // The end of the stage's Esc chain still stops presenting. This calls the chain's last step
-        // directly: Esc is still handled by hand in this part of #329, and the key path is covered
-        // by StudioEscapeHierarchyTest.
-        runOnIdle { workspace.handleUnhandledEscape() }
-        assertEquals(StudioMode.Edit, workspace.mode, "the end of the Esc chain stops presenting")
+        assertEquals(StudioMode.Present, workspace.mode)
+        // Esc reaches the end of the stage's Esc chain, which still stops presenting.
+        send(Key.Escape)
+        assertEquals(StudioMode.Edit, workspace.mode, "Esc still stops presenting")
 
         // The Timeline moved from F5 to F9.
         waitForIdle()

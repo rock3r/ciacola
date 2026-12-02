@@ -28,7 +28,6 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 internal class StudioA11yFocusState {
     var timelinePanelHasFocus by mutableStateOf(false)
     var layerListHasFocus by mutableStateOf(false)
-    var swallowNextEscapeKeyUp by mutableStateOf(false)
 
     private val focusedActivatables = mutableStateMapOf<Any, Boolean>()
     private val focusedTextInputs = mutableStateMapOf<Any, Boolean>()

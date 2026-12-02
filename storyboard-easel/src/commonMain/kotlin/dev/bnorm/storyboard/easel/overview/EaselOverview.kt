@@ -75,10 +75,20 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
     var isVisible: Boolean by mutableStateOf(initiallyVisible)
 
     /**
-     * Decides what an Esc that nothing else handled does while the overview is closed: return `true`
-     * to consume it and keep the overview closed. When `null` (the default), that Esc opens the overview.
+     * Whether an Esc that reaches the story opens the overview (on key-down). A host that binds Esc
+     * itself, for example through a keymap, sets this to `false` and calls [open] from its binding.
      */
-    var onUnhandledEscape: (() -> Boolean)? = null
+    var opensOnEscape: Boolean = true
+
+    /** Opens the overview on the current slide. */
+    fun open() {
+        isVisible = true
+    }
+
+    /** Closes the overview without moving. */
+    fun close() {
+        isVisible = false
+    }
 
     fun toggle() {
         isVisible = !isVisible
@@ -135,10 +145,9 @@ fun EaselOverview(
     }
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
-        if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
-            if (visibility.onUnhandledEscape?.invoke() == true) return true
+        if (visibility.opensOnEscape && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
             overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.currentIndex))
-            overviewVisible = true
+            visibility.open()
             return true
         }
         return false

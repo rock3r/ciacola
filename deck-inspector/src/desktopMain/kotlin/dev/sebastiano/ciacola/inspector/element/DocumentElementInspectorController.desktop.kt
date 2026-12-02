@@ -130,7 +130,6 @@ class DocumentElementInspectorController(
         private set
     var inlineOriginalText: String by mutableStateOf("")
         private set
-    var swallowNextEscapeKeyUp: Boolean by mutableStateOf(false)
     var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
 
     /** Notices emitted when manual fragment delays are pruned after a text edit. */
@@ -970,12 +969,20 @@ class DocumentElementInspectorController(
      * editable text node present on the active beat.
      */
     fun startInlineEditForSelection(): Boolean {
-        if (store.isReadOnly || inlineEditingNodeId != null || textInputHasFocus) return false
-        val id = selectedNodeIds.singleOrNull() ?: return false
-        val slide = activeSlide() ?: return false
-        val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return false
-        if (!JsonMergePatch.isNodePresentAtBeat(base, activeBeat)) return false
+        val id = inlineEditableSelectionId() ?: return false
         return startInlineTextEdit(id)
+    }
+
+    /** Whether [startInlineEditForSelection] would start an edit: one text element, present on this build, selected. */
+    fun canStartInlineEditForSelection(): Boolean = inlineEditableSelectionId() != null
+
+    private fun inlineEditableSelectionId(): String? {
+        if (store.isReadOnly || inlineEditingNodeId != null || textInputHasFocus) return null
+        val id = selectedNodeIds.singleOrNull() ?: return null
+        val slide = activeSlide() ?: return null
+        val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
+        if (!JsonMergePatch.isNodePresentAtBeat(base, activeBeat)) return null
+        return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, activeBeat).text?.value?.plainText != null }
     }
 
     fun startInlineTextEdit(nodeId: String): Boolean {
@@ -1062,10 +1069,7 @@ class DocumentElementInspectorController(
         )
     }
 
-    fun cancelInlineTextEdit(fromEscapeKey: Boolean = false) {
-        if (fromEscapeKey && inlineEditingNodeId != null) {
-            swallowNextEscapeKeyUp = true
-        }
+    fun cancelInlineTextEdit() {
         inlineEditingNodeId = null
         inlineOriginalText = ""
         inlineStartSlideId = null
@@ -1089,6 +1093,12 @@ class DocumentElementInspectorController(
 
     /** Arrow-key nudging of the selection; consumes the key so nudging never advances slides. */
     fun handleStageNudgeKeyEvent(ev: KeyEvent): Boolean = DocumentElementInspectorKeys.handleNudge(this, ev)
+
+    /**
+     * Whether the arrow keys nudge the selection: something positionable is selected on this build,
+     * the deck is writable and no text field holds the keyboard. Otherwise the arrows are left alone.
+     */
+    fun canNudgeSelection(): Boolean = DocumentElementInspectorKeys.canNudge(this)
 
     fun handleShortcut(
         key: Key,

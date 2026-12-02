@@ -245,7 +245,6 @@ internal fun EaselOverviewInternal(
     var quickJumpOpen by remember(animatic.storyboard) { mutableStateOf(false) }
     var quickJumpQuery by remember(animatic.storyboard) { mutableStateOf("") }
     var quickJumpHighlightColumnIndex by remember(animatic.storyboard) { mutableStateOf<Int?>(null) }
-    var suppressNextEscapeKeyUp by remember { mutableStateOf(false) }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
 
@@ -323,16 +322,7 @@ internal fun EaselOverviewInternal(
                     return@onPreviewKeyEvent true
                 }
                 if (quickJumpOpen && event.key == Key.Escape) {
-                    if (event.type == KeyEventType.KeyDown) {
-                        suppressNextEscapeKeyUp = true
-                        closeQuickJump()
-                    } else if (event.type == KeyEventType.KeyUp) {
-                        suppressNextEscapeKeyUp = false
-                    }
-                    return@onPreviewKeyEvent true
-                }
-                if (suppressNextEscapeKeyUp && event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
-                    suppressNextEscapeKeyUp = false
+                    if (event.type == KeyEventType.KeyDown) closeQuickJump()
                     return@onPreviewKeyEvent true
                 }
                 false
@@ -677,8 +667,8 @@ private fun Modifier.onOverviewNavigation(
         // Disable navigation until enter/exit animation is complete.
         if (animatedVisibilityScope.transition.isRunning) return false
 
-        // Esc toggles: it opens the overview on KeyUp, so a second Esc closes it (without jumping).
-        if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
+        // Esc toggles: it opens the overview on key-down, so a second Esc closes it (without jumping).
+        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
             if (quickJumpOpen) return false
             onDismiss()
             return true

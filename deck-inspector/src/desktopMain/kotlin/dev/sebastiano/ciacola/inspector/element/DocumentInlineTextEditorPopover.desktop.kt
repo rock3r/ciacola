@@ -194,7 +194,7 @@ internal fun DocumentInlineTextEditorPopover(
                     when {
                         isEnterKey && controller.swallowNextEnterKeyUp -> true
                         ev.key == Key.Escape -> {
-                            controller.cancelInlineTextEdit(fromEscapeKey = true)
+                            controller.cancelInlineTextEdit()
                             onRestoreStageFocus?.invoke()
                             true
                         }

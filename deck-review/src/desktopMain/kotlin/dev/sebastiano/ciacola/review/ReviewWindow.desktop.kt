@@ -271,7 +271,7 @@ private fun ReviewOuterWindowOverlay(
         }
     }
 
-    fun dismissComposerPreservingDraft(fromEscapeKey: Boolean) {
+    fun dismissComposerPreservingDraft() {
         val currentText = composerNoteState.text.toString()
         if (currentText.isNotBlank()) {
             coordinator.composerDraftText = currentText
@@ -283,7 +283,7 @@ private fun ReviewOuterWindowOverlay(
         }
         rebuildRestoredSelection = null
         lastSeenPending = null
-        coordinator.dismissActivePopups(fromEscapeKey = fromEscapeKey)
+        coordinator.dismissActivePopups()
     }
 
     val isWatchingPaused = LocalPresentingFullscreen.current ||
@@ -346,21 +346,15 @@ private fun ReviewOuterWindowOverlay(
                     return@onPreviewKeyEvent true
                 }
                 if (ev.key == Key.Escape) {
-                    if (coordinator.swallowNextEscapeKeyUp) {
-                        if (ev.type == KeyEventType.KeyUp) {
-                            coordinator.swallowNextEscapeKeyUp = false
-                        }
-                        return@onPreviewKeyEvent true
-                    }
                     if (coordinator.pendingSelection != null ||
                         rebuildRestoredSelection != null ||
                         coordinator.selectedPinCommentId != null
                     ) {
                         if (ev.type == KeyEventType.KeyDown) {
                             if (coordinator.pendingSelection != null || rebuildRestoredSelection != null) {
-                                dismissComposerPreservingDraft(fromEscapeKey = true)
+                                dismissComposerPreservingDraft()
                             } else {
-                                coordinator.dismissActivePopups(fromEscapeKey = true)
+                                coordinator.dismissActivePopups()
                             }
                         }
                         return@onPreviewKeyEvent true
@@ -490,9 +484,7 @@ private fun ReviewOuterWindowOverlay(
                         coordinator.clearComposerDraft()
                         composerNoteState.setTextAndPlaceCursorAtEnd("")
                     },
-                    onDismiss = { fromEsc ->
-                        dismissComposerPreservingDraft(fromEscapeKey = fromEsc)
-                    },
+                    onDismiss = { _ -> dismissComposerPreservingDraft() },
                     onSubmit = { comment, dispatchImmediate, pngBytes ->
                         rebuildRestoredSelection = null
                         lastSeenPending = null
@@ -501,7 +493,7 @@ private fun ReviewOuterWindowOverlay(
                         val submittedNote = composerNoteState.text.toString()
                         coordinator.clearComposerDraft()
                         composerNoteState.setTextAndPlaceCursorAtEnd("")
-                        coordinator.dismissActivePopups(fromEscapeKey = false)
+                        coordinator.dismissActivePopups()
                         scope.launch {
                             val saved = store.submitComment(
                                 comment = comment,
@@ -535,11 +527,9 @@ private fun ReviewOuterWindowOverlay(
                     claimed = activePinComment.id in store.claimedIds,
                     onReleaseClaim = {
                         scope.launch { store.releaseClaim(activePinComment.id) }
-                        coordinator.dismissActivePopups(fromEscapeKey = false)
+                        coordinator.dismissActivePopups()
                     },
-                    onClose = { fromEsc ->
-                        coordinator.dismissActivePopups(fromEscapeKey = fromEsc)
-                    },
+                    onClose = { _ -> coordinator.dismissActivePopups() },
                     onDelete = {
                         store.deleteComment(activePinComment.id)
                         coordinator.selectedPinCommentId = null
@@ -550,14 +540,14 @@ private fun ReviewOuterWindowOverlay(
                     },
                     onRetry = {
                         if (store.effectiveConversationId().isBlank()) {
-                            coordinator.dismissActivePopups(fromEscapeKey = false)
+                            coordinator.dismissActivePopups()
                             windowController.openForAgentConfiguration()
                         } else {
                             scope.launch { store.retryComment(activePinComment.id) }
                         }
                     },
                     onConfigureAgent = {
-                        coordinator.dismissActivePopups(fromEscapeKey = false)
+                        coordinator.dismissActivePopups()
                         windowController.openForAgentConfiguration()
                     },
                     onCopyPrompt = {

@@ -60,7 +60,6 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Icon
@@ -218,14 +217,6 @@ internal fun PresenterStageDecorator(
         }
     }
 
-    // Safety guard: clear swallowNextEscapeKeyUp if focus moved before KeyUp arrived.
-    LaunchedEffect(controller.swallowNextEscapeKeyUp) {
-        if (controller.swallowNextEscapeKeyUp) {
-            delay(500L)
-            controller.swallowNextEscapeKeyUp = false
-        }
-    }
-
     // Restore keyboard focus to the stage when the Quick Slide Jump dialog closes.
     var wasJumpOpen by remember { mutableStateOf(false) }
     val isStoryJumpOpen = controller.jumpDialogHost == JumpDialogHost.Story
@@ -243,13 +234,9 @@ internal fun PresenterStageDecorator(
         wasJumpOpen = isStoryJumpOpen
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // Every other stage key is a keymap binding: PresenterWindow.stageShortcutBindings, applied
-            // at the Story window's focus root.
-            .onPreviewKeyEvent { ev -> controller.handleStoryEscapeKeyEvent(ev) },
-    ) {
+    // Every stage key, Esc included, is a keymap binding: PresenterWindow.stageShortcutBindings,
+    // applied at the Story window's focus root.
+    Box(modifier = Modifier.fillMaxSize()) {
         content()
 
         val activeCurtain = controller.curtain
@@ -288,7 +275,7 @@ internal fun PresenterStageDecorator(
             QuickSlideJumpOverlay(
                 controller = controller,
                 navigationScope = scope,
-                onDismiss = { fromEsc -> controller.closeJumpDialog(fromEscapeKey = fromEsc) },
+                onDismiss = controller::closeJumpDialog,
             )
         }
     }
@@ -301,7 +288,7 @@ internal fun PresenterStageDecorator(
 internal fun QuickSlideJumpOverlay(
     controller: PresenterController,
     navigationScope: CoroutineScope,
-    onDismiss: (fromEscapeKey: Boolean) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
     val slideCount = controller.slideCount.coerceAtLeast(1)
@@ -370,7 +357,7 @@ internal fun QuickSlideJumpOverlay(
 
     Popup(
         alignment = Alignment.Center,
-        onDismissRequest = { onDismiss(false) },
+        onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
         Column(
@@ -405,7 +392,7 @@ internal fun QuickSlideJumpOverlay(
                             }
 
                             Key.Escape -> {
-                                onDismiss(true)
+                                onDismiss()
                                 true
                             }
 
@@ -499,7 +486,7 @@ internal fun QuickSlideJumpOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
-                    onClick = { onDismiss(false) },
+                    onClick = onDismiss,
                     modifier = Modifier.testTag("ciacola-presenter-jump-cancel"),
                 ) {
                     Text("Cancel")

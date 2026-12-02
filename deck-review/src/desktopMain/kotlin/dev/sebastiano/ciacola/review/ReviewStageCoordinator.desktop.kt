@@ -21,7 +21,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,7 +148,6 @@ class ReviewStageCoordinator : ReviewStageBridge {
     var showStageBadges by mutableStateOf(true)
 
     internal var isCtrlKeyHeld by mutableStateOf(false)
-    internal var swallowNextEscapeKeyUp by mutableStateOf(false)
     internal var hoverStagePoint by mutableStateOf<Offset?>(null)
     internal var dragStartStagePoint by mutableStateOf<Offset?>(null)
     internal var dragCurrentStagePoint by mutableStateOf<Offset?>(null)
@@ -221,10 +219,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
         }
     }
 
-    fun dismissActivePopups(fromEscapeKey: Boolean = false) {
-        if (fromEscapeKey && (pendingSelection != null || selectedPinCommentId != null)) {
-            swallowNextEscapeKeyUp = true
-        }
+    fun dismissActivePopups() {
         pendingSelection = null
         selectedPinCommentId = null
     }
@@ -602,14 +597,6 @@ private fun ReviewStageLayer(
             runCatching { coordinator.stageFocusRequester.requestFocus() }
         }
         popupWasOpen = popupOpen
-    }
-    // The Esc that closed a popup may release while focus is still in transit and never reach the
-    // window; don't let that stale guard eat the presenter's next Esc.
-    LaunchedEffect(coordinator.swallowNextEscapeKeyUp) {
-        if (coordinator.swallowNextEscapeKeyUp) {
-            delay(500)
-            coordinator.swallowNextEscapeKeyUp = false
-        }
     }
     DisposableEffect(coordinator) {
         onDispose {

@@ -706,7 +706,7 @@ class ReviewErgonomicsTest {
         // With production tracker guard wired, pressing real Key.C inside Conversation ID does not pin.
         assertNull(runConvFieldKeyScenario(wireGuard = true), "Real Key.C inside Conversation ID must not pin")
 
-        // External Studio TextField mounted inside a host running StudioWorkspace.handleStudioPreviewKey blocks real Key.C,
+        // External Studio TextField mounted inside a host running the Studio stage bindings blocks real Key.C,
         // whereas without the text-input focus guard (negative control), real Key.C inside the same focused field pins.
         fun runStudioExternalFieldScenario(wireGuard: Boolean): Int {
             var studioPinCount = 0

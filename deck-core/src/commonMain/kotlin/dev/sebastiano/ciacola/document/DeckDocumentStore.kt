@@ -161,7 +161,9 @@ class DeckDocumentStore(
     private val undoStack = ArrayDeque<HistoryEntry>()
     private val redoStack = ArrayDeque<HistoryEntry>()
 
-    private var activeTransaction: ActiveEditTransaction? = null
+    // Snapshot state, so composition that reads [hasOpenTransaction] (such as a keyboard binding that
+    // cancels the gesture) updates when a gesture starts or ends.
+    private var activeTransaction: ActiveEditTransaction? by mutableStateOf(null)
 
     var canUndo: Boolean by mutableStateOf(false)
         private set

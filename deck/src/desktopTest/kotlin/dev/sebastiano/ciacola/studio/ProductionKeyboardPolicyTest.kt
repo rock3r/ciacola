@@ -141,8 +141,7 @@ class ProductionKeyboardPolicyTest {
                     isTextInputActiveProvider = { false },
                     isStudioOpenProvider = { studioOpen },
                     keyboardController = keyboardController,
-                    shortcutBindings = remember { Modifier.studioCommandBindings(workspace) },
-                    extraPreviewKeyHandler = { ev -> workspace.handleStudioPreviewKey(ev) },
+                    shortcutBindings = remember { Modifier.studioCommandBindings(workspace).studioStageBindings(workspace) },
                 )
 
                 val fieldFocus = remember { FocusRequester() }
@@ -150,12 +149,13 @@ class ProductionKeyboardPolicyTest {
 
                 Box(Modifier.fillMaxSize().shortcutTestHost(workspace.keymap)) {
                 menuWindow.decorator.decorateInTheme(isDark = true) {
-                    // Simulate EaselOverview's KeyUp(Escape) listener underneath the DeckMenuWindow decorator.
+                    // Simulate EaselOverview's own Esc listener (key-down) underneath the DeckMenuWindow
+                    // decorator: an Esc the keymap does not take reaches it.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .onKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyUp && ev.key == Key.Escape) {
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
                                     overviewOpenedCount++
                                     true
                                 } else {
@@ -201,7 +201,7 @@ class ProductionKeyboardPolicyTest {
             assertEquals("Edited Title", store.document.title, "⌘Z while specimen captured must NOT undo DeckDocumentStore")
             assertTrue(specimenCmdZSeen >= 1, "Specimen BasicTextField should receive local ⌘Z")
 
-            // Esc MUST exit specimen capture and swallow KeyUp so Overview NEVER opens!
+            // Esc MUST exit specimen capture without reaching the Overview!
             onNodeWithTag("specimen-markdown-field").performKeyInput {
                 pressKey(Key.Escape)
             }
