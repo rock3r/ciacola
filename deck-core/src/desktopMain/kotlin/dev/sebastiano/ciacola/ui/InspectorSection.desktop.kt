@@ -1,6 +1,9 @@
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -21,8 +26,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.jetbrains.jewel.foundation.Stroke
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.focusOutline
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /**
@@ -31,7 +38,8 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
  * `…` text button), then [content] inset by the section padding.
  *
  * The chevron and the rest of the header both toggle the section, but only the header takes focus
- * (Enter or Space toggles it), so each section is one tab stop. Whether it is open is kept by
+ * (Enter or Space toggles it), so each section is one tab stop, and it draws Jewel's focus outline
+ * while focused. Whether it is open is kept by
  * [testTag] in the host's shared state, so it survives tab switches. The header is tagged
  * `$testTag-header` and the chevron `$testTag-chevron`.
  */
@@ -46,13 +54,22 @@ fun InspectorSection(
 ) {
     var expanded by rememberInspectorSectionExpanded(testTag, initiallyExpanded)
     val toggle = { expanded = !expanded }
+    val headerInteractions = remember { MutableInteractionSource() }
+    val headerFocused by headerInteractions.collectIsFocusedAsState()
     Column(modifier = modifier.fillMaxWidth().testTag(testTag)) {
         GroupHeader(
             text = title,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(InspectorTokens.SectionHeaderHeight)
-                .clickable(onClick = toggle)
+                // The header is the section's only Tab stop, so its focus must show (#182). Inside,
+                // so the pane's edges never clip it.
+                .focusOutline(
+                    showOutline = headerFocused,
+                    outlineShape = RoundedCornerShape(InspectorTokens.Corner),
+                    alignment = Stroke.Alignment.Inside,
+                )
+                .clickable(interactionSource = headerInteractions, indication = LocalIndication.current, onClick = toggle)
                 .semantics {
                     role = Role.Button
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
