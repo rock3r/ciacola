@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.pressKey
@@ -478,6 +479,28 @@ class TimelineUxPolishTest {
             onNodeWithTag("ciacola-fragment-row-${slot.address}", useUnmergedTree = true).assertDoesNotExist()
             onNodeWithTag("ciacola-fragment-tick-${slot.address}", useUnmergedTree = true).assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun animateHeaderNamesTheElementAsTheStageShowsItAtThisBuild() = runComposeUiTest {
+        val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-motion", sceneIndex = 0, beatIndex = 1)
+        val base = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, "slide-motion", "headline")!!
+        val onStage = TimelineDisplayNames.nodeName(dev.sebastiano.ciacola.document.JsonMergePatch.resolveNodeAtBeat(base, 1), "headline")
+        assertTrue(onStage != TimelineDisplayNames.nodeName(base, "headline"), "the fixture's headline changes text on Build 1")
+        val morphRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "headline" }
+        controller.selectTrack(morphRef.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 800.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        // The same text the Design tab's header and the stage show on Build 1, not the base text.
+        onNodeWithTag("ciacola-animate-track-header-title", useUnmergedTree = true).assertTextEquals(onStage)
     }
 
     @Test

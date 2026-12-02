@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.LoupeGlass
@@ -220,9 +221,6 @@ private fun ElementAnimateInspector(
     nodeId: String,
     activeTrackRef: DocumentTimelineTrackRef?,
 ) {
-    val doc = controller.store.document
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId)
-    val nodeName = TimelineDisplayNames.nodeName(node, nodeId, controller.specimens)
     val row = activeTrackRef?.let { ref ->
         controller.snapshot.snapshot.tracks.firstOrNull { it.trackId == ref.trackId }
     }
@@ -234,14 +232,14 @@ private fun ElementAnimateInspector(
             else -> null
         }
         AnimateInspectorHeader(
-            title = nodeName,
+            title = stageNodeName(controller, slideId, nodeId),
             caption = row?.blocks?.firstOrNull()?.label,
             rawId = "${activeTrackRef.trackId}\nnode: ${plan?.nodeId ?: nodeId}",
             tag = "ciacola-animate-track-header",
         )
     } else {
         AnimateInspectorHeader(
-            title = nodeName,
+            title = stageNodeName(controller, slideId, nodeId),
             caption = "No animations",
             rawId = "$slideId/$nodeId",
             tag = "ciacola-animate-node-header",
@@ -890,8 +888,14 @@ private fun SelectedTrackInspectorSection(
     val nodeName = row?.label ?: TimelineDisplayNames.humanizeId(plan.nodeId)
 
     if (showHeader) {
+        val trackSlideId = when (ref) {
+            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.slideId
+            is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.slideId
+            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.fromSlideId
+            is DocumentTimelineTrackRef.LoopTrackBar -> null
+        }
         AnimateInspectorHeader(
-            title = nodeName,
+            title = trackSlideId?.let { stageNodeName(controller, it, plan.nodeId) } ?: nodeName,
             caption = row?.blocks?.firstOrNull()?.label,
             rawId = "${ref.trackId}\nnode: ${plan.nodeId}",
             tag = "ciacola-animate-track-header",
@@ -1010,6 +1014,16 @@ private fun SelectedTrackInspectorSection(
     if (fragmentSlots.isNotEmpty() || controller.currentTextMorphSpec(ref) != null) {
         IntraTextFragmentStaggerEditor(controller = controller, trackRef = ref)
     }
+}
+
+/**
+ * [nodeId]'s name as the stage shows it, the same as the Design tab's header: resolved at the
+ * presented build when [slideId] is the presented slide, else at Base (#149).
+ */
+internal fun stageNodeName(controller: DocumentTimelineController, slideId: String, nodeId: String): String {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
+    val beat = if (slideId == controller.currentPresentedSlideId) controller.currentPresentedBeatIndex else 0
+    return TimelineDisplayNames.nodeName(node?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }, nodeId, controller.specimens)
 }
 
 /** `12 words · 45ms cascade` summary for a text track's fragments (bars live in timeline sub-rows). */
