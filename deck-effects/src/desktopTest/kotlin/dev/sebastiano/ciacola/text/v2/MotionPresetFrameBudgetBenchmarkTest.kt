@@ -31,7 +31,6 @@ import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.ImageInfo
@@ -41,7 +40,8 @@ import org.jetbrains.skia.Surface
  * Frame-time budget for the motion presets on busy slides, through the production composable path
  * at 1920×1080 (density 2). Every piece animates at once, which is the worst case a staggered build
  * can reach. Runs on the host's GPU backend against the 60 fps budget when a hardware GPU is
- * present, and on the CPU raster backend as a software reference.
+ * present, and on the CPU raster backend as a software reference. The p95 budgets are enforced as
+ * [FrameBudgets] describes; the recomposition check always is.
  */
 class MotionPresetFrameBudgetBenchmarkTest {
 
@@ -119,8 +119,6 @@ class MotionPresetFrameBudgetBenchmarkTest {
         val osName = System.getProperty("os.name").orEmpty()
         val gpuBackend = GpuBackend.forHost(osName)
         val gpuProbe = probeHardwareGpu(gpuBackend)
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
         // GPU first: it is what the app draws with, so its numbers matter most.
         val backends = buildList<Pair<String, GpuBackend?>> {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
@@ -133,11 +131,7 @@ class MotionPresetFrameBudgetBenchmarkTest {
         for ((backendName, gpu) in backends) {
             // Same budgets as the production benchmark: 60 fps on the GPU the app draws with, and a
             // looser software reference on the CPU raster backend.
-            val budgetMs = when {
-                gpu != null -> 16.67
-                isCi -> 100.0
-                else -> 33.33
-            }
+            val budgetMs = FrameBudgets.budgetMs(gpu)
             for (fixture in fixtures) {
                 val t = if (gpu == null) {
                     measure(fixture, null, config, density)
@@ -162,7 +156,7 @@ class MotionPresetFrameBudgetBenchmarkTest {
             }
         }
         println(report)
-        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+        FrameBudgets.check(failures, report)
     }
 
     private fun buildFrames(

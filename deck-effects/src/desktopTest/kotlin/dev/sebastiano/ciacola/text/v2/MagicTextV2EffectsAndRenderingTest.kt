@@ -539,19 +539,14 @@ class MagicTextV2EffectsAndRenderingTest {
         )
         report.append("  GPU  : ${gpuDescription ?: "none (${gpuProbe.skipReason})"}\n")
 
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
-
+        val budgetFailures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
             // The app draws through the GPU on every OS, so GPU runs keep the strict 60 fps (16.67 ms)
             // budget. The CPU raster run is a software reference (32 additive saveLayers / 1920x1080
             // 24 px blur fallback): 30 fps (33.33 ms) on local machines, and 100 ms on shared
-            // virtualized CI runners, which run ~8x slower than Apple Silicon.
-            val p95BudgetMs = when {
-                gpu != null -> 16.67
-                isCi -> 100.0
-                else -> 33.33
-            }
+            // virtualized CI runners, which run ~8x slower than Apple Silicon. The p95 budgets are
+            // enforced as FrameBudgets describes; every other check here always is.
+            val p95BudgetMs = FrameBudgets.budgetMs(gpu)
             val rMove = runProductionScene(
                 "300-move (layer-free)", backendName, gpu, fixture1Move300, config, density,
             )
@@ -592,11 +587,9 @@ class MagicTextV2EffectsAndRenderingTest {
                 )
 
                 assertEquals(1, r.recompositionCount, "${r.fixtureName} (${r.backend}) must NEVER recompose on frame updates")
-                assertTrue(
-                    r.p95Ms < p95BudgetMs,
-                    "${r.fixtureName} (${r.backend}) p95=%.3f ms exceeded %.2f ms budget".format(r.p95Ms, p95BudgetMs) +
-                        report,
-                )
+                if (r.p95Ms >= p95BudgetMs) {
+                    budgetFailures += "${r.fixtureName} (${r.backend}) p95=%.3f ms exceeded %.2f ms budget".format(r.p95Ms, p95BudgetMs)
+                }
                 assertTrue(
                     r.liveSurfacesEnd <= r.liveSurfacesStart,
                     "${r.fixtureName} (${r.backend}) leaked live offscreen Surfaces: ${r.liveSurfacesStart} -> ${r.liveSurfacesEnd}",
@@ -658,6 +651,7 @@ class MagicTextV2EffectsAndRenderingTest {
         }
 
         println(report.toString())
+        FrameBudgets.check(budgetFailures, report)
     }
 
     // -------------------------------------------------------------------------

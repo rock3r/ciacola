@@ -30,4 +30,9 @@ tasks.named<Test>("desktopTest") {
         "ciacola.fonts.dir",
         rootProject.file("deck/src/desktopMain/resources/fonts").absolutePath,
     )
+    // Frame-budget benchmarks fail on their p95 budgets only on CI or with
+    // -Pciacola.enforceFrameBudgets=true; elsewhere they report overruns without failing.
+    providers.gradleProperty("ciacola.enforceFrameBudgets").orNull?.let {
+        systemProperty("ciacola.enforceFrameBudgets", it)
+    }
 }

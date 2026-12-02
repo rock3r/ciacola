@@ -89,6 +89,10 @@ The [`examples/`](examples/) modules are retained from upstream Storyboard.
 # Full non-browser verification gate (module DAG static check, canonical JSON check, JVM/desktop/Wasm compile & unit tests)
 ./gradlew check --no-parallel -Pkotlin.daemon.jvmargs=-Xmx4g -x wasmJsBrowserTest
 
+# Frame-budget benchmarks with their p95 budgets enforced (CI always enforces them; local runs
+# only report overruns, because the timings depend on the machine)
+./gradlew :deck-effects:desktopTest --tests '*FrameBudget*' --tests '*MagicTextV2EffectsAndRenderingTest' -Pciacola.enforceFrameBudgets=true
+
 # Real-window end-to-end Spectre suite (runs headless-friendly as an accessory app on macOS)
 ./gradlew :deck:spectreTest
 
