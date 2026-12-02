@@ -11,6 +11,7 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.JewelShortcutHostState
 import org.jetbrains.jewel.foundation.shortcut.ProvideJewelShortcutHost
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -66,9 +67,18 @@ fun Modifier.yieldShortcutsToEditor(
  * editor has focus its binding is the nearest one, so it takes the keys from the window's
  * [StudioActions.ClickerStart] binding. Plain Enter stays a new line.
  *
+ * It fires once per press ([ShortcutRepeatPolicy.OnceUntilRelease]). Saving usually hands focus back to
+ * the stage, so without the latch the repeats of a held `⌘⏎` would reach the clicker toggle there and
+ * start presenting.
+ *
  * Like any binding, it must come before `focusable()` in the editor's modifier chain.
  */
 fun Modifier.saveEditShortcut(enabled: Boolean = true, onSave: () -> Unit): Modifier =
-    shortcut(StudioActions.SaveEdit, enabled = enabled, onInvoke = onSave)
+    shortcut(
+        StudioActions.SaveEdit,
+        enabled = enabled,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        onInvoke = onSave,
+    )
 
 private val NoOp: () -> Unit = {}
