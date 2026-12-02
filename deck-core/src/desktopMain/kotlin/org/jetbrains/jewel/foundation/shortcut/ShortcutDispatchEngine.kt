@@ -287,33 +287,34 @@ public class ShortcutDispatchEngine(
             setPendingChord(null)
             suppressNextTyped = true
             val sequence = JewelKeySequence(first, stroke)
-            val actionId = keymap().actionIdsFor(sequence).firstOrNull { id -> resolveBinding(id) != null }
-            if (actionId != null) {
-                resolveBinding(actionId)?.onInvoke?.invoke()
-                return DispatchDecision.Consumed(actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
+            // Ciacola vendoring: the innermost binding wins across every action on the sequence.
+            val resolved = resolveInnermostBinding(keymap().actionIdsFor(sequence))
+            if (resolved != null) {
+                resolved.onInvoke.invoke()
+                return DispatchDecision.Consumed(resolved.actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
             }
             return DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordCancelled)
         }
 
         // Exact one-stroke command wins over a chord sharing the first stroke.
         val exactSequence = JewelKeySequence(stroke)
-        val exactActionId = keymap().actionIdsFor(exactSequence).firstOrNull { id -> resolveBinding(id) != null }
-        if (exactActionId != null) {
-            val binding = resolveBinding(exactActionId)
+        // Ciacola vendoring: when several actions share the stroke, the binding nearest the focused node
+        // wins (searching outward), not the action registered first in the keymap.
+        val binding = resolveInnermostBinding(keymap().actionIdsFor(exactSequence))
+        if (binding != null) {
+            val exactActionId = binding.actionId
             suppressNextTyped = true
-            if (binding != null) {
-                if (binding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
-                    if (repeatLatchedStroke == stroke) {
-                        return DispatchDecision.Consumed(
-                            exactActionId,
-                            exactSequence,
-                            DispatchDecision.Consumed.Route.RepeatSuppressed,
-                        )
-                    }
-                    repeatLatchedStroke = stroke
+            if (binding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
+                if (repeatLatchedStroke == stroke) {
+                    return DispatchDecision.Consumed(
+                        exactActionId,
+                        exactSequence,
+                        DispatchDecision.Consumed.Route.RepeatSuppressed,
+                    )
                 }
-                binding.onInvoke()
+                repeatLatchedStroke = stroke
             }
+            binding.onInvoke()
             return DispatchDecision.Consumed(exactActionId, exactSequence, DispatchDecision.Consumed.Route.Keymap)
         }
 
@@ -327,6 +328,22 @@ public class ShortcutDispatchEngine(
 
         // Unbound input stays ordinary input.
         return DispatchDecision.Pass
+    }
+
+    /**
+     * Ciacola vendoring: the innermost focused enabled binding of any of [actionIds], searching outward from
+     * focus. Each action keeps its own fall-through: a disabled binding passes outward unless it blocks, and a
+     * blocking one hides only the outer bindings of its own action.
+     */
+    private fun resolveInnermostBinding(actionIds: List<JewelActionId>): EngineBinding? {
+        if (actionIds.isEmpty()) return null
+        val blocked = HashSet<JewelActionId>()
+        for (binding in focusedBindings().asReversed()) {
+            if (binding.actionId !in actionIds || binding.actionId in blocked) continue
+            if (binding.enabled) return binding
+            if (binding.blocksOuterBindings) blocked += binding.actionId
+        }
+        return null
     }
 
     /** Innermost focused enabled binding; disabled entries fall through outward unless they block. */

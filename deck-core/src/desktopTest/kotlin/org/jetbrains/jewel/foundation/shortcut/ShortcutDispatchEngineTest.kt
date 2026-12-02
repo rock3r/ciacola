@@ -435,4 +435,65 @@ internal class ShortcutDispatchEngineTest {
         assertFalse(engine.isAwaitingSecondStroke)
         assertFalse(engine.cancelPendingChord())
     }
+
+    // Ciacola vendoring: several actions on one stroke resolve from the focused node outward.
+    private val startPresenting = JewelActionId("test.startPresenting")
+    private val saveEdit = JewelActionId("test.saveEdit")
+
+    private fun sharedStrokeEngine(bindings: () -> List<EngineBinding>): ShortcutDispatchEngine {
+        // The window-level action is registered first, so keymap order alone would pick it.
+        val sharedKeymap =
+            InMemoryJewelKeymap("shared").apply {
+                bind(startPresenting, JewelKeySequence(ctrlEnter))
+                bind(saveEdit, JewelKeySequence(ctrlEnter))
+            }
+        return ShortcutDispatchEngine({ sharedKeymap }, bindings, { emptyList() })
+    }
+
+    @Test
+    fun `innermost binding wins when different actions share a stroke`() {
+        val recorder = Recorder()
+        val engine =
+            sharedStrokeEngine({
+                listOf(recorder.binding(startPresenting, "window"), recorder.binding(saveEdit, "editor"))
+            })
+
+        val decision = engine.onKeyDown(ctrlEnter)
+
+        assertEquals(saveEdit, (decision as DispatchDecision.Consumed).invokedActionId)
+        assertEquals(listOf("editor"), recorder.invocations)
+    }
+
+    @Test
+    fun `a disabled inner action on a shared stroke falls through to an outer action`() {
+        val recorder = Recorder()
+        val engine =
+            sharedStrokeEngine({
+                listOf(
+                    recorder.binding(startPresenting, "window"),
+                    recorder.binding(saveEdit, "editor", enabled = false),
+                )
+            })
+
+        engine.onKeyDown(ctrlEnter)
+
+        assertEquals(listOf("window"), recorder.invocations)
+    }
+
+    @Test
+    fun `a blocking disabled binding hides only its own action on a shared stroke`() {
+        val recorder = Recorder()
+        val engine =
+            sharedStrokeEngine({
+                listOf(
+                    recorder.binding(startPresenting, "window"),
+                    recorder.binding(saveEdit, "outer editor"),
+                    recorder.binding(saveEdit, "inner editor", enabled = false, blocksOuter = true),
+                )
+            })
+
+        engine.onKeyDown(ctrlEnter)
+
+        assertEquals(listOf("window"), recorder.invocations)
+    }
 }

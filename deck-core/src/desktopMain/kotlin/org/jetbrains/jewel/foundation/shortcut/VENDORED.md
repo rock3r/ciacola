@@ -43,6 +43,13 @@ adaptation listed below and marked in the source with a `// Ciacola vendoring:` 
    Windows reports AltGr as Ctrl+Alt; Linux reports AltGraph, and its Ctrl+Alt+1 key-down carries
    the character `1`, so Ciacola's Ctrl+Alt+1..9 deck switching never matched. The rule now
    applies on Windows only. The bridge path (`toComposeKeyEvent`) is unchanged.
+5. **Nearest binding wins across actions.** When several actions share one stroke,
+   `ShortcutDispatchEngine` picked the first action in keymap order that had any focused enabled
+   binding, however far from focus. So a window-level action registered first beat an editor's own
+   action on the same keys. The engine now walks the focused bindings from the focused node outward
+   and runs the first enabled one of any action on the stroke (`resolveInnermostBinding`). Each
+   action keeps its own fall-through: a disabled binding passes outward, and a blocking one hides
+   only the outer bindings of its own action. `ShortcutDispatchEngineTest.kt` covers this.
 
 Nothing else needed changing: `com.intellij.platform.icons.IconDescriptor` comes from
 `com.jetbrains.intellij.platform:icons-api` (already on the classpath through Jewel 0.42 and the

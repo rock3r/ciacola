@@ -24,8 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -59,6 +57,7 @@ import dev.sebastiano.ciacola.ui.ParamSpecRows
 import dev.sebastiano.ciacola.ui.SteppedSliderRow
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -234,20 +233,13 @@ internal fun DocumentTextSection(
                         textAtFocus = null
                     }
                 }
+                // ⌘⏎ / Ctrl+Enter commits; plain Enter still inserts a newline.
+                .saveEditShortcut { commitLiveEdit() }
+                // #329 phase 3: Esc cancels the edit and stays in the field, so the selection is kept.
                 .onPreviewKeyEvent { ev ->
-                    when {
-                        // Esc cancels the edit and stays in the field, so the selection is kept.
-                        ev.key == Key.Escape -> {
-                            if (ev.type == KeyEventType.KeyDown) cancelLiveEdit()
-                            true
-                        }
-                        // Ctrl/Cmd+Enter commits; plain Enter still inserts a newline.
-                        (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && (ev.isCtrlPressed || ev.isMetaPressed) -> {
-                            if (ev.type == KeyEventType.KeyDown) commitLiveEdit()
-                            true
-                        }
-                        else -> false
-                    }
+                    if (ev.key != Key.Escape) return@onPreviewKeyEvent false
+                    if (ev.type == KeyEventType.KeyDown) cancelLiveEdit()
+                    true
                 }
                 .trackAuthoringTextInputFocus()
                 .testTag("ciacola-doc-text-value-input"),

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.studio.PrimaryModifierKey
 import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -517,7 +518,7 @@ class PresenterStageReadyTest {
         waitForIdle()
         assertEquals(StageCurtain.Whiteout, mounted().window.controller.curtain)
 
-        dashboard.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.G) } }
+        dashboard.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.G) } }
         waitForIdle()
         assertEquals(JumpDialogHost.Presenter, mounted().window.controller.jumpDialogHost)
         assertTrue(Storyboard.Index(0, 0) <= mounted().animatic.targetIndex)

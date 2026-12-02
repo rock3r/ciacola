@@ -102,7 +102,7 @@ object StudioShortcutReference {
     fun rows(isMac: Boolean = hostOs.isMacOS, keymap: StudioKeymap = StudioKeymap(isMac)): List<ShortcutReferenceRow> {
         // Declaration order within a category (the registry itself is unordered); bindings from the keymap.
         // The presenting keys are listed below with the stage and presenter keys they belong to.
-        val declared = StudioKeymap.defaultDefinitions(isMac).map { it.action }.filterNot { it in StudioActions.Presenting }
+        val declared = StudioKeymap.defaultDefinitions(isMac).map { it.action }.filterNot { it in StudioActions.ListedByHand }
         val actionRows = declared
             .map { it to keymap.keymap.shortcutsFor(it.id) }
             .filter { (_, sequences) -> sequences.isNotEmpty() }

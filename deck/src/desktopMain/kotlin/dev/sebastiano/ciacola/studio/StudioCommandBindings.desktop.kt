@@ -15,6 +15,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * window, the Presenter window, the detached timeline and the Issues window):
  * - Edit, Review and Present modes. Present also takes `F5` / `Shift+F5`, what a clicker's start
  *   button sends: it toggles between Present and Edit, and works even while a text field has focus.
+ *   `⌘⏎` / `Ctrl+Enter` (a held clicker Next button) toggles it too, unless a focused editor binds it to save.
  * - `F2` Presenter View, `F3` Review Inspect, `F9` / `F6` docked or detached timeline, `F7` Deck
  *   Theme, `F8` Issues, the Overview, Keyboard Shortcuts, Add Build Step (Edit mode only) and
  *   switching to deck 1–9.
@@ -42,6 +43,11 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         .command(StudioActions.ReviewMode) { workspace.switchMode(StudioMode.Review) }
         .command(StudioActions.PresentMode, enabled = true) {
             // Entering Present hands the keyboard to the stage.
+            workspace.switchMode(if (workspace.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
+        }
+        // A held clicker button sends ⌘⏎ / Ctrl+Enter. An editor that saves with the same keys binds
+        // SaveEdit (saveEditShortcut), the nearer binding, so it wins while the editor has focus.
+        .command(StudioActions.ClickerStart, enabled = true) {
             workspace.switchMode(if (workspace.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
         }
         .command(StudioActions.PresenterView) { workspace.onTogglePresenter?.invoke() }

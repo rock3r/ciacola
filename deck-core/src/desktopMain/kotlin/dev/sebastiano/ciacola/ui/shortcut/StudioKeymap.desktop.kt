@@ -69,6 +69,19 @@ object StudioActions {
     // Presenting: what a clicker and the keyboard do while a talk runs. Each window binds the ones it
     // serves (the stage in the Story window, the dashboard in the Presenter window).
 
+    /**
+     * Starts or stops presenting with `⌘⏎` / `Ctrl+Enter`: what a clicker sends when its Next button
+     * is held (Logitech's "Start Presentation" uses PowerPoint's shortcut for apps it does not know).
+     * An editor that saves with the same keys binds [SaveEdit], which wins while it has focus.
+     */
+    val ClickerStart: JewelAction = command("present.clickerStart", "Start or Stop Presenting (Clicker)", "Present")
+
+    /**
+     * Saves or commits a multi-line edit with `⌘⏎` / `Ctrl+Enter` (plain Enter is a new line). Bound
+     * by each editor that has it, so it takes the keys from [ClickerStart] while that editor has focus.
+     */
+    val SaveEdit: JewelAction = command("edit.saveEdit", "Save the Edit", "Edit")
+
     /** One build step forward: `Page Down`, what clickers send. Also works while Studio panels are open. */
     val NextStep: JewelAction = command("present.nextStep", "Next Build Step", "Present")
 
@@ -110,6 +123,12 @@ object StudioActions {
         NextStep, PreviousStep, Advance, Continue, GoBack, Blackout, Whiteout, RestartClip, ToggleClipPause,
         PresenterRestartClip, PresenterTimerToggle, PresenterTimerReset, NotesFontSmaller, NotesFontLarger, EditNotes,
     )
+
+    /**
+     * Keys the shortcut sheet lists by hand with the editors and panes they belong to, so it does not
+     * show them twice: the presenting keys and [SaveEdit].
+     */
+    val ListedByHand: List<JewelAction> = Presenting + SaveEdit
 }
 
 /**
@@ -209,6 +228,16 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
+                define(
+                    StudioActions.ClickerStart,
+                    stroke(Key.Enter, primary = true),
+                    stroke(Key.NumPadEnter, primary = true),
+                ),
+                define(
+                    StudioActions.SaveEdit,
+                    stroke(Key.Enter, primary = true),
+                    stroke(Key.NumPadEnter, primary = true),
+                ),
                 define(StudioActions.NextStep, stroke(Key.PageDown)),
                 define(StudioActions.PreviousStep, stroke(Key.PageUp)),
                 define(StudioActions.Advance, stroke(Key.DirectionRight), stroke(Key.DirectionDown)),

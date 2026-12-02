@@ -33,11 +33,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
@@ -363,22 +362,13 @@ private fun SpeakerNotesEditor(
                 // The notes editor owns every key but the Presenter View toggle (F2).
                 .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView))
                 .focusRequester(focusRequester)
-                // #329 phase 3: the editor's own save and cancel keys move to claims.
+                // ⌘⏎ / Ctrl+Enter saves the notes.
+                .saveEditShortcut { save() }
+                // #329 phase 3: Esc cancels the edit.
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when {
-                        ev.key == Key.Escape -> {
-                            cancel()
-                            true
-                        }
-
-                        (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && (ev.isMetaPressed || ev.isCtrlPressed) -> {
-                            save()
-                            true
-                        }
-
-                        else -> false
-                    }
+                    if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
+                    cancel()
+                    true
                 }
                 .testTag("ciacola-presenter-notes-input"),
         )

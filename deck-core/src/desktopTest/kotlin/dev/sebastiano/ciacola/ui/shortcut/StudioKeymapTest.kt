@@ -5,6 +5,7 @@ package dev.sebastiano.ciacola.ui.shortcut
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelActionId
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import kotlin.test.Test
@@ -75,11 +76,19 @@ class StudioKeymapTest {
         // The one deliberate exception (#329): R restarts animated images on the stage and resets
         // the Presenter window's timer. The Story window binds only the first, the Presenter window
         // only the second, so a press never has two actions to choose from.
-        val windowScoped = mapOf(
-            JewelKeySequence(JewelKeyStroke(Key.R)) to
-                setOf(StudioActions.RestartClip.id, StudioActions.PresenterTimerReset.id),
-        )
+        // ⌘⏎ / Ctrl+Enter starts presenting (a held clicker button) and saves in an editor: the
+        // editor's binding is the nearer one while it has focus, so it wins there.
+        fun shared(keymap: StudioKeymap): Map<JewelKeySequence, Set<JewelActionId>> {
+            val enterShared = setOf(StudioActions.ClickerStart.id, StudioActions.SaveEdit.id)
+            return mapOf(
+                JewelKeySequence(JewelKeyStroke(Key.R)) to
+                    setOf(StudioActions.RestartClip.id, StudioActions.PresenterTimerReset.id),
+            ) + listOf(Key.Enter, Key.NumPadEnter).associate { key ->
+                JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac)) to enterShared
+            }
+        }
         for (keymap in listOf(linux, mac)) {
+            val windowScoped = shared(keymap)
             for (definition in keymap.definitions()) {
                 for (sequence in definition.defaultShortcuts) {
                     val shared = windowScoped[sequence]

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.studio.PrimaryModifierKey
 import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -238,16 +239,16 @@ class PresenterWindowAndStageAidsTest {
         assertEquals(restartEpoch + 1, dev.sebastiano.ciacola.document.DeckClipControls.restartEpoch)
         assertEquals(TimerRunState.Stopped, controller.timer.runState)
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.Equals)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertEquals(22f, controller.notesFontSizeSp)
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.Minus)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertEquals(20f, controller.notesFontSizeSp)
@@ -513,9 +514,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Cmd+G opens Quick Slide Jump dialog; invalid number shows inline error; valid number jumps.
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
@@ -533,9 +534,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Re-open with Cmd+G, try invalid slide 99, then valid slide 4 + Enter.
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("99")
@@ -553,18 +554,18 @@ class PresenterWindowAndStageAidsTest {
 
         // Cmd+K belongs to the Overview: it must not open the Presenter's Jump dialog.
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.K)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
 
         // Re-open with Cmd+G and jump by title search ("Beats").
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
@@ -579,9 +580,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+G + Down + Enter -> Slide 2!
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("4")
@@ -592,9 +593,9 @@ class PresenterWindowAndStageAidsTest {
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
         onRoot().performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput {
@@ -752,9 +753,9 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
 
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
@@ -773,9 +774,9 @@ class PresenterWindowAndStageAidsTest {
 
         // Numeric prefix query ("1" -> matches #1, #10, #11, #12) + Down + Enter must submit #10 rather than literal 1.
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.G)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("1")

@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +52,7 @@ class StudioKeymapDispatchTest {
         val workspace: StudioWorkspaceController,
         val store: DeckDocumentStore,
         val fieldUndoKeys: () -> Int,
+        val fieldSubmits: () -> Int,
     )
 
     /** A stage and an inspector-like text field under the Story window's keys (Linux keymap). */
@@ -62,6 +64,7 @@ class StudioKeymapDispatchTest {
         val tracker = AuthoringTextInputFocusTracker()
         lateinit var workspace: StudioWorkspaceController
         var fieldUndoKeys = 0
+        var fieldSubmits = 0
         setContent {
             workspace = remember {
                 StudioWorkspaceController(
@@ -82,6 +85,8 @@ class StudioKeymapDispatchTest {
                         value = text,
                         onValueChange = { text = it },
                         modifier = Modifier
+                            // Like the inspector's text and code fields, it saves with Ctrl+Enter.
+                            .saveEditShortcut { fieldSubmits++ }
                             .trackAuthoringTextInputFocus()
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.Z) fieldUndoKeys++
@@ -93,7 +98,7 @@ class StudioKeymapDispatchTest {
             }
         }
         waitForIdle()
-        return Scene(workspace, store) { fieldUndoKeys }
+        return Scene(workspace, store, { fieldUndoKeys }, { fieldSubmits })
     }
 
     private fun ComposeUiTest.focus(tag: String) {
@@ -132,5 +137,31 @@ class StudioKeymapDispatchTest {
         waitForIdle()
         assertEquals(false, scene.store.document.title == "Edited Title", "Ctrl+Z on the stage undoes the document")
         assertEquals(0, scene.fieldUndoKeys())
+    }
+
+    @Test
+    fun heldClickerNextTogglesPresentingFromTheStage() = runComposeUiTest {
+        val scene = showStudio()
+        focus("stage")
+
+        onNodeWithTag("stage").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals(StudioMode.Present, scene.workspace.mode, "Ctrl+Enter, a held clicker button, starts presenting")
+
+        onNodeWithTag("stage").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals(StudioMode.Edit, scene.workspace.mode, "holding the button again stops presenting")
+    }
+
+    @Test
+    fun aFocusedEditorsSaveBindingWinsOverTheClickerAction() = runComposeUiTest {
+        val scene = showStudio()
+        val modeBefore = scene.workspace.mode
+        focus("field")
+
+        onNodeWithTag("field").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals(1, scene.fieldSubmits(), "the focused editor's own binding saves")
+        assertEquals(modeBefore, scene.workspace.mode, "the nearer binding wins over the window's presenting binding")
     }
 }

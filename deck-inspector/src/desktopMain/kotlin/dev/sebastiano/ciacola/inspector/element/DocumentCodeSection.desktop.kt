@@ -9,8 +9,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -27,6 +25,7 @@ import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -178,19 +177,13 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
             // TextArea scrolls itself, so it needs a bounded height inside the scrolling inspector.
             .heightIn(min = 64.dp, max = 180.dp)
             .elementTextEdit(edit, controller)
+            // Plain Enter is a new line in code; ⌘⏎ / Ctrl+Enter commits.
+            .saveEditShortcut { edit.commit() }
+            // #329 phase 3: Esc reverts the edit.
             .onPreviewKeyEvent { ev ->
-                when {
-                    ev.key == Key.Escape -> {
-                        if (ev.type == KeyEventType.KeyDown) edit.revert()
-                        true
-                    }
-                    // Plain Enter is a new line in code; Cmd/Ctrl+Enter commits.
-                    (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && (ev.isMetaPressed || ev.isCtrlPressed) -> {
-                        if (ev.type == KeyEventType.KeyDown) edit.commit()
-                        true
-                    }
-                    else -> false
-                }
+                if (ev.key != Key.Escape) return@onPreviewKeyEvent false
+                if (ev.type == KeyEventType.KeyDown) edit.revert()
+                true
             }
             .testTag("ciacola-doc-code-source"),
     )

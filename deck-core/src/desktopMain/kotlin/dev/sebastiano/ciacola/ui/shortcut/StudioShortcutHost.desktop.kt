@@ -60,4 +60,14 @@ fun Modifier.yieldShortcutsToEditor(
         modifier.shortcut(action, enabled = false, blocksOuterBindings = true, onInvoke = NoOp)
     }
 
+/**
+ * Binds [StudioActions.SaveEdit] (`⌘⏎` / `Ctrl+Enter`) to [onSave] on a multi-line editor. While the
+ * editor has focus its binding is the nearest one, so it takes the keys from the window's
+ * [StudioActions.ClickerStart] binding. Plain Enter stays a new line.
+ *
+ * Like any binding, it must come before `focusable()` in the editor's modifier chain.
+ */
+fun Modifier.saveEditShortcut(enabled: Boolean = true, onSave: () -> Unit): Modifier =
+    shortcut(StudioActions.SaveEdit, enabled = enabled, onInvoke = onSave)
+
 private val NoOp: () -> Unit = {}

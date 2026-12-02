@@ -33,3 +33,11 @@ fun Modifier.studioKeyTestHost(
     .studioCommandBindings(workspace)
     .then(extraBindings)
     .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it, allowStageAuthoringShortcuts) }
+
+/** The keymap's primary modifier key on the host OS: `⌘` on macOS, `Ctrl` elsewhere. */
+val PrimaryModifierKey: androidx.compose.ui.input.key.Key
+    get() = if (org.jetbrains.skiko.hostOs.isMacOS) {
+        androidx.compose.ui.input.key.Key.MetaLeft
+    } else {
+        androidx.compose.ui.input.key.Key.CtrlLeft
+    }
