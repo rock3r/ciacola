@@ -116,7 +116,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
-| View | Present Mode | `⇧⌘P` / `F5` / `⇧F5` | `Ctrl+Shift+P` / `F5` / `Shift+F5` |
+| View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
 | View | Presenter View | `F2` | `F2` |
 | View | Review Inspect | `F3` | `F3` |
 | View | Timeline Tracks | `F9` | `F9` |
@@ -128,7 +128,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
-| Present | Start or Stop Presenting (Clicker) | `⌘↩` / `⌘Enter` | `Ctrl+Enter` / `Ctrl+Enter` |
+| Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘↩` / `⌘Enter` | `F5` / `Shift+F5` / `Ctrl+Enter` / `Ctrl+Enter` |
 | Slides | Next build step or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
 | Slides | Previous build step or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build step or slide in Show and Present | `␣` | `Space` |

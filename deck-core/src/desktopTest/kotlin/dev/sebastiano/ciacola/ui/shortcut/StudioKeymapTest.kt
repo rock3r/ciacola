@@ -58,7 +58,7 @@ class StudioKeymapTest {
         for (keymap in listOf(linux, mac)) {
             for (shift in listOf(false, true)) {
                 val f5 = JewelKeySequence(JewelKeyStroke(Key.F5, shift = shift))
-                assertEquals(listOf(StudioActions.PresentMode.id), keymap.keymap.actionIdsFor(f5), "F5 shift=$shift")
+                assertEquals(listOf(StudioActions.ClickerStart.id), keymap.keymap.actionIdsFor(f5), "F5 shift=$shift")
             }
         }
         assertEquals(KeyShortcut(Key.P, ctrl = true, shift = true), linux.keyShortcut(StudioActions.PresentMode))

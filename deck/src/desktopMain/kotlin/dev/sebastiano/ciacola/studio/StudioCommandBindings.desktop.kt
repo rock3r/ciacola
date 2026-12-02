@@ -13,15 +13,16 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 /**
  * Studio's window-global commands as keymap bindings, for every window that serves them (the Story
  * window, the Presenter window, the detached timeline and the Issues window):
- * - Edit, Review and Present modes. Present also takes `F5` / `Shift+F5`, what a clicker's start
- *   button sends: it toggles between Present and Edit, and works even while a text field has focus.
- *   `⌘⏎` / `Ctrl+Enter` (a held clicker Next button) toggles it too, unless a focused editor binds it to save.
+ * - Edit, Review and Present modes, as the View menu chords.
+ * - A clicker's start button: `F5` / `Shift+F5`, or `⌘⏎` / `Ctrl+Enter` when its Next button is held.
+ *   It toggles between Present and Edit and works even while a text field has focus, unless a
+ *   focused editor binds `⌘⏎` to save.
  * - `F2` Presenter View, `F3` Review Inspect, `F9` / `F6` docked or detached timeline, `F7` Deck
  *   Theme, `F8` Issues, the Overview, Keyboard Shortcuts, Add Build Step (Edit mode only) and
  *   switching to deck 1–9.
  * - Undo and Redo of the document.
  *
- * Every command but Present yields to a focused text field and to an entered `"interactive":
+ * Every command but the clicker's start button yields to a focused text field and to an entered `"interactive":
  * "keyboard"` specimen: its binding is disabled, so the key reaches the field (`⌘Z` undoes the
  * typing, not the document). Each command runs through [StudioWorkspaceController.runCommand], so a
  * menu-bar accelerator that sees the same press does not run it twice.
@@ -41,12 +42,12 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
     var bindings = this
         .command(StudioActions.EditMode) { workspace.switchMode(StudioMode.Edit) }
         .command(StudioActions.ReviewMode) { workspace.switchMode(StudioMode.Review) }
-        .command(StudioActions.PresentMode, enabled = true) {
-            // Entering Present hands the keyboard to the stage.
-            workspace.switchMode(if (workspace.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
-        }
-        // A held clicker button sends ⌘⏎ / Ctrl+Enter. An editor that saves with the same keys binds
-        // SaveEdit (saveEditShortcut), the nearer binding, so it wins while the editor has focus.
+        // The View menu's Present Mode accelerator: it only switches to Present, like the menu item.
+        .command(StudioActions.PresentMode) { workspace.switchMode(StudioMode.Present) }
+        // A clicker's start button (F5 / Shift+F5, or ⌘⏎ / Ctrl+Enter when Next is held) toggles
+        // presenting, even while a text field has focus. An editor that saves with ⌘⏎ binds SaveEdit
+        // (saveEditShortcut), the nearer binding, so it wins while the editor has focus. Entering
+        // Present hands the keyboard to the stage.
         .command(StudioActions.ClickerStart, enabled = true) {
             workspace.switchMode(if (workspace.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
         }

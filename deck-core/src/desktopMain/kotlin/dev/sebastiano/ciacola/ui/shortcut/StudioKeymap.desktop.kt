@@ -70,9 +70,10 @@ object StudioActions {
     // serves (the stage in the Story window, the dashboard in the Presenter window).
 
     /**
-     * Starts or stops presenting with `⌘⏎` / `Ctrl+Enter`: what a clicker sends when its Next button
-     * is held (Logitech's "Start Presentation" uses PowerPoint's shortcut for apps it does not know).
-     * An editor that saves with the same keys binds [SaveEdit], which wins while it has focus.
+     * Starts or stops presenting, the way presentation clickers ask for it: `F5` / `Shift+F5`, or
+     * `⌘⏎` / `Ctrl+Enter` when a Logitech Spotlight's Next button is held (Logitech's "Start
+     * Presentation" uses PowerPoint's shortcut for apps it does not know). Unlike [PresentMode], it
+     * toggles. An editor that saves with `⌘⏎` binds [SaveEdit], which wins while it has focus.
      */
     val ClickerStart: JewelAction = command("present.clickerStart", "Start or Stop Presenting (Clicker)", "Present")
 
@@ -208,13 +209,8 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.AddBuildStep, stroke(Key.B, primary = true, shift = true)),
                 define(StudioActions.EditMode, stroke(Key.E, primary = true, shift = true)),
                 define(StudioActions.ReviewMode, stroke(Key.R, primary = true, shift = true)),
-                // F5 / Shift+F5 are what presentation clickers send to start (and, again, stop) a show.
-                define(
-                    StudioActions.PresentMode,
-                    stroke(Key.P, primary = true, shift = true),
-                    stroke(Key.F5),
-                    stroke(Key.F5, shift = true),
-                ),
+                // Switches to Present, like the View menu item it is the accelerator of.
+                define(StudioActions.PresentMode, stroke(Key.P, primary = true, shift = true)),
                 define(StudioActions.PresenterView, stroke(Key.F2)),
                 define(StudioActions.ReviewInspect, stroke(Key.F3)),
                 define(StudioActions.Timeline, stroke(Key.F9)),
@@ -228,8 +224,12 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
+                // What presentation clickers send to start (and, again, stop) a show: F5 / Shift+F5, or
+                // ⌘⏎ / Ctrl+Enter for a held Next button.
                 define(
                     StudioActions.ClickerStart,
+                    stroke(Key.F5),
+                    stroke(Key.F5, shift = true),
                     stroke(Key.Enter, primary = true),
                     stroke(Key.NumPadEnter, primary = true),
                 ),
