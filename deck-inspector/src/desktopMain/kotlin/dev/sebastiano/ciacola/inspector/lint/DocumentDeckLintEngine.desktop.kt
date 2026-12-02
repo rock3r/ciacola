@@ -214,6 +214,7 @@ class DocumentDeckLintEngine(
         collectTodoVideoIssues(slide, slideIndex, allIssues)
         DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
         DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
+        DocumentConnectorLint.collect(slide, slideIndex, allIssues)
         collectCrossSlideIssuesForNeighbor(document, slideIndex, allIssues)
         for (ext in externalEditWarnings) {
             if (ext.address.contains(slide.id)) {
@@ -442,6 +443,7 @@ class DocumentDeckLintEngine(
             collectTodoVideoIssues(slide, slideIndex, allIssues)
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
             DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
+            DocumentConnectorLint.collect(slide, slideIndex, allIssues)
             val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
             val seenStyleHashes = HashSet<String>()
             var recordedSlideSummary: CachedDeckWideSummary? = null

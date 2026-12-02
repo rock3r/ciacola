@@ -44,6 +44,35 @@ enum class ConnectorAnchor { Auto, Top, Bottom, Start, End, Center }
 /** Visual routing and arrowhead style for [ElementConnector]. */
 enum class ConnectorStyle { Line, Arrow, CurvedArrow, Orthogonal, TreeEdge }
 
+/**
+ * The side a deck's `fromAnchor` / `toAnchor` names: [ConnectorAnchor.Auto] when unset, `null` when it
+ * is not a side, so a caller can report it instead of drawing Auto silently. Case-insensitive; also
+ * reads the older DECK-SCHEMA names `topCenter`, `bottomCenter`, `leftCenter` and `rightCenter`.
+ */
+fun connectorAnchorOf(raw: String?): ConnectorAnchor? = when (raw?.lowercase()) {
+    null, "auto" -> ConnectorAnchor.Auto
+    "top", "topcenter" -> ConnectorAnchor.Top
+    "bottom", "bottomcenter" -> ConnectorAnchor.Bottom
+    "start", "left", "leftcenter" -> ConnectorAnchor.Start
+    "end", "right", "rightcenter" -> ConnectorAnchor.End
+    "center" -> ConnectorAnchor.Center
+    else -> null
+}
+
+/**
+ * The style a deck's `style` names: [ConnectorStyle.Arrow] when unset, `null` when it is not a style.
+ * Case-insensitive; also reads the older DECK-SCHEMA names `straight` (line), `elbow` (orthogonal) and
+ * `curved` (curved arrow).
+ */
+fun connectorStyleOf(raw: String?): ConnectorStyle? = when (raw?.lowercase()) {
+    null, "arrow" -> ConnectorStyle.Arrow
+    "line", "straight" -> ConnectorStyle.Line
+    "curvedarrow", "curved" -> ConnectorStyle.CurvedArrow
+    "orthogonal", "elbow" -> ConnectorStyle.Orthogonal
+    "treeedge" -> ConnectorStyle.TreeEdge
+    else -> null
+}
+
 /** Resolved connector endpoints and outward anchor normals in local coordinate space. */
 @Immutable
 data class ConnectorEndpoints(

@@ -170,8 +170,9 @@ Common layout/transform properties on `NodeSpec`:
      - `maxPixels`: decode budget as total full-canvas pixels, `width × height × frames` (default `25165824`, 24 × 1024 × 1024; larger clips show only their first frame)
 5. **`connector` (`ConnectorPayload`)**:
    - `from`, `to`: target node IDs on the same slide
-   - `fromAnchor`, `toAnchor`: optional anchor side/name
-   - `style`: optional line style (`"straight"`, `"elbow"`, `"curved"`)
+   - `fromAnchor`, `toAnchor`: optional side, `"auto"` (default: the facing edges), `"top"`, `"bottom"`, `"left"`, `"right"` or `"center"`. Also read: `"start"` / `"end"` for left / right, and the older `"topCenter"`, `"bottomCenter"`, `"leftCenter"`, `"rightCenter"`.
+   - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow).
+   - Names are case-insensitive. Any other side or style is drawn as its default, and the deck lint reports it (`CONNECTOR_UNKNOWN_NAME`).
    - `stroke`, `heads`, `gap`
 6. **`specimen` (`SpecimenPayload`)**:
    - `ref`: registered specimen ID (see [Specimen Catalog](#6-registered-specimens-alldocumentdecks))
