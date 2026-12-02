@@ -25,14 +25,14 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  *
  * **Escape chain.** Each step binds [StudioActions.Cancel], enabled only while it has something to
  * cancel, and the nearest enabled binding wins. From the outermost (last resort) inwards:
- * - in-window Present returns to Edit; presenting full screen opens the Overview instead;
+ * - close the open Overview; else open it while presenting full screen, or leave in-window Present;
  * - cancel a stage drag preview, then clear the stage selection;
  * - close the Theme or Insights sheet;
  * - cancel an active gesture (a drag in the timeline, on the stage or in the inspector).
  *
  * Bindings applied after this one (the presenter's curtain and quick slide jump, an entered
- * keyboard specimen) are nearer, so they come first. While the Overview is open, Esc is its own
- * (it closes the grid), and a focused text field keeps Esc too.
+ * keyboard specimen) are nearer, so they come first. While the Overview is open, only the first
+ * step applies, and a focused text field keeps Esc.
  *
  * **Stage authoring** (with [allowStageAuthoringShortcuts]), mostly while the stage holds focus in
  * Edit mode: `Enter` edits the selected text, the arrows nudge the selection (by 10 with `Shift`
@@ -93,13 +93,22 @@ fun Modifier.studioStageBindings(
         wasInlineEditing = inlineEditing
     }
 
+    val overview = workspace.overview
     var bindings = this
-        // The end of the Escape chain.
+        // The end of the Escape chain, and the Overview's own Esc: it closes the open Overview (unless
+        // its quick jump field is open, which keeps Esc), opens it while presenting full screen, and
+        // otherwise leaves Present. Once per press: a held Esc must not toggle the Overview again.
         .shortcut(
             StudioActions.Cancel,
-            enabled = escapeFree && (workspace.isFullscreenPresenting || workspace.mode == StudioMode.Present),
+            enabled = !textEditing && !overview.isQuickJumpOpen &&
+                (overview.isVisible || workspace.isFullscreenPresenting || workspace.mode == StudioMode.Present),
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
-            if (workspace.isFullscreenPresenting) workspace.overview.open() else workspace.switchMode(StudioMode.Edit)
+            when {
+                overview.isVisible -> overview.close()
+                workspace.isFullscreenPresenting -> overview.open()
+                else -> workspace.switchMode(StudioMode.Edit)
+            }
         }
         .shortcut(
             StudioActions.Cancel,

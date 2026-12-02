@@ -1,11 +1,15 @@
 package dev.bnorm.storyboard.easel
 
 import androidx.compose.material.Text
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.bnorm.storyboard.Storyboard
@@ -15,7 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /** Esc opens the overview on key-down, unless the host binds Esc itself ([OverviewVisibility.opensOnEscape]). */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class EaselOverviewEscapeTest {
     private val deck = Storyboard.build(title = "Esc") {
         scene(frames = listOf("a")) { Text("Scene 0") }
@@ -66,5 +70,35 @@ class EaselOverviewEscapeTest {
         onRoot().performKeyInput { pressKey(Key.Escape) }
         waitUntil(conditionDescription = "Esc closes the overview", timeoutMillis = 5_000) { !shown() }
         assertEquals(false, visibility.isVisible)
+    }
+
+    @Test
+    fun aHeldEscOpensTheOverviewOnceAndItsRepeatsDoNotToggleIt() = runComposeUiTest {
+        val visibility = OverviewVisibility()
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            EaselOverview(animatic, visibility = visibility) { Easel(animatic) }
+        }
+        waitForIdle()
+        fun shown() = onAllNodesWithText("Scene 1").fetchSemanticsNodes().isNotEmpty()
+
+        onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        waitUntil(conditionDescription = "the key-down opens the overview", timeoutMillis = 5_000) { shown() }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+
+        // Auto-repeat after the entry animation: still the same press.
+        repeat(3) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+            assertEquals(true, visibility.isVisible, "a repeat of the opening Esc must not close the overview")
+        }
+
+        // Once released, the next press closes it.
+        onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+        waitForIdle()
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+        waitUntil(conditionDescription = "a new Esc press closes the overview", timeoutMillis = 5_000) { !shown() }
     }
 }

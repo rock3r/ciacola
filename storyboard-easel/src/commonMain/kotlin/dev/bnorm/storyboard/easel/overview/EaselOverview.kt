@@ -80,6 +80,16 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
      */
     var opensOnEscape: Boolean = true
 
+    /** Whether the overview's quick jump field is open (it keeps Esc for itself while it is). */
+    var isQuickJumpOpen: Boolean by mutableStateOf(false)
+        internal set
+
+    /**
+     * Set by the Esc key-down that last opened or closed the overview, until its release: the
+     * press's auto-repeats must not toggle the overview again.
+     */
+    internal var escapePressHeld: Boolean = false
+
     /** Opens the overview on the current slide. */
     fun open() {
         isVisible = true
@@ -145,7 +155,15 @@ fun EaselOverview(
     }
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
-        if (visibility.opensOnEscape && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+        if (event.key != Key.Escape) return false
+        if (event.type == KeyEventType.KeyUp) {
+            visibility.escapePressHeld = false
+            return false
+        }
+        if (visibility.opensOnEscape && event.type == KeyEventType.KeyDown) {
+            // A held Esc that just closed the overview must not reopen it.
+            if (visibility.escapePressHeld) return true
+            visibility.escapePressHeld = true
             overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.currentIndex))
             visibility.open()
             return true
@@ -195,6 +213,7 @@ fun EaselOverview(
                                 }
                             },
                             onDismiss = { overviewVisible = false },
+                            visibility = visibility,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

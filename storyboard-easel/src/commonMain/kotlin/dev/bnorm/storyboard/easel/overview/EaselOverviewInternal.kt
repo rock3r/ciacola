@@ -22,8 +22,10 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -238,6 +240,7 @@ internal fun EaselOverviewInternal(
     thumbnailStoryboard: Storyboard = animatic.storyboard,
     thumbnailFrameIndex: ((sceneIndex: Int, currentFrameIndex: Int) -> Int)? = null,
     onDismiss: () -> Unit = {},
+    visibility: OverviewVisibility? = null,
 ) {
     val slideCount = overviewState.columns.size
     // Every deck gets the same toolbar; only the starting mode depends on its size.
@@ -245,6 +248,10 @@ internal fun EaselOverviewInternal(
     var quickJumpOpen by remember(animatic.storyboard) { mutableStateOf(false) }
     var quickJumpQuery by remember(animatic.storyboard) { mutableStateOf("") }
     var quickJumpHighlightColumnIndex by remember(animatic.storyboard) { mutableStateOf<Int?>(null) }
+    if (visibility != null) {
+        SideEffect { visibility.isQuickJumpOpen = quickJumpOpen }
+        DisposableEffect(visibility) { onDispose { visibility.isQuickJumpOpen = false } }
+    }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
 
@@ -393,6 +400,7 @@ internal fun EaselOverviewInternal(
                         quickJumpOpen = quickJumpOpen,
                         onExitOverview = onExitOverview,
                         onDismiss = onDismiss,
+                        visibility = visibility,
                     ),
             ) {
                 if (isGridMode) {
@@ -662,14 +670,22 @@ private fun Modifier.onOverviewNavigation(
     quickJumpOpen: Boolean,
     onExitOverview: (Storyboard.Index) -> Unit,
     onDismiss: () -> Unit,
+    visibility: OverviewVisibility?,
 ): Modifier {
     fun handle(event: KeyEvent): Boolean {
+        // The auto-repeats of the Esc press that opened the overview must not close it again.
+        if (event.key == Key.Escape && visibility != null) {
+            if (event.type == KeyEventType.KeyUp) visibility.escapePressHeld = false
+            if (event.type == KeyEventType.KeyDown && visibility.escapePressHeld) return true
+        }
+
         // Disable navigation until enter/exit animation is complete.
         if (animatedVisibilityScope.transition.isRunning) return false
 
         // Esc toggles: it opens the overview on key-down, so a second Esc closes it (without jumping).
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
             if (quickJumpOpen) return false
+            visibility?.escapePressHeld = true
             onDismiss()
             return true
         }
