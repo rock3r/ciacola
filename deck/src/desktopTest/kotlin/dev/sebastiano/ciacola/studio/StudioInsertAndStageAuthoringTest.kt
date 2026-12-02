@@ -392,7 +392,7 @@ class StudioInsertAndStageAuthoringTest {
                 Row(
                     Modifier
                         .size(960.dp, 680.dp)
-                        .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it, allowStageAuthoringShortcuts = true) },
+                        .studioKeyTestHost(workspace, allowStageAuthoringShortcuts = true),
                 ) {
                     Box(Modifier.weight(1f).fillMaxHeight().focusRequester(stageFocus).focusable().testTag("stage-host"))
                     // Mount Animate inspector conditionally on activeTab == Animate, matching StudioInspectorColumn.

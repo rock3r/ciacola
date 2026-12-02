@@ -246,7 +246,9 @@ internal fun PresenterStageDecorator(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onPreviewKeyEvent { ev -> controller.handleStoryKeyEvent(ev) },
+            // Every other stage key is a keymap binding: PresenterWindow.stageShortcutBindings, applied
+            // at the Story window's focus root.
+            .onPreviewKeyEvent { ev -> controller.handleStoryEscapeKeyEvent(ev) },
     ) {
         content()
 

@@ -1,0 +1,142 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.presenter
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import dev.bnorm.storyboard.AdvanceDirection
+import dev.sebastiano.ciacola.document.DeckClipControls
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+
+/**
+ * The presenter's show-mode keys on the Story window's stage, as keymap bindings: blackout (`B`,
+ * `.`) and whiteout (`W`) curtains, restarting (`R`) and pausing (`P`) the slide's animated images,
+ * and the quick slide jump (`⌘G` / `Ctrl+G`). While a curtain is down, any other unmodified key
+ * only lifts it.
+ *
+ * Bindings take part only while their subtree has focus: apply this at or above the Story
+ * window's fallback focus target, before its `focusable()`.
+ */
+fun Modifier.presenterStageShortcutBindings(
+    controller: PresenterController,
+    keymap: StudioKeymap = StudioKeymap.Default,
+): Modifier = composed {
+    // Show mode already excludes a focused text field, a captured keyboard specimen and the jump dialog.
+    val showMode = controller.isShowModeActive()
+    val curtainDown = controller.curtain != StageCurtain.None
+    this
+        .shortcut(StudioActions.Blackout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Blackout) }
+        .shortcut(StudioActions.Whiteout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Whiteout) }
+        .shortcut(
+            StudioActions.RestartClip,
+            enabled = showMode,
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        ) { DeckClipControls.requestRestart() }
+        .shortcut(
+            StudioActions.ToggleClipPause,
+            enabled = showMode,
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        ) { DeckClipControls.requestTogglePause() }
+        .shortcut(
+            StudioActions.JumpToSlide,
+            enabled = !controller.isExternalTextInputActive && !controller.isOverviewOpen,
+        ) { controller.openJumpDialog(JumpDialogHost.Story) }
+        .claimKeyEvent(
+            matcher = { event -> event.onlyLiftsCurtain(keymap) },
+            enabled = curtainDown && showMode,
+        ) { controller.clearCurtain() }
+}
+
+/**
+ * The Presenter window's keys, as keymap bindings on its dashboard: build steps (`Page Down` /
+ * `Page Up`, arrows, `Backspace`, and `Space` / `Enter` while no button has focus), curtains,
+ * animated images (`P`, `Shift+R`), the talk timer (`T`, `R`), the quick slide jump, the notes
+ * font size (`⌘-` / `⌘=`) and editing the notes (`N`). While a curtain is down, any other
+ * unmodified key only lifts it.
+ *
+ * [dashboardFocused] is whether the dashboard itself, not one of its buttons, holds focus: a focused
+ * button keeps `Space` and `Enter`. The inline notes editor yields its keys with
+ * `yieldShortcutsToEditor`. Apply this before the dashboard's `focusable()`.
+ */
+fun Modifier.presenterDashboardShortcutBindings(
+    controller: PresenterController,
+    scope: CoroutineScope,
+    dashboardFocused: Boolean,
+    keymap: StudioKeymap = StudioKeymap.Default,
+): Modifier = composed {
+    val free = !controller.jumpDialogOpen
+    val showMode = free && controller.isShowModeActive()
+    val curtainDown = controller.curtain != StageCurtain.None
+    fun step(direction: AdvanceDirection) = controller.step(scope, direction)
+    this
+        .shortcut(StudioActions.NextStep, enabled = free) { step(AdvanceDirection.Forward) }
+        .shortcut(StudioActions.PreviousStep, enabled = free) { step(AdvanceDirection.Backward) }
+        .shortcut(StudioActions.Advance, enabled = free) { step(AdvanceDirection.Forward) }
+        .shortcut(StudioActions.GoBack, enabled = free) { step(AdvanceDirection.Backward) }
+        .shortcut(StudioActions.Continue, enabled = free && dashboardFocused) { step(AdvanceDirection.Forward) }
+        .shortcut(StudioActions.Blackout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Blackout) }
+        .shortcut(StudioActions.Whiteout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Whiteout) }
+        .shortcut(
+            StudioActions.ToggleClipPause,
+            enabled = showMode,
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        ) { DeckClipControls.requestTogglePause() }
+        .shortcut(
+            StudioActions.PresenterRestartClip,
+            enabled = showMode,
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        ) { DeckClipControls.requestRestart() }
+        .shortcut(StudioActions.PresenterTimerToggle, enabled = free) { controller.timer.togglePlayPause() }
+        .shortcut(StudioActions.PresenterTimerReset, enabled = free) { controller.timer.reset() }
+        .shortcut(
+            StudioActions.EditNotes,
+            enabled = free && controller.canEditNotes && !controller.isExternalTextInputActive,
+        ) { controller.beginEditingNotes() }
+        .shortcut(StudioActions.JumpToSlide) { controller.openJumpDialog(JumpDialogHost.Presenter) }
+        .shortcut(StudioActions.NotesFontSmaller) { controller.decreaseNotesFontSize() }
+        .shortcut(StudioActions.NotesFontLarger) { controller.increaseNotesFontSize() }
+        .claimKeyEvent(
+            matcher = { event -> event.onlyLiftsCurtain(keymap) },
+            enabled = curtainDown && free && !controller.isEditingNotes,
+        ) { controller.clearCurtain() }
+}
+
+/**
+ * Keys that, while a curtain is down, only lift it (as in PowerPoint and Keynote): an unmodified
+ * key-down with no keymap action, or one whose action would also make no sense on a blank screen
+ * (animated images, the timer, notes). Curtain keys keep toggling, navigation keys lift the curtain
+ * and step, and every other command (`F5`, `F2`…) still runs.
+ */
+private fun KeyEvent.onlyLiftsCurtain(keymap: StudioKeymap): Boolean {
+    if (type != KeyEventType.KeyDown) return false
+    if (isCtrlPressed || isMetaPressed || isAltPressed || isShiftPressed) return false
+    // #329 phase 2: Esc lifts the curtain in the Escape chain (handleStoryEscapeKeyEvent).
+    if (key == Key.Escape) return false
+    val stroke = JewelKeyStroke.fromKeyDownOrNull(this) ?: return false
+    return keymap.keymap.actionIdsFor(JewelKeySequence(stroke)).all { it in CurtainLiftingActions }
+}
+
+private val CurtainLiftingActions = setOf(
+    StudioActions.RestartClip.id,
+    StudioActions.ToggleClipPause.id,
+    StudioActions.PresenterTimerToggle.id,
+    StudioActions.PresenterTimerReset.id,
+    StudioActions.EditNotes.id,
+)

@@ -171,7 +171,6 @@ class EditorOverhaulIntegrationTest {
                         )
                     }
                 },
-                extraPreviewKeyHandler = { ev, _ -> workspace.handleStudioPreviewKey(ev) },
             )
             workspace.timelineWindow = studioWindow
             StudioWorkspaceSyncEffects(
@@ -190,7 +189,10 @@ class EditorOverhaulIntegrationTest {
                 LocalStageInspectionRegistry provides registry,
             ) {
                 CiacolaJewelTheme(isDark = true) {
-                    Box(Modifier.size(1280.dp, 820.dp)) {
+                    Box(
+                        Modifier.size(1280.dp, 820.dp)
+                            .studioKeyTestHost(workspace, extraBindings = presenterWindow.stageShortcutBindings),
+                    ) {
                         (presenterWindow.decorator + studioWindow.decorator).decorate {
                             DocumentStageDirectEditOverlay(
                                 controller = elementController,

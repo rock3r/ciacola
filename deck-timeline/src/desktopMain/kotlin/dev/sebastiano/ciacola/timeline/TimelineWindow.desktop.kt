@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -37,7 +36,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -55,7 +53,6 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.awt.Cursor
-import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -86,7 +83,11 @@ class DocumentTimelineWindow(
     var onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
     var leadingToolbarContent: (@Composable () -> Unit)? = null,
-    var extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
+    /**
+     * Window-global commands (Studio's mode, panel and undo keys) bound in the detached timeline
+     * window. In the Story window the host binds them at its own focus root.
+     */
+    var commandBindings: Modifier = Modifier,
     var extraMenuContent: (@Composable MenuScope.() -> Unit)? = null,
     initialDocked: Boolean = false,
     initialDetachedVisible: Boolean = false,
@@ -191,7 +192,6 @@ class DocumentTimelineWindow(
         get() = dockedInStoryWindow || detachedWindowVisible
 
     override val decorator: ContentDecorator = ContentDecorator { content ->
-        val scope = rememberCoroutineScope()
         val fallbackFocusRequester = remember { FocusRequester() }
         var subtreeHasFocus by remember { mutableStateOf(false) }
         val overviewOpen = LocalOverviewOpen.current
@@ -224,12 +224,7 @@ class DocumentTimelineWindow(
                 .focusable(),
         ) {
             if (hideChrome) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .onPreviewKeyEvent { ev -> extraPreviewKeyHandler?.invoke(ev, scope) == true }
-                        .testTag("ciacola-preview-viewport"),
-                ) { content() }
+                Box(Modifier.fillMaxSize().testTag("ciacola-preview-viewport")) { content() }
             } else {
                 StudioDecoratedContent(content)
             }
@@ -238,7 +233,6 @@ class DocumentTimelineWindow(
 
     @Composable
     private fun StudioDecoratedContent(content: @Composable () -> Unit) {
-        val scope = rememberCoroutineScope()
         var totalHeightPx by remember { mutableFloatStateOf(720f) }
         val rootFocusRequester = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
@@ -302,10 +296,9 @@ class DocumentTimelineWindow(
                             }
                             .focusRequester(rootFocusRequester)
                             .focusable()
+                            // #329 phase 2: the timeline's own keys move to keymap bindings.
                             .onPreviewKeyEvent { ev ->
-                                if (extraPreviewKeyHandler?.invoke(ev, scope) == true) {
-                                    true
-                                } else if (authoringActive && !suppressShortcutsProvider()) {
+                                if (authoringActive && !suppressShortcutsProvider()) {
                                     // The root itself takes focus (during playback, or after the clicked control
                                     // goes away): it is the timeline's focus target, so transport keys work here too.
                                     (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Docked)) ||
@@ -471,7 +464,6 @@ class DocumentTimelineWindow(
 
     @Composable
     override fun Content() {
-        val scope = rememberCoroutineScope()
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
         val rootFocusRequester = remember { FocusRequester() }
         val studioFocusState = remember { StudioA11yFocusState() }
@@ -505,11 +497,11 @@ class DocumentTimelineWindow(
                         rootIsFocused = state.isFocused
                     }
                     .focusRequester(rootFocusRequester)
+                    .then(commandBindings)
                     .focusable()
+                    // #329 phase 2: the timeline's own keys move to keymap bindings.
                     .onPreviewKeyEvent { ev ->
-                        if (extraPreviewKeyHandler?.invoke(ev, scope) == true) {
-                            true
-                        } else if (!suppressShortcutsProvider()) {
+                        if (!suppressShortcutsProvider()) {
                             (rootIsFocused && handleRootTransportKey(controller, ev, studioFocusState.textInputHasFocus, TimelineSurface.Detached)) ||
                                 controller.handleKeyEvent(ev, studioFocusState.textInputHasFocus)
                         } else {
@@ -542,7 +534,7 @@ fun rememberDocumentTimelineWindow(
     onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
     leadingToolbarContent: (@Composable () -> Unit)? = null,
-    extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
+    commandBindings: Modifier = Modifier,
     extraMenuContent: (@Composable MenuScope.() -> Unit)? = null,
     initialDocked: Boolean = false,
     initialExpanded: Boolean = false,
@@ -562,7 +554,7 @@ fun rememberDocumentTimelineWindow(
         onGoToSlide = onGoToSlide,
         trailingPane = trailingPane,
         leadingToolbarContent = leadingToolbarContent,
-        extraPreviewKeyHandler = extraPreviewKeyHandler,
+        commandBindings = commandBindings,
         extraMenuContent = extraMenuContent,
         initialDocked = initialDocked,
         initialExpanded = initialExpanded,
@@ -582,7 +574,7 @@ fun rememberDocumentTimelineWindow(
     it.onGoToSlide = onGoToSlide
     it.trailingPane = trailingPane
     it.leadingToolbarContent = leadingToolbarContent
-    it.extraPreviewKeyHandler = extraPreviewKeyHandler
+    it.commandBindings = commandBindings
     it.extraMenuContent = extraMenuContent
 }
 

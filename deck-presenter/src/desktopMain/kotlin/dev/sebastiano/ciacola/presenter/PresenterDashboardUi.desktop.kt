@@ -35,7 +35,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -95,6 +94,8 @@ fun PresenterDashboard(
     val dashboardFocusRequester = remember { FocusRequester() }
     var dashboardHadFocus by remember { mutableStateOf(false) }
     var dashboardHasFocus by remember { mutableStateOf(false) }
+    // The dashboard itself, not one of its buttons: a focused button keeps Space and Enter.
+    var dashboardIsFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         runCatching { dashboardFocusRequester.requestFocus() }
     }
@@ -133,11 +134,12 @@ fun PresenterDashboard(
             .onFocusChanged { state ->
                 if (state.hasFocus) dashboardHadFocus = true
                 dashboardHasFocus = state.hasFocus
+                dashboardIsFocused = state.isFocused
             }
             .focusRequester(dashboardFocusRequester)
+            .presenterDashboardShortcutBindings(controller, scope, dashboardFocused = dashboardIsFocused)
             .focusable()
-            .onPreviewKeyEvent { ev -> controller.handlePresenterPreviewKeyEvent(ev) }
-            .onKeyEvent { ev -> controller.handlePresenterBubbleKeyEvent(ev, scope) }
+            .onPreviewKeyEvent { ev -> controller.handlePresenterEscapeKeyEvent(ev) }
             .testTag("ciacola-presenter-dashboard"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

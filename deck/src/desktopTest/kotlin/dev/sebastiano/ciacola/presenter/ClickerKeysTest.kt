@@ -9,8 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.platform.testTag
@@ -20,6 +18,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -36,7 +35,9 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
-import dev.sebastiano.ciacola.studio.showModeNavigationCapture
+import dev.sebastiano.ciacola.studio.shortcutTestHost
+import dev.sebastiano.ciacola.studio.storyNavigationBindings
+import dev.sebastiano.ciacola.studio.studioKeyTestHost
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
@@ -46,8 +47,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 
 /** The keys a presentation clicker sends (#327): enter and leave Present, step build steps, blank the screen. */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
@@ -65,8 +64,20 @@ class ClickerKeysTest {
                 isStudioOpenProvider = { false },
                 isInspectOpenProvider = { false },
             )
-            Box(Modifier.size(960.dp, 540.dp)) {
-                CompositionLocalProvider(LocalOverviewOpen provides overview.isVisible) {
+            CompositionLocalProvider(LocalOverviewOpen provides overview.isVisible) {
+                // The Story window's focus root, as production wires it: the keymap host, the
+                // presenter's stage keys and the slide navigation keys.
+                Box(
+                    Modifier.size(960.dp, 540.dp)
+                        .shortcutTestHost()
+                        .then(presenterWindow.stageShortcutBindings)
+                        .storyNavigationBindings(
+                            animaticProvider = { animatic },
+                            isTextInputActive = { false },
+                            isStudioOpen = { false },
+                            onBeforeNavigate = { presenterWindow.controller.clearCurtain() },
+                        ),
+                ) {
                     presenterWindow.decorator.decorateInTheme(isDark = true) {
                         EaselOverview(animatic, visibility = overview) { Easel(animatic) }
                     }
@@ -130,13 +141,14 @@ class ClickerKeysTest {
             Box(
                 Modifier
                     .size(960.dp, 540.dp)
-                    .showModeNavigationCapture(
+                    .shortcutTestHost()
+                    .storyNavigationBindings(
                         animaticProvider = { animatic },
                         isTextInputActive = { false },
                         isStudioOpen = { true },
                     ),
             ) {
-                // The stage holds focus during a talk; the capture sits above it.
+                // The stage holds focus during a talk; the bindings sit above it.
                 Box(Modifier.fillMaxSize().focusable().testTag("stage")) {
                     CiacolaJewelTheme(isDark = true) { Easel(animatic) }
                 }
@@ -155,38 +167,72 @@ class ClickerKeysTest {
         assertEquals(steps[steps.size - 2], animatic.currentIndex)
     }
 
+    private fun ComposeUiTest.showPresenterWindow(): Pair<Animatic, PresenterWindow> {
+        val deck = buildFoundationTestStoryboard()
+        lateinit var animatic: Animatic
+        lateinit var presenterWindow: PresenterWindow
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            presenterWindow = rememberPresenterWindow(
+                animatic = animatic,
+                isStudioOpenProvider = { false },
+                isInspectOpenProvider = { false },
+            )
+            // The Presenter window's content root: its shortcut host, then the dashboard.
+            Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) { presenterWindow.Content() }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-dashboard").requestFocus()
+        waitForIdle()
+        return animatic to presenterWindow
+    }
+
+    private fun ComposeUiTest.pressOn(tag: String, key: Key) {
+        onNodeWithTag(tag).performKeyInput { pressKey(key) }
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+    }
+
     @Test
     fun thePresenterWindowStepsBuildStepsBlanksAndResumesWithClickerKeys() = runComposeUiTest {
-        val (animatic, presenterWindow) = showStage()
+        val (animatic, presenterWindow) = showPresenterWindow()
         val controller = presenterWindow.controller
-        val scope = CoroutineScope(Dispatchers.Unconfined)
-        fun send(key: Key) {
-            runOnIdle {
-                if (!controller.handlePresenterPreviewKeyEvent(KeyEvent(key, KeyEventType.KeyDown))) {
-                    controller.handlePresenterBubbleKeyEvent(KeyEvent(key, KeyEventType.KeyDown), scope)
-                }
-                controller.handlePresenterBubbleKeyEvent(KeyEvent(key, KeyEventType.KeyUp), scope)
-            }
-            mainClock.advanceTimeBy(1_000)
-            waitForIdle()
-        }
+        val dashboard = "ciacola-presenter-dashboard"
         for (key in listOf(Key.PageDown, Key.Spacebar, Key.Enter, Key.DirectionRight)) {
             val before = animatic.currentIndex
-            send(key)
+            pressOn(dashboard, key)
             assertSingleSteps(listOf(before, animatic.currentIndex))
         }
         for (key in listOf(Key.PageUp, Key.Backspace, Key.DirectionLeft)) {
             val before = animatic.currentIndex
-            send(key)
+            pressOn(dashboard, key)
             assertSingleSteps(listOf(animatic.currentIndex, before))
         }
 
-        send(Key.Period)
+        pressOn(dashboard, Key.Period)
         assertEquals(StageCurtain.Blackout, controller.curtain)
         val held = animatic.currentIndex
-        send(Key.X)
+        pressOn(dashboard, Key.X)
         assertEquals(StageCurtain.None, controller.curtain)
         assertEquals(held, animatic.currentIndex)
+    }
+
+    @Test
+    fun aFocusedPresenterButtonKeepsSpaceButArrowsStillStep() = runComposeUiTest {
+        val (animatic, presenterWindow) = showPresenterWindow()
+        val controller = presenterWindow.controller
+        val whiteout = "ciacola-presenter-whiteout-button"
+        onNodeWithTag(whiteout).requestFocus()
+        waitForIdle()
+
+        val before = animatic.currentIndex
+        pressOn(whiteout, Key.Spacebar)
+        assertEquals(StageCurtain.Whiteout, controller.curtain, "Space activates the focused button")
+        assertEquals(before, animatic.currentIndex, "Space on a focused button does not step the deck")
+
+        pressOn(whiteout, Key.DirectionRight)
+        assertSingleSteps(listOf(before, animatic.currentIndex))
     }
 
     @Test
@@ -209,11 +255,18 @@ class ClickerKeysTest {
                 )
             }
             workspace.timelineWindow = timelineWindow
+            Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
+                Box(Modifier.fillMaxSize().focusable().testTag("stage"))
+            }
         }
         waitForIdle()
-        fun send(key: Key, shift: Boolean = false) = runOnIdle {
-            workspace.handleStudioPreviewKey(KeyEvent(key, KeyEventType.KeyDown, isShiftPressed = shift))
-            workspace.handleStudioPreviewKey(KeyEvent(key, KeyEventType.KeyUp, isShiftPressed = shift))
+        onNodeWithTag("stage").requestFocus()
+        waitForIdle()
+        fun send(key: Key, shift: Boolean = false) {
+            onNodeWithTag("stage").performKeyInput {
+                if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+            }
+            waitForIdle()
         }
 
         assertEquals(StudioMode.Edit, workspace.mode)

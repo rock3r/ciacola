@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola
 
 import androidx.compose.foundation.layout.Box
@@ -64,6 +66,7 @@ import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.studio.selectLintIssueOnStage
+import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
@@ -76,6 +79,8 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
+import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 
@@ -342,9 +347,8 @@ internal fun rememberMainTimelineWindow(
         trailingPane = hoistedTrailingPane,
         // The deck switcher lives in the App Bar now, never in the timeline transport bar.
         leadingToolbarContent = null,
-        extraPreviewKeyHandler = { ev, _ ->
-            studioWorkspace.handleStudioPreviewKey(ev, allowStageAuthoringShortcuts = false)
-        },
+        // The detached timeline window binds Studio's commands at its own focus root.
+        commandBindings = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) },
         // Studio opens in Edit mode: timeline docked under the stage, collapsed to the header band.
         initialDocked = true,
         initialExpanded = false,
@@ -415,12 +419,15 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                         fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
                         windowHost = { onClose, state, title, content ->
                             SideEffect { windowMinimizedHolder[0] = state.isMinimized }
+                            // One shortcut host per window: every key goes through the keymap (#329).
+                            val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
                             CiacolaJewelWindow(
                                 onCloseRequest = onClose,
                                 state = state,
                                 title = title,
-                                content = content,
-                            )
+                            ) {
+                                StudioShortcutRoot(shortcutHost) { content() }
+                            }
                         },
                     )
                 }

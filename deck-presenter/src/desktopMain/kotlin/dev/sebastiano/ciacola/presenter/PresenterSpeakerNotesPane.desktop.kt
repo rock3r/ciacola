@@ -37,6 +37,8 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -358,7 +360,10 @@ private fun SpeakerNotesEditor(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                // The notes editor owns every key but the Presenter View toggle (F2).
+                .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView))
                 .focusRequester(focusRequester)
+                // #329 phase 3: the editor's own save and cancel keys move to claims.
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {

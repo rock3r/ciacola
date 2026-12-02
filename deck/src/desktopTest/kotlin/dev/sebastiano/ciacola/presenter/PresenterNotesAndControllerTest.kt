@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -262,7 +263,7 @@ class PresenterNotesAndControllerTest {
             }
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(900.dp, 600.dp)) {
-                    PresenterDashboard(controller = controller)
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
                 }
             }
         }

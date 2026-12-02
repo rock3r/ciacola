@@ -117,10 +117,10 @@ class StudioWorkspaceController(
     keyboardController: DocumentKeyboardCaptureController? = null,
     var isTextInputActiveProvider: () -> Boolean = { false },
     initialInspectorWidthDp: Float = DEFAULT_STUDIO_INSPECTOR_WIDTH_DP,
-    /** Studio command bindings shared by the menu bar and [handleStudioPreviewKey]. */
+    /** Studio command bindings shared by the menu bar and [studioCommandBindings]. */
     val keymap: StudioKeymap = StudioKeymap.Default,
 ) {
-    /** Runs a command once when both a menu accelerator and [handleStudioPreviewKey] see one key press. */
+    /** Runs a command once when both a menu accelerator and a keymap binding see one key press. */
     val commandGate: StudioCommandGate = StudioCommandGate()
 
     var store: DeckDocumentStore by mutableStateOf(store)
@@ -630,15 +630,12 @@ class StudioWorkspaceController(
     fun redo(): Boolean = redoImpl()
 
     /**
-     * Capture-phase shortcut router shared by the Story window and Studio panels:
-     * - `F5` / `Shift+F5`: start presenting, or stop when already presenting (what clickers send).
-     * - `F2` / `F9` / `F6` / `F7` / `F8`: Presenter View, docked/detached timeline, Theme sheet, Issues dock.
-     * - `⌘⌥1..9`: switch active deck.
-     * - `Esc` mid-gesture cancels the active gesture transaction and restores the exact prior document.
-     * - Node nudging (`Arrow` / `Shift+Arrow`), delete (`⌘⌫`), and selection clear (`Esc`).
-     * - Unified `⌘Z` / `⇧⌘Z` (`Ctrl+Z` / `Ctrl+Y`) routed to `store.undo()` / `store.redo()`,
-     *   strictly yielding whenever a text input holds focus.
+     * The stage's remaining hand-written keys, below the keymap: the Escape chain (cancel a gesture,
+     * close a sheet, clear the selection, leave a keyboard specimen), Edit-mode Space play/pause,
+     * Enter to edit text, arrange keys, nudges and Review pinning. They yield to a focused text field.
+     * Studio commands are keymap bindings instead ([studioCommandBindings]).
      */
+    // #329 phase 2: the Escape chain and the stage authoring keys move to keymap bindings.
     fun handleStudioPreviewKey(
         event: KeyEvent,
         allowStageAuthoringShortcuts: Boolean = true,

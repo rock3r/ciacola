@@ -37,6 +37,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.studioKeyTestHost
 import dev.sebastiano.ciacola.theme.contrastRatio as wcagContrastRatio
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineCurveEditor
@@ -108,8 +109,7 @@ class TimelineA11yAndFocusTest {
                 )
             }
             workspace.timelineWindow = timelineWindow
-            timelineWindow.extraPreviewKeyHandler = { ev, _ -> workspace.handleStudioPreviewKey(ev) }
-            Box(Modifier.size(Dp(1280f), Dp(720f))) {
+            Box(Modifier.size(Dp(1280f), Dp(720f)).studioKeyTestHost(workspace)) {
                 timelineWindow.decorator.decorateInTheme(isDark = true) {
                     EaselOverview(animatic, visibility = overviewVisibility) {
                         Easel(animatic)

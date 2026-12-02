@@ -3,10 +3,7 @@
 package dev.sebastiano.ciacola.ui.shortcut
 
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyShortcut
-import androidx.compose.ui.input.key.type
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.DefaultJewelActionRegistry
 import org.jetbrains.jewel.foundation.shortcut.InMemoryJewelKeymap
@@ -68,6 +65,51 @@ object StudioActions {
 
     /** Edit, Review and Present mode actions, in App Bar order. */
     val Modes: List<JewelAction> = listOf(EditMode, ReviewMode, PresentMode)
+
+    // Presenting: what a clicker and the keyboard do while a talk runs. Each window binds the ones it
+    // serves (the stage in the Story window, the dashboard in the Presenter window).
+
+    /** One build step forward: `Page Down`, what clickers send. Also works while Studio panels are open. */
+    val NextStep: JewelAction = command("present.nextStep", "Next Build Step", "Present")
+
+    /** One build step back: `Page Up`, what clickers send. Also works while Studio panels are open. */
+    val PreviousStep: JewelAction = command("present.previousStep", "Previous Build Step", "Present")
+
+    /** One build step forward with the arrow keys. */
+    val Advance: JewelAction = command("present.advance", "Advance", "Present")
+
+    /** One build step forward with `Space` or `Enter`, which a focused button keeps for itself. */
+    val Continue: JewelAction = command("present.continue", "Continue", "Present")
+
+    /** One build step back with the arrow keys or `Backspace`. */
+    val GoBack: JewelAction = command("present.back", "Go Back", "Present")
+
+    val Blackout: JewelAction = toggle("present.blackout", "Blackout Screen", "Present")
+    val Whiteout: JewelAction = toggle("present.whiteout", "Whiteout Screen", "Present")
+
+    /** Restarts the slide's animated images on the stage (`R`). */
+    val RestartClip: JewelAction = command("present.clip.restart", "Restart Animated Images", "Present")
+
+    /** Pauses or resumes the slide's animated images (`P`). */
+    val ToggleClipPause: JewelAction = command("present.clip.pause", "Pause or Resume Animated Images", "Present")
+
+    /** Restarts the slide's animated images from the Presenter window (`Shift+R`; `R` resets its timer). */
+    val PresenterRestartClip: JewelAction =
+        command("presenter.clip.restart", "Restart Animated Images (Presenter)", "Presenter")
+    val PresenterTimerToggle: JewelAction = command("presenter.timer.toggle", "Start or Pause the Timer", "Presenter")
+    val PresenterTimerReset: JewelAction = command("presenter.timer.reset", "Reset the Timer", "Presenter")
+    val NotesFontSmaller: JewelAction = command("presenter.notes.smaller", "Smaller Speaker Notes", "Presenter")
+    val NotesFontLarger: JewelAction = command("presenter.notes.larger", "Larger Speaker Notes", "Presenter")
+    val EditNotes: JewelAction = command("presenter.notes.edit", "Edit the Speaker Notes", "Presenter")
+
+    /**
+     * The presenting keys. [StudioShortcutReference] lists them with the stage and presenter keys
+     * they belong to, so the shortcut sheet does not show them twice.
+     */
+    val Presenting: List<JewelAction> = listOf(
+        NextStep, PreviousStep, Advance, Continue, GoBack, Blackout, Whiteout, RestartClip, ToggleClipPause,
+        PresenterRestartClip, PresenterTimerToggle, PresenterTimerReset, NotesFontSmaller, NotesFontLarger, EditNotes,
+    )
 }
 
 /**
@@ -100,13 +142,6 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
     fun shortcutText(action: JewelAction): String? =
         keymap.shortcutsFor(action.id).firstOrNull()?.displayText()
 
-    /** The Studio action bound to [event]'s stroke, for key-down events only. */
-    fun actionFor(event: KeyEvent): JewelActionId? {
-        if (event.type != KeyEventType.KeyDown) return null
-        val stroke = JewelKeyStroke.fromKeyDownOrNull(event) ?: return null
-        return keymap.actionIdsFor(JewelKeySequence(stroke)).firstOrNull()
-    }
-
     companion object {
         const val KEYMAP_NAME: String = "Ciacola"
 
@@ -134,6 +169,10 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 JewelActionDefinition(action, sequences.toList())
 
             val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+            val numPadDigits = listOf(
+                Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5,
+                Key.NumPad6, Key.NumPad7, Key.NumPad8, Key.NumPad9,
+            )
             return listOf(
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
                 define(StudioActions.ExportPdf),
@@ -170,8 +209,39 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
+                define(StudioActions.NextStep, stroke(Key.PageDown)),
+                define(StudioActions.PreviousStep, stroke(Key.PageUp)),
+                define(StudioActions.Advance, stroke(Key.DirectionRight), stroke(Key.DirectionDown)),
+                define(StudioActions.Continue, stroke(Key.Spacebar), stroke(Key.Enter), stroke(Key.NumPadEnter)),
+                define(StudioActions.GoBack, stroke(Key.DirectionLeft), stroke(Key.DirectionUp), stroke(Key.Backspace)),
+                define(StudioActions.Blackout, stroke(Key.B), stroke(Key.Period)),
+                define(StudioActions.Whiteout, stroke(Key.W)),
+                // `R` restarts animated images on the stage and resets the timer in the Presenter
+                // window: the two actions are never bound in the same window.
+                define(StudioActions.RestartClip, stroke(Key.R)),
+                define(StudioActions.ToggleClipPause, stroke(Key.P)),
+                define(StudioActions.PresenterRestartClip, stroke(Key.R, shift = true)),
+                define(StudioActions.PresenterTimerToggle, stroke(Key.T)),
+                define(StudioActions.PresenterTimerReset, stroke(Key.R)),
+                define(
+                    StudioActions.NotesFontSmaller,
+                    stroke(Key.Minus, primary = true),
+                    stroke(Key.NumPadSubtract, primary = true),
+                ),
+                define(
+                    StudioActions.NotesFontLarger,
+                    stroke(Key.Equals, primary = true),
+                    stroke(Key.Equals, primary = true, shift = true),
+                    stroke(Key.Plus, primary = true),
+                    stroke(Key.NumPadAdd, primary = true),
+                ),
+                define(StudioActions.EditNotes, stroke(Key.N)),
             ) + StudioActions.SwitchToDeck.mapIndexed { index, action ->
-                define(action, stroke(digits[index], primary = true, alt = true))
+                define(
+                    action,
+                    stroke(digits[index], primary = true, alt = true),
+                    stroke(numPadDigits[index], primary = true, alt = true),
+                )
             }
         }
     }

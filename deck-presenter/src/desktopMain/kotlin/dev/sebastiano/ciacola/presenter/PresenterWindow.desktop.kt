@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.presenter
 
 import androidx.compose.foundation.layout.Box
@@ -12,16 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyShortcut
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
@@ -36,8 +29,8 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Window as AwtWindow
-import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
  * Storyboard [EaselWindow] providing Ciacola's Jewel-styled `F2` Presenter View, live stage
@@ -48,12 +41,23 @@ class PresenterWindow(
     val controller: PresenterController,
     var currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
     var onRestoreStageFocus: () -> Boolean = { false },
-    var extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
+    /**
+     * Window-global commands (Studio's mode, panel and undo keys) bound in this window too, or
+     * `null` when the app has none. When set, `F2` reaches the window through them, so the menu
+     * item carries no accelerator of its own.
+     */
+    var commandBindings: Modifier? = null,
 ) : EaselWindow {
     override val name: String = "Presenter"
     override var visible: Boolean by mutableStateOf(false)
     override val initialSize: DpSize get() = DpSize(1120.dp, 680.dp)
     override val minimumSize: DpSize get() = DpSize(760.dp, 500.dp)
+
+    /**
+     * The presenter's show-mode keys on the Story window's stage (curtains, animated images, the
+     * quick slide jump). Apply them at the Story window's focus root, ahead of its `focusable()`.
+     */
+    val stageShortcutBindings: Modifier = Modifier.presenterStageShortcutBindings(controller)
 
     override val decorator: ContentDecorator = ContentDecorator { content ->
         PresenterStageDecorator(
@@ -73,8 +77,8 @@ class PresenterWindow(
         val displays = controller.availableDisplays
         val readiness = controller.readinessStatus()
 
-        if (extraPreviewKeyHandler != null) {
-            // No Swing accelerator when F2 is routed via onPreviewKeyEvent (avoids double-toggle).
+        if (commandBindings != null) {
+            // No Swing accelerator when F2 is a keymap binding of the window (avoids double-toggle).
             CheckboxItem(
                 text = "Show Presenter View (F2)",
                 checked = visible,
@@ -157,44 +161,14 @@ class PresenterWindow(
 
     @Composable
     override fun Content() {
-        val scope = rememberCoroutineScope()
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
         CiacolaJewelTheme(isDark = isDark) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onPreviewKeyEvent { ev ->
-                        // Inline notes editing owns every key except the window-level F2 toggle.
-                        if (controller.isEditingNotes && ev.key != Key.F2) return@onPreviewKeyEvent false
-                        if (extraPreviewKeyHandler?.invoke(ev, scope) == true) {
-                            return@onPreviewKeyEvent true
-                        }
-                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        val unmodified = !ev.isCtrlPressed && !ev.isMetaPressed && !ev.isAltPressed && !ev.isShiftPressed
-                        if (unmodified && ev.key == Key.F2) {
-                            visible = false
-                            return@onPreviewKeyEvent true
-                        }
-                        if (!controller.jumpDialogOpen && !controller.isExternalTextInputActive &&
-                            !controller.isEditingNotes &&
-                            !ev.isCtrlPressed && !ev.isMetaPressed && !ev.isAltPressed
-                        ) {
-                            when (ev.key) {
-                                Key.DirectionRight, Key.DirectionDown, Key.PageDown -> {
-                                    controller.step(scope, AdvanceDirection.Forward)
-                                    return@onPreviewKeyEvent true
-                                }
-                                Key.DirectionLeft, Key.DirectionUp, Key.PageUp, Key.Backspace -> {
-                                    controller.step(scope, AdvanceDirection.Backward)
-                                    return@onPreviewKeyEvent true
-                                }
-                                else -> Unit
-                            }
-                        }
-                        false
-                    },
-            ) {
-                PresenterDashboard(controller = controller)
+            Box(modifier = Modifier.fillMaxSize()) {
+                PresenterDashboard(
+                    controller = controller,
+                    // F2 closes this window; the inline notes editor yields every key but this one.
+                    modifier = (commandBindings ?: Modifier).shortcut(StudioActions.PresenterView) { visible = false },
+                )
             }
         }
     }
@@ -226,7 +200,7 @@ fun rememberPresenterWindow(
     initialNotesFontSizeSp: Float = PresenterController.DEFAULT_NOTES_FONT_SP,
     onNotesFontSizeChanged: ((Float) -> Unit)? = null,
     displayRouter: DisplayRoutingAdapter = remember { AwtDisplayRouter() },
-    extraPreviewKeyHandler: ((KeyEvent, CoroutineScope) -> Boolean)? = null,
+    commandBindings: Modifier? = null,
 ): PresenterWindow {
     val controller = remember {
         PresenterController(
@@ -271,11 +245,11 @@ fun rememberPresenterWindow(
             controller = controller,
             currentPresetProvider = currentPresetProvider,
             onRestoreStageFocus = onRestoreStageFocus,
-            extraPreviewKeyHandler = extraPreviewKeyHandler,
+            commandBindings = commandBindings,
         )
     }.also {
         it.currentPresetProvider = currentPresetProvider
         it.onRestoreStageFocus = onRestoreStageFocus
-        it.extraPreviewKeyHandler = extraPreviewKeyHandler
+        it.commandBindings = commandBindings
     }
 }

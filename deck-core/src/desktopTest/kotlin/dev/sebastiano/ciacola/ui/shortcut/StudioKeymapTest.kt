@@ -72,9 +72,21 @@ class StudioKeymapTest {
 
     @Test
     fun everyBindingResolvesToExactlyOneAction() {
+        // The one deliberate exception (#329): R restarts animated images on the stage and resets
+        // the Presenter window's timer. The Story window binds only the first, the Presenter window
+        // only the second, so a press never has two actions to choose from.
+        val windowScoped = mapOf(
+            JewelKeySequence(JewelKeyStroke(Key.R)) to
+                setOf(StudioActions.RestartClip.id, StudioActions.PresenterTimerReset.id),
+        )
         for (keymap in listOf(linux, mac)) {
             for (definition in keymap.definitions()) {
                 for (sequence in definition.defaultShortcuts) {
+                    val shared = windowScoped[sequence]
+                    if (shared != null) {
+                        assertEquals(shared, keymap.keymap.actionIdsFor(sequence).toSet(), "${sequence.displayText()} conflicts")
+                        continue
+                    }
                     assertEquals(
                         listOf(definition.action.id),
                         keymap.keymap.actionIdsFor(sequence),
@@ -83,6 +95,30 @@ class StudioKeymapTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun presentingKeysAreKeymapActions() {
+        fun actions(keymap: StudioKeymap, stroke: JewelKeyStroke) = keymap.keymap.actionIdsFor(JewelKeySequence(stroke))
+        for (keymap in listOf(linux, mac)) {
+            assertEquals(listOf(StudioActions.NextStep.id), actions(keymap, JewelKeyStroke(Key.PageDown)))
+            assertEquals(listOf(StudioActions.PreviousStep.id), actions(keymap, JewelKeyStroke(Key.PageUp)))
+            for (key in listOf(Key.Spacebar, Key.Enter, Key.NumPadEnter)) {
+                assertEquals(listOf(StudioActions.Continue.id), actions(keymap, JewelKeyStroke(key)))
+            }
+            assertEquals(listOf(StudioActions.Blackout.id), actions(keymap, JewelKeyStroke(Key.B)))
+            assertEquals(listOf(StudioActions.Blackout.id), actions(keymap, JewelKeyStroke(Key.Period)))
+            assertEquals(listOf(StudioActions.Whiteout.id), actions(keymap, JewelKeyStroke(Key.W)))
+            assertEquals(listOf(StudioActions.PresenterRestartClip.id), actions(keymap, JewelKeyStroke(Key.R, shift = true)))
+        }
+        assertEquals(
+            listOf(StudioActions.NotesFontLarger.id),
+            actions(mac, JewelKeyStroke(Key.Equals, meta = true)),
+        )
+        assertEquals(
+            listOf(StudioActions.NotesFontSmaller.id),
+            actions(linux, JewelKeyStroke(Key.Minus, ctrl = true)),
+        )
     }
 
     @Test

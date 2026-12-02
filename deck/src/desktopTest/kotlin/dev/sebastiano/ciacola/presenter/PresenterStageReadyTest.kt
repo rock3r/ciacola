@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -94,7 +95,7 @@ class PresenterStageReadyTest {
                 displayRouter = singleDisplay,
             )
             mounted = Mounted(window, animatic, scope)
-            Box(Modifier.size(1400.dp, 860.dp)) {
+            Box(Modifier.size(1400.dp, 860.dp).shortcutTestHost()) {
                 CiacolaJewelTheme(isDark = true) {
                     if (showPresenter()) window.Content()
                 }

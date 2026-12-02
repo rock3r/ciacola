@@ -58,7 +58,7 @@ class StudioModeChordTest {
                     keymap = StudioKeymap(isMac = false),
                 )
             }
-            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+            Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
                 Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
             }
         }
@@ -129,7 +129,7 @@ class StudioModeChordTest {
                     keymap = StudioKeymap(isMac = false),
                 )
             }
-            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+            Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
                 Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
             }
         }
@@ -169,7 +169,7 @@ class StudioModeChordTest {
                     keymap = StudioKeymap(isMac = false),
                 )
             }
-            Box(Modifier.size(800.dp, 500.dp).onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }) {
+            Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
                 Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
             }
         }
@@ -228,7 +228,7 @@ class StudioModeChordTest {
             // The bubble handler stands in for the stage's slide navigation, which advances on Space.
             Box(
                 Modifier.size(800.dp, 500.dp)
-                    .onPreviewKeyEvent { workspace.handleStudioPreviewKey(it) }
+                    .studioKeyTestHost(workspace)
                     .onKeyEvent { ev ->
                         if (ev.key == Key.Spacebar && ev.type == KeyEventType.KeyDown) advances++
                         false

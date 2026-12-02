@@ -38,9 +38,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isAltPressed
@@ -98,7 +96,8 @@ class DocumentDeckLintWindow(
     var onJumpToIssue: ((DocumentLintIssue) -> Unit)? = null,
     var isLinterShownProvider: () -> Boolean = { false },
     var onToggleLinter: () -> Unit = {},
-    var onPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
+    /** Window-global commands (Studio's mode, panel and undo keys) bound in this window too. */
+    var commandBindings: Modifier = Modifier,
     var auditScope: CoroutineScope? = null,
     var onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
     var onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
@@ -182,7 +181,7 @@ class DocumentDeckLintWindow(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .onPreviewKeyEvent { ev -> onPreviewKeyHandler?.invoke(ev) == true },
+                    .then(commandBindings),
             ) {
                 DocumentDeckLintPanel(
                     controller = controller,
@@ -214,7 +213,7 @@ fun rememberDocumentDeckLintWindow(
     onJumpToIssue: ((DocumentLintIssue) -> Unit)? = null,
     isLinterShownProvider: () -> Boolean = { false },
     onToggleLinter: () -> Unit = {},
-    onPreviewKeyHandler: ((KeyEvent) -> Boolean)? = null,
+    commandBindings: Modifier = Modifier,
     auditScope: CoroutineScope? = null,
     onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
     onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
@@ -233,7 +232,7 @@ fun rememberDocumentDeckLintWindow(
         onJumpToIssue = onJumpToIssue,
         isLinterShownProvider = isLinterShownProvider,
         onToggleLinter = onToggleLinter,
-        onPreviewKeyHandler = onPreviewKeyHandler,
+        commandBindings = commandBindings,
         auditScope = auditScope,
         onExternalCheckDeck = onExternalCheckDeck,
         onExternalCheckSlide = onExternalCheckSlide,
@@ -252,7 +251,7 @@ fun rememberDocumentDeckLintWindow(
     it.onJumpToIssue = onJumpToIssue
     it.isLinterShownProvider = isLinterShownProvider
     it.onToggleLinter = onToggleLinter
-    it.onPreviewKeyHandler = onPreviewKeyHandler
+    it.commandBindings = commandBindings
     it.auditScope = auditScope
     it.onExternalCheckDeck = onExternalCheckDeck
     it.onExternalCheckSlide = onExternalCheckSlide
