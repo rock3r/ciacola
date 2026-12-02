@@ -15,6 +15,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -23,11 +26,35 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 
 /** The one section header and label column of the Design and Animate panes (#149). */
 @OptIn(ExperimentalTestApi::class)
 class InspectorSectionTest {
+
+    @Test
+    fun aFocusedHeaderDrawsJewelsFocusOutlineInBothThemes() {
+        for (dark in listOf(true, false)) runComposeUiTest {
+            var focusColor = Color.Unspecified
+            setContent {
+                CiacolaJewelTheme(isDark = dark) {
+                    focusColor = JewelTheme.globalColors.outlines.focused
+                    Column(Modifier.width(320.dp)) {
+                        InspectorSection(title = "Layout", testTag = "layout") {}
+                    }
+                }
+            }
+            val header = onNodeWithTag("layout-header", useUnmergedTree = true)
+            // The outline sits inside the header, so the top edge's middle pixel shows it.
+            fun topEdge(): Color = header.captureToImage().toPixelMap().let { it[it.width / 2, 1] }
+            assertNotEquals(focusColor, topEdge(), "no outline while unfocused (dark=$dark)")
+            header.requestFocus()
+            waitForIdle()
+            assertEquals(focusColor, topEdge(), "focused header outline (dark=$dark)")
+        }
+    }
 
     @Test
     fun theHeaderIsTheOnlyTabStopAndEnterOrSpaceToggleIt() = runComposeUiTest {
