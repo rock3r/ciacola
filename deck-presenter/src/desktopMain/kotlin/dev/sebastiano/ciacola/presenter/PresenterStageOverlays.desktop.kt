@@ -1,9 +1,12 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.presenter
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,12 +57,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Icon
@@ -276,7 +281,6 @@ internal fun PresenterStageDecorator(
                 controller = controller,
                 navigationScope = scope,
                 onDismiss = controller::closeJumpDialog,
-                onEscape = { controller.closeJumpDialog(byEscape = true) },
             )
         }
     }
@@ -284,13 +288,18 @@ internal fun PresenterStageDecorator(
 
 /**
  * Jewel dialog overlay for the `Cmd+G` quick slide jump by slide number (`1..N`) or fuzzy title query.
+ *
+ * It is drawn in the window's own tree, not in a popup, so its keys go through the window's shortcut
+ * host. `Esc` ([StudioActions.Cancel]) closes it once per press: the host latches that press, keeps
+ * the latch while the dialog hands focus back to the stage, and sees its release, so the press's
+ * repeats cannot walk on through the Escape chain, and the next press does. A click outside the
+ * dialog dismisses it.
  */
 @Composable
 internal fun QuickSlideJumpOverlay(
     controller: PresenterController,
     navigationScope: CoroutineScope,
     onDismiss: () -> Unit,
-    onEscape: () -> Unit = onDismiss,
 ) {
     val globalColors = JewelTheme.globalColors
     val slideCount = controller.slideCount.coerceAtLeast(1)
@@ -357,13 +366,16 @@ internal fun QuickSlideJumpOverlay(
         controller.jumpToSlide(navigationScope, target)
     }
 
-    Popup(
-        alignment = Alignment.Center,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
     ) {
         Column(
             modifier = Modifier
+                // Before the field's focusable(): the nearest Esc binding while the dialog has focus.
+                .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = onDismiss)
                 .width(380.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(globalColors.panelBackground)
@@ -393,15 +405,16 @@ internal fun QuickSlideJumpOverlay(
                                 true
                             }
 
-                            Key.Escape -> {
-                                onEscape()
-                                true
-                            }
-
                             else -> false
                         }
                     } else {
                         false
+                    }
+                }
+                // Clicks inside the dialog stay inside it: only a click outside dismisses it.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
                     }
                 }
                 .testTag("ciacola-presenter-jump-dialog"),

@@ -8,12 +8,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
@@ -310,9 +313,10 @@ class ClickerKeysTest {
     }
 
     @Test
-    fun theEscThatClosesTheQuickSlideJumpDoesNotWalkOnThroughTheEscapeChain() = runComposeUiTest {
+    fun theEscThatClosesTheQuickSlideJumpTakesOneStepPerPress() = runComposeUiTest {
         val deck = buildFoundationTestStoryboard()
         lateinit var presenterWindow: PresenterWindow
+        val stageFocus = FocusRequester()
         var escapesReachingTheStage = 0
         setContent {
             val animatic = rememberAnimatic(storyboard = { deck })
@@ -320,6 +324,7 @@ class ClickerKeysTest {
                 animatic = animatic,
                 isStudioOpenProvider = { false },
                 isInspectOpenProvider = { false },
+                onRestoreStageFocus = { runCatching { stageFocus.requestFocus() }.isSuccess },
             )
             Box(
                 Modifier.size(960.dp, 540.dp)
@@ -330,43 +335,42 @@ class ClickerKeysTest {
                     }
                     .then(presenterWindow.stageShortcutBindings),
             ) {
-                Box(Modifier.fillMaxSize().focusable().testTag("stage"))
+                presenterWindow.decorator.decorateInTheme(isDark = true) {
+                    Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
+                }
             }
         }
         waitForIdle()
-        onNodeWithTag("stage").requestFocus()
+        runOnIdle { stageFocus.requestFocus() }
         waitForIdle()
         val controller = presenterWindow.controller
-        fun escape(type: KeyEventType, advanceMillis: Long = 100) {
-            onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Escape, type))
-            mainClock.advanceTimeBy(advanceMillis)
+        fun escape(type: KeyEventType) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(50)
             waitForIdle()
         }
-
-        // The dialog is a popup in its own scene: the press that closes it never reaches this window.
-        runOnIdle {
-            controller.openJumpDialog(JumpDialogHost.Story)
-            controller.closeJumpDialog(byEscape = true)
+        fun openJump() {
+            runOnIdle { controller.openJumpDialog(JumpDialogHost.Story) }
+            waitForIdle()
+            onNodeWithTag("ciacola-presenter-jump-input").assertIsFocused()
         }
-        waitForIdle()
+
+        // A held Esc closes the dialog once; its repeats stay held until release.
+        openJump()
+        escape(KeyEventType.KeyDown)
+        assertFalse(controller.jumpDialogOpen, "the press closes the dialog")
         repeat(3) { escape(KeyEventType.KeyDown) }
-        assertEquals(0, escapesReachingTheStage, "the closing press's repeats are held back")
+        assertEquals(0, escapesReachingTheStage, "the closing press's repeats do not walk on through the chain")
         escape(KeyEventType.KeyUp)
-        escape(KeyEventType.KeyDown)
-        escape(KeyEventType.KeyUp)
-        assertEquals(1, escapesReachingTheStage, "the next press goes through")
 
-        // A quick tap's release is not seen either: the hold ends on its own.
-        runOnIdle {
-            controller.openJumpDialog(JumpDialogHost.Story)
-            controller.closeJumpDialog(byEscape = true)
-        }
-        waitForIdle()
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        // A tap closes it, and an immediate second tap runs the next step of the chain.
+        openJump()
         escape(KeyEventType.KeyDown)
         escape(KeyEventType.KeyUp)
-        assertEquals(2, escapesReachingTheStage, "a later press is not swallowed")
+        assertFalse(controller.jumpDialogOpen)
+        escape(KeyEventType.KeyDown)
+        escape(KeyEventType.KeyUp)
+        assertEquals(1, escapesReachingTheStage, "the next press goes through at once")
     }
 
     /** Each index is the next build step of the one before: the next frame, or the next slide's first. */

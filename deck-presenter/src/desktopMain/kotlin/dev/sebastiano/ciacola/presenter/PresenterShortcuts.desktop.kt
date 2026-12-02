@@ -17,7 +17,6 @@ import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
-import dev.sebastiano.ciacola.ui.shortcut.holdKeyAfterUnseenPress
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -64,19 +63,7 @@ fun Modifier.presenterStageShortcutBindings(
             enabled = curtainDown && showMode,
         ) { controller.clearCurtain() }
         .presenterCancelBindings(controller, enabled = true)
-        .holdEscapeAfterJumpDialog(controller)
 }
-
-/**
- * After Esc closed the quick slide jump (a popup the window's keymap does not see), its repeats must
- * not walk on through the Escape chain ([holdKeyAfterUnseenPress]).
- */
-private fun Modifier.holdEscapeAfterJumpDialog(controller: PresenterController): Modifier =
-    holdKeyAfterUnseenPress(EscapeStroke, holding = controller.storyJumpClosedByEscape) {
-        controller.storyJumpClosedByEscape = false
-    }
-
-private val EscapeStroke = JewelKeySequence(JewelKeyStroke(Key.Escape))
 
 /**
  * `Esc`: lifts the curtain, and (the nearer binding) closes the quick slide jump. Once per press, so a
