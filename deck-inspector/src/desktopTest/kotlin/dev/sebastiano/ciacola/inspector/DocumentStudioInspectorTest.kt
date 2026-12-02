@@ -728,36 +728,33 @@ class DocumentStudioInspectorTest {
         onNode(hasTestTag("ciacola-doc-node-toggle-grp-1") and hasAnyAncestor(hasTestTag("ciacola-doc-node-item-grp-1")), useUnmergedTree = true)
             .assertDoesNotExist()
 
-        // Focus child-text Layers row: single presses of all 4 unmodified arrows + Enter must not nudge or open editor.
-        onNodeWithTag("ciacola-doc-node-item-child-text", useUnmergedTree = true).requestFocus()
+        // The Layers list is one Tab stop: single presses of all 4 unmodified arrows + Enter on it
+        // move and pick its rows, never nudge the selection or open the inline editor.
+        val list = onNodeWithTag("ciacola-doc-layers-list", useUnmergedTree = true)
+        list.requestFocus()
         waitForIdle()
         for (arrowKey in listOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)) {
             val beforeFrame = elementController.selectedResolvedNode()?.frame
-            onNodeWithTag("ciacola-doc-node-item-child-text", useUnmergedTree = true).performKeyInput {
-                pressKey(arrowKey)
-            }
+            list.performKeyInput { pressKey(arrowKey) }
             waitForIdle()
             assertEquals(beforeFrame?.x, elementController.selectedResolvedNode()?.frame?.x, "Row $arrowKey leaked X nudge")
             assertEquals(beforeFrame?.y, elementController.selectedResolvedNode()?.frame?.y, "Row $arrowKey leaked Y nudge")
         }
-        onNodeWithTag("ciacola-doc-node-item-child-text", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        list.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(null, elementController.inlineEditingNodeId)
 
-        // Chevron toggle on parent node must also consume all 4 arrows without nudging its frame.
-        runOnIdle { elementController.selectNode("grp-1") }
+        // On the parent row, Left collapses and Right expands it, still without nudging its frame.
+        list.performKeyInput { pressKey(Key.DirectionUp) }
         waitForIdle()
-        onNodeWithTag("ciacola-doc-node-toggle-grp-1", useUnmergedTree = true).requestFocus()
+        val beforeFrame = elementController.selectedResolvedNode()?.frame
+        list.performKeyInput { pressKey(Key.DirectionLeft) }
         waitForIdle()
-        for (arrowKey in listOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)) {
-            val beforeFrame = elementController.selectedResolvedNode()?.frame
-            onNodeWithTag("ciacola-doc-node-toggle-grp-1", useUnmergedTree = true).performKeyInput {
-                pressKey(arrowKey)
-            }
-            waitForIdle()
-            assertEquals(beforeFrame?.x, elementController.selectedResolvedNode()?.frame?.x, "Toggle $arrowKey leaked X nudge")
-            assertEquals(beforeFrame?.y, elementController.selectedResolvedNode()?.frame?.y, "Toggle $arrowKey leaked Y nudge")
-        }
+        onNodeWithTag("ciacola-doc-node-item-child-text", useUnmergedTree = true).assertDoesNotExist()
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-node-item-child-text", useUnmergedTree = true).assertExists()
+        assertEquals(beforeFrame, elementController.selectedResolvedNode()?.frame, "Collapse or expand leaked a nudge")
 
         // Removing inspector/Layers tree from composition resets layersTreeHasFocus to false.
         assertTrue(elementController.layersTreeHasFocus)

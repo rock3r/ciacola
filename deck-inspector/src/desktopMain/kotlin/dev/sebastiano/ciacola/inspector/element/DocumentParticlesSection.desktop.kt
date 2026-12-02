@@ -35,7 +35,7 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
-import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
@@ -225,7 +225,6 @@ private fun CheckRow(label: String, tag: String, checked: Boolean, onChange: (Bo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Checkbox(checked = checked, onCheckedChange = onChange, modifier = Modifier.semantics { contentDescription = label })
-        Text(label, style = inspectorBodyStyle())
+        CheckboxRow(text = label, checked = checked, onCheckedChange = onChange, textStyle = inspectorBodyStyle())
     }
 }

@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -522,6 +525,7 @@ internal fun <T> InspectorSegmented(
     modifier: Modifier = Modifier,
     tooltip: ((T) -> String)? = null,
     equalWidths: Boolean = true,
+    name: String? = null,
     content: (@Composable (T, Boolean) -> Unit)? = null,
 ) {
     val editable = LocalInspectorEnabled.current
@@ -530,9 +534,19 @@ internal fun <T> InspectorSegmented(
     val corner = InspectorTokens.Corner
     val shape = RoundedCornerShape(corner)
     val selectedIndex = options.indexOf(selected)
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
     Box(
         modifier = modifier
             .height(InspectorTokens.RowHeight)
+            .rovingFocusGroup(
+                state = roving,
+                count = options.size,
+                name = name ?: options.joinToString(", ") { label(it) },
+                enabled = editable,
+                startIndex = { selectedIndex },
+                itemLabel = { label(options[it]) },
+            ) { index, _ -> onSelect(options[index]) }
             .clip(shape),
     ) {
         // Draw outer grey border behind segments so it never clips or overpaints the selected accent border.
@@ -585,7 +599,11 @@ internal fun <T> InspectorSegmented(
                                     Modifier
                                 },
                             )
-                            .clickable(enabled = editable) { onSelect(option) }
+                            .rovingFocusItem(roving, index, ring, cornerRadius = corner)
+                            .clickable(enabled = editable) {
+                                roving.current = index
+                                onSelect(option)
+                            }
                             .semantics {
                                 this.selected = isSelected
                                 role = Role.RadioButton
