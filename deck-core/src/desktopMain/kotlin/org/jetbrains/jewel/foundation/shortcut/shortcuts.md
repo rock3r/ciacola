@@ -69,14 +69,18 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   Persistence is application policy.
 - **Popups and dialogs run in their own Compose scene layers and do not inherit window key hooks.**
   Jewel-owned focusable `Popup` components (including `PopupMenu`, `ContextMenu`, and `JBPopupRenderer`)
-  automatically wrap their content in `state.resolverRootModifier` and thread `state::onPreviewKeyEvent`
-  ahead of any caller handler when a `LocalJewelShortcutHost` is present, so shortcuts and claims declared
-  inside a focusable popup register and dispatch without overriding the main window's bindings, while
-  shadowing outer roots' claims so background surfaces cannot swallow popup keystrokes. Non-focusable
-  popups (such as tooltips) do not attach a resolver root or reset engine state when dismissed. Standalone
-  dialogs must install `state.resolverRootModifier` and pass `state::onPreviewKeyEvent` themselves. While
-  a menu is open, its item shortcuts are absorbed into the host as a *menu scope* resolved first in
-  dispatch, so menu-local and host dispatch can never race.
+  automatically attach a popup resolver root and use two-phase key dispatch when a `LocalJewelShortcutHost`
+  is present: on the preview pass, only open menu scopes, the popup root's claims, and the popup root's own
+  `Modifier.shortcut` bindings run (plus key-up latch release and trailing `KEY_TYPED` suppression), so
+  outer-surface commands such as <kbd>Enter</kbd>, <kbd>Escape</kbd>, or arrow keys never preempt the popup's
+  own key handlers; on the unhandled bubble pass after the popup's descendants and `onKeyEvent` decline a
+  key-down, unhandled non-menu commands fall through to outer active roots (honoring `blocksOuterBindings` on
+  the popup root), while unmodified <kbd>Escape</kbd> is left for the popup's dismiss policy and open menu
+  scopes block outer command fallback altogether. Non-focusable popups (such as tooltips or non-focusable
+  `PopupMenu` instances) do not attach a resolver root, open a host menu scope, or reset engine state when
+  dismissed. Standalone dialogs must install `state.resolverRootModifier` and pass `state::onPreviewKeyEvent`
+  themselves. While a focusable menu is open, its item shortcuts are absorbed into the host as a *menu scope*
+  resolved first in dispatch, so menu-local and host dispatch can never race.
 
 ## IntelliJ bridge
 

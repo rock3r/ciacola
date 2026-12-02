@@ -10,11 +10,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -118,6 +120,60 @@ internal class ShortcutHostBehaviorUiTest {
             assertTrue(submitHost.onPreviewKeyEvent(numpadDown))
             assertEquals("releasing NumPadEnter must clear OnceUntilRelease latch", 4, submits)
         }
+    }
+
+    @Test
+    fun `a focus move inside the root keeps the OnceUntilRelease latch of the press that caused it`() {
+        val toggle = JewelAction(JewelActionId("test.ui.toggle"), "Toggle")
+        val toggleKeymap =
+            InMemoryJewelKeymap("ui-test-focus-move").apply {
+                bind(toggle.id, JewelKeySequence(JewelKeyStroke(Key.Escape)))
+            }
+        val toggleHost = JewelShortcutHostState { toggleKeymap }
+        val other = FocusRequester()
+        var hits = 0
+        lateinit var focusManager: FocusManager
+
+        rule.setContent {
+            focusManager = LocalFocusManager.current
+            Box(toggleHost.resolverRootModifier) {
+                Box(
+                    Modifier.shortcut(toggle, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                        hits++
+                        // The handler hands focus to another node under the same root, as closing an overlay does.
+                        other.requestFocus()
+                    }
+                ) {
+                    Box(Modifier.focusRequester(boundFocus).focusable())
+                    Box(Modifier.focusRequester(other).focusable())
+                }
+            }
+        }
+        focus(boundFocus)
+        val escDown =
+            AwtKeyEvent(Panel(), AwtKeyEvent.KEY_PRESSED, 0L, 0, AwtKeyEvent.VK_ESCAPE, AwtKeyEvent.CHAR_UNDEFINED)
+        val escUp =
+            AwtKeyEvent(Panel(), AwtKeyEvent.KEY_RELEASED, 0L, 0, AwtKeyEvent.VK_ESCAPE, AwtKeyEvent.CHAR_UNDEFINED)
+
+        rule.runOnIdle { assertTrue(toggleHost.onPreviewKeyEvent(escDown.toComposeKeyEvent())) }
+        rule.waitForIdle()
+        assertEquals(1, hits)
+        rule.runOnIdle { assertTrue(toggleHost.onPreviewKeyEvent(escDown.toComposeKeyEvent())) }
+        rule.waitForIdle()
+        assertEquals("the auto-repeat of the press that moved focus must stay suppressed", 1, hits)
+
+        rule.runOnIdle { toggleHost.onPreviewKeyEvent(escUp.toComposeKeyEvent()) }
+        rule.runOnIdle { toggleHost.onPreviewKeyEvent(escDown.toComposeKeyEvent()) }
+        rule.waitForIdle()
+        assertEquals("a new press runs again", 2, hits)
+
+        // Focus really leaving the root still clears the latch: the key-up may never reach this host.
+        rule.runOnIdle { focusManager.clearFocus(force = true) }
+        rule.waitForIdle()
+        focus(boundFocus)
+        rule.runOnIdle { toggleHost.onPreviewKeyEvent(escDown.toComposeKeyEvent()) }
+        rule.waitForIdle()
+        assertEquals("focus leaving the root resets the latch", 3, hits)
     }
 
     @Test

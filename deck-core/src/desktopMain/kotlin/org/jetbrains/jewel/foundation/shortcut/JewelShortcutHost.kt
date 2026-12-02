@@ -10,9 +10,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -43,7 +48,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.InternalJewelApi
-// Ciacola vendoring: Jewel 0.42 has no JewelFlags.strictMode; JewelFlags resolves to the vendored stand-in in this package.
+import org.jetbrains.jewel.foundation.JewelFlags
 import org.jetbrains.jewel.foundation.LocalComponent
 import org.jetbrains.jewel.foundation.util.myLogger
 import org.jetbrains.skiko.OS
@@ -355,6 +360,76 @@ public class JewelShortcutHostState(
 
     internal fun onPreviewKeyEvent(event: KeyEvent, os: OS): Boolean {
         checkUiThread("onPreviewKeyEvent")
+        return withDispatchScope {
+            val topRoot = activeRoots().lastOrNull()
+            // When a focusable popup shares the window's Compose scene (single-window canvas layer), leave outer
+            // surface commands for the popup's unhandled bubble pass so they cannot preempt popup-local handlers.
+            val deferOuterBindingsToPopup = topRoot != null && topRoot.isPopupRoot && topRoot.isOwnWindowFocusedState
+            dispatchPreviewKeyEvent(event, os, localToTopRoot = deferOuterBindingsToPopup)
+        }
+    }
+
+    /**
+     * Popup-level preview key handler (phase 1 of focusable popup dispatch). Resolves open menu scopes, topmost-root
+     * claims, and the popup root's own `Modifier.shortcut` bindings, plus key-up latch release and trailing `KEY_TYPED`
+     * suppression, without letting outer surface commands preempt the popup's own key handlers.
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun onPopupPreviewKeyEvent(event: KeyEvent): Boolean = onPopupPreviewKeyEvent(event, hostOs)
+
+    internal fun onPopupPreviewKeyEvent(event: KeyEvent, os: OS): Boolean {
+        checkUiThread("onPopupPreviewKeyEvent")
+        return withDispatchScope { dispatchPreviewKeyEvent(event, os, localToTopRoot = true) }
+    }
+
+    /**
+     * Popup-level bubble fallback handler (phase 2 of focusable popup dispatch). Runs after the popup's descendants and
+     * caller `onKeyEvent` decline a key-down, allowing unhandled non-menu commands to reach outer active roots (still
+     * honoring `blocksOuterBindings` on the popup root). Unmodified `Escape` is left unconsumed so the popup's dismiss
+     * policy runs, and open menu scopes block outer command fallback altogether.
+     */
+    @ApiStatus.Internal
+    @InternalJewelApi
+    public fun onPopupUnhandledKeyEvent(event: KeyEvent): Boolean = onPopupUnhandledKeyEvent(event, hostOs)
+
+    internal fun onPopupUnhandledKeyEvent(event: KeyEvent, os: OS): Boolean {
+        checkUiThread("onPopupUnhandledKeyEvent")
+        return withDispatchScope { dispatchPopupUnhandledKeyEvent(event, os) }
+    }
+
+    private inline fun <T> withDispatchScope(block: () -> T): T {
+        dispatchDepth++
+        try {
+            return block()
+        } finally {
+            dispatchDepth--
+            if (dispatchDepth == 0 && focusLossResetDeferred) {
+                focusLossResetDeferred = false
+                if (activeRoots().none { it.subtreeHadFocusState }) reset()
+            }
+        }
+    }
+
+    /**
+     * Number of key events currently being dispatched (handlers can re-enter dispatch). A focus-loss reset requested by
+     * a root while this is non-zero is deferred to the end of the outermost dispatch; see [onRootFocusLost].
+     */
+    private var dispatchDepth = 0
+    private var focusLossResetDeferred = false
+
+    /**
+     * Called by a resolver root whose subtree lost focus. Outside key dispatch this resets right away. During dispatch
+     * the reset waits until the dispatch returns and then runs only if no active root has focus any more: a handler
+     * that hands focus to another node under the same root (closing an overlay and giving the stage its focus back)
+     * makes the subtree report `hasFocus = false` for a moment, and resetting then would drop the OnceUntilRelease
+     * latch of the very press whose handler moved focus, so that key's auto-repeat would run the command again.
+     */
+    internal fun onRootFocusLost() {
+        if (dispatchDepth > 0) focusLossResetDeferred = true else reset()
+    }
+
+    private fun dispatchPreviewKeyEvent(event: KeyEvent, os: OS, localToTopRoot: Boolean): Boolean {
         when (event.type) {
             KeyEventType.KeyDown -> {
                 val isAltGr = JewelKeyStroke.isAltGrKeyDown(event, os)
@@ -400,7 +475,13 @@ public class JewelShortcutHostState(
                     return true
                 }
                 // 4) Pending two-stroke chord / exact keymap command / chord prefix.
-                val keymapDecision = engine.onKeymapKeyDown(stroke)
+                val keymapDecision =
+                    if (localToTopRoot || menuScopes.isNotEmpty()) {
+                        val topBindings = activeRoots().lastOrNull()?.engineBindings().orEmpty()
+                        engine.onKeymapKeyDown(stroke, bindings = topBindings, localToTopRoot = true)
+                    } else {
+                        engine.onKeymapKeyDown(stroke)
+                    }
                 if (keymapDecision is DispatchDecision.Consumed) {
                     notifyConsumedDispatch(keymapDecision)
                     return true
@@ -427,6 +508,26 @@ public class JewelShortcutHostState(
             }
         }
     }
+
+    private fun dispatchPopupUnhandledKeyEvent(event: KeyEvent, os: OS): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        if (menuScopes.isNotEmpty() || isUnmodifiedEscape(event)) return false
+        if (JewelKeyStroke.isAltGrKeyDown(event, os)) return false
+        val stroke = JewelKeyStroke.fromKeyDownOrNull(event, os)
+        val keymapDecision = engine.onKeymapKeyDown(stroke)
+        if (keymapDecision is DispatchDecision.Consumed) {
+            notifyConsumedDispatch(keymapDecision)
+            return true
+        }
+        return false
+    }
+
+    private fun isUnmodifiedEscape(event: KeyEvent): Boolean =
+        event.key == Key.Escape &&
+            !event.isCtrlPressed &&
+            !event.isAltPressed &&
+            !event.isShiftPressed &&
+            !event.isMetaPressed
 
     private fun notifyConsumedDispatch(decision: DispatchDecision.Consumed) {
         onDispatch?.invoke(decision)
@@ -612,6 +713,8 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
 
     @Volatile private var windowWasFocused = false
 
+    @Volatile private var ownWindowFocused = false
+
     @Volatile private var windowRef: WeakReference<Window>? = null
 
     @Volatile private var nonFocusableWindowOverlay = false
@@ -621,8 +724,14 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
     internal val subtreeHadFocusState: Boolean
         get() = subtreeHadFocus
 
+    internal val isPopupRoot: Boolean
+        get() = ownerWindowInfo != null
+
     internal val isWindowFocusedState: Boolean
         get() = windowWasFocused
+
+    internal val isOwnWindowFocusedState: Boolean
+        get() = ownWindowFocused
 
     internal val hostWindow: Window?
         get() = windowRef?.get()
@@ -764,7 +873,7 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
      */
     override fun onFocusEvent(focusState: FocusState) {
         val hasFocus = focusState.hasFocus
-        if (subtreeHadFocus && !hasFocus) state.reset()
+        if (subtreeHadFocus && !hasFocus) state.onRootFocusLost()
         subtreeHadFocus = hasFocus
     }
 
@@ -791,7 +900,12 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
 
     internal fun observeWindowFocus() {
         var focused = false
-        observeReads { focused = (ownerWindowInfo ?: currentValueOf(LocalWindowInfo)).isWindowFocused }
+        var localFocused = false
+        observeReads {
+            localFocused = currentValueOf(LocalWindowInfo).isWindowFocused
+            focused = ownerWindowInfo?.isWindowFocused ?: localFocused
+        }
+        ownWindowFocused = localFocused
         val changed = windowWasFocused != focused
         // Opening a modal dialog or Alt-Tab/Cmd-Tab triggers a temporary AWT focus loss that ComposeSceneMediator
         // intentionally leaves Compose focus intact across; resetting on window deactivation ensures a held
@@ -826,6 +940,7 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
     override fun onDetach() {
         state.detachRoot(this)
         windowWasFocused = false
+        ownWindowFocused = false
         windowRef = null
         nonFocusableWindowOverlay = false
         ownerWindowRefs = emptyList()
@@ -836,13 +951,15 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
     /**
      * Scene-level dispatch, on the preview (tunneling) pass so focused claims keep beating ordinary component input.
      * This is what makes shortcuts observable to plain Compose UI tests: injected key events (`performKeyInput`) reach
-     * the host with no window or AWT hook present.
+     * the host with no window or AWT hook present. Popup roots evaluate only popup-local commands here so outer surface
+     * commands cannot preempt popup key handlers before the popup's bubble fallback pass runs.
      *
      * Safe next to the production hooks: anything the window hook or the bridge's key-event dispatcher consumes never
      * reaches the scene, and an event they passed re-evaluates to the same pass here without mutating dispatch state.
      * KEY_TYPED suppression stays with the AWT-level hooks — scenes never see typed events.
      */
-    override fun onPreKeyEvent(event: KeyEvent): Boolean = state.onPreviewKeyEvent(event)
+    override fun onPreKeyEvent(event: KeyEvent): Boolean =
+        if (isPopupRoot) state.onPopupPreviewKeyEvent(event) else state.onPreviewKeyEvent(event)
 
     override fun onKeyEvent(event: KeyEvent): Boolean = false
 

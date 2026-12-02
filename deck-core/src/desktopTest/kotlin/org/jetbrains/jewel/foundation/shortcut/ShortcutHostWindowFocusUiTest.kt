@@ -14,6 +14,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -479,6 +480,87 @@ internal class ShortcutHostWindowFocusUiTest {
                     .toComposeKeyEvent()
             assertTrue(sharedHost.onPreviewKeyEvent(kEvent))
             assertEquals(listOf(1, 0), listOf(mainRawClaims, dialogRawClaims))
+        } finally {
+            dialogScene.close()
+            mainScene.close()
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun `clearing active window focus during dispatch resets OnceUntilRelease even when an unfocused dialog keeps subtree focus`() {
+        val mainWindow =
+            object : WindowInfo {
+                override var isWindowFocused: Boolean by mutableStateOf(true)
+            }
+        val dialogWindow =
+            object : WindowInfo {
+                override var isWindowFocused: Boolean by mutableStateOf(false)
+            }
+        val sharedHost = JewelShortcutHostState { InMemoryJewelKeymap("deferred-reset") }
+        val claimL = JewelKeySequence(JewelKeyStroke(Key.L, ctrl = true))
+        val mainFocus = FocusRequester()
+        val dialogFocus = FocusRequester()
+        var hits = 0
+
+        val mainScene =
+            ImageComposeScene(100, 100) {
+                val mainFocusManager = LocalFocusManager.current
+                CompositionLocalProvider(LocalWindowInfo provides mainWindow) {
+                    Box(sharedHost.resolverRootModifier) {
+                        Box(
+                            Modifier.claimShortcut(claimL, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                                    hits++
+                                    mainFocusManager.clearFocus(force = true)
+                                }
+                                .focusRequester(mainFocus)
+                                .focusable()
+                        )
+                    }
+                }
+            }
+        val dialogScene =
+            ImageComposeScene(100, 100) {
+                CompositionLocalProvider(LocalWindowInfo provides dialogWindow) {
+                    Box(sharedHost.resolverRootModifier) { Box(Modifier.focusRequester(dialogFocus).focusable()) }
+                }
+            }
+        try {
+            mainScene.render()
+            dialogScene.render()
+            mainFocus.requestFocus()
+            // Focus the modeless dialog so its root retains subtreeHadFocusState == true after deactivation.
+            mainWindow.isWindowFocused = false
+            dialogWindow.isWindowFocused = true
+            dialogFocus.requestFocus()
+            mainScene.render()
+            dialogScene.render()
+            dialogWindow.isWindowFocused = false
+            mainWindow.isWindowFocused = true
+            mainScene.render()
+            dialogScene.render()
+
+            val ctrlLDown =
+                AwtKeyEvent(
+                        Panel(),
+                        AwtKeyEvent.KEY_PRESSED,
+                        0L,
+                        InputEvent.CTRL_DOWN_MASK,
+                        AwtKeyEvent.VK_L,
+                        AwtKeyEvent.CHAR_UNDEFINED,
+                    )
+                    .toComposeKeyEvent()
+
+            // Handler clears focus in the active main window; deferred reset must inspect activeRoots(), not
+            // attachedRoots (where the unfocused dialog still has subtreeHadFocusState == true).
+            assertTrue(sharedHost.onPreviewKeyEvent(ctrlLDown))
+            assertEquals(1, hits)
+
+            mainFocus.requestFocus()
+            mainScene.render()
+
+            assertTrue(sharedHost.onPreviewKeyEvent(ctrlLDown))
+            assertEquals("OnceUntilRelease latch must reset when all active roots lose focus during dispatch", 2, hits)
         } finally {
             dialogScene.close()
             mainScene.close()

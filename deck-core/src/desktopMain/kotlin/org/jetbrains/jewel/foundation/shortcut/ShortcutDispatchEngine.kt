@@ -161,6 +161,7 @@ internal constructor(
 
     private var pendingFirstStroke: JewelKeyStroke? = null
     private var pendingFirstStrokeTimestampMillis: Long = 0L
+    private var pendingChordLocalToTopRoot: Boolean = false
     private var suppressNextTyped = false
 
     /**
@@ -203,10 +204,11 @@ internal constructor(
         return true
     }
 
-    private fun setPendingChord(stroke: JewelKeyStroke?) {
+    private fun setPendingChord(stroke: JewelKeyStroke?, localToTopRoot: Boolean = false) {
         val changed = pendingFirstStroke != stroke
         pendingFirstStroke = stroke
         pendingFirstStrokeTimestampMillis = if (stroke != null) clockMillis() else 0L
+        pendingChordLocalToTopRoot = stroke != null && localToTopRoot
         if (changed) onPendingChordChanged?.invoke(stroke)
     }
 
@@ -359,18 +361,27 @@ internal constructor(
         suppressNextTyped = false
     }
 
-    /** Evaluates pending chords, exact one-stroke keymap commands, and chord prefixes. */
-    internal fun onKeymapKeyDown(stroke: JewelKeyStroke?): DispatchDecision {
+    /**
+     * Evaluates pending chords, exact one-stroke keymap commands, and chord prefixes against [bindings]. When
+     * [localToTopRoot] is `true` (a popup's preview pass), an outer-armed pending chord is left untouched so popup
+     * handlers get first crack and the bubble pass can still complete or cancel it.
+     */
+    internal fun onKeymapKeyDown(
+        stroke: JewelKeyStroke?,
+        bindings: List<EngineBinding> = focusedBindings(),
+        localToTopRoot: Boolean = false,
+    ): DispatchDecision {
         expirePendingChordIfTimedOut()
         if (stroke == null) return DispatchDecision.Pass
 
         // Pending two-stroke state: complete or cancel; either way the stroke is consumed.
-        pendingFirstStroke?.let { first ->
+        val activeFirstStroke = pendingFirstStroke
+        if (activeFirstStroke != null && (!localToTopRoot || pendingChordLocalToTopRoot)) {
             setPendingChord(null)
             suppressNextTyped = true
-            val sequence = JewelKeySequence(first, stroke)
+            val sequence = JewelKeySequence(activeFirstStroke, stroke)
             val candidateIds = keymap().actionIdsFor(sequence).filterTo(HashSet(), isActionRegistered)
-            val binding = resolveInnermostBinding(candidateIds)
+            val binding = resolveInnermostBinding(candidateIds, bindings)
             if (binding != null) {
                 binding.onInvoke()
                 return DispatchDecision.Consumed(binding.actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
@@ -381,8 +392,9 @@ internal constructor(
         // Exact one-stroke command wins over a chord sharing the first stroke.
         val exactSequence = JewelKeySequence(stroke)
         val exactIds = keymap().actionIdsFor(exactSequence).filterTo(HashSet(), isActionRegistered)
-        val exactBinding = resolveInnermostBinding(exactIds)
+        val exactBinding = resolveInnermostBinding(exactIds, bindings)
         if (exactBinding != null) {
+            setPendingChord(null)
             suppressNextTyped = true
             if (exactBinding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
                 if (stroke in repeatLatchedStrokes) {
@@ -404,8 +416,8 @@ internal constructor(
 
         // Chord prefix with at least one focused enabled target: consume and wait.
         val prefixTargets = keymap().actionIdsForPrefix(stroke)
-        if (prefixTargets.any { id -> isActionRegistered(id) && resolveBinding(id) != null }) {
-            setPendingChord(stroke)
+        if (prefixTargets.any { id -> isActionRegistered(id) && resolveBindingIn(bindings, id) != null }) {
+            setPendingChord(stroke, localToTopRoot = localToTopRoot)
             suppressNextTyped = true
             return DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordPrefix)
         }
@@ -415,14 +427,17 @@ internal constructor(
     }
 
     /**
-     * Innermost focused enabled binding across all [candidateIds], walking focused bindings from inside out. Tracks
+     * Innermost focused enabled binding across all [candidateIds], walking [bindings] from inside out. Tracks
      * `blocksOuterBindings` per action ID so a disabled inner blocker for one action does not block a different outer
      * action sharing the same shortcut.
      */
-    private fun resolveInnermostBinding(candidateIds: Set<JewelActionId>): EngineBinding? {
+    private fun resolveInnermostBinding(
+        candidateIds: Set<JewelActionId>,
+        bindings: List<EngineBinding>,
+    ): EngineBinding? {
         if (candidateIds.isEmpty()) return null
         val blockedActionIds = HashSet<JewelActionId>()
-        for (binding in focusedBindings().asReversed()) {
+        for (binding in bindings.asReversed()) {
             if (binding.actionId !in candidateIds || binding.actionId in blockedActionIds) continue
             if (binding.enabled) return binding
             if (binding.blocksOuterBindings) blockedActionIds.add(binding.actionId)
