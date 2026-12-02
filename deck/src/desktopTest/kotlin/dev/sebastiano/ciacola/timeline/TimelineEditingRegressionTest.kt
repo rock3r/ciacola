@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -61,7 +62,7 @@ class TimelineEditingRegressionTest {
             }
             val studioWindow = rememberDocumentTimelineWindow(controller = controller)
             CiacolaJewelTheme(isDark = true) {
-                androidx.compose.foundation.layout.Column(Modifier.size(Dp(1280f), Dp(720f))) {
+                androidx.compose.foundation.layout.Column(Modifier.size(Dp(1280f), Dp(720f)).shortcutTestHost()) {
                     dev.sebastiano.ciacola.studio.StudioAppBar(
                         model = dev.sebastiano.ciacola.studio.StudioAppBarModel(
                             breadcrumb = "Slide 1 of 5",

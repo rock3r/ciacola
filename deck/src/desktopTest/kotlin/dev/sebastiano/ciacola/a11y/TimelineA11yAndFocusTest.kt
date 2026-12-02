@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.a11y
 
+import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -203,7 +204,7 @@ class TimelineA11yAndFocusTest {
 
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(320.dp, 640.dp)) {
+                Box(Modifier.size(320.dp, 640.dp).shortcutTestHost()) {
                     androidx.compose.foundation.layout.Column {
                         DocumentElementInspectorUi(
                             controller = elementController,

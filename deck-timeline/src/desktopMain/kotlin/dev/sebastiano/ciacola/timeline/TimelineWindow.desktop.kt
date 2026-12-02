@@ -492,6 +492,9 @@ class DocumentTimelineWindow(
                         rootIsFocused = state.isFocused
                     }
                     .focusRequester(rootFocusRequester)
+                    // Undo and redo for a window without Studio's command bindings; the window's own
+                    // bindings come after these, so they are nearer and win when present.
+                    .timelineUndoBindings(controller, keysEnabled = !studioFocusState.textInputHasFocus)
                     .then(commandBindings)
                     .timelineRootCommandBindings(
                         controller = controller,

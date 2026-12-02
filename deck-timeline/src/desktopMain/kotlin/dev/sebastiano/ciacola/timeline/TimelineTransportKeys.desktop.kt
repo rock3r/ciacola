@@ -172,3 +172,8 @@ internal fun Modifier.timelineCancelBinding(controller: DocumentTimelineControll
                 controller.selection != DocumentTimelineSelection.None
             ),
     ) { controller.handleShortcut(Key.Escape) }
+
+/** `⌘Z` / `⇧⌘Z` undo and redo through [DocumentTimelineController.performUndo] and [DocumentTimelineController.performRedo]. */
+internal fun Modifier.timelineUndoBindings(controller: DocumentTimelineController, keysEnabled: Boolean): Modifier = this
+    .shortcut(StudioActions.Undo, enabled = keysEnabled) { controller.performUndo() }
+    .shortcut(StudioActions.Redo, enabled = keysEnabled) { controller.performRedo() }

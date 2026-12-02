@@ -363,7 +363,7 @@ class EditorOverhaulIntegrationTest {
         val store = createLoadedTestDeckStore()
         lateinit var elementController: DocumentElementInspectorController
 
-        setContent {
+        setKeymapContent {
             elementController = remember { DocumentElementInspectorController(store = store) }
             val session = remember { RenderSession.forPresent(store, freeClockMillis = { 0L }) }
             val sb = rememberDocumentStoryboard(
@@ -393,9 +393,9 @@ class EditorOverhaulIntegrationTest {
         waitForIdle()
         onNodeWithTag("ciacola-doc-inline-text-field").performTextInput(" Z")
         onNodeWithTag("ciacola-doc-inline-text-field").performKeyInput {
-            keyDown(Key.MetaLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.Enter)
-            keyUp(Key.MetaLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         assertEquals(
