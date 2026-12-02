@@ -43,7 +43,7 @@ class DesignInspectorUiTest {
     fun appBarOwnsUndoAndNoBeatBadgeOrRawIdLabelsByDefault() = runComposeUiTest {
         val (_, c) = setup()
         c.selectNode("a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -67,7 +67,7 @@ class DesignInspectorUiTest {
     fun mixedValuesShowPlaceholderAndTypedEntryCommitsToAllInOneUndo() = runComposeUiTest {
         val (store, c) = setup()
         c.selectNodes(setOf("a", "b"), primaryId = "a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -101,7 +101,7 @@ class DesignInspectorUiTest {
         val copied = mutableListOf<String>()
         c.onNavigateToBeat = { navigated += it }
         c.selectNode("late")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 900.dp)) {
                     DocumentElementInspectorUi(controller = c, onCopyText = { copied += it; true })
@@ -126,7 +126,7 @@ class DesignInspectorUiTest {
     fun layoutLabelsStartInOneColumn() = runComposeUiTest {
         val (_, c) = setup()
         c.selectNode("b")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -140,7 +140,7 @@ class DesignInspectorUiTest {
     fun theStylePickerWorksFromTheKeyboard() = runComposeUiTest {
         val (store, c) = setup()
         c.selectNode("a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -179,7 +179,7 @@ class DesignInspectorUiTest {
     fun theColorPickerIsAnOutlinedPickerInTheSameColumnAsStyle() = runComposeUiTest {
         val (_, c) = setup()
         c.selectNode("a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 // Tall enough that the Text section's colour row is not scrolled out of the pane.
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
@@ -203,7 +203,7 @@ class DesignInspectorUiTest {
     fun labelScrubAndArrowSteppingEditTheValue() = runComposeUiTest {
         val (store, c) = setup()
         c.selectNode("b")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -235,7 +235,7 @@ class DesignInspectorUiTest {
     fun draggingAMixedFieldBodyMovesEveryElementByTheSameAmountInOneUndo() = runComposeUiTest {
         val (store, c) = setup()
         c.selectNodes(setOf("a", "b"), primaryId = "a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 900.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
@@ -267,7 +267,7 @@ class DesignInspectorUiTest {
     fun layersRowClickSelectsAndUnsetColourUsesSlashSwatch() = runComposeUiTest {
         val (_, c) = setup()
         c.selectNode("a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = false) {
                 Box(Modifier.size(380.dp, 1200.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }

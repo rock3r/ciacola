@@ -257,6 +257,7 @@ fun HectorInsightsPopup(
         ),
         modifier = Modifier
             .width(HECTOR_POPUP_WIDTH_DP)
+            // #329 phase 2: Esc dismisses the popup.
             .onPreviewKeyEvent { ev ->
                 if (ev.key != Key.Escape) return@onPreviewKeyEvent false
                 if (ev.type == KeyEventType.KeyUp && swallowEscapeKeyUp) {

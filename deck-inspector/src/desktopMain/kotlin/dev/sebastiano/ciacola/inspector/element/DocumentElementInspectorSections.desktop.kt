@@ -235,7 +235,7 @@ internal fun DocumentTextSection(
                 }
                 // ⌘⏎ / Ctrl+Enter commits; plain Enter still inserts a newline.
                 .saveEditShortcut { commitLiveEdit() }
-                // #329 phase 3: Esc cancels the edit and stays in the field, so the selection is kept.
+                // #329 phase 2: Esc cancels the edit and stays in the field, so the selection is kept.
                 .onPreviewKeyEvent { ev ->
                     if (ev.key != Key.Escape) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown) cancelLiveEdit()

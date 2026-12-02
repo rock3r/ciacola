@@ -211,6 +211,8 @@ fun DocumentDeckLintPanel(
         modifier = modifier
             .fillMaxSize()
             .background(colors.panelBackground)
+            // Left by hand: it only watches whether Alt is held (Alt-click sends an insight to edit), consumes
+            // nothing, and the keymap never sees a lone modifier key.
             .onPreviewKeyEvent { ev ->
                 altModifierHeld = ev.isAltPressed
                 false
@@ -837,6 +839,7 @@ private fun LintIssueRow(
                         popupProperties = PopupProperties(focusable = true),
                         modifier = Modifier
                             .widthIn(min = 190.dp)
+                            // Left by hand: watches whether Alt is held and consumes nothing (see the panel's).
                             .onPreviewKeyEvent { ev ->
                                 menuAltHeld = ev.isAltPressed
                                 false

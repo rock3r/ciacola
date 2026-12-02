@@ -21,16 +21,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
@@ -54,29 +44,6 @@ import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import kotlin.math.roundToInt
-
-/**
- * Returns `true` when [event] is an unmodified `F8` key press intended to toggle the Lint tab.
- */
-fun isDeckLintToggleShortcut(event: KeyEvent): Boolean =
-    event.type == KeyEventType.KeyDown &&
-        event.key == Key.F8 &&
-        !event.isCtrlPressed &&
-        !event.isMetaPressed &&
-        !event.isAltPressed &&
-        !event.isShiftPressed
-
-/**
- * Installs the `F8` keyboard shortcut hook to toggle or focus the Deck Linter.
- */
-fun Modifier.onDeckLintShortcut(onToggleLint: () -> Unit): Modifier = onPreviewKeyEvent { event ->
-    if (isDeckLintToggleShortcut(event)) {
-        onToggleLint()
-        true
-    } else {
-        false
-    }
-}
 
 internal data class PositionedStageIssueBadge(
     val issue: DocumentLintIssue,

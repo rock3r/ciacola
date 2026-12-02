@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -35,6 +38,9 @@ import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 
 /** The fit values the renderer reads (`parseDocumentContentScale`), with how they read. */
 private val ImageFits = listOf(
@@ -139,19 +145,14 @@ private fun ImageSourceField(
         modifier = modifier
             .height(InspectorTokens.RowHeight)
             .elementTextEdit(edit, controller)
+            // Enter commits the file name; the field owns it ahead of the stage and timeline keys.
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
+            // #329 phase 2: Esc reverts the edit.
             .onPreviewKeyEvent { ev ->
-                when {
-                    ev.type != KeyEventType.KeyDown -> false
-                    ev.key == Key.Enter || ev.key == Key.NumPadEnter -> {
-                        edit.commit()
-                        true
-                    }
-                    ev.key == Key.Escape -> {
-                        edit.revert()
-                        true
-                    }
-                    else -> false
-                }
+                if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
+                edit.revert()
+                true
             }
             .testTag("ciacola-doc-image-source"),
     )

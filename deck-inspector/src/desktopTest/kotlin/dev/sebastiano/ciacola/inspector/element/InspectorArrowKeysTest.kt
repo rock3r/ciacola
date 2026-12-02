@@ -46,7 +46,7 @@ class InspectorArrowKeysTest {
         val c = DocumentElementInspectorController(store)
         c.selectLocation("s1", 0)
         c.selectNode("card")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }

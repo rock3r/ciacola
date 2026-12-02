@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.ui
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
@@ -14,19 +17,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
 
 /**
  * A composite widget that takes one Tab stop: the group holds focus, the arrow keys move a
@@ -47,8 +50,8 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * Makes this node the single Tab stop of a composite widget of [count] items laid out in rows of
  * [columns]. On focus the highlight starts at [startIndex]; the arrow keys move it (skipping items
  * [isItemEnabled] rejects), `Home` and `End` jump to the ends, and `Enter` or `Space` calls
- * [onActivate] with the highlighted item. [onOtherKey] sees the remaining key-down events, such as
- * `Left` and `Right` in a one-column tree, before they are handled here.
+ * [onActivate] with the highlighted item. [onOtherKey] sees those key-downs first, such as `Left` and
+ * `Right` in a one-column tree, and returns `true` for the ones it handled.
  *
  * The group's state description names the highlighted item and its position, for example
  * "Center, 5 of 9", so a screen reader announces each move. It reads [RovingFocusState.current]
@@ -90,10 +93,10 @@ private fun Modifier.rovingFocusGroupNode(
         }
         state.hasFocus = focus.isFocused
     }
-    .onKeyEvent { event ->
-        if (count == 0 || event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return@onKeyEvent false
-        val keyDown = event.type == KeyEventType.KeyDown
-        if (keyDown && onOtherKey(event)) return@onKeyEvent true
+    // The group owns its keys while focused, ahead of keymap commands: the arrows (even the ones that
+    // do not move, so they never reach outer handlers such as stage nudging), Home, End, Enter and Space.
+    .claimKeyEvent(matcher = { event -> count > 0 && event.isRovingFocusKey() }) { event ->
+        if (onOtherKey(event)) return@claimKeyEvent
         val step = when (event.key) {
             Key.DirectionLeft -> if (columns > 1) -1 else null
             Key.DirectionRight -> if (columns > 1) 1 else null
@@ -102,26 +105,11 @@ private fun Modifier.rovingFocusGroupNode(
             else -> null
         }
         when {
-            step != null -> {
-                if (keyDown) moveTo(state, state.current + step, step, count, isItemEnabled)
-                true
-            }
-            event.key == Key.MoveHome -> {
-                if (keyDown) moveTo(state, 0, 1, count, isItemEnabled)
-                true
-            }
-            event.key == Key.MoveEnd -> {
-                if (keyDown) moveTo(state, count - 1, -1, count, isItemEnabled)
-                true
-            }
-            event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar -> {
-                if (keyDown && isItemEnabled(state.current)) onActivate(state.current, event)
-                true
-            }
-            // Keep the other arrows from reaching outer handlers, such as stage nudging.
-            event.key == Key.DirectionLeft || event.key == Key.DirectionRight ||
-                event.key == Key.DirectionUp || event.key == Key.DirectionDown -> true
-            else -> false
+            step != null -> moveTo(state, state.current + step, step, count, isItemEnabled)
+            event.key == Key.MoveHome -> moveTo(state, 0, 1, count, isItemEnabled)
+            event.key == Key.MoveEnd -> moveTo(state, count - 1, -1, count, isItemEnabled)
+            event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar ->
+                if (isItemEnabled(state.current)) onActivate(state.current, event)
         }
     }
     .focusable(enabled = enabled && count > 0)
@@ -151,3 +139,12 @@ private fun moveTo(state: RovingFocusState, target: Int, step: Int, count: Int, 
 fun Modifier.rovingFocusItem(state: RovingFocusState, index: Int, ringColor: Color, cornerRadius: Dp = 4.dp): Modifier = this
     .focusProperties { canFocus = false }
     .accessibleFocusRing(state.hasFocus && state.current == index, ringColor, cornerRadius)
+
+private val RovingFocusKeys = setOf(
+    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
+    Key.MoveHome, Key.MoveEnd, Key.Enter, Key.NumPadEnter, Key.Spacebar,
+)
+
+/** A key-down of [RovingFocusKeys] without Alt, Ctrl or Meta (Shift is allowed). */
+private fun KeyEvent.isRovingFocusKey(): Boolean =
+    type == KeyEventType.KeyDown && !isAltPressed && !isCtrlPressed && !isMetaPressed && key in RovingFocusKeys

@@ -49,7 +49,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -97,6 +96,8 @@ import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 
 private val SUPPRESS_POPUP_WIDTH_DP = 328.dp
 
@@ -226,6 +227,7 @@ fun SuppressInsightPopup(
         }
     }
 
+    // #329 phase 2: the Escape chain moves to keymap bindings.
     fun handlePopupKeyEvent(ev: KeyEvent): Boolean {
         if (ev.key == Key.Escape) {
             if (ev.type == KeyEventType.KeyUp && swallowEscapeKeyUp) {
@@ -237,16 +239,6 @@ fun SuppressInsightPopup(
                 onDismiss(true)
                 return true
             }
-            return true
-        }
-        if (!isReadOnly &&
-            ev.type == KeyEventType.KeyDown &&
-            (ev.key == Key.Enter || ev.key == Key.NumPadEnter) &&
-            (ev.isMetaPressed || ev.isCtrlPressed) &&
-            !ev.isShiftPressed &&
-            !ev.isAltPressed
-        ) {
-            onSuppress(selectedScope, noteState.text.toString().trim().takeIf { it.isNotEmpty() })
             return true
         }
         return false
@@ -265,169 +257,176 @@ fun SuppressInsightPopup(
             .onPreviewKeyEvent(::handlePopupKeyEvent)
             .testTag("ciacola-suppress-popup"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        // The popup is a scene of its own: ⌘⏎ / Ctrl+Enter suppresses the insight.
+        StudioPopupShortcutRoot(
+            Modifier.saveEditShortcut(enabled = !isReadOnly) {
+                onSuppress(selectedScope, noteState.text.toString().trim().takeIf { it.isNotEmpty() })
+            },
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "Suppress insight",
-                    style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.text.normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(
-                    onClick = { onDismiss(false) },
-                    modifier = Modifier
-                        .size(22.dp)
-                        .designActivatableFocus(rememberAccessibleFocusRingColor())
-                        .testTag("ciacola-suppress-close"),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(
-                        key = AllIconsKeys.Actions.Close,
-                        contentDescription = "Close suppress popup",
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = ruleSummary,
-                    style = inspectorBodyStyle(),
-                    fontWeight = FontWeight.Medium,
-                    color = colors.text.normal,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("ciacola-suppress-rule-summary"),
-                )
-                Text(
-                    text = targetLabel,
-                    style = inspectorCaptionStyle(),
-                    color = inspectorSecondaryTextColor(isDark),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("ciacola-suppress-target-summary"),
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Scope",
-                    style = inspectorBodyStyle(),
-                    color = inspectorSecondaryTextColor(isDark),
-                )
-                InspectorMenuComboBox(
-                    labelContent = {
                     Text(
-                        text = humanSuppressScopeLabel(selectedScope),
-                        style = JewelTheme.typography.regular,
+                        text = "Suppress insight",
+                        style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.text.normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    },
-                    enabled = !isReadOnly,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .testTag("ciacola-suppress-scope-dropdown"),
-                    content = {
-                        for (scopeOption in scopeOptions) {
-                            selectableItem(
-                                selected = selectedScope == scopeOption,
-                                onClick = { selectedScope = scopeOption },
-                            ) {
-                                Text(
-                                    text = humanSuppressScopeLabel(scopeOption),
-                                    style = JewelTheme.typography.regular,
-                                    modifier = Modifier.testTag("ciacola-suppress-scope-${scopeOption.name.lowercase()}"),
-                                )
-                            }
-                        }
-                    },
-                )
-            }
+                    IconButton(
+                        onClick = { onDismiss(false) },
+                        modifier = Modifier
+                            .size(22.dp)
+                            .designActivatableFocus(rememberAccessibleFocusRingColor())
+                            .testTag("ciacola-suppress-close"),
+                    ) {
+                        Icon(
+                            key = AllIconsKeys.Actions.Close,
+                            contentDescription = "Close suppress popup",
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Note (optional)",
-                    style = inspectorBodyStyle(),
-                    color = inspectorSecondaryTextColor(isDark),
-                )
-                TextField(
-                    state = noteState,
-                    enabled = !isReadOnly,
-                    placeholder = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = ruleSummary,
+                        style = inspectorBodyStyle(),
+                        fontWeight = FontWeight.Medium,
+                        color = colors.text.normal,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("ciacola-suppress-rule-summary"),
+                    )
+                    Text(
+                        text = targetLabel,
+                        style = inspectorCaptionStyle(),
+                        color = inspectorSecondaryTextColor(isDark),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("ciacola-suppress-target-summary"),
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Scope",
+                        style = inspectorBodyStyle(),
+                        color = inspectorSecondaryTextColor(isDark),
+                    )
+                    InspectorMenuComboBox(
+                        labelContent = {
                         Text(
-                            text = "Why this is intentional…",
+                            text = humanSuppressScopeLabel(selectedScope),
                             style = JewelTheme.typography.regular,
-                            color = inspectorSecondaryTextColor(isDark),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onPlaced {
-                            if (!initialFocusDone && !noteFocused && !isReadOnly) {
-                                runCatching { noteFocusRequester.requestFocus() }
-                            }
-                        }
-                        .onFocusChanged { state ->
-                            if (state.isFocused) {
-                                noteFocused = true
-                                initialFocusDone = true
-                            }
-                        }
-                        .focusRequester(noteFocusRequester)
-                        .trackAuthoringTextInputFocus()
-                        .testTag("ciacola-suppress-note-input"),
-                )
-            }
-
-            val resolvedError = errorMessage
-                ?: if (isReadOnly) "This deck is read-only; suppressions cannot be saved to disk." else null
-            if (resolvedError != null) {
-                Text(
-                    text = resolvedError,
-                    style = inspectorCaptionStyle(),
-                    color = colors.outlines.error,
-                    modifier = Modifier.testTag("ciacola-suppress-error"),
-                )
-            }
-
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { onDismiss(false) },
-                        modifier = Modifier.testTag("ciacola-suppress-cancel"),
-                    ) {
-                        Text("Cancel", style = JewelTheme.typography.regular)
-                    }
-                    CiacolaPrimaryButton(
-                        text = "Suppress",
+                        },
                         enabled = !isReadOnly,
-                        onClick = {
-                            onSuppress(
-                                selectedScope,
-                                noteState.text.toString().trim().takeIf { it.isNotEmpty() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .testTag("ciacola-suppress-scope-dropdown"),
+                        content = {
+                            for (scopeOption in scopeOptions) {
+                                selectableItem(
+                                    selected = selectedScope == scopeOption,
+                                    onClick = { selectedScope = scopeOption },
+                                ) {
+                                    Text(
+                                        text = humanSuppressScopeLabel(scopeOption),
+                                        style = JewelTheme.typography.regular,
+                                        modifier = Modifier.testTag("ciacola-suppress-scope-${scopeOption.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Note (optional)",
+                        style = inspectorBodyStyle(),
+                        color = inspectorSecondaryTextColor(isDark),
+                    )
+                    TextField(
+                        state = noteState,
+                        enabled = !isReadOnly,
+                        placeholder = {
+                            Text(
+                                text = "Why this is intentional…",
+                                style = JewelTheme.typography.regular,
+                                color = inspectorSecondaryTextColor(isDark),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
-                        modifier = Modifier.testTag("ciacola-suppress-confirm"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onPlaced {
+                                if (!initialFocusDone && !noteFocused && !isReadOnly) {
+                                    runCatching { noteFocusRequester.requestFocus() }
+                                }
+                            }
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    noteFocused = true
+                                    initialFocusDone = true
+                                }
+                            }
+                            .focusRequester(noteFocusRequester)
+                            .trackAuthoringTextInputFocus()
+                            .testTag("ciacola-suppress-note-input"),
                     )
+                }
+
+                val resolvedError = errorMessage
+                    ?: if (isReadOnly) "This deck is read-only; suppressions cannot be saved to disk." else null
+                if (resolvedError != null) {
+                    Text(
+                        text = resolvedError,
+                        style = inspectorCaptionStyle(),
+                        color = colors.outlines.error,
+                        modifier = Modifier.testTag("ciacola-suppress-error"),
+                    )
+                }
+
+                Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { onDismiss(false) },
+                            modifier = Modifier.testTag("ciacola-suppress-cancel"),
+                        ) {
+                            Text("Cancel", style = JewelTheme.typography.regular)
+                        }
+                        CiacolaPrimaryButton(
+                            text = "Suppress",
+                            enabled = !isReadOnly,
+                            onClick = {
+                                onSuppress(
+                                    selectedScope,
+                                    noteState.text.toString().trim().takeIf { it.isNotEmpty() },
+                                )
+                            },
+                            modifier = Modifier.testTag("ciacola-suppress-confirm"),
+                        )
+                    }
                 }
             }
         }

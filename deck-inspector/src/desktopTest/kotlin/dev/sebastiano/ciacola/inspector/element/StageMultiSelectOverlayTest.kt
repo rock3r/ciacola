@@ -30,7 +30,7 @@ class StageMultiSelectOverlayTest {
         val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
         val c = DocumentElementInspectorController(store)
         c.selectLocation("s1", 0)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(960.dp, 540.dp).testTag("stage")) {
                     DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
@@ -87,7 +87,7 @@ class StageMultiSelectOverlayTest {
         val c = DocumentElementInspectorController(store)
         c.selectLocation("s1", 0)
         c.selectNode("a")
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(960.dp, 540.dp)) {
                     DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)

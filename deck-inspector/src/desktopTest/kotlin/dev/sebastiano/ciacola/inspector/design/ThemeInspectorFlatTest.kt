@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -66,7 +68,7 @@ class ThemeInspectorFlatTest {
             initialLoad = DeckLoadState.Loaded,
         )
         val controller = DocumentThemeInspectorController(store)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }
@@ -92,7 +94,7 @@ class ThemeInspectorFlatTest {
             initialLoad = DeckLoadState.Loaded,
         )
         val controller = DocumentThemeInspectorController(store)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = false) {
                 Box(Modifier.size(420.dp, 700.dp)) { DocumentThemeInspectorUi(controller = controller, showHeaderUndoRedo = true) }
             }
@@ -107,7 +109,7 @@ class ThemeInspectorFlatTest {
     fun hexFieldCommitsOnEnterNormalisesAndFlagsInvalidInput() = runComposeUiTest {
         val store = DeckDocumentStore(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentThemeInspectorController(store)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }
@@ -139,7 +141,7 @@ class ThemeInspectorFlatTest {
     fun resettingACommittedColourWhileItsFieldIsFocusedSurvivesTheBlur() = runComposeUiTest {
         val store = DeckDocumentStore(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentThemeInspectorController(store)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }
@@ -176,7 +178,7 @@ class ThemeInspectorFlatTest {
         )
         val controller = DocumentThemeInspectorController(store)
         runOnIdle { controller.selectTheme("dark") }
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }
@@ -222,7 +224,7 @@ class ThemeInspectorFlatTest {
         )
         val controller = DocumentThemeInspectorController(store)
         runOnIdle { controller.selectedPaletteName = "p1" }
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }

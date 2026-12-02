@@ -364,7 +364,7 @@ private fun SpeakerNotesEditor(
                 .focusRequester(focusRequester)
                 // ⌘⏎ / Ctrl+Enter saves the notes.
                 .saveEditShortcut { save() }
-                // #329 phase 3: Esc cancels the edit.
+                // #329 phase 2: Esc cancels the edit.
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
                     cancel()

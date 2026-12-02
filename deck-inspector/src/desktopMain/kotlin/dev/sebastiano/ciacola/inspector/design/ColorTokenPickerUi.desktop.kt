@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.design
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +69,9 @@ import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
+import androidx.compose.ui.input.key.KeyEvent
 
 /**
  * Defines the semantic background pairing used to compute live WCAG 2.1 contrast and 1-click Fix AA.
@@ -108,12 +114,8 @@ internal fun ThemeColorSwatchPicker(
             Box(
                 modifier = Modifier
                     .designActivatableFocus(focusRingColor, cornerRadius = 4.dp)
-                    .onPreviewKeyEvent { ev ->
-                        val activates = ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar
-                        if (!enabled || !activates) return@onPreviewKeyEvent false
-                        if (ev.type == KeyEventType.KeyDown) open = true
-                        true
-                    }
+                    // Enter or Space opens the popover on key-down (the clickable would wait for key-up).
+                    .claimKeyEvent(matcher = { ev -> ev.opensSwatch() }, enabled = enabled) { open = true }
                     .clickable(enabled = enabled, role = Role.Button) { open = true }
                     .semantics {
                         contentDescription = "Edit $label color"
@@ -148,52 +150,55 @@ internal fun ThemeColorSwatchPicker(
                 popupPositionProvider = positionProvider,
                 onDismissRequest = { close(revert = false) },
                 properties = PopupProperties(focusable = true),
+                // #329 phase 2: Esc reverts the colour and closes the popover.
                 onPreviewKeyEvent = { ev ->
                     if (ev.key != Key.Escape) return@Popup false
                     if (ev.type == KeyEventType.KeyDown) close(revert = true)
                     true
                 },
             ) {
-                Column(
-                    modifier = Modifier
-                        .width(268.dp)
-                        .clip(shape)
-                        .background(globalColors.panelBackground)
-                        .border(1.dp, globalColors.borders.normal, shape)
-                        .focusRequester(focusRequester)
-                        .focusable()
-                        .padding(10.dp)
-                        .testTag("design-color-$tokenId-popover"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                StudioPopupShortcutRoot {
+                    Column(
+                        modifier = Modifier
+                            .width(268.dp)
+                            .clip(shape)
+                            .background(globalColors.panelBackground)
+                            .border(1.dp, globalColors.borders.normal, shape)
+                            .focusRequester(focusRequester)
+                            .focusable()
+                            .padding(10.dp)
+                            .testTag("design-color-$tokenId-popover"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = label,
-                            style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (contrastPairing != null) {
-                            ContrastRatioControls(tokenId = tokenId, color = color, pairing = contrastPairing, onFixAa = ::change)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (contrastPairing != null) {
+                                ContrastRatioControls(tokenId = tokenId, color = color, pairing = contrastPairing, onFixAa = ::change)
+                            }
                         }
+                        InlineHsvColorEditor(
+                            tokenId = tokenId,
+                            label = label,
+                            color = color,
+                            supportsAlpha = false,
+                            presetSwatches = presetSwatches,
+                            // The whole popover session is the gesture, not each drag.
+                            onGestureStart = {},
+                            onGestureEnd = {},
+                            onColorChanged = { next, _ -> change(next) },
+                            onTextInputFocusChanged = {},
+                        )
                     }
-                    InlineHsvColorEditor(
-                        tokenId = tokenId,
-                        label = label,
-                        color = color,
-                        supportsAlpha = false,
-                        presetSwatches = presetSwatches,
-                        // The whole popover session is the gesture, not each drag.
-                        onGestureStart = {},
-                        onGestureEnd = {},
-                        onColorChanged = { next, _ -> change(next) },
-                        onTextInputFocusChanged = {},
-                    )
                 }
             }
             LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -565,3 +570,7 @@ internal fun ColorPresetSwatchStrip(
         }
     }
 }
+
+/** A key-down of Enter or Space, which opens a colour swatch's popover. */
+private fun KeyEvent.opensSwatch(): Boolean =
+    type == KeyEventType.KeyDown && (key == Key.Enter || key == Key.NumPadEnter || key == Key.Spacebar)

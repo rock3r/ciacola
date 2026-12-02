@@ -522,6 +522,7 @@ private fun SyncModalDialogScaffold(
                         }
                     }
                 }
+                // #329 phase 2: Esc dismisses the dialog.
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyDown &&
                         ev.key == Key.Escape &&

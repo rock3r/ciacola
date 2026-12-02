@@ -83,7 +83,7 @@ class InlineEditorClampTest {
 
     private fun ComposeUiTest.mountHeldEnterStage(controller: DocumentElementInspectorController) {
         val stageFocusRequester = FocusRequester()
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(
                     modifier = Modifier
@@ -270,7 +270,7 @@ class InlineEditorClampTest {
         val controller = newHeldEnterController()
         var windowFocused by mutableStateOf(true)
         val stageFocusRequester = FocusRequester()
-        setContent {
+        setKeymapContent {
             CompositionLocalProvider(
                 LocalWindowInfo provides object : WindowInfo {
                     override val isWindowFocused: Boolean
@@ -324,7 +324,7 @@ class InlineEditorClampTest {
     fun overlayDisposeClearsTheEnterGuard() = runComposeUiTest {
         val controller = newHeldEnterController()
         var showOverlay by mutableStateOf(true)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(960.dp, 540.dp)) {
                     if (showOverlay) {
@@ -396,7 +396,7 @@ class InlineEditorClampTest {
         val controller = DocumentElementInspectorController(store)
         var leakedSpaceEvents = 0
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(
                     modifier = Modifier
@@ -473,7 +473,7 @@ class InlineEditorClampTest {
         var leakedStageKeys = 0
         var restoreCalls = 0
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(
                     modifier = Modifier
@@ -576,7 +576,7 @@ class InlineEditorClampTest {
         onNodeWithTag("ciacola-doc-inline-text-field").performTextInput(" B")
         waitForIdle()
         onNodeWithTag("ciacola-doc-inline-text-field").performKeyInput {
-            withKeyDown(Key.MetaLeft) {
+            withKeyDown(PrimaryModifierKey) {
                 pressKey(Key.Enter)
             }
         }
@@ -614,7 +614,7 @@ class InlineEditorClampTest {
         var restoreCalls = 0
         val stageFocusRequester = FocusRequester()
 
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(
                     modifier = Modifier

@@ -109,6 +109,8 @@ private fun ElementInspectorContent(
             .fillMaxSize()
             .background(colors.panelBackground)
             // Bubble phase: the pane's shortcuts, but no arrow nudge, which only the stage does.
+            // #329 phase 2: these are the stage authoring keys (DocumentElementInspectorKeys), which move
+            // to keymap bindings with the stage's.
             .onKeyEvent { controller.handleInspectorKeyEvent(it) }
             .testTag("ciacola-doc-element-inspector-root"),
     ) {

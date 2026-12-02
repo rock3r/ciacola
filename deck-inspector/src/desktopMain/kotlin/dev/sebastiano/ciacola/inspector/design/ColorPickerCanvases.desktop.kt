@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.design
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,10 +27,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +38,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import androidx.compose.ui.input.key.KeyEvent
 
 @Composable
 internal fun SaturationValueCanvas(
@@ -63,30 +67,21 @@ internal fun SaturationValueCanvas(
             .clip(RoundedCornerShape(5.dp))
             .border(1.dp, globalColors.borders.normal, RoundedCornerShape(5.dp))
             .focusRequester(focusRequester)
-            .designActivatableFocus(focusRingColor, cornerRadius = 5.dp, makeFocusable = true)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            // The arrows move the picked saturation (left / right) and value (up / down) while focused.
+            .claimKeyEvent(matcher = { ev -> ev.isArrowKeyDown() }) { ev ->
                 val step = 0.05f
                 when (ev.key) {
-                    Key.DirectionLeft -> {
+                    Key.DirectionLeft ->
                         latestOnSatValChanged((latestHsv.saturation - step).coerceIn(0f, 1f), latestHsv.value, false)
-                        true
-                    }
-                    Key.DirectionRight -> {
+                    Key.DirectionRight ->
                         latestOnSatValChanged((latestHsv.saturation + step).coerceIn(0f, 1f), latestHsv.value, false)
-                        true
-                    }
-                    Key.DirectionUp -> {
+                    Key.DirectionUp ->
                         latestOnSatValChanged(latestHsv.saturation, (latestHsv.value + step).coerceIn(0f, 1f), false)
-                        true
-                    }
-                    Key.DirectionDown -> {
+                    else ->
                         latestOnSatValChanged(latestHsv.saturation, (latestHsv.value - step).coerceIn(0f, 1f), false)
-                        true
-                    }
-                    else -> false
                 }
             }
+            .designActivatableFocus(focusRingColor, cornerRadius = 5.dp, makeFocusable = true)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -225,22 +220,19 @@ private fun HorizontalColorChannelBar(
             .clip(RoundedCornerShape(4.dp))
             .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
             .focusRequester(focusRequester)
-            .designActivatableFocus(focusRingColor, cornerRadius = 4.dp, makeFocusable = true)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val delta = when (ev.key) {
-                    Key.DirectionLeft -> -keyStepFraction
-                    Key.DirectionRight -> keyStepFraction
-                    else -> return@onPreviewKeyEvent false
-                }
+            // Left / right move the slider while focused.
+            .claimKeyEvent(
+                matcher = { ev -> ev.isArrowKeyDown() && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight) },
+            ) { ev ->
+                val delta = if (ev.key == Key.DirectionLeft) -keyStepFraction else keyStepFraction
                 val next = if (wrapAround) {
                     ((latestFraction + delta) + 1f) % 1f
                 } else {
                     (latestFraction + delta).coerceIn(0f, 1f)
                 }
                 latestOnFractionChanged(next, false)
-                true
             }
+            .designActivatableFocus(focusRingColor, cornerRadius = 4.dp, makeFocusable = true)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -299,3 +291,8 @@ internal fun CheckerboardBackground(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** A key-down of one of the four arrows, with any modifiers. */
+private fun KeyEvent.isArrowKeyDown(): Boolean =
+    type == KeyEventType.KeyDown &&
+        (key == Key.DirectionLeft || key == Key.DirectionRight || key == Key.DirectionUp || key == Key.DirectionDown)

@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.sync
 
+import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -173,7 +175,7 @@ class SyncBannerThemeTest {
         for ((isDark, label) in listOf(true to "StageDark", false to "KeynoteLight")) {
             runDesktopComposeUiTest(width = 400, height = 200) {
                 var captured: SyncBannerPalette? = null
-                setContent {
+                setKeymapContent {
                     CiacolaJewelTheme(isDark = isDark) {
                         captured = rememberSyncBannerPalette()
                     }
@@ -236,7 +238,7 @@ class SyncBannerThemeTest {
                     var currentStatus by mutableStateOf<SyncStatusNotice?>(null)
 
                     try {
-                        setContent {
+                        setKeymapContent {
                             CiacolaJewelTheme(isDark = isDark) {
                                 val previewStore = DeckDocumentStore(
                                     initialDocument = sampleDeck(),
@@ -433,7 +435,7 @@ class SyncBannerThemeTest {
                     val controller = DocumentSyncController(store, sync)
 
                     try {
-                        setContent {
+                        setKeymapContent {
                             CiacolaJewelTheme(isDark = isDark) {
                                 Box(
                                     modifier = Modifier
@@ -673,7 +675,7 @@ class SyncBannerThemeTest {
 
                     lateinit var pickerListState: LazyListState
                     try {
-                        setContent {
+                        setKeymapContent {
                             CiacolaJewelTheme(isDark = isDark) {
                                 pickerListState = rememberLazyListState()
                                 Box(
@@ -773,7 +775,7 @@ class SyncBannerThemeTest {
                     }
 
                     try {
-                        setContent {
+                        setKeymapContent {
                             CiacolaJewelTheme(isDark = isDark) {
                                 Box(
                                     modifier = Modifier
@@ -841,7 +843,7 @@ class SyncBannerThemeTest {
             val controller = DocumentSyncController(store, sync)
 
             try {
-                setContent {
+                setKeymapContent {
                     CiacolaJewelTheme(isDark = false) {
                         DocumentLoadStateGate(store = store, controller = controller, onAllowClose = {}) {
                             Text("Stage Canvas")
@@ -980,7 +982,7 @@ class SyncBannerThemeTest {
                     var loadState by mutableStateOf<DeckLoadState>(DeckLoadState.Invalid(sampleIssues))
 
                     try {
-                        setContent {
+                        setKeymapContent {
                             CiacolaJewelTheme(isDark = isDark) {
                                 val store = DeckDocumentStore(
                                     initialDocument = sampleDeck(),
@@ -1079,7 +1081,7 @@ class SyncBannerThemeTest {
             val controller = DocumentSyncController(store, sync)
 
             try {
-                setContent {
+                setKeymapContent {
                     CiacolaJewelTheme(isDark = true) {
                         DocumentLoadStateGate(
                             store = store,
@@ -1132,7 +1134,7 @@ class SyncBannerThemeTest {
         var isDark by mutableStateOf(true)
 
         try {
-            setContent {
+            setKeymapContent {
                 CiacolaJewelTheme(isDark = isDark) {
                     Box(
                         modifier = Modifier

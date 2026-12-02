@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -53,7 +55,7 @@ class ThemeColorPickerTest {
             initialSync = if (readOnly) SyncState.ReadOnly("bundled") else SyncState.Saved,
         )
         val controller = DocumentThemeInspectorController(store)
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }
@@ -172,7 +174,7 @@ class ThemeColorPickerTest {
         for (dark in listOf(false, true)) runComposeUiTest {
             val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
             val controller = DocumentThemeInspectorController(store)
-            setContent {
+            setKeymapContent {
                 CiacolaJewelTheme(isDark = dark) {
                     Box(Modifier.size(420.dp, 760.dp)) { DocumentThemeInspectorUi(controller = controller) }
                 }

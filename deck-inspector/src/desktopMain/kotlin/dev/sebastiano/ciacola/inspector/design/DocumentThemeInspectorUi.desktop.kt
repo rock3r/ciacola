@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.inspector.design
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -99,6 +102,9 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.component.separator
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 
 private enum class ThemeInspectorSectionTab(val label: String) {
     Colors("Colors"),
@@ -374,20 +380,15 @@ private fun HexField(
                 if (focused && !st.isFocused && !tryCommit()) revert()
                 focused = st.isFocused
             }
+            // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { tryCommit() }
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { tryCommit() }
+            // #329 phase 2: Esc reverts the colour and leaves the field.
             .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.key) {
-                    Key.Enter, Key.NumPadEnter -> {
-                        tryCommit()
-                        true
-                    }
-                    Key.Escape -> {
-                        revert()
-                        focusManager.clearFocus()
-                        true
-                    }
-                    else -> false
-                }
+                if (ev.type != KeyEventType.KeyDown || ev.key != Key.Escape) return@onPreviewKeyEvent false
+                revert()
+                focusManager.clearFocus()
+                true
             }
             .semantics { if (invalid) this.error("Enter a colour as #RRGGBB or #AARRGGBB") }
             .trackAuthoringTextInputFocus()
