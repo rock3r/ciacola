@@ -45,7 +45,7 @@ class InspectorLiveTextEditTest {
         c.selectNode("a")
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 1_400.dp)) {
+                Box(Modifier.keymapTestRoot().size(380.dp, 1_400.dp)) {
                     DocumentElementInspectorUi(controller = c, onCopyText = { true })
                 }
             }
@@ -87,7 +87,7 @@ class InspectorLiveTextEditTest {
         onNodeWithTag(field, useUnmergedTree = true).performTextInput(" X")
         onNodeWithTag(field, useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
         onNodeWithTag(field, useUnmergedTree = true).performTextInput("Y")
-        onNodeWithTag(field, useUnmergedTree = true).performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        onNodeWithTag(field, useUnmergedTree = true).performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
         waitForIdle()
         assertEquals("Hello stage world X\nY", store.textOf("a"))
         assertFalse(store.hasOpenTransaction, "Ctrl+Enter commits")
@@ -127,7 +127,7 @@ class InspectorLiveTextEditHandoverTest {
         c.selectNode("a")
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 1_400.dp)) {
+                Box(Modifier.keymapTestRoot().size(380.dp, 1_400.dp)) {
                     if (show()) DocumentElementInspectorUi(controller = c, onCopyText = { true })
                 }
             }
@@ -251,7 +251,7 @@ class InspectorTextSectionShots {
             c.selectNode("a")
             setContent {
                 CiacolaJewelTheme(isDark = dark) {
-                    Box(Modifier.size(380.dp, 1_400.dp)) {
+                    Box(Modifier.keymapTestRoot().size(380.dp, 1_400.dp)) {
                         DocumentElementInspectorUi(controller = c, onCopyText = { true })
                     }
                 }
@@ -289,7 +289,7 @@ class InspectorLiveTextEditSelectionTest {
     private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 1_400.dp)) {
+                Box(Modifier.keymapTestRoot().size(380.dp, 1_400.dp)) {
                     DocumentElementInspectorUi(controller = c, onCopyText = { true })
                 }
             }
@@ -380,7 +380,7 @@ class InspectorLiveTextEditSelectionTest {
         waitForIdle()
         assertEquals("Hello stage world XY", store.textOf("a"))
         assertEquals("Hello stage world XY", store.textOf("a2"))
-        onNodeWithTag(field, useUnmergedTree = true).performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        onNodeWithTag(field, useUnmergedTree = true).performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
         waitForIdle()
         assertFalse(store.hasOpenTransaction)
         runOnIdle { store.undo() }
