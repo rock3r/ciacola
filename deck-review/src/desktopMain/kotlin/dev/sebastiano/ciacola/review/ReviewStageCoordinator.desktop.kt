@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.review
 
 import androidx.compose.foundation.Canvas
@@ -42,10 +44,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -85,6 +83,9 @@ import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.typography
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
 data class SlideCaptureContext(
     val sceneIndex: Int = 0,
@@ -610,6 +611,7 @@ private fun ReviewStageLayer(
             .testTag("ciacola-review-stage")
             .onFocusChanged { coordinator.stageHasFocus = it.hasFocus }
             .focusRequester(coordinator.stageFocusRequester)
+            .reviewPinCommentBinding(coordinator, scope, enabled = !isAudiencePresenting)
             .focusable()
             .onPlaced { coords ->
                 coordinator.stageRootCoordinates = coords
@@ -617,24 +619,11 @@ private fun ReviewStageLayer(
                     coordinator.stageBoundsInRoot = runCatching { coords.boundsInRoot() }.getOrNull()
                 }
             }
+            // Left by hand: "inspect while Ctrl is held" follows the Ctrl key's own down and up events,
+            // and the keymap never sees a lone modifier key.
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.key == Key.CtrlLeft || keyEvent.key == Key.CtrlRight) {
                     coordinator.isCtrlKeyHeld = keyEvent.type == KeyEventType.KeyDown
-                }
-                if (!isAudiencePresenting &&
-                    coordinator.inspectModeEnabled &&
-                    keyEvent.type == KeyEventType.KeyDown &&
-                    coordinator.pendingSelection == null &&
-                    coordinator.selectedPinCommentId == null &&
-                    !coordinator.isExternalTextInputActiveProvider()
-                ) {
-                    val unmodifiedC = keyEvent.key == Key.C &&
-                        !keyEvent.isCtrlPressed && !keyEvent.isMetaPressed && !keyEvent.isAltPressed && !keyEvent.isShiftPressed
-                    val primaryModM = keyEvent.key == Key.M &&
-                        (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) && !keyEvent.isAltPressed && !keyEvent.isShiftPressed
-                    if ((unmodifiedC || primaryModM) && coordinator.pinCommentAtCurrentTarget(scope)) {
-                        return@onPreviewKeyEvent true
-                    }
                 }
                 false
             }
@@ -932,3 +921,20 @@ fun computeStagePinCenter(
         y = rawY.coerceIn(minY, maxY),
     )
 }
+
+/**
+ * `C` or `⌘M` / `Ctrl+M` pins a review comment at the inspected selection, while Review inspect is on
+ * and no composer, pin popup or other text field is open. Apply it before the surface's `focusable()`.
+ */
+internal fun Modifier.reviewPinCommentBinding(
+    coordinator: ReviewStageCoordinator,
+    scope: CoroutineScope,
+    enabled: Boolean = true,
+): Modifier = shortcut(
+    StudioActions.ReviewPinComment,
+    enabled = enabled &&
+        coordinator.inspectModeEnabled &&
+        coordinator.pendingSelection == null &&
+        coordinator.selectedPinCommentId == null &&
+        !coordinator.isExternalTextInputActiveProvider(),
+) { coordinator.pinCommentAtCurrentTarget(scope) }

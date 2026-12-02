@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.review
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,14 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +63,8 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /** Plain-language instruction for leaving a review comment (Review mode needs no modifier). */
 internal fun reviewCommentHint(reviewModeActive: Boolean): String = if (reviewModeActive) {
@@ -119,29 +117,12 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
         modifier = Modifier
             .fillMaxSize()
             .background(globalColors.panelBackground)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (ev.key == Key.F3) {
-                    windowController.stageCoordinator.inspectModeEnabled =
-                        !windowController.stageCoordinator.inspectModeEnabled
-                    return@onPreviewKeyEvent true
-                }
-                val coordinator = windowController.stageCoordinator
-                if (coordinator.inspectModeEnabled &&
-                    coordinator.pendingSelection == null &&
-                    coordinator.selectedPinCommentId == null &&
-                    !coordinator.isExternalTextInputActiveProvider()
-                ) {
-                    val unmodifiedC = ev.key == Key.C &&
-                        !ev.isCtrlPressed && !ev.isMetaPressed && !ev.isAltPressed && !ev.isShiftPressed
-                    val primaryModM = ev.key == Key.M &&
-                        (ev.isMetaPressed || ev.isCtrlPressed) && !ev.isAltPressed && !ev.isShiftPressed
-                    if ((unmodifiedC || primaryModM) && coordinator.pinCommentAtCurrentTarget(scope)) {
-                        return@onPreviewKeyEvent true
-                    }
-                }
-                false
-            },
+            // F3 toggles Review inspect; with it on, C or ⌘M / Ctrl+M pins a comment at the selection.
+            .shortcut(StudioActions.ReviewInspect) {
+                windowController.stageCoordinator.inspectModeEnabled =
+                    !windowController.stageCoordinator.inspectModeEnabled
+            }
+            .reviewPinCommentBinding(windowController.stageCoordinator, scope),
     ) {
         if (showAgentConfigDetails) {
             // Compact, always-visible header bar when comments exist or Agent Configuration is expanded.

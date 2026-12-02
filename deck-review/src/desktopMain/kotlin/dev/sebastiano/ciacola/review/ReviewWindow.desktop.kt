@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.review
 
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +39,8 @@ import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.launch
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /**
  * Storyboard [EaselWindow] providing Ciacola's interactive `Ctrl+Click` slide review overlay,
@@ -102,8 +107,8 @@ class SlideReviewWindow(
         }
         val appliedCount = store.comments.count { it.status == ReviewCommentStatus.Applied }
 
-        // No accelerator: F3 is handled on onPreviewKeyEvent in the Story and Review windows, and a
-        // Swing menu accelerator would fire in addition to it and double-toggle inspectModeEnabled.
+        // No accelerator: F3 is a keymap binding in the Story and Review windows, and a Swing menu
+        // accelerator would fire in addition to it and double-toggle inspectModeEnabled.
         CheckboxItem(
             text = "Inspect Mode (Click without Ctrl) (F3)",
             checked = stageCoordinator.inspectModeEnabled,
@@ -337,14 +342,18 @@ private fun ReviewOuterWindowOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // F3 toggles Review inspect while a text field keeps the Studio command bindings off; otherwise
+            // the window's own ReviewInspect binding is the nearer one and runs instead.
+            .shortcut(StudioActions.ReviewInspect, enabled = coordinator.isExternalTextInputActiveProvider()) {
+                coordinator.inspectModeEnabled = !coordinator.inspectModeEnabled
+            }
+            // Left by hand: "inspect while Ctrl is held" follows the Ctrl key's own down and up events,
+            // and the keymap never sees a lone modifier key.
             .onPreviewKeyEvent { ev ->
                 if (ev.key == Key.CtrlLeft || ev.key == Key.CtrlRight) {
                     coordinator.isCtrlKeyHeld = ev.type == KeyEventType.KeyDown
                 }
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.F3) {
-                    coordinator.inspectModeEnabled = !coordinator.inspectModeEnabled
-                    return@onPreviewKeyEvent true
-                }
+                // #329 phase 2: the Escape chain moves to keymap bindings.
                 if (ev.key == Key.Escape) {
                     if (coordinator.pendingSelection != null ||
                         rebuildRestoredSelection != null ||
