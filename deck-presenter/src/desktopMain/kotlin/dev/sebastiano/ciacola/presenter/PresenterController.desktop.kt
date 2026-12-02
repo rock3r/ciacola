@@ -561,8 +561,17 @@ class PresenterController(
         jumpDialogHost = host
     }
 
-    fun closeJumpDialog() {
+    /**
+     * Set when Esc closed the Story window's quick slide jump. The dialog is a popup in its own scene,
+     * so the window's keymap never saw that press: the Story window holds back Esc until this clears
+     * (on that press's first repeat, which then holds until release, or shortly after a quick tap).
+     */
+    var storyJumpClosedByEscape: Boolean by mutableStateOf(false)
+        internal set
+
+    fun closeJumpDialog(byEscape: Boolean = false) {
         val host = jumpDialogHost
+        if (byEscape && host == JumpDialogHost.Story) storyJumpClosedByEscape = true
         jumpDialogHost = null
         if (host == JumpDialogHost.Story) {
             onRestoreStageFocus()

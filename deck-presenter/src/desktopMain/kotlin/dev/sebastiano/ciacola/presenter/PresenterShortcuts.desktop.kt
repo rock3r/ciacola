@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.presenter
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.key.Key
@@ -18,11 +19,13 @@ import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -63,7 +66,31 @@ fun Modifier.presenterStageShortcutBindings(
             enabled = curtainDown && showMode,
         ) { controller.clearCurtain() }
         .presenterCancelBindings(controller, enabled = true)
+        .holdEscapeAfterJumpDialog(controller)
 }
+
+/**
+ * After Esc closed the quick slide jump (a popup the window's keymap does not see), its repeats must
+ * not walk on through the Escape chain: the first one is swallowed and latched until release. A
+ * quick tap's release is not seen either, so the hold also ends after [EscapeHoldAfterPopupMillis].
+ */
+private fun Modifier.holdEscapeAfterJumpDialog(controller: PresenterController): Modifier = composed {
+    val holding = controller.storyJumpClosedByEscape
+    LaunchedEffect(holding) {
+        if (holding) {
+            delay(EscapeHoldAfterPopupMillis)
+            controller.storyJumpClosedByEscape = false
+        }
+    }
+    claimShortcut(EscapeStroke, enabled = holding, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+        controller.storyJumpClosedByEscape = false
+    }
+}
+
+private val EscapeStroke = JewelKeySequence(JewelKeyStroke(Key.Escape))
+
+/** Longer than the usual key-repeat delay, shorter than a deliberate second press. */
+private const val EscapeHoldAfterPopupMillis = 1_000L
 
 /**
  * `Esc`: lifts the curtain, and (the nearer binding) closes the quick slide jump. Once per press, so a

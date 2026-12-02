@@ -276,6 +276,7 @@ internal fun PresenterStageDecorator(
                 controller = controller,
                 navigationScope = scope,
                 onDismiss = controller::closeJumpDialog,
+                onEscape = { controller.closeJumpDialog(byEscape = true) },
             )
         }
     }
@@ -289,6 +290,7 @@ internal fun QuickSlideJumpOverlay(
     controller: PresenterController,
     navigationScope: CoroutineScope,
     onDismiss: () -> Unit,
+    onEscape: () -> Unit = onDismiss,
 ) {
     val globalColors = JewelTheme.globalColors
     val slideCount = controller.slideCount.coerceAtLeast(1)
@@ -392,7 +394,7 @@ internal fun QuickSlideJumpOverlay(
                             }
 
                             Key.Escape -> {
-                                onDismiss()
+                                onEscape()
                                 true
                             }
 

@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.platform.testTag
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -43,13 +46,17 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.decorateInTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The keys a presentation clicker sends (#327): enter and leave Present, step build steps, blank the screen. */
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalJewelApi::class)
 class ClickerKeysTest {
 
     private fun ComposeUiTest.showStage(): Pair<Animatic, PresenterWindow> {
@@ -300,6 +307,66 @@ class ClickerKeysTest {
         waitForIdle()
         assertEquals(!expanded, timelineWindow.timelineExpanded, "F9 toggles the Timeline tracks")
         assertFalse(workspace.mode == StudioMode.Present)
+    }
+
+    @Test
+    fun theEscThatClosesTheQuickSlideJumpDoesNotWalkOnThroughTheEscapeChain() = runComposeUiTest {
+        val deck = buildFoundationTestStoryboard()
+        lateinit var presenterWindow: PresenterWindow
+        var escapesReachingTheStage = 0
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            presenterWindow = rememberPresenterWindow(
+                animatic = animatic,
+                isStudioOpenProvider = { false },
+                isInspectOpenProvider = { false },
+            )
+            Box(
+                Modifier.size(960.dp, 540.dp)
+                    .shortcutTestHost()
+                    // Stands in for the rest of the Escape chain (outer, once per press, as Studio binds it).
+                    .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                        escapesReachingTheStage++
+                    }
+                    .then(presenterWindow.stageShortcutBindings),
+            ) {
+                Box(Modifier.fillMaxSize().focusable().testTag("stage"))
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("stage").requestFocus()
+        waitForIdle()
+        val controller = presenterWindow.controller
+        fun escape(type: KeyEventType, advanceMillis: Long = 100) {
+            onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Escape, type))
+            mainClock.advanceTimeBy(advanceMillis)
+            waitForIdle()
+        }
+
+        // The dialog is a popup in its own scene: the press that closes it never reaches this window.
+        runOnIdle {
+            controller.openJumpDialog(JumpDialogHost.Story)
+            controller.closeJumpDialog(byEscape = true)
+        }
+        waitForIdle()
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        assertEquals(0, escapesReachingTheStage, "the closing press's repeats are held back")
+        escape(KeyEventType.KeyUp)
+        escape(KeyEventType.KeyDown)
+        escape(KeyEventType.KeyUp)
+        assertEquals(1, escapesReachingTheStage, "the next press goes through")
+
+        // A quick tap's release is not seen either: the hold ends on its own.
+        runOnIdle {
+            controller.openJumpDialog(JumpDialogHost.Story)
+            controller.closeJumpDialog(byEscape = true)
+        }
+        waitForIdle()
+        mainClock.advanceTimeBy(1_500)
+        waitForIdle()
+        escape(KeyEventType.KeyDown)
+        escape(KeyEventType.KeyUp)
+        assertEquals(2, escapesReachingTheStage, "a later press is not swallowed")
     }
 
     /** Each index is the next build step of the one before: the next frame, or the next slide's first. */
