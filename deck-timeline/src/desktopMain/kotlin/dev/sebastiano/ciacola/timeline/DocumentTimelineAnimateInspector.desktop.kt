@@ -220,10 +220,6 @@ private fun ElementAnimateInspector(
     nodeId: String,
     activeTrackRef: DocumentTimelineTrackRef?,
 ) {
-    val row = activeTrackRef?.let { ref ->
-        controller.snapshot.snapshot.tracks.firstOrNull { it.trackId == ref.trackId }
-    }
-
     if (activeTrackRef != null) {
         val plan = when (activeTrackRef) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> activeTrackRef.trackPlan
@@ -232,14 +228,14 @@ private fun ElementAnimateInspector(
         }
         AnimateInspectorHeader(
             title = stageNodeName(controller, slideId, nodeId),
-            caption = row?.blocks?.firstOrNull()?.label,
+            caption = stageNodeSubtitle(controller, slideId, nodeId),
             rawId = "${activeTrackRef.trackId}\nnode: ${plan?.nodeId ?: nodeId}",
             tag = "ciacola-animate-track-header",
         )
     } else {
         AnimateInspectorHeader(
             title = stageNodeName(controller, slideId, nodeId),
-            caption = "No animations",
+            caption = stageNodeSubtitle(controller, slideId, nodeId),
             rawId = "$slideId/$nodeId",
             tag = "ciacola-animate-node-header",
         )
@@ -895,7 +891,7 @@ private fun SelectedTrackInspectorSection(
         }
         AnimateInspectorHeader(
             title = trackSlideId?.let { stageNodeName(controller, it, plan.nodeId) } ?: nodeName,
-            caption = row?.blocks?.firstOrNull()?.label,
+            caption = trackSlideId?.let { stageNodeSubtitle(controller, it, plan.nodeId) } ?: row?.blocks?.firstOrNull()?.label,
             rawId = "${ref.trackId}\nnode: ${plan.nodeId}",
             tag = "ciacola-animate-track-header",
         )

@@ -63,6 +63,8 @@ import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.design.toHsv
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.InspectorPickerButton
+import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.ModifiedDot
@@ -144,45 +146,32 @@ internal fun InspectorColorRow(
     Box {
         // The whole row (swatch, label and value) opens the popover. A raw tap detector covers the
         // gaps without merging semantics, so the swatch / value test tags stay addressable.
-        Row(
+        // Label in the shared column, then one outlined picker (swatch and value) like Style, Font and
+        // Weight (#149). Tapping anywhere on the row opens the popover too.
+        InspectorRow(
+            label = label,
             modifier = Modifier
-                .fillMaxWidth()
                 .height(InspectorTokens.RowHeight)
                 .pointerInput(tagPrefix, editable) { if (editable) detectTapGestures { open = !open } }
                 .testTag("ciacola-$tagPrefix-row"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            labelStyle = inspectorBodyStyle(),
+            leading = { ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset) },
         ) {
-            ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset)
-            Box(
-                modifier = Modifier
-                    .clickable(enabled = editable) { open = !open }
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = "Choose $label color (${colorValueDisplayName(currentValue)})"
-                    },
+            InspectorPickerButton(
+                onClick = { open = !open },
+                enabled = editable,
+                contentDescription = "Choose $label color (${colorValueDisplayName(currentValue)})",
+                modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-token-dropdown"),
             ) {
-                ColorSwatch(resolved, 20.dp, tag = "ciacola-$tagPrefix-swatch")
-            }
-            Text(label, style = inspectorBodyStyle(), color = colors.text.info, modifier = Modifier.weight(1f), maxLines = 1)
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(InspectorTokens.Corner))
-                    .clickable(enabled = editable) { open = !open }
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                    .testTag("ciacola-$tagPrefix-token-dropdown"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+                ColorSwatch(resolved, 16.dp, tag = "ciacola-$tagPrefix-swatch")
                 Text(
                     text = colorValueDisplayName(currentValue),
                     style = inspectorBodyStyle(),
                     color = if (currentValue.isNullOrBlank()) colors.text.info else colors.text.normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("ciacola-$tagPrefix-value-name"),
+                    modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-value-name"),
                 )
-                Icon(AllIconsKeys.General.ChevronDown, contentDescription = null, modifier = Modifier.size(10.dp))
             }
         }
         if (open) {

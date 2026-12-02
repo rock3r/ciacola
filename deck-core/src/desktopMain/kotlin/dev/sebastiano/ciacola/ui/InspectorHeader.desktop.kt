@@ -174,3 +174,13 @@ fun InspectorHeaderContent(title: String, subtitle: String?, tag: String, toolti
     val spec = InspectorHeaderSpec(title, subtitle, tag, tooltip)
     if (slot.spec != spec) slot.spec = spec
 }
+
+/**
+ * The subtitle both panes put under a selection's name (#149): the type (`Text`), or `Text · 2 selected`; omitted when
+ * the name already starts with the type (`Group · 17 items` needs no second `Group`).
+ */
+fun inspectorSelectionSubtitle(name: String, typeLabel: String, selectedCount: Int): String? = when {
+    selectedCount > 1 -> "$typeLabel · $selectedCount selected"
+    name.startsWith(typeLabel) -> null
+    else -> typeLabel
+}

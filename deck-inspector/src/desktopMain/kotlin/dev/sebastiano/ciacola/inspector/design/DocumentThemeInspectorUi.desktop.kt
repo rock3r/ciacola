@@ -87,6 +87,8 @@ import java.nio.file.Path
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Checkbox
@@ -620,6 +622,7 @@ private fun ThemeColorsEditorSection(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorController) {
     val themeSpec = controller.currentThemeSpec()
@@ -632,10 +635,14 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
         testTag = "ciacola-doc-theme-typography-section",
         trailing = {
             if (role in themeSpec.typography) {
-                OutlinedButton(
+                IconActionButton(
+                    key = AllIconsKeys.General.Reset,
+                    contentDescription = "Reset role",
                     onClick = { controller.resetTypographyRole(role) },
+                    enabled = !controller.store.isReadOnly,
                     modifier = Modifier.testTag("ciacola-doc-theme-typo-reset"),
-                ) { Text("Reset role", style = inspectorBodyStyle()) }
+                    tooltip = { Text("Reset this role to the theme's defaults") },
+                )
             }
         },
     ) {
@@ -790,6 +797,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThemePalettesEditorSection(
     controller: DocumentThemeInspectorController,
@@ -803,10 +811,14 @@ private fun ThemePalettesEditorSection(
         title = "Slide palettes",
         testTag = "ciacola-doc-theme-palettes-section",
         trailing = {
-            OutlinedButton(
+            IconActionButton(
+                key = AllIconsKeys.General.Add,
+                contentDescription = "Add palette",
                 onClick = { controller.addPalette("palette-${paletteNames.size + 1}") },
+                enabled = !controller.store.isReadOnly,
                 modifier = Modifier.testTag("ciacola-doc-palette-add"),
-            ) { Text("Add", style = inspectorBodyStyle()) }
+                tooltip = { Text("Add a slide palette") },
+            )
         },
     ) {
         if (activePaletteName == null || paletteSpec == null) {

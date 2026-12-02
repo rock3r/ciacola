@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -131,6 +132,30 @@ class DesignInspectorUiTest {
         waitForIdle()
         fun left(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         assertEquals(left("Opacity"), left("Origin"), "Origin starts in the label column, like Opacity")
+    }
+
+    @Test
+    fun theColorPickerIsAnOutlinedPickerInTheSameColumnAsStyle() = runComposeUiTest {
+        val (_, c) = setup()
+        c.selectNode("a")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                // Tall enough that the Text section's colour row is not scrolled out of the pane.
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        // Position and size, not boundsInRoot: the colour row's popover anchor clips its bounds to empty.
+        fun bounds(tag: String) = onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            .let { androidx.compose.ui.geometry.Rect(it.positionInRoot, it.size.toSize()) }
+        val style = bounds("ciacola-doc-text-style-dropdown")
+        val color = bounds("ciacola-doc-text-color-token-dropdown")
+        assertEquals(style.left, color.left, "the colour picker starts where the Style picker does")
+        assertEquals(style.right, color.right, "and ends where it ends, instead of a short borderless `Foreground ▾`")
+        assertEquals(style.height, color.height, "at the same height")
+        // The swatch sits inside the picker.
+        val swatch = bounds("ciacola-doc-text-color-swatch")
+        assertTrue(swatch.left >= color.left && swatch.right <= color.right, "swatch $swatch inside picker $color")
     }
 
     @Test
