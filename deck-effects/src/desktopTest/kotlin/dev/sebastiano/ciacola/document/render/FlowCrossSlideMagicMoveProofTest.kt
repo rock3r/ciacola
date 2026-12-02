@@ -70,6 +70,7 @@ import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
+import dev.sebastiano.ciacola.text.v2.RenderingGoldens
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
@@ -838,18 +839,26 @@ class FlowCrossSlideMagicMoveProofTest {
                 }
                 val (restCx, restCy) = weightedTextCentroid(rest, searchRegion)
                 val (handoverCx, handoverCy) = weightedTextCentroid(frame, searchRegion)
-                assertTrue(
-                    abs(handoverCx - restCx) <= 1.5 && abs(handoverCy - restCy) <= 1.0,
-                    "Scenario 3 $label weighted vector glyph centroid ($handoverCx, $handoverCy) must match rest ($restCx, $restCy)",
+                val centroidMessage = {
+                    "Scenario 3 $label weighted vector glyph centroid ($handoverCx, $handoverCy) must match rest ($restCx, $restCy)"
+                }
+                RenderingGoldens.assertAtMost(
+                    "scenario3.${label.replace("=", "")}.centroidDxPx", abs(handoverCx - restCx), 1.5, RenderingGoldens.PX_TOLERANCE, centroidMessage,
+                )
+                RenderingGoldens.assertAtMost(
+                    "scenario3.${label.replace("=", "")}.centroidDyPx", abs(handoverCy - restCy), 1.0, RenderingGoldens.PX_TOLERANCE, centroidMessage,
                 )
                 val handoverInk = measureColorCentroid(frame, 0xF8, 0xFA, 0xFC, tolerance = 90, region = searchRegion)
-                assertTrue(
-                    abs(handoverInk.minX - restInk.minX) <= 2 &&
-                        abs(handoverInk.maxX - restInk.maxX) <= 2 &&
-                        abs(handoverInk.minY - restInk.minY) <= 2 &&
-                        abs(handoverInk.maxY - restInk.maxY) <= 2,
-                    "Scenario 3 $label vector glyph bounds [${handoverInk.minX}..${handoverInk.maxX}, ${handoverInk.minY}..${handoverInk.maxY}] must match rest [${restInk.minX}..${restInk.maxX}, ${restInk.minY}..${restInk.maxY}] within 2 px",
+                val boundsDiff = maxOf(
+                    abs(handoverInk.minX - restInk.minX),
+                    abs(handoverInk.maxX - restInk.maxX),
+                    abs(handoverInk.minY - restInk.minY),
+                    abs(handoverInk.maxY - restInk.maxY),
                 )
+                // Whole pixels: a golden can only be a whole pixel away, so no extra tolerance.
+                RenderingGoldens.assertAtMost("scenario3.${label.replace("=", "")}.boundsDiffPx", boundsDiff.toDouble(), 2.0, 0.0) {
+                    "Scenario 3 $label vector glyph bounds [${handoverInk.minX}..${handoverInk.maxX}, ${handoverInk.minY}..${handoverInk.maxY}] must match rest [${restInk.minX}..${restInk.maxX}, ${restInk.minY}..${restInk.maxY}] within 2 px"
+                }
             }
             assertSizeMorphOverlayHandover(1e-6f, restA, inkA, intArrayOf(35, 35, 420, 260), "p=1e-6")
             assertSizeMorphOverlayHandover(1f - 1e-6f, restB, inkB, intArrayOf(35, 35, 790, 260), "p=1-1e-6")

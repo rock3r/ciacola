@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
@@ -39,7 +40,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.ImageInfo
@@ -156,7 +156,7 @@ class GlassLoupeFrameBudgetBenchmarkTest {
             }
         }
         println(report)
-        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+        FrameBudgets.check(failures, report)
     }
 
     @OptIn(InternalComposeUiApi::class)

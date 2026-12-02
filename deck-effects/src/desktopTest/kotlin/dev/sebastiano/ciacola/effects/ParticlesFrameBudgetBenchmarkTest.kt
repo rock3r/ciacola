@@ -23,12 +23,12 @@ import dev.sebastiano.ciacola.sim.SimConfig
 import dev.sebastiano.ciacola.sim.SimTime
 import dev.sebastiano.ciacola.sim.TurbulenceField
 import dev.sebastiano.ciacola.sim.VortexField
+import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
 import java.util.Locale
 import kotlin.test.Test
-import kotlin.test.assertTrue
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
@@ -121,7 +121,7 @@ class ParticlesFrameBudgetBenchmarkTest {
             }
         }
         println(report)
-        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+        FrameBudgets.check(failures, report)
     }
 
     private fun measure(scenario: Scenario, gpuContext: DirectContext?): Pair<FrameTimes, FrameTimes> {

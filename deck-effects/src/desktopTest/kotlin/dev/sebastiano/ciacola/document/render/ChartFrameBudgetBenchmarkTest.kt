@@ -16,17 +16,17 @@ import dev.c5inco.charts.compose.ChartFrame
 import dev.c5inco.charts.compose.ChartPiecesFrame
 import dev.c5inco.charts.compose.PieceArrival
 import dev.sebastiano.ciacola.document.ChartDelivery
-import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.ChartType
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
 import java.util.Locale
 import kotlin.math.sin
 import kotlin.test.Test
-import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.ImageInfo
@@ -66,8 +66,6 @@ class ChartFrameBudgetBenchmarkTest {
         )
         val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
         val gpuProbe = probeHardwareGpu(gpuBackend)
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
         val backends = buildList<Pair<String, GpuBackend?>> {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
             add("CPU" to null)
@@ -76,11 +74,7 @@ class ChartFrameBudgetBenchmarkTest {
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
-            val budgetMs = when {
-                gpu != null -> 16.67
-                isCi -> 100.0
-                else -> 33.33
-            }
+            val budgetMs = FrameBudgets.budgetMs(gpu)
             for ((name, case) in cases) {
                 val (from, to) = case
                 val t = if (gpu == null) measure(from, to, null) else gpu.withDirectContext { ctx -> measure(from, to, ctx) }
@@ -99,7 +93,7 @@ class ChartFrameBudgetBenchmarkTest {
             }
         }
         println(report)
-        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+        FrameBudgets.check(failures, report)
     }
 
     private val benchStyle by lazy {

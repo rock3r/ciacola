@@ -19,12 +19,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
 import java.util.Locale
 import kotlin.test.Test
-import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.ImageInfo
@@ -60,8 +60,6 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
         )
         val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
         val gpuProbe = probeHardwareGpu(gpuBackend)
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
         val backends = buildList<Pair<String, GpuBackend?>> {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
             add("CPU" to null)
@@ -70,11 +68,7 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
-            val budgetMs = when {
-                gpu != null -> 16.67
-                isCi -> 100.0
-                else -> 33.33
-            }
+            val budgetMs = FrameBudgets.budgetMs(gpu)
             for ((name, transition) in cases) {
                 val t = if (gpu == null) measure(transition, null) else gpu.withDirectContext { ctx -> measure(transition, ctx) }
                 report.append(
@@ -84,7 +78,7 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
             }
         }
         println(report)
-        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+        FrameBudgets.check(failures, report)
     }
 
     @OptIn(InternalComposeUiApi::class)

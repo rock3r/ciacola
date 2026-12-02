@@ -31,13 +31,13 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -100,8 +100,6 @@ class MotionPathFrameBudgetBenchmarkTest {
         val doc = document(align)
         val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
         val gpuProbe = probeHardwareGpu(gpuBackend)
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true) ||
-            System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
         val backends = buildList<Pair<String, GpuBackend?>> {
             if (gpuProbe.description != null) add(gpuBackend.label to gpuBackend)
             add("CPU" to null)
@@ -110,11 +108,7 @@ class MotionPathFrameBudgetBenchmarkTest {
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
-            val budgetMs = when {
-                gpu != null -> 16.67
-                isCi -> 100.0
-                else -> 33.33
-            }
+            val budgetMs = FrameBudgets.budgetMs(gpu)
             val t = if (gpu == null) measure(doc, null) else gpu.withDirectContext { ctx -> measure(doc, ctx) }
             report.append(
                 String.format(Locale.US, "  [%-6s] %-16s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
@@ -123,7 +117,7 @@ class MotionPathFrameBudgetBenchmarkTest {
             if (t.p95Ms >= budgetMs) failures += "$name ($backendName) p95=%.3f ms over %.2f ms".format(Locale.US, t.p95Ms, budgetMs)
         }
         println(report)
-        assertTrue(failures.isEmpty(), failures.joinToString("\n") + report)
+        FrameBudgets.check(failures, report)
     }
 
     @OptIn(InternalComposeUiApi::class)
