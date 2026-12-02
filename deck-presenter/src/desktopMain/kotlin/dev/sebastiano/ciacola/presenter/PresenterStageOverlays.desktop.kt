@@ -137,7 +137,7 @@ internal fun PreShowReadinessBanner(
         if (readiness.openAuthoringTools.isNotEmpty()) {
             addAll(readiness.openAuthoringTools)
         } else {
-            if (readiness.studioOpen) add("Timeline (F5)")
+            if (readiness.studioOpen) add("Timeline (F9)")
             if (readiness.inspectOpen) add("Review Inspect (F3)")
         }
     }

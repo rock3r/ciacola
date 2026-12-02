@@ -132,14 +132,14 @@ class TimelineA11yAndFocusTest {
         assertTrue(timelineWindow.dockedInStoryWindow)
         assertFalse(overviewVisibility.isVisible)
 
-        // F5 toggles expanded timeline tracks cleanly once per press in Edit mode.
-        onRoot().performKeyInput { pressKey(Key.F5) }
+        // F9 toggles expanded timeline tracks cleanly once per press in Edit mode.
+        onRoot().performKeyInput { pressKey(Key.F9) }
         waitForIdle()
-        assertFalse(timelineWindow.timelineExpanded, "F5 must collapse timeline tracks cleanly")
+        assertFalse(timelineWindow.timelineExpanded, "F9 must collapse timeline tracks cleanly")
         assertTrue(timelineWindow.dockedInStoryWindow, "Studio stays docked in Edit mode when timeline collapses")
-        onRoot().performKeyInput { pressKey(Key.F5) }
+        onRoot().performKeyInput { pressKey(Key.F9) }
         waitForIdle()
-        assertTrue(timelineWindow.timelineExpanded, "F5 must expand timeline tracks cleanly")
+        assertTrue(timelineWindow.timelineExpanded, "F9 must expand timeline tracks cleanly")
     }
 
     @Test

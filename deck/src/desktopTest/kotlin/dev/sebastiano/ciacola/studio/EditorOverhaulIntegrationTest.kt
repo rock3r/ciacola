@@ -209,7 +209,7 @@ class EditorOverhaulIntegrationTest {
         // 1. Show Mode zero-leak guarantee: no direct-edit overlay when Studio is closed.
         assertTrue(onAllNodesWithTag("ciacola-doc-stage-direct-edit").fetchSemanticsNodes().isEmpty())
 
-        // 2. Dock Studio (F5) and verify the selection-scoped Design | Animate tabs mount cleanly
+        // 2. Dock Studio (F9) and verify the selection-scoped Design | Animate tabs mount cleanly
         //    (deck-level Theme and Issues live in the App Bar sheet and bottom dock instead).
         runOnIdle { studioWindow.dockedInStoryWindow = true }
         waitForIdle()

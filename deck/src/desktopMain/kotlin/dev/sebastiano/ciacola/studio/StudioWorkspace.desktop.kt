@@ -103,7 +103,7 @@ enum class StudioSaveState(val label: String) {
 /**
  * Coordinates the document-backed Studio shell: App Bar mode (`Edit | Review | Present`), the
  * `Design | Animate` inspector, the deck-level Theme sheet (`F7`), the bottom Issues dock (`F8`),
- * `F2`/`F5`/`F6` routing, `⌘⌥1..9` deck switching, and unified `⌘Z` / `⇧⌘Z`
+ * `F2`/`F5`/`F6`/`F9` routing, `⌘⌥1..9` deck switching, and unified `⌘Z` / `⇧⌘Z`
  * (`DeckDocumentStore.undo()` / `redo()`) with text-input focus protection.
  */
 @Stable
@@ -467,7 +467,7 @@ class StudioWorkspaceController(
         mode = StudioMode.Present
     }
 
-    /** Leaves Present mode when an authoring tool reopens (e.g. `F5`). */
+    /** Leaves Present mode when an authoring tool reopens (e.g. `F9`). */
     fun syncModeWithOpenTools() {
         if (mode == StudioMode.Present && (isStudioOpen || themeSheetOpen || insightsSettingsOpen || issuesDockOpen)) {
             mode = StudioMode.Edit
@@ -529,7 +529,7 @@ class StudioWorkspaceController(
     }
 
     /**
-     * Toggles the Timeline tracks (`F5` / App Bar Timeline button):
+     * Toggles the Timeline tracks (`F9` / App Bar Timeline button):
      * - in `Edit` mode with a docked timeline, switches away from `Issues` (if open) or toggles
      *   [DocumentTimelineWindow.timelineExpanded] between the compact header band and full tracks;
      * - in `Edit` mode with an undocked/detached timeline, docks and expands it;
@@ -631,7 +631,8 @@ class StudioWorkspaceController(
 
     /**
      * Capture-phase shortcut router shared by the Story window and Studio panels:
-     * - `F2` / `F5` / `F6` / `F7` / `F8`: Presenter View, docked/detached timeline, Theme sheet, Issues dock.
+     * - `F5` / `Shift+F5`: start presenting, or stop when already presenting (what clickers send).
+     * - `F2` / `F9` / `F6` / `F7` / `F8`: Presenter View, docked/detached timeline, Theme sheet, Issues dock.
      * - `⌘⌥1..9`: switch active deck.
      * - `Esc` mid-gesture cancels the active gesture transaction and restores the exact prior document.
      * - Node nudging (`Arrow` / `Shift+Arrow`), delete (`⌘⌫`), and selection clear (`Esc`).

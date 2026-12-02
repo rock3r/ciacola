@@ -43,7 +43,7 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 ## 2. Presenting and Presenter View
 
-Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close.
+Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**, or **`F5`** / **`Shift+F5`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close.
 
 - **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. Only fullscreen presenting still opens it with `Esc`. Press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide number, title or text; every deck gets the same **Strip | Grid** toolbar, and decks of up to 12 slides open in Strip.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
@@ -52,7 +52,8 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
   - **`⌘G`** or **`⌘K`** (`Ctrl+G` / `Ctrl+K`): quick-jump to slide `1..N`
   - **`N`**: edit the speaker notes (`⌘↩` / `Ctrl+Enter` saves, `Esc` cancels)
   - **Present on Display** menu / toolbar: route the audience stage to a secondary display
-- **Stage curtains (`B` / `W`):** toggle a solid blackout or whiteout screen over the audience stage (`Esc`, repeating `B`/`W`, clicking the stage, or advancing clears the curtain).
+- **Stage curtains (`B` or `.` / `W`):** toggle a solid blackout or whiteout screen over the audience stage. `Esc`, repeating the key, clicking the stage or advancing clears the curtain, and any other key without a modifier lifts it without moving on.
+- **Presenting with a clicker:** a presentation remote (a Logitech Spotlight or a generic clicker) works from whichever window has focus, the audience stage or Presenter View. Its start button sends **`F5`** or **`Shift+F5`**, which starts presenting from the current slide and, pressed again, stops. Next and previous send **`Page Down`** / **`Page Up`** (some clickers send the arrows, `Space`, `Enter` or `Backspace`), which step one build step at a time, across slide boundaries. Its blank-screen button sends **`B`** or **`.`**.
 
 ---
 
@@ -71,8 +72,8 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Particles:** selecting a `particles` element shows `Design ▸ Particles`: seed (with `Reseed`), particle budget, lifespan, gravity, drag, pre-roll and the still point, then one emitter and one field at a time (pick them from the dropdowns) and the physics ground, solver iterations and particle collisions. These settings belong to the whole slide, so they edit the base element even on a later Build Step; drive a Build Step with `sim` animations instead. The stage re-simulates from the start after each edit, deterministically for the seed.
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). On a later Build Step the sliders author that step's `change` animation. In `Animate`, a `change` animation on that element shows `Axis targets`, and `axisWave` / `axisRise` animations show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
-### Timeline & Issues Dock (`F5` / `F6` / `F8`) & Insights
-- **`Timeline Tracks` (`F5`):** the App Bar's **Tracks** button. It expands the bottom Timeline from its collapsed transport bar into the full track editor, and collapses it again (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused (docked, detached, or inside a loop), **`Space`** or **`K`** plays and pauses, **`J`** / **`L`** step to the previous / next build step, **`Home`** / **`End`** go to the start / end, **`=`** / **`-`** zoom and **`0`** fits the view, **`Delete`** / **`Backspace`** delete the selected animation or build step, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
+### Timeline & Issues Dock (`F9` / `F6` / `F8`) & Insights
+- **`Timeline Tracks` (`F9`):** the App Bar's **Tracks** button. It expands the bottom Timeline from its collapsed transport bar into the full track editor, and collapses it again (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused (docked, detached, or inside a loop), **`Space`** or **`K`** plays and pauses, **`J`** / **`L`** step to the previous / next build step, **`Home`** / **`End`** go to the start / end, **`=`** / **`-`** zoom and **`0`** fits the view, **`Delete`** / **`Backspace`** delete the selected animation or build step, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
 - **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, WCAG contrast across dark and light themes, and enabled Insights. Filter by **`All`**, **`Errors`**, **`Warnings`**, or **`Insights`**; toggle **`Suppressed`** to view or restore muted findings. Clicking a row jumps to the slide, Build Step, and element, while hovering/selecting a row reveals **`Fix`** (when available) and **`⋯`** (also via right-click) with **`Send to Review`** (click to queue directly with a slide screenshot, or `Alt`/`Option`-click to pre-fill the anchored composer) and **`Suppress…`** (saves element, slide, or whole-deck suppressions to `<deckId>.insights-ignores.json`; also restorable in Insights settings).
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
 - **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, suppressed rules, and logs under `CiacolaAppPaths.configDir/insights.json`.
@@ -115,10 +116,10 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
-| View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
+| View | Present Mode | `⇧⌘P` / `F5` / `⇧F5` | `Ctrl+Shift+P` / `F5` / `Shift+F5` |
 | View | Presenter View | `F2` | `F2` |
 | View | Review Inspect | `F3` | `F3` |
-| View | Timeline Tracks | `F5` | `F5` |
+| View | Timeline Tracks | `F9` | `F9` |
 | View | Detached Timeline | `F6` | `F6` |
 | View | Deck Theme | `F7` | `F7` |
 | View | Issues | `F8` | `F8` |
@@ -130,7 +131,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Slides | Next build step or slide | `→` / `↓` / `⇟` / `↩` | `Right` / `Down` / `Page Down` / `Enter` |
 | Slides | Previous build step or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build step or slide in Show and Present | `␣` | `Space` |
-| Slides | Next / previous slide while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
+| Slides | Next / previous build step while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and build steps | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `↩` | `Enter` |
@@ -171,7 +172,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Number fields | Step the value | `↑` / `↓` | `Up` / `Down` |
 | Number fields | Step by 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
 | Number fields | Revert and leave the field | `⎋` | `Escape` |
-| Show | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
+| Show | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
+| Show | Lift the curtain without moving on | `Any other key` | `Any other key` |
 | Show | Return to Edit mode from Present | `⎋` | `Escape` |
 | Show | Restart the slide's animated images | `R` | `R` |
 | Show | Pause or resume the slide's animated images | `P` | `P` |
@@ -180,7 +182,9 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Presenter | Reset the timer | `R` | `R` |
 | Presenter | Restart the slide's animated images | `⇧R` | `Shift+R` |
 | Presenter | Pause or resume the slide's animated images | `P` | `P` |
-| Presenter | Blackout / whiteout curtain | `B` / `W` | `B` / `W` |
+| Presenter | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
+| Presenter | Lift the curtain without moving on | `Any other key` | `Any other key` |
+| Presenter | Next / previous build step | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Presenter | Jump to a slide | `⌘G` | `Ctrl+G` |
 | Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+-` / `Ctrl+=` |
 | Presenter | Edit the speaker notes | `N` | `N` |

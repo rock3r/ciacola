@@ -342,8 +342,11 @@ internal fun StudioWorkspaceController.handleStudioPreviewKeyImpl(
     val keymapAction = keymap.actionFor(event)
     val modeIndex = StudioActions.Modes.indexOfFirst { it.id == keymapAction }
     if (modeIndex >= 0) {
+        val target = StudioMode.entries[modeIndex]
+        // A clicker's start button sends F5 (or Shift+F5) both to start and to stop the show.
+        val stopsPresenting = target == StudioMode.Present && mode == StudioMode.Present && event.key == Key.F5
         runCommand(StudioActions.Modes[modeIndex], StudioCommandGate.Origin.Keyboard) {
-            switchMode(StudioMode.entries[modeIndex])
+            switchMode(if (stopsPresenting) StudioMode.Edit else target)
         }
         return true
     }
@@ -488,7 +491,7 @@ private fun StudioWorkspaceController.handleFunctionKey(key: Key): Boolean {
             return true
         }
 
-        Key.F5 -> {
+        Key.F9 -> {
             runCommand(StudioActions.Timeline, keyboard, ::toggleStudioTimeline)
             return true
         }

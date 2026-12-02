@@ -388,7 +388,7 @@ fun Modifier.showModeNavigationCapture(
         if (isStudioOpen()) {
             // When Studio panels are open and no specimen is captured:
             // - Enter on a focused "interactive": "keyboard" node enters capture.
-            // - PageUp / PageDown navigate slides.
+            // - PageUp / PageDown step build steps (what clickers send), like everywhere else.
             // - Other keys stay available for Studio controls (timeline arrows, element nudging).
             if (kb != null &&
                 (ev.key == Key.Enter || ev.key == Key.NumPadEnter) &&

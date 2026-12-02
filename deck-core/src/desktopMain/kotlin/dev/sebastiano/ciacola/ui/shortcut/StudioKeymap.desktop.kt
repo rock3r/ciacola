@@ -150,10 +150,16 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.AddBuildStep, stroke(Key.B, primary = true, shift = true)),
                 define(StudioActions.EditMode, stroke(Key.E, primary = true, shift = true)),
                 define(StudioActions.ReviewMode, stroke(Key.R, primary = true, shift = true)),
-                define(StudioActions.PresentMode, stroke(Key.P, primary = true, shift = true)),
+                // F5 / Shift+F5 are what presentation clickers send to start (and, again, stop) a show.
+                define(
+                    StudioActions.PresentMode,
+                    stroke(Key.P, primary = true, shift = true),
+                    stroke(Key.F5),
+                    stroke(Key.F5, shift = true),
+                ),
                 define(StudioActions.PresenterView, stroke(Key.F2)),
                 define(StudioActions.ReviewInspect, stroke(Key.F3)),
-                define(StudioActions.Timeline, stroke(Key.F5)),
+                define(StudioActions.Timeline, stroke(Key.F9)),
                 define(StudioActions.DetachedTimeline, stroke(Key.F6)),
                 define(StudioActions.DeckTheme, stroke(Key.F7)),
                 define(StudioActions.Issues, stroke(Key.F8)),

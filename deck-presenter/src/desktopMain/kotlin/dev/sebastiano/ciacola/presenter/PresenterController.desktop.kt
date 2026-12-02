@@ -569,6 +569,17 @@ class PresenterController(
         curtain = StageCurtain.None
     }
 
+    /**
+     * While the stage is blanked, an unmodified key with no navigation or curtain meaning only
+     * lifts the curtain (as in PowerPoint and Keynote), so it neither steps the deck nor runs its
+     * own shortcut. Navigation keys keep lifting it and stepping; `B`, `.` and `W` keep toggling.
+     */
+    private fun resumeFromCurtain(event: KeyEvent): Boolean {
+        if (curtain == StageCurtain.None || event.key in CURTAIN_KEYS || event.key in NAVIGATION_KEYS) return false
+        curtain = StageCurtain.None
+        return true
+    }
+
     fun openJumpDialog(host: JumpDialogHost = JumpDialogHost.Story) {
         jumpDialogHost = host
     }
@@ -606,7 +617,8 @@ class PresenterController(
     private fun firstPress(event: KeyEvent): Boolean = heldClipKeys.add(event.key)
 
     /**
-     * Preview key handler installed at the Story window root: manages `B` / `W` blackout/whiteout,
+     * Preview key handler installed at the Story window root: manages `B` / `.` / `W` blackout/whiteout
+     * (any other unmodified key lifts the curtain),
      * `R` clip restart on the current slide,
      * `Esc` curtain/dialog dismissal without leaking KeyUp to `EaselOverview`, and `Cmd+G` jump.
      */
@@ -652,9 +664,10 @@ class PresenterController(
         if (!noModifiers) return false
         // A captured keyboard specimen or a text field gets the letter keys.
         if (isExternalTextInputActive && event.key in LETTER_SHORTCUTS) return false
+        if (resumeFromCurtain(event)) return true
 
         when (event.key) {
-            Key.B -> {
+            Key.B, Key.Period -> {
                 toggleCurtain(StageCurtain.Blackout)
                 return true
             }
@@ -744,7 +757,7 @@ class PresenterController(
 
     /**
      * Bubble-phase key handler on the Presenter window root: runs after focused child buttons had
-     * first crack at `Space` / `Enter`, handling timer (`T`/`R`), curtains (`B`/`W`), stage clips
+     * first crack at `Space` / `Enter`, handling timer (`T`/`R`), curtains (`B`/`.`/`W`), stage clips
      * (`P` pauses/resumes, `Shift+R` restarts), and smooth deck navigation.
      */
     fun handlePresenterBubbleKeyEvent(event: KeyEvent, scope: CoroutineScope): Boolean {
@@ -759,6 +772,7 @@ class PresenterController(
 
         val noModifiers = !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
         if (!noModifiers) return false
+        if (resumeFromCurtain(event)) return true
 
         return when (event.key) {
             Key.T -> {
@@ -780,7 +794,7 @@ class PresenterController(
                 }
             }
 
-            Key.B -> {
+            Key.B, Key.Period -> {
                 if (isShowModeActive()) {
                     toggleCurtain(StageCurtain.Blackout)
                     true
@@ -839,7 +853,12 @@ class PresenterController(
 
         private val WALL_CLOCK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         /** Show-mode letter shortcuts on the stage, left to a focused text field or captured specimen. */
-        private val LETTER_SHORTCUTS = setOf(Key.B, Key.W, Key.R, Key.P)
+        private val LETTER_SHORTCUTS = setOf(Key.B, Key.Period, Key.W, Key.R, Key.P)
+        private val CURTAIN_KEYS = setOf(Key.B, Key.Period, Key.W)
+        private val NAVIGATION_KEYS = setOf(
+            Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Enter, Key.NumPadEnter, Key.Spacebar,
+            Key.DirectionLeft, Key.DirectionUp, Key.PageUp, Key.Backspace,
+        )
         private val RAW_SPECIMEN_KEY_REGEX = Regex("^[a-z][a-z0-9_-]*\\.([A-Za-z][A-Za-z0-9_]*)$")
 
         /** Strips redundant `Slide N · ` prefixes and humanizes raw `prefix.camelCase` specimen keys. */

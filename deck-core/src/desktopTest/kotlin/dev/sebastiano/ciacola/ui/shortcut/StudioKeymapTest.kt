@@ -41,7 +41,7 @@ class StudioKeymapTest {
 
     @Test
     fun menuShortcutsComeFromTheKeymapBindings() {
-        assertEquals(KeyShortcut(Key.F5), linux.keyShortcut(StudioActions.Timeline))
+        assertEquals(KeyShortcut(Key.F9), linux.keyShortcut(StudioActions.Timeline))
         assertEquals(KeyShortcut(Key.F7), linux.keyShortcut(StudioActions.DeckTheme))
         assertEquals(KeyShortcut(Key.F8), linux.keyShortcut(StudioActions.Issues))
         assertEquals(KeyShortcut(Key.Z, ctrl = true), linux.keyShortcut(StudioActions.Undo))
@@ -50,6 +50,17 @@ class StudioKeymapTest {
         assertEquals(KeyShortcut(Key.G, meta = true), mac.keyShortcut(StudioActions.JumpToSlide))
         assertEquals(KeyShortcut(Key.Three, ctrl = true, alt = true), linux.keyShortcut(StudioActions.SwitchToDeck[2]))
         assertNull(linux.keyShortcut(StudioActions.Inspector))
+    }
+
+    @Test
+    fun f5AndShiftF5StartPresentingWhileTheMenuKeepsItsChord() {
+        for (keymap in listOf(linux, mac)) {
+            for (shift in listOf(false, true)) {
+                val f5 = JewelKeySequence(JewelKeyStroke(Key.F5, shift = shift))
+                assertEquals(listOf(StudioActions.PresentMode.id), keymap.keymap.actionIdsFor(f5), "F5 shift=$shift")
+            }
+        }
+        assertEquals(KeyShortcut(Key.P, ctrl = true, shift = true), linux.keyShortcut(StudioActions.PresentMode))
     }
 
     @Test
