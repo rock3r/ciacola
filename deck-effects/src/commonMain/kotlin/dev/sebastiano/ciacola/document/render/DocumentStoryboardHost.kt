@@ -107,6 +107,7 @@ internal data class ActiveCrossSlideContext(
 ) {
     private val slideTrack = plan.tracks.firstOrNull { it.kind == TrackKind.TransitionSlide }
     private var cachedT: Float = Float.NaN
+    private var cachedEffMs: Float = Float.NaN
     private var cachedStageSize: Size = Size.Unspecified
     private var cachedComposition: SlideTransitionComposition? = null
 
@@ -126,7 +127,8 @@ internal data class ActiveCrossSlideContext(
 
     fun evaluateComposition(clock: DeckClock, stageSize: Size): SlideTransitionComposition {
         val prev = cachedComposition
-        if (prev != null && cachedT == clock.t && cachedStageSize == stageSize) {
+        // effMs is part of the key: the same t means a different progress once the duration is known.
+        if (prev != null && cachedT == clock.t && cachedEffMs == clock.effMs && cachedStageSize == stageSize) {
             return prev
         }
         val built = composeSlideTransition(
@@ -136,6 +138,7 @@ internal data class ActiveCrossSlideContext(
             reducedMotion = reducedMotion,
         )
         cachedT = clock.t
+        cachedEffMs = clock.effMs
         cachedStageSize = stageSize
         cachedComposition = built
         return built
@@ -506,15 +509,13 @@ private fun DocumentStageHostDecorator(
     session.BindMountTransition()
     val clockReader = remember(rootTransition) {
         object {
-            var slides: List<SlideSpec> = nonSkipped
+            var cache: DocumentRenderCache = renderCache
             val read: () -> DeckClock? = {
-                rootTransition?.rootSegment()?.let { rootSeg ->
-                    DeckClock.fromRootSegment(rootSeg, slides)
-                }
+                rootTransition?.rootSegment()?.let { rootSeg -> cache.deckClockFor(rootSeg) }
             }
         }
     }
-    clockReader.slides = nonSkipped
+    clockReader.cache = renderCache
     val clockProvider: () -> DeckClock? = clockReader.read
     val structuralClock: DeckClock? = rootTransition?.rootSegmentStructure()?.let { rootSeg ->
         DeckClock.fromRootSegment(rootSeg, nonSkipped)
