@@ -120,8 +120,9 @@ public sealed interface DispatchDecision {
 
 /**
  * The host-neutral dispatch state machine implementing the standalone/claim contract:
- * 1. focused claims resolve before keymap lookup;
- * 2. an in-flight two-stroke sequence completes or cancels-and-consumes;
+ * 1. an in-flight two-stroke sequence completes or cancels-and-consumes ahead of single-stroke claims (matching
+ *    `IdeKeyEventDispatcher.inSecondStrokeInProgressState`);
+ * 2. focused claims resolve before keymap lookup;
  * 3. an exact one-stroke command wins immediately over entering a chord with the same first stroke;
  * 4. a chord prefix is consumed and enters pending state;
  * 5. anything else passes through, and an unbound key is never swallowed.
@@ -169,6 +170,14 @@ internal constructor(
      * releases. A set handles overlapping holds (e.g. `Ctrl+C` down -> `Ctrl+V` down -> `V` up -> `C` auto-repeat).
      */
     private val repeatLatchedStrokes = LinkedHashSet<JewelKeyStroke>()
+
+    /**
+     * Main keys whose modified `OnceUntilRelease` stroke lost a modifier before the main key's own key-up arrived.
+     * Suppresses continued auto-repeats of that main key (for any subset of the remaining held modifiers) until the
+     * main key releases, another key goes down, a released modifier is re-pressed, focus resets, or the auto-repeat
+     * window expires (preventing stuck latches when macOS drops a main key-up while Command is held).
+     */
+    private val modifierReleasedKeyLatches = LinkedHashMap<Key, ReleasedModifierKeyLatch>()
 
     /** Whether the engine is currently awaiting the second stroke of a two-stroke chord. */
     public val isAwaitingSecondStroke: Boolean
@@ -218,26 +227,85 @@ internal constructor(
     }
 
     /**
-     * Clears any active OnceUntilRelease latches whose key or required modifier matches [key] — handling modifier-first
-     * release (`Ctrl+S` -> `Ctrl` up -> `S` up), overlapping key holds, and macOS Command-held release where only the
-     * `Meta` key-up is delivered.
+     * Clears any active OnceUntilRelease latches matching [key]. When a modifier releases while a latched stroke's main
+     * key has had no key-up yet, transfers that main key into [modifierReleasedKeyLatches] so continued auto-repeats
+     * (e.g. bare `Enter` after releasing `Cmd`/`Ctrl` from `Cmd+Enter`) stay suppressed until the main key releases,
+     * while still re-arming immediately on a fresh modified press, another key-down, reset, or timeout (handling macOS
+     * Command-held releases where only the `Meta` key-up is delivered).
      */
     public fun onKeyUp(key: Key) {
-        if (repeatLatchedStrokes.isEmpty()) return
+        if (repeatLatchedStrokes.isEmpty() && modifierReleasedKeyLatches.isEmpty()) return
         val canonicalReleased = key.canonicalShortcutKey()
-        val releasedCode = key.nativeKeyCode
-        repeatLatchedStrokes.removeAll { latched ->
-            latched.key.canonicalShortcutKey() == canonicalReleased ||
-                when (releasedCode) {
-                    AwtKeyEvent.VK_CONTROL -> latched.ctrl
-                    AwtKeyEvent.VK_SHIFT -> latched.shift
-                    AwtKeyEvent.VK_ALT,
-                    AwtKeyEvent.VK_ALT_GRAPH -> latched.alt
-                    AwtKeyEvent.VK_META,
-                    AwtKeyEvent.VK_WINDOWS -> latched.meta
-                    else -> false
-                }
+        val releasedModifierBit = modifierBit(key.nativeKeyCode)
+        if (releasedModifierBit == 0) {
+            repeatLatchedStrokes.removeAll { it.key.canonicalShortcutKey() == canonicalReleased }
+            modifierReleasedKeyLatches.remove(canonicalReleased)
+            return
         }
+        val now = clockMillis()
+        for (latch in modifierReleasedKeyLatches.values) {
+            if (latch.remainingModifiersMask and releasedModifierBit != 0) {
+                latch.remainingModifiersMask = latch.remainingModifiersMask and releasedModifierBit.inv()
+                latch.lastActivityMillis = now
+            }
+        }
+        val iterator = repeatLatchedStrokes.iterator()
+        while (iterator.hasNext()) {
+            val latched = iterator.next()
+            val latchedModifiers = latched.modifierMask()
+            if (latchedModifiers and releasedModifierBit != 0) {
+                iterator.remove()
+                val mainKey = latched.key.canonicalShortcutKey()
+                val remainingModifiers = latchedModifiers and releasedModifierBit.inv()
+                val existing = modifierReleasedKeyLatches[mainKey]
+                if (existing != null) {
+                    existing.remainingModifiersMask = existing.remainingModifiersMask or remainingModifiers
+                    existing.lastActivityMillis = now
+                } else {
+                    modifierReleasedKeyLatches[mainKey] = ReleasedModifierKeyLatch(remainingModifiers, now)
+                }
+            }
+        }
+    }
+
+    /**
+     * Retires expired or invalidated post-modifier-release latches when a non-modifier key goes down: any other key
+     * stops OS auto-repeat of the previously held key, and re-introducing a modifier that was not still held proves a
+     * fresh press rather than a continued repeat.
+     */
+    internal fun onNonModifierKeyDown(key: Key, stroke: JewelKeyStroke? = null) {
+        if (modifierReleasedKeyLatches.isEmpty()) return
+        val now = clockMillis()
+        val canonicalKey = key.canonicalShortcutKey()
+        val strokeModifiers = stroke?.modifierMask() ?: 0
+        val iterator = modifierReleasedKeyLatches.entries.iterator()
+        while (iterator.hasNext()) {
+            val (latchedKey, latch) = iterator.next()
+            val expired = now - latch.lastActivityMillis >= DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS
+            val differentKey = latchedKey != canonicalKey
+            val readdedOrUnmapped = stroke == null || (strokeModifiers and latch.remainingModifiersMask.inv()) != 0
+            if (expired || differentKey || readdedOrUnmapped) {
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun isRepeatSuppressedOrLatch(stroke: JewelKeyStroke): Boolean {
+        if (stroke in repeatLatchedStrokes) return true
+        val canonicalKey = stroke.key.canonicalShortcutKey()
+        val releasedLatch = modifierReleasedKeyLatches[canonicalKey]
+        if (releasedLatch != null) {
+            val now = clockMillis()
+            val expired = now - releasedLatch.lastActivityMillis >= DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS
+            val readdedModifier = (stroke.modifierMask() and releasedLatch.remainingModifiersMask.inv()) != 0
+            if (!expired && !readdedModifier) {
+                releasedLatch.lastActivityMillis = now
+                return true
+            }
+            modifierReleasedKeyLatches.remove(canonicalKey)
+        }
+        repeatLatchedStrokes.add(stroke)
+        return false
     }
 
     /**
@@ -246,11 +314,10 @@ internal constructor(
      * when the press is an auto-repeat of an already-latched stroke and must be skipped.
      */
     internal fun consumeIfRepeatSuppressed(actionId: JewelActionId, stroke: JewelKeyStroke?): Boolean {
+        if (stroke != null) onNonModifierKeyDown(stroke.key, stroke)
         val binding = resolveBinding(actionId) ?: return false
         if (binding.repeatPolicy != ShortcutRepeatPolicy.OnceUntilRelease || stroke == null) return false
-        if (stroke in repeatLatchedStrokes) return true
-        repeatLatchedStrokes.add(stroke)
-        return false
+        return isRepeatSuppressedOrLatch(stroke)
     }
 
     /**
@@ -304,6 +371,7 @@ internal constructor(
         // The OnceUntilRelease latches too: if focus left mid-hold, the matching key-up may never reach this host,
         // and a latch that survives the round-trip would swallow the next genuine press of the same stroke.
         repeatLatchedStrokes.clear()
+        modifierReleasedKeyLatches.clear()
     }
 
     /**
@@ -311,15 +379,48 @@ internal constructor(
      * pending chord.
      */
     public fun onKeyDown(stroke: JewelKeyStroke?): DispatchDecision {
+        val pendingChordDecision = onPendingChordKeyDown(stroke)
+        if (pendingChordDecision !is DispatchDecision.Pass) return pendingChordDecision
         val claimDecision = onClaimKeyDown(stroke)
         if (claimDecision !is DispatchDecision.Pass) return claimDecision
         return onKeymapKeyDown(stroke)
+    }
+
+    /**
+     * Completes or cancels an in-flight two-stroke chord ahead of single-stroke claims, matching
+     * `IdeKeyEventDispatcher.inSecondStrokeInProgressState` (which does not consult `KeyboardAwareContainer`). When
+     * [localToTopRoot] is `true` (a popup's preview pass), an outer-armed pending chord is left untouched so popup
+     * handlers get first crack and the bubble pass can still complete or cancel it.
+     */
+    internal fun onPendingChordKeyDown(
+        stroke: JewelKeyStroke?,
+        bindings: List<EngineBinding> = focusedBindings(),
+        localToTopRoot: Boolean = false,
+    ): DispatchDecision {
+        expirePendingChordIfTimedOut()
+        if (stroke == null) return DispatchDecision.Pass
+        onNonModifierKeyDown(stroke.key, stroke)
+
+        val activeFirstStroke = pendingFirstStroke ?: return DispatchDecision.Pass
+        if (localToTopRoot && !pendingChordLocalToTopRoot) return DispatchDecision.Pass
+
+        setPendingChord(null)
+        suppressNextTyped = true
+        val sequence = JewelKeySequence(activeFirstStroke, stroke)
+        val candidateIds = keymap().actionIdsFor(sequence).filterTo(HashSet(), isActionRegistered)
+        val binding = resolveInnermostBinding(candidateIds, bindings)
+        if (binding != null) {
+            binding.onInvoke()
+            return DispatchDecision.Consumed(binding.actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
+        }
+        return DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordCancelled)
     }
 
     /** Evaluates focused sequence claims (`Modifier.claimShortcut`) ahead of raw claims and host keymap commands. */
     internal fun onClaimKeyDown(stroke: JewelKeyStroke?): DispatchDecision {
         expirePendingChordIfTimedOut()
         if (stroke == null) return DispatchDecision.Pass
+        onNonModifierKeyDown(stroke.key, stroke)
 
         // A fresh key-down means the previously consumed press produced no typed event after all.
         suppressNextTyped = false
@@ -327,15 +428,8 @@ internal constructor(
         resolveClaim(stroke)?.let { claim ->
             suppressNextTyped = true
             setPendingChord(null)
-            if (claim.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
-                if (stroke in repeatLatchedStrokes) {
-                    return DispatchDecision.Consumed(
-                        null,
-                        claim.sequence,
-                        DispatchDecision.Consumed.Route.RepeatSuppressed,
-                    )
-                }
-                repeatLatchedStrokes.add(stroke)
+            if (claim.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease && isRepeatSuppressedOrLatch(stroke)) {
+                return DispatchDecision.Consumed(null, claim.sequence, DispatchDecision.Consumed.Route.RepeatSuppressed)
             }
             claim.onInvoke()
             return DispatchDecision.Consumed(
@@ -375,19 +469,8 @@ internal constructor(
         if (stroke == null) return DispatchDecision.Pass
 
         // Pending two-stroke state: complete or cancel; either way the stroke is consumed.
-        val activeFirstStroke = pendingFirstStroke
-        if (activeFirstStroke != null && (!localToTopRoot || pendingChordLocalToTopRoot)) {
-            setPendingChord(null)
-            suppressNextTyped = true
-            val sequence = JewelKeySequence(activeFirstStroke, stroke)
-            val candidateIds = keymap().actionIdsFor(sequence).filterTo(HashSet(), isActionRegistered)
-            val binding = resolveInnermostBinding(candidateIds, bindings)
-            if (binding != null) {
-                binding.onInvoke()
-                return DispatchDecision.Consumed(binding.actionId, sequence, DispatchDecision.Consumed.Route.Keymap)
-            }
-            return DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordCancelled)
-        }
+        val pendingChordDecision = onPendingChordKeyDown(stroke, bindings = bindings, localToTopRoot = localToTopRoot)
+        if (pendingChordDecision !is DispatchDecision.Pass) return pendingChordDecision
 
         // Exact one-stroke command wins over a chord sharing the first stroke.
         val exactSequence = JewelKeySequence(stroke)
@@ -396,15 +479,14 @@ internal constructor(
         if (exactBinding != null) {
             setPendingChord(null)
             suppressNextTyped = true
-            if (exactBinding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease) {
-                if (stroke in repeatLatchedStrokes) {
-                    return DispatchDecision.Consumed(
-                        exactBinding.actionId,
-                        exactSequence,
-                        DispatchDecision.Consumed.Route.RepeatSuppressed,
-                    )
-                }
-                repeatLatchedStrokes.add(stroke)
+            if (
+                exactBinding.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease && isRepeatSuppressedOrLatch(stroke)
+            ) {
+                return DispatchDecision.Consumed(
+                    exactBinding.actionId,
+                    exactSequence,
+                    DispatchDecision.Consumed.Route.RepeatSuppressed,
+                )
             }
             exactBinding.onInvoke()
             return DispatchDecision.Consumed(
@@ -464,8 +546,40 @@ internal constructor(
          * secondKeystrokeTimeout.
          */
         public const val DEFAULT_CHORD_TIMEOUT_MILLIS: Long = 2_000L
+
+        /**
+         * Maximum gap after releasing a modifier (or between consecutive suppressed repeats) before a
+         * post-modifier-release main-key latch expires automatically. Covers OS initial key-repeat delays up to 1,000
+         * ms (Windows max / macOS slow notch) plus jitter while ensuring a macOS dropped key-up while Command is held
+         * cannot leave a latch stuck indefinitely.
+         */
+        internal const val DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS: Long = 1_200L
     }
 }
+
+private class ReleasedModifierKeyLatch(var remainingModifiersMask: Int, var lastActivityMillis: Long)
+
+private const val MOD_CTRL = 1
+private const val MOD_SHIFT = 2
+private const val MOD_ALT = 4
+private const val MOD_META = 8
+
+private fun modifierBit(nativeKeyCode: Int): Int =
+    when (nativeKeyCode) {
+        AwtKeyEvent.VK_CONTROL -> MOD_CTRL
+        AwtKeyEvent.VK_SHIFT -> MOD_SHIFT
+        AwtKeyEvent.VK_ALT,
+        AwtKeyEvent.VK_ALT_GRAPH -> MOD_ALT
+        AwtKeyEvent.VK_META,
+        AwtKeyEvent.VK_WINDOWS -> MOD_META
+        else -> 0
+    }
+
+private fun JewelKeyStroke.modifierMask(): Int =
+    (if (ctrl) MOD_CTRL else 0) or
+        (if (shift) MOD_SHIFT else 0) or
+        (if (alt) MOD_ALT else 0) or
+        (if (meta) MOD_META else 0)
 
 /** Innermost enabled binding for [actionId] inside [bindings]; disabled entries fall through unless blocking. */
 internal fun resolveBindingIn(bindings: List<EngineBinding>, actionId: JewelActionId): EngineBinding? {

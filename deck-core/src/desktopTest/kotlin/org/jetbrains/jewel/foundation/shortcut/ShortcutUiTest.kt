@@ -511,7 +511,7 @@ internal class ShortcutUiTest {
     }
 
     @Test
-    fun `raw claim or open menu scope consuming a key-down cancels an armed pending chord`() {
+    fun `in-flight chord resolves ahead of raw claims while open menu scope still cancels it`() {
         val reformat = JewelAction(JewelActionId("test.ui.chord.cancel"), "Reformat")
         val chordMap =
             InMemoryJewelKeymap("chord-cancel").apply {
@@ -530,7 +530,9 @@ internal class ShortcutUiTest {
                 Box(
                     Modifier.size(32.dp)
                         .shortcut(reformat) { reformatHits++ }
-                        .claimKeyEvent(matcher = { it.key == Key.J && it.isCtrlPressed }) { rawHits++ }
+                        .claimKeyEvent(matcher = { (it.key == Key.J || it.key == Key.D) && it.isCtrlPressed }) {
+                            rawHits++
+                        }
                         .focusRequester(boundFocus)
                         .focusable()
                 )
@@ -570,16 +572,25 @@ internal class ShortcutUiTest {
                     )
                     .toComposeKeyEvent()
 
-            // (a) Raw claim consuming Ctrl+J cancels pending Ctrl+K chord.
+            // (a) Matching second stroke completes the in-flight chord ahead of a raw claim on Ctrl+D.
+            assertTrue(localHost.onPreviewKeyEvent(ctrlK))
+            assertTrue(localHost.isAwaitingSecondStroke)
+            assertTrue(localHost.onPreviewKeyEvent(ctrlD))
+            assertEquals(1, reformatHits)
+            assertEquals(0, rawHits)
+            assertFalse(localHost.isAwaitingSecondStroke)
+
+            // (b) Nonmatching second stroke cancels and consumes the chord without running a raw claim on Ctrl+J.
             assertTrue(localHost.onPreviewKeyEvent(ctrlK))
             assertTrue(localHost.isAwaitingSecondStroke)
             assertTrue(localHost.onPreviewKeyEvent(ctrlJ))
+            assertEquals(0, rawHits)
+            assertFalse("wrong second stroke must cancel armed chord", localHost.isAwaitingSecondStroke)
+            // Once no chord is pending, the Ctrl+J raw claim runs normally.
+            assertTrue(localHost.onPreviewKeyEvent(ctrlJ))
             assertEquals(1, rawHits)
-            assertFalse("raw claim consumption must cancel armed chord", localHost.isAwaitingSecondStroke)
-            assertFalse(localHost.onPreviewKeyEvent(ctrlD))
-            assertEquals(0, reformatHits)
 
-            // (b) Open MenuShortcutScope consuming Alt+M cancels pending Ctrl+K chord.
+            // (c) Open MenuShortcutScope consuming Alt+M still runs and cancels the pending Ctrl+K chord.
             assertTrue(localHost.onPreviewKeyEvent(ctrlK))
             assertTrue(localHost.isAwaitingSecondStroke)
             val menuScope = localHost.openMenuShortcutScope()
@@ -601,8 +612,7 @@ internal class ShortcutUiTest {
             } finally {
                 menuScope.close()
             }
-            assertFalse(localHost.onPreviewKeyEvent(ctrlD))
-            assertEquals(0, reformatHits)
+            assertEquals(1, reformatHits)
         }
     }
 }

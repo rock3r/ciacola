@@ -163,6 +163,115 @@ internal class ShortcutHostFocusMoveLatchUiTest {
     }
 
     @Test
+    fun `releasing primary modifier while holding Enter after commit does not trigger stage bare Enter edit`() {
+        val edit = JewelAction(JewelActionId("test.ui.stageEdit"), "Edit")
+        val commit = JewelAction(JewelActionId("test.ui.editorCommit"), "Commit")
+        val keymap =
+            InMemoryJewelKeymap("ui-test-modifier-first-release").apply {
+                bind(edit.id, JewelKeySequence(JewelKeyStroke(Key.Enter)))
+                bind(commit.id, JewelKeySequence(JewelKeyStroke(Key.Enter, meta = true)))
+            }
+        val host = JewelShortcutHostState { keymap }
+        val stageFocus = FocusRequester()
+        val editorFocus = FocusRequester()
+        var editing by mutableStateOf(true)
+        var editHits = 0
+        var commitHits = 0
+
+        rule.setContent {
+            Box(host.resolverRootModifier) {
+                Box(
+                    Modifier.shortcut(edit, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                            editHits++
+                            editing = true
+                        }
+                        .focusRequester(stageFocus)
+                        .focusable()
+                )
+                if (editing) {
+                    LaunchedEffect(Unit) { editorFocus.requestFocus() }
+                    Box(
+                        Modifier.shortcut(commit, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                                commitHits++
+                                editing = false
+                                stageFocus.requestFocus()
+                            }
+                            .focusRequester(editorFocus)
+                            .focusable()
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        val metaEnterDown =
+            keyEvent(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.VK_ENTER, InputEvent.META_DOWN_MASK, keyChar = '\n')
+        val metaUp = keyEvent(AwtKeyEvent.KEY_RELEASED, AwtKeyEvent.VK_META)
+        val enterDown = keyEvent(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.VK_ENTER, keyChar = '\n')
+        val enterUp = keyEvent(AwtKeyEvent.KEY_RELEASED, AwtKeyEvent.VK_ENTER, keyChar = '\n')
+
+        // Press Cmd+Enter: commits editor and returns focus to stage binding bare Enter.
+        rule.runOnIdle { assertTrue(host.onPreviewKeyEvent(metaEnterDown)) }
+        rule.waitForIdle()
+        assertEquals(1, commitHits)
+        assertFalse(editing)
+
+        // Release Cmd while keeping Enter held: bare Enter auto-repeat must stay suppressed.
+        rule.runOnIdle { host.onPreviewKeyEvent(metaUp) }
+        rule.runOnIdle { assertTrue(host.onPreviewKeyEvent(enterDown)) }
+        rule.waitForIdle()
+        assertEquals("held Enter repeat after releasing Meta must not reopen the editor", 0, editHits)
+        assertFalse(editing)
+
+        // Releasing Enter and pressing again opens the editor as a fresh press.
+        rule.runOnIdle { host.onPreviewKeyEvent(enterUp) }
+        rule.runOnIdle { assertTrue(host.onPreviewKeyEvent(enterDown)) }
+        rule.waitForIdle()
+        assertEquals(1, editHits)
+        assertTrue(editing)
+    }
+
+    @Test
+    fun `bridge unclaimed key-down retires post-modifier latch for another key while keeping bare repeat suppressed`() {
+        val commit = JewelAction(JewelActionId("test.ui.bridgeCommit"), "Commit")
+        val edit = JewelAction(JewelActionId("test.ui.bridgeEdit"), "Edit")
+        val host = JewelShortcutHostState { InMemoryJewelKeymap("bridge-retire") }
+        val focusRequester = FocusRequester()
+
+        rule.setContent {
+            Box(host.resolverRootModifier) {
+                Box(
+                    Modifier.shortcut(commit, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {}
+                        .shortcut(edit, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {}
+                        .focusRequester(focusRequester)
+                        .focusable()
+                )
+            }
+        }
+        focus(focusRequester)
+
+        val metaEnterDown =
+            keyEvent(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.VK_ENTER, InputEvent.META_DOWN_MASK, keyChar = '\n')
+        val metaUp = keyEvent(AwtKeyEvent.KEY_RELEASED, AwtKeyEvent.VK_META)
+        val enterDown = keyEvent(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.VK_ENTER, keyChar = '\n')
+        val otherKeyDown = keyEvent(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.VK_A, keyChar = 'a')
+
+        // Bridge commits Meta+Enter, releases Meta, then sees bare Enter: must remain suppressed.
+        rule.runOnIdle {
+            assertFalse(host.consumeIfRepeatSuppressed(commit.id, metaEnterDown))
+            host.onPreviewKeyEvent(metaUp)
+            host.retireStaleTypedSuppressionForUnclaimedKeyDown(enterDown)
+            assertTrue(host.consumeIfRepeatSuppressed(edit.id, enterDown))
+        }
+
+        // Another unclaimed key (e.g. a native IDE action on 'A') clears the post-modifier latch for Enter.
+        rule.runOnIdle {
+            host.retireStaleTypedSuppressionForUnclaimedKeyDown(otherKeyDown)
+            assertFalse(host.consumeIfRepeatSuppressed(edit.id, enterDown))
+        }
+    }
+
+    @Test
     fun `moving focus to a sibling outside dispatch preserves an armed chord while leaving the root resets it`() {
         val reformat = JewelAction(JewelActionId("test.ui.siblingChord"), "Reformat")
         val keymap =
