@@ -1,6 +1,9 @@
 package dev.bnorm.storyboard.easel
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.window.*
@@ -168,21 +171,27 @@ fun ApplicationScope.DesktopEasel(
                 rememberSettledFullscreen(storyWindowState.placement == WindowPlacement.Fullscreen),
             LocalOverviewOpen provides overviewVisibility.isVisible,
         ) {
-            decorator.decorate {
-                EaselOverview(
-                    animatic = animatic,
-                    visibility = overviewVisibility,
-                    previewStoryboard = overviewStoryboard,
-                ) {
-                    EaselOverlay(
-                        overlay = {
-                            // Only display overlay navigation when *not* fullscreen.
-                            if (storyWindowState.placement != WindowPlacement.Fullscreen) {
-                                overlay()
-                            }
-                        }
+            Box(
+                Modifier.fillMaxSize()
+                    .hidePointerWhenIdle(enabled = storyWindowState.placement == WindowPlacement.Fullscreen),
+                propagateMinConstraints = true,
+            ) {
+                decorator.decorate {
+                    EaselOverview(
+                        animatic = animatic,
+                        visibility = overviewVisibility,
+                        previewStoryboard = overviewStoryboard,
                     ) {
-                        Easel(animatic)
+                        EaselOverlay(
+                            overlay = {
+                                // Only display overlay navigation when *not* fullscreen.
+                                if (storyWindowState.placement != WindowPlacement.Fullscreen) {
+                                    overlay()
+                                }
+                            }
+                        ) {
+                            Easel(animatic)
+                        }
                     }
                 }
             }

@@ -530,6 +530,17 @@ class AwtDisplayRouter internal constructor(
             return
         }
 
+        // Already on the target screen: go full screen from where the window is. Moving it first
+        // makes it visibly jump before the full screen animation starts.
+        if (fullscreen && isCenteredOn(window.bounds, targetBounds)) {
+            // A restore from an earlier exit must not keep polling (and drop the saved bounds).
+            boundsRestore?.cancel()
+            boundsRestore = null
+            window.placement = WindowPlacement.Fullscreen
+            cleanupWindow(window.key, existingTransition)
+            return
+        }
+
         relocateCentered(window, targetBounds)
         if (!fullscreen) {
             cleanupWindow(window.key, existingTransition)
@@ -557,10 +568,7 @@ class AwtDisplayRouter internal constructor(
                 return@scheduleOnce
             }
 
-            val bounds = window.bounds
-            val centerX = bounds.x + bounds.width / 2
-            val centerY = bounds.y + bounds.height / 2
-            if (!targetBounds.contains(centerX, centerY) && relocateRetryCount < 1) {
+            if (!isCenteredOn(window.bounds, targetBounds) && relocateRetryCount < 1) {
                 relocateCentered(window, targetBounds)
                 scheduleFullscreenAfterRelocate(window, targetBounds, transition, relocateRetryCount + 1)
                 return@scheduleOnce
@@ -582,6 +590,10 @@ class AwtDisplayRouter internal constructor(
         val y = targetBounds.y + ((targetBounds.height - h) / 2).coerceAtLeast(0)
         window.setBounds(x, y, w, h)
     }
+
+    private fun isCenteredOn(bounds: Rectangle, targetBounds: Rectangle): Boolean =
+        bounds.width > 0 && bounds.height > 0 &&
+            targetBounds.contains(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
 
     private fun isWindowAlive(window: DisplayWindowTarget): Boolean =
         window.isShowing && window.isDisplayable
