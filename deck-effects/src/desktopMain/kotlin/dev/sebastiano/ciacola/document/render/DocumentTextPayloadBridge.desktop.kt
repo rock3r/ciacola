@@ -235,7 +235,6 @@ private class DeferredTextPayloadHolder {
         val fontScale: Float,
         val maxWidthPx: Int,
         val minWidthPx: Int = 0,
-        val disableLigatures: Boolean,
     )
 
     private var cachedStyledKeyA: StyledKey? = null
@@ -309,7 +308,6 @@ private class DeferredTextPayloadHolder {
     private fun getOrBuildStyledA(
         payload: TextPayload,
         maxWidthPx: Int,
-        disableLigatures: Boolean,
         minWidthPx: Int = 0,
     ): StyledTextV2 {
         val t = checkNotNull(theme)
@@ -324,7 +322,6 @@ private class DeferredTextPayloadHolder {
             fontScale = density.fontScale,
             maxWidthPx = maxWidthPx,
             minWidthPx = minWidthPx,
-            disableLigatures = disableLigatures,
         )
         val existing = cachedStyledValA
         if (existing != null && cachedStyledKeyA == key) return existing
@@ -336,7 +333,8 @@ private class DeferredTextPayloadHolder {
             fontResolver = fontResolver,
             density = density,
             maxWidthPx = maxWidthPx,
-            disableLigatures = disableLigatures,
+            // Character delivery keeps ligatures on and delivers shaped glyph clusters (#306).
+            disableLigatures = false,
             minWidthPx = minWidthPx,
         )
         cachedStyledKeyA = key
@@ -347,7 +345,6 @@ private class DeferredTextPayloadHolder {
     private fun getOrBuildStyledB(
         payload: TextPayload,
         maxWidthPx: Int,
-        disableLigatures: Boolean,
         minWidthPx: Int = 0,
     ): StyledTextV2 {
         val t = checkNotNull(theme)
@@ -362,7 +359,6 @@ private class DeferredTextPayloadHolder {
             fontScale = density.fontScale,
             maxWidthPx = maxWidthPx,
             minWidthPx = minWidthPx,
-            disableLigatures = disableLigatures,
         )
         val existing = cachedStyledValB
         if (existing != null && cachedStyledKeyB == key) return existing
@@ -374,7 +370,7 @@ private class DeferredTextPayloadHolder {
             fontResolver = fontResolver,
             density = density,
             maxWidthPx = maxWidthPx,
-            disableLigatures = disableLigatures,
+            disableLigatures = false,
             minWidthPx = minWidthPx,
         )
         cachedStyledKeyB = key
@@ -425,7 +421,7 @@ private class DeferredTextPayloadHolder {
         return when (state) {
             is DocumentTextRenderState.Rest -> {
                 val isCharNode = state.characterDeliveryNode || state.payload.morph?.by == MorphBy.Character
-                val styled = getOrBuildStyledA(state.payload, liveMaxW, isCharNode)
+                val styled = getOrBuildStyledA(state.payload, liveMaxW)
                 TextContentV2.Rest(content = styled, characterDeliveryNode = isCharNode)
             }
 
@@ -444,8 +440,8 @@ private class DeferredTextPayloadHolder {
                     state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - livePad).coerceAtLeast(1)
                     else -> liveMaxW
                 }
-                val fromStyled = getOrBuildStyledA(state.from, fromMaxW, isCharNode, minWidthPx = state.fromMinWidthPx)
-                val toStyled = getOrBuildStyledB(state.to, toMaxW, isCharNode, minWidthPx = state.toMinWidthPx)
+                val fromStyled = getOrBuildStyledA(state.from, fromMaxW, minWidthPx = state.fromMinWidthPx)
+                val toStyled = getOrBuildStyledB(state.to, toMaxW, minWidthPx = state.toMinWidthPx)
                 val schedV2 = cachedMorphSchedV2?.takeIf {
                     cachedMorphRawSched === state.schedule &&
                         cachedMorphTotalMs == state.totalDurationMs &&
@@ -484,7 +480,7 @@ private class DeferredTextPayloadHolder {
                 val isCharNode = state.characterDeliveryNode ||
                     state.by == DeliveryBy.Character ||
                     state.payload.morph?.by == MorphBy.Character
-                val styled = getOrBuildStyledA(state.payload, liveMaxW, isCharNode)
+                val styled = getOrBuildStyledA(state.payload, liveMaxW)
                 val granularity = when (state.by) {
                     DeliveryBy.Character -> PartitionGranularity.Character
                     DeliveryBy.Word -> PartitionGranularity.Word
