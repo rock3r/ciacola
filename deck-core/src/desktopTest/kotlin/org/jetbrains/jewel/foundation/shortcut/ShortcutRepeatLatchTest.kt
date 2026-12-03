@@ -276,14 +276,14 @@ internal class ShortcutRepeatLatchTest {
         // 4) Waiting past the auto-repeat window clears the post-modifier latch automatically.
         engine.onKeyDown(metaEnter)
         engine.onKeyUp(Key.MetaLeft)
-        now += ShortcutDispatchEngine.DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS - 1L
+        now += ShortcutDispatchEngine.DEFAULT_REPEAT_LATCH_WINDOW_MILLIS - 1L
         assertEquals(
             DispatchDecision.Consumed.Route.RepeatSuppressed,
             (engine.onKeyDown(plainEnter) as DispatchDecision.Consumed).route,
         )
         assertEquals(2, editHits)
 
-        now += ShortcutDispatchEngine.DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS
+        now += ShortcutDispatchEngine.DEFAULT_REPEAT_LATCH_WINDOW_MILLIS
         assertEquals(
             DispatchDecision.Consumed(edit, JewelKeySequence(plainEnter), DispatchDecision.Consumed.Route.Keymap),
             engine.onKeyDown(plainEnter),
@@ -384,5 +384,116 @@ internal class ShortcutRepeatLatchTest {
             engine.onKeyDown(plainEnter),
         )
         assertEquals(1, repeatHits)
+    }
+
+    @Test
+    fun `dropped key-up on plain OnceUntilRelease key expires after auto-repeat window while held repeats stay suppressed`() {
+        val toggleFullscreen = JewelActionId("test.repeat.toggleFullscreen")
+        val f5 = JewelKeyStroke(Key.F5)
+        var now = 1_000L
+        var toggleHits = 0
+        val keymap = InMemoryJewelKeymap("f5-fullscreen").apply { bind(toggleFullscreen, JewelKeySequence(f5)) }
+        val engine =
+            ShortcutDispatchEngine(
+                keymap = { keymap },
+                focusedBindings = {
+                    listOf(
+                        EngineBinding(toggleFullscreen, true, false, "present", ShortcutRepeatPolicy.OnceUntilRelease) {
+                            toggleHits++
+                        }
+                    )
+                },
+                focusedClaims = { emptyList() },
+                clockMillis = { now },
+            )
+
+        // 1) Genuine sustained hold: auto-repeats arrive every ~50ms for >3s and keep refreshing the latch.
+        assertEquals(
+            DispatchDecision.Consumed(toggleFullscreen, JewelKeySequence(f5), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(f5),
+        )
+        assertEquals(1, toggleHits)
+        now += 400L
+        repeat(60) {
+            assertEquals(
+                DispatchDecision.Consumed(
+                    toggleFullscreen,
+                    JewelKeySequence(f5),
+                    DispatchDecision.Consumed.Route.RepeatSuppressed,
+                ),
+                engine.onKeyDown(f5),
+            )
+            now += 50L
+        }
+        assertEquals(1, toggleHits)
+
+        // 2) Normal release re-arms immediately.
+        engine.onKeyUp(Key.F5)
+        assertEquals(
+            DispatchDecision.Consumed(toggleFullscreen, JewelKeySequence(f5), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(f5),
+        )
+        assertEquals(2, toggleHits)
+
+        // 3) Key-up dropped during macOS fullscreen Space change: a Shift tap in between does not drop key-up, and
+        // a press still inside the repeat window is suppressed, but once the auto-repeat window elapses (e.g. 3s),
+        // the next F5 runs as a fresh press.
+        now += ShortcutDispatchEngine.DEFAULT_REPEAT_LATCH_WINDOW_MILLIS - 1L
+        engine.onKeyDown(null) // modifier-only tap (Shift)
+        engine.onKeyUp(Key.ShiftLeft)
+        assertEquals(
+            DispatchDecision.Consumed.Route.RepeatSuppressed,
+            (engine.onKeyDown(f5) as DispatchDecision.Consumed).route,
+        )
+        assertEquals(2, toggleHits)
+
+        now += 3_000L
+        assertEquals(
+            DispatchDecision.Consumed(toggleFullscreen, JewelKeySequence(f5), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(f5),
+        )
+        assertEquals(3, toggleHits)
+
+        // 4) Same expiry applies to bridge consumeIfRepeatSuppressed.
+        engine.reset()
+        assertFalse(engine.consumeIfRepeatSuppressed(toggleFullscreen, f5))
+        now += 500L
+        assertTrue(engine.consumeIfRepeatSuppressed(toggleFullscreen, f5))
+        now += ShortcutDispatchEngine.DEFAULT_REPEAT_LATCH_WINDOW_MILLIS
+        assertFalse(engine.consumeIfRepeatSuppressed(toggleFullscreen, f5))
+    }
+
+    @Test
+    fun `expired modified latch is dropped instead of resurrected into a post-modifier latch on late modifier release`() {
+        var now = 1_000L
+        var editHits = 0
+        val keymap =
+            InMemoryJewelKeymap("late-mod-up").apply {
+                bind(commit, JewelKeySequence(metaEnter))
+                bind(edit, JewelKeySequence(plainEnter))
+            }
+        val engine =
+            ShortcutDispatchEngine(
+                keymap = { keymap },
+                focusedBindings = {
+                    listOf(
+                        EngineBinding(commit, true, false, "commit", ShortcutRepeatPolicy.OnceUntilRelease) {},
+                        EngineBinding(edit, true, false, "edit", ShortcutRepeatPolicy.OnceUntilRelease) { editHits++ },
+                    )
+                },
+                focusedClaims = { emptyList() },
+                clockMillis = { now },
+            )
+
+        // Both Enter and Meta key-ups dropped; 3s later the user taps Meta and then presses plain Enter.
+        engine.onKeyDown(metaEnter)
+        now += 3_000L
+        engine.onKeyUp(Key.MetaLeft)
+
+        assertEquals(
+            DispatchDecision.Consumed(edit, JewelKeySequence(plainEnter), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(plainEnter),
+        )
+        assertEquals(1, editHits)
     }
 }
