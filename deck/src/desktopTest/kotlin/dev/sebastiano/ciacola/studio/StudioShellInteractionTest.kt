@@ -150,7 +150,7 @@ class StudioShellInteractionTest {
         runOnIdle { workspace.switchMode(StudioMode.Present) }
         waitForIdle()
         assertEquals(false, hairline, "Present never frames the slide with a hairline")
-        assertEquals(null, pasteboard, "Present keeps the deck background around the slide")
+        assertEquals(Color.Black, pasteboard, "Present letterboxes the slide in black")
         runOnIdle { stageFocus.requestFocus() }
         onNodeWithTag("fake-stage").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
