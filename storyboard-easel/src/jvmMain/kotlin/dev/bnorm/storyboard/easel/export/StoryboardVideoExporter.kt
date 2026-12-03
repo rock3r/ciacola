@@ -93,6 +93,11 @@ class StoryboardVideoExporter(
     private val holdDurationForState: ((Storyboard.Index) -> Duration)? = null,
     private val outputSize: IntSize? = null,
     private val onBeatSpan: ((BeatExportSpan) -> Unit)? = null,
+    /**
+     * Plays the storyboard from its last beat back to its first, the way stepping backward in a
+     * presentation does. Spans then come in reverse beat order.
+     */
+    private val backward: Boolean = false,
 ) {
     init {
         require(fps > 0) { "fps must be positive, got $fps" }
@@ -196,7 +201,10 @@ class StoryboardVideoExporter(
             coroutineContext = Dispatchers.Unconfined,
         ) {
             sceneScope = rememberCoroutineScope()
-            val a = rememberAnimatic(storyboard = { storyboard })
+            val a = rememberAnimatic(
+                initialIndex = if (backward) indices.last() else indices.first(),
+                storyboard = { storyboard },
+            )
             animatic = a
             CompositionLocalProvider(
                 LocalExportEmittedFrameIndex provides emittedFrameIndex,
@@ -257,19 +265,23 @@ class StoryboardVideoExporter(
             val activeAnimatic = animatic ?: throw IOException("Failed to initialize offscreen Animatic")
             val activeScope = sceneScope ?: throw IOException("Failed to initialize offscreen CoroutineScope")
 
-            // Hold on Beat 0.
+            // Play order: forward from the first beat, or backward from the last one.
+            val order = if (backward) indices.indices.reversed() else indices.indices
+            val firstBeat = order.first()
+
+            // Hold on the starting beat.
             val beat0StartFrame = renderedFrames
             writeRenderedImage(initialImage)
             yield()
-            repeat(holdFramesPerBeat[0] - 1) {
+            repeat(holdFramesPerBeat[firstBeat] - 1) {
                 val holdImage = scene.render(nextTimeNanos())
                 writeRenderedImage(holdImage)
                 yield()
             }
             onBeatSpan?.invoke(
                 BeatExportSpan(
-                    beatOrdinal = 0,
-                    index = indices[0],
+                    beatOrdinal = firstBeat,
+                    index = indices[firstBeat],
                     transitionStartFrame = beat0StartFrame,
                     holdStartFrame = beat0StartFrame,
                     endFrameExclusive = renderedFrames,
@@ -278,10 +290,11 @@ class StoryboardVideoExporter(
             )
 
             // Advance deterministically beat by beat until the final resting state.
-            for (beatIdx in 1 until indices.size) {
+            val direction = if (backward) AdvanceDirection.Backward else AdvanceDirection.Forward
+            for (beatIdx in order.drop(1)) {
                 val transitionStartFrame = renderedFrames
                 val advanceJob = activeScope.launch {
-                    activeAnimatic.advance(AdvanceDirection.Forward)
+                    activeAnimatic.advance(direction)
                 }
                 var emittedCompletionFrame = false
                 try {

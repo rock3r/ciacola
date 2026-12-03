@@ -71,12 +71,14 @@ object DeckAgentCli {
         holdDurationForState: (Storyboard.Index) -> Duration,
         outputSize: IntSize,
         onBeatSpan: (BeatExportSpan) -> Unit,
-    ) -> StoryboardVideoExporter = { fps, holdDurationForState, outputSize, onBeatSpan ->
+        backward: Boolean,
+    ) -> StoryboardVideoExporter = { fps, holdDurationForState, outputSize, onBeatSpan, backward ->
         StoryboardVideoExporter(
             fps = fps,
             holdDurationForState = holdDurationForState,
             outputSize = outputSize,
             onBeatSpan = onBeatSpan,
+            backward = backward,
         )
     }
 
@@ -213,6 +215,7 @@ object DeckAgentCli {
         val beatFilter: Set<Int>?,
         val outArg: String?,
         val fps: Int?,
+        val backward: Boolean = false,
         val size: IntSize,
         val theme: String?,
         val jsonOutput: Boolean,
@@ -254,6 +257,7 @@ object DeckAgentCli {
         var beatsRaw: String? = null
         var outArg: String? = null
         var fps: Int? = null
+        var backward = false
         var size = IntSize(1280, 720)
         var theme: String? = null
         var jsonOutput = false
@@ -340,6 +344,7 @@ object DeckAgentCli {
                     require(v > 0) { "--fps must be positive, got $v" }
                     fps = v
                 }
+                arg == "--backward" -> backward = true
                 arg.startsWith("--size=") -> size = parseSize(arg.removePrefix("--size=").trim())
                 arg.startsWith("--theme=") -> theme = arg.removePrefix("--theme=").trim().takeIf { it.isNotEmpty() }
                 arg.startsWith("--fail-on=") -> failOn = DeckInsightsCli.parseFailOn(arg.removePrefix("--fail-on="))
@@ -393,6 +398,7 @@ object DeckAgentCli {
             beatFilter = beatsRaw?.takeIf { it.isNotEmpty() }?.let(::parseBeatFilter),
             outArg = outArg?.takeIf { it.isNotEmpty() },
             fps = fps,
+            backward = backward,
             size = size,
             theme = theme,
             jsonOutput = jsonOutput,
@@ -821,11 +827,13 @@ object DeckAgentCli {
                     span = span,
                 )
             },
+            options.backward,
         )
 
         println(
             "Exporting '${rawDoc.id}' (${prepared.slides.size} slide(s), ${storyboard.indices.size} beat(s), " +
-                "${options.size.width}x${options.size.height} @ ${exportFps}fps) -> $mp4Path",
+                "${options.size.width}x${options.size.height} @ ${exportFps}fps" +
+                (if (options.backward) ", backward" else "") + ") -> $mp4Path",
         )
         runBlocking {
             exporter.exportAsMp4(storyboard, mp4Path)

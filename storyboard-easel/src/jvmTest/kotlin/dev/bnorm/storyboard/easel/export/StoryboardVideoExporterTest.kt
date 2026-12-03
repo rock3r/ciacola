@@ -470,6 +470,51 @@ class StoryboardVideoExporterTest {
     }
 
     @Test
+    fun backwardExportStartsOnTheLastBeatAndPlaysBackToTheFirst() = runTest {
+        val dir = Files.createTempDirectory("video-export-backward")
+        try {
+            val deck = Storyboard.build(
+                title = "BackwardDeck",
+                format = SceneFormat(IntSize(16, 16), Density(1f)),
+            ) {
+                scene(frames = listOf(0, 1)) {
+                    Box(Modifier.fillMaxSize().background(Color.Red))
+                }
+                scene(frames = listOf(0)) {
+                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                }
+            }
+
+            fun export(backward: Boolean, name: String): Pair<List<Int>, List<BeatExportSpan>> {
+                val sink = RecordingVideoSink()
+                val spans = mutableListOf<BeatExportSpan>()
+                val exporter = StoryboardVideoExporter(
+                    fps = 60,
+                    ffmpegChecker = { true },
+                    sinkFactory = { _, _, _, _ -> sink },
+                    holdDurationForState = { Duration.ZERO },
+                    onBeatSpan = { spans += it },
+                    backward = backward,
+                )
+                kotlinx.coroutines.runBlocking { exporter.exportAsMp4(deck, dir.resolve(name)) }
+                assertNull(exporter.status)
+                return sink.frameHashes.toList() to spans
+            }
+
+            val (forwardFrames, forwardSpans) = export(backward = false, "forward.mp4")
+            val (backwardFrames, backwardSpans) = export(backward = true, "backward.mp4")
+
+            assertEquals(forwardFrames.reversed(), backwardFrames)
+            assertEquals(forwardSpans.map { it.index }.reversed(), backwardSpans.map { it.index })
+            assertEquals(Storyboard.Index(1, 0), backwardSpans.first().index)
+            assertEquals(0, backwardSpans.first().transitionStartFrame)
+            assertEquals(backwardFrames.size, backwardSpans.last().endFrameExclusive)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun zeroDurationHoldCallbackEmitsExactlyOneFramePerBeat() = runTest {
         val dir = Files.createTempDirectory("video-export-zero-hold")
         try {

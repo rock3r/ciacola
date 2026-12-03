@@ -74,6 +74,8 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
    ```bash
    ./gradlew :deck:exportVideo -Pciacola.deck=<deckId-or-path> -Pciacola.out=/tmp/deck-video -Pciacola.fps=60 -Pciacola.size=1920x1080
    ```
+   Add `-Pciacola.direction=backward` to play from the last beat back to the first, for example to
+   check a backward Magic Move (`-Pciacola.slides=13-14` limits it to one transition).
 
 ## Authoring Atomic Specimens (Custom Composables Are the Exception, Not the Norm)
 
