@@ -72,7 +72,6 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
@@ -83,9 +82,11 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.ToggleableChip
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
@@ -137,8 +138,8 @@ fun compactLintFilterLabel(
  * Grouped **Issues** panel bound to [DocumentDeckLintController].
  *
  * Neutral rows with a 3dp severity stripe + icon, grouped by slide under collapsible
- * `Slide N · "Title" · K issues` headers, one plain sentence per issue, hover-revealed `Fix` and
- * `⋯` / right-click actions (`Send to Review`, `Suppress…`), and a flat `Suppressed` list with
+ * `Slide N · "Title" · K issues` headers, one plain sentence per issue, a plain theme label, hover/focus/selection-revealed
+ * `Show`, `Fix` and `⋯` / right-click actions (`Send to Review`, `Suppress…`), and a flat `Suppressed` list with
  * `Restore`.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
@@ -344,7 +345,6 @@ fun DocumentDeckLintPanel(
                 if (groups.isEmpty()) {
                     LintEmptyState(
                         controller = controller,
-                        onCheckDeck = ::checkDeck,
                         hasCopyInsightsError = copyInsightsError != null,
                         suppressedCount = suppressedEntries.size,
                     )
@@ -444,7 +444,6 @@ private fun LintToolbar(
     onCheckDeck: () -> Unit,
     onCheckSlide: () -> Unit,
 ) {
-    val colors = JewelTheme.globalColors
     val filters: @Composable () -> Unit = {
         InspectorSegmented(
             options = LintSeverityFilter.entries,
@@ -476,14 +475,15 @@ private fun LintToolbar(
             controller.isPaused && controller.hasPausedAudit -> "Cancel paused"
             else -> "Check deck"
         }
-        // The empty state carries the one `Check deck` call to action until the deck is checked.
-        if (!lintEmptyStateOwnsCheckDeck(controller) || isCheckingCopyInsights) {
-            OutlinedButton(
-                onClick = onCheckDeck,
-                enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || isCheckingCopyInsights,
-                modifier = Modifier.testTag("ciacola-doc-lint-audit-all"),
-            ) { Text(deckLabel, style = inspectorBodyStyle()) }
-        }
+        // Fixed order, always mounted: `Check deck` (primary) then `Check slide` (secondary), so
+        // neither button moves under the pointer after the first check.
+        CiacolaPrimaryButton(
+            text = deckLabel,
+            onClick = onCheckDeck,
+            enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || isCheckingCopyInsights,
+            modifier = Modifier.testTag("ciacola-doc-lint-audit-all"),
+            textStyle = inspectorBodyStyle(),
+        )
         OutlinedButton(
             onClick = onCheckSlide,
             enabled = !controller.isAuditing && !controller.isPaused,
@@ -492,13 +492,17 @@ private fun LintToolbar(
     }
     val suppressedToggle: (@Composable () -> Unit)? = if (suppressedCount > 0 || showingSuppressed) {
         {
-            LintTogglePillButton(
-                label = "Suppressed $suppressedCount",
-                selected = showingSuppressed,
-                tooltip = if (showingSuppressed) "Back to Issues" else "Show suppressed insights ($suppressedCount)",
-                testTag = "ciacola-doc-lint-suppressed-toggle",
-                onClick = onToggleSuppressed,
-            )
+            InspectorTooltip(if (showingSuppressed) "Back to Issues" else "Show suppressed insights ($suppressedCount)") {
+                ToggleableChip(
+                    checked = showingSuppressed,
+                    onClick = { onToggleSuppressed() },
+                    modifier = Modifier
+                        .semantics { stateDescription = if (showingSuppressed) "Selected" else "Not selected" }
+                        .testTag("ciacola-doc-lint-suppressed-toggle"),
+                ) {
+                    Text("Suppressed $suppressedCount", style = inspectorBodyStyle(), maxLines = 1)
+                }
+            }
         }
     } else {
         null
@@ -530,71 +534,9 @@ private fun LintToolbar(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun LintTogglePillButton(
-    label: String,
-    selected: Boolean,
-    tooltip: String,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    val colors = JewelTheme.globalColors
-    val accent = inspectorAccent()
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(InspectorTokens.Corner)
-    val bg = when {
-        selected -> accent.copy(alpha = 0.16f)
-        hovered -> colors.borders.normal.copy(alpha = 0.25f)
-        else -> Color.Transparent
-    }
-    val border = if (selected) accent else colors.borders.normal
-    InspectorTooltip(tooltip) {
-        Box(
-            modifier = Modifier
-                .height(LintRowButtonHeight)
-                .clip(shape)
-                .background(bg, shape)
-                .border(1.dp, border, shape)
-                .accessibleFocusRing(focused, focusRingColor, cornerRadius = InspectorTokens.Corner)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .semantics {
-                    this.selected = selected
-                    this.stateDescription = if (selected) "Selected" else "Not selected"
-                }
-                .padding(horizontal = 8.dp)
-                .testTag(testTag),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = inspectorBodyStyle().copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = colors.text.normal,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/** `true` while the empty state shows its own `Check deck` button (the toolbar then hides its copy). */
-fun lintEmptyStateOwnsCheckDeck(controller: DocumentDeckLintController): Boolean =
-    !controller.isAuditing && !controller.isPaused && controller.auditScope != LintAuditScope.Deck && controller.issues.isEmpty()
-
 @Composable
 private fun LintEmptyState(
     controller: DocumentDeckLintController,
-    onCheckDeck: () -> Unit,
     hasCopyInsightsError: Boolean = false,
     suppressedCount: Int = 0,
 ) {
@@ -636,7 +578,7 @@ private fun LintEmptyState(
             }
             LintSeverityFilter.All -> "No issues" to null
         }
-        controller.auditScope == LintAuditScope.None -> "Not checked yet" to "Check the deck for contrast, overflow, and layout problems."
+        controller.auditScope == LintAuditScope.None -> "Not checked yet" to "Use Check deck to look for contrast, overflow, and layout problems."
         hasCopyInsightsError -> when (controller.auditScope) {
             LintAuditScope.Slide ->
                 "Copy check did not complete" to "Slide layout and structure checks ran, but copy checks failed above."
@@ -662,13 +604,6 @@ private fun LintEmptyState(
     ) {
         Text(title, style = inspectorBodyStyle().copy(fontSize = InspectorTokens.Title), fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("ciacola-doc-lint-empty-title"))
         detail?.let { Text(it, style = inspectorBodyStyle(), color = colors.text.info) }
-        if (lintEmptyStateOwnsCheckDeck(controller)) {
-            CiacolaPrimaryButton(
-                text = "Check deck",
-                onClick = onCheckDeck,
-                modifier = Modifier.testTag("ciacola-doc-lint-check-deck"),
-            )
-        }
     }
 }
 
@@ -714,7 +649,6 @@ private fun LintIssueRow(
     suppressAnchorContent: @Composable () -> Unit,
 ) {
     val colors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
     val isError = issue.severity == LintSeverity.Error
     val isInsight = issue.severity == LintSeverity.Insight
     val severityColor = when (issue.severity) {
@@ -729,7 +663,10 @@ private fun LintIssueRow(
     var actionChildFocused by remember { mutableStateOf(false) }
     var menuExpanded by remember(issue.id) { mutableStateOf(false) }
     var menuAltHeld by remember(issue.id) { mutableStateOf(false) }
-    val revealOptionalActions = rowHovered || selected || rowFocused || actionChildFocused || menuExpanded
+    val moreInteraction = remember { MutableInteractionSource() }
+    val moreFocused by moreInteraction.collectIsFocusedAsState()
+    // Row actions (`Show`, `Fix`, `⋯`) appear only for the hovered, selected or focused row.
+    val revealOptionalActions = rowHovered || selected || rowFocused || actionChildFocused || moreFocused || menuExpanded
 
     val contextItems: () -> List<ContextMenuItem> = {
         buildList {
@@ -752,82 +689,50 @@ private fun LintIssueRow(
 
     val actions: @Composable () -> Unit = {
         if (!isInsight) {
-            Box(Modifier.width(LintThemeTagWidth), contentAlignment = Alignment.CenterEnd) {
-                issue.themeName?.let { theme ->
+            issue.themeName?.let { theme ->
+                val themeLabel = humanizeTokenKey(theme)
+                InspectorTooltip("Only in the $themeLabel theme") {
                     Text(
-                        humanizeTokenKey(theme),
+                        "$themeLabel theme",
                         style = inspectorCaptionStyle(),
                         color = colors.text.info,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(InspectorTokens.Corner))
-                            .border(1.dp, colors.borders.normal, RoundedCornerShape(InspectorTokens.Corner))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                            .testTag("ciacola-doc-lint-theme-${issue.id}"),
+                        modifier = Modifier.testTag("ciacola-doc-lint-theme-${issue.id}"),
                     )
                 }
             }
-            LintRowButton("Show", "ciacola-doc-lint-show-${issue.id}", onClick = onShow)
-        }
-        if (onFix != null) {
-            Box(Modifier.width(LintFixSlotWidth)) {
-                if (revealOptionalActions || !isInsight) {
-                    InspectorTooltip(onFix.first) {
-                        LintRowButton(
-                            label = "Fix",
-                            testTag = "ciacola-doc-lint-fix-${issue.id}",
-                            onFocusedChanged = { actionChildFocused = it },
-                            onClick = onFix.second,
-                        )
-                    }
-                }
+            if (revealOptionalActions) {
+                LintRowButton(
+                    label = "Show",
+                    testTag = "ciacola-doc-lint-show-${issue.id}",
+                    onFocusedChanged = { actionChildFocused = it },
+                    onClick = onShow,
+                )
             }
-        } else if (!isInsight) {
-            Box(Modifier.width(LintFixSlotWidth))
+        }
+        if (onFix != null && revealOptionalActions) {
+            InspectorTooltip(onFix.first) {
+                LintRowButton(
+                    label = "Fix",
+                    testTag = "ciacola-doc-lint-fix-${issue.id}",
+                    onFocusedChanged = { actionChildFocused = it },
+                    onClick = onFix.second,
+                )
+            }
         }
         val hasMenuActions = onSendToReview != null || isInsight
         if (hasMenuActions) {
-            Box(
-                modifier = Modifier.width(LintMoreSlotWidth),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                val showMoreButton = revealOptionalActions
-                val moreInteraction = remember { MutableInteractionSource() }
-                val moreHovered by moreInteraction.collectIsHoveredAsState()
-                val moreFocused by moreInteraction.collectIsFocusedAsState()
-                if (showMoreButton || moreFocused) {
-                    val moreShape = RoundedCornerShape(InspectorTokens.Corner)
-                    val moreBg = when {
-                        menuExpanded -> accent.copy(alpha = 0.16f)
-                        moreHovered -> colors.borders.normal.copy(alpha = 0.25f)
-                        else -> Color.Transparent
-                    }
-                    InspectorTooltip("Actions") {
-                        Box(
-                            modifier = Modifier
-                                .size(LintRowButtonHeight)
-                                .clip(moreShape)
-                                .background(moreBg, moreShape)
-                                .accessibleFocusRing(moreFocused, focusRingColor, cornerRadius = InspectorTokens.Corner)
-                                .pointerHoverIcon(PointerIcon.Hand)
-                                .clickable(
-                                    interactionSource = moreInteraction,
-                                    indication = null,
-                                    role = Role.Button,
-                                    onClick = { menuExpanded = !menuExpanded },
-                                )
-                                .semantics { contentDescription = "More actions for issue" }
-                                .testTag("ciacola-doc-lint-more-${issue.id}"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                key = AllIconsKeys.Actions.MoreHorizontal,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                    }
+            Box(contentAlignment = Alignment.CenterEnd) {
+                if (revealOptionalActions) {
+                    IconActionButton(
+                        key = AllIconsKeys.Actions.MoreHorizontal,
+                        contentDescription = "More actions for issue",
+                        onClick = { menuExpanded = !menuExpanded },
+                        interactionSource = moreInteraction,
+                        modifier = Modifier.testTag("ciacola-doc-lint-more-${issue.id}"),
+                        tooltip = { Text("Actions") },
+                    )
                 }
                 if (menuExpanded) {
                     PopupMenu(
@@ -957,9 +862,7 @@ private fun LintIssueRow(
 
 private val LintRowHeight = 30.dp
 private val LintRowButtonHeight = 24.dp
-private val LintThemeTagWidth = 64.dp
 private val LintFixSlotWidth = 40.dp
-private val LintMoreSlotWidth = 26.dp
 
 /** Compact 24dp row action (`Show`, `Fix`). */
 @Composable

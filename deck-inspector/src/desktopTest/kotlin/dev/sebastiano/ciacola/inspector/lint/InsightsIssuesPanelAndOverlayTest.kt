@@ -398,10 +398,15 @@ class InsightsIssuesPanelAndOverlayTest {
             waitForIdle()
             val contrast = controller.issues.first { it.code == "LOW_CONTRAST" }
             val insight = controller.issues.first { it.severity == LintSeverity.Insight }
-            // Errors/warnings keep Show/Fix directly accessible while Insight ellipsis starts hidden until hover/selected.
-            onNodeWithTag("ciacola-doc-lint-show-${contrast.id}", useUnmergedTree = true).assertExists()
-            onNodeWithTag("ciacola-doc-lint-fix-${contrast.id}", useUnmergedTree = true).assertExists()
+            // Every row's actions (Show/Fix, `⋯`) start hidden until the row is hovered, focused or selected.
+            onAllNodesWithTag("ciacola-doc-lint-show-${contrast.id}", useUnmergedTree = true).assertCountEquals(0)
+            onAllNodesWithTag("ciacola-doc-lint-fix-${contrast.id}", useUnmergedTree = true).assertCountEquals(0)
             onAllNodesWithTag("ciacola-doc-lint-more-${insight.id}", useUnmergedTree = true).assertCountEquals(0)
+            onNodeWithTag("ciacola-doc-lint-issue-${contrast.id}", useUnmergedTree = true)
+                .performMouseInput { moveTo(center) }
+            waitForIdle()
+            onNodeWithTag("ciacola-doc-lint-show-${contrast.id}", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("ciacola-doc-lint-fix-${contrast.id}", useUnmergedTree = true).assertIsDisplayed()
             onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true)
                 .performMouseInput { moveTo(center) }
             waitForIdle()

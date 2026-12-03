@@ -707,13 +707,7 @@ class StudioDogfoodCaptureSpectreTest {
                     storyDriver.pressShortcut("F8 Deck Linter", KeyEvent.VK_F8, postDelayMs = 340L)
                     storyDriver.waitForNode("ciacola-doc-lint-panel", timeout = 6.seconds)
                     settle()
-                    // Before the first deck check the empty state owns the single `Check deck` button.
-                    val auditTag = if (automator.findOneByTestTag("ciacola-doc-lint-audit-all") != null) {
-                        "ciacola-doc-lint-audit-all"
-                    } else {
-                        "ciacola-doc-lint-check-deck"
-                    }
-                    storyDriver.clickNode(auditTag, postDelayMs = 450L)
+                    storyDriver.clickNode("ciacola-doc-lint-audit-all", postDelayMs = 450L)
                     automator.waitUntil(description = "full-deck lint audit completed", timeout = 15.seconds) {
                         !lintController.isAuditing
                     }
