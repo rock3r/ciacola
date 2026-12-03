@@ -9,6 +9,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
@@ -27,7 +28,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.bnorm.storyboard.text.magic.MagicTextDiff
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.EffectiveFontFeatureConfig
-import dev.sebastiano.ciacola.core.fonts.ParagraphCharacterSafetyCertifier
 import dev.sebastiano.ciacola.core.fonts.effectiveFeatureConfigForTextNode
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -122,6 +122,41 @@ data class AdmittedPartition(
     val condition1ParagraphRefusalReason: String? = null,
 )
 
+/** Unicode scripts whose grapheme clusters may be split further by shaped-cluster delivery. */
+private val SHAPED_CLUSTER_SCRIPTS: Set<Character.UnicodeScript> = setOf(
+    Character.UnicodeScript.LATIN,
+    Character.UnicodeScript.GREEK,
+    Character.UnicodeScript.CYRILLIC,
+    Character.UnicodeScript.HAN,
+    Character.UnicodeScript.HIRAGANA,
+    Character.UnicodeScript.KATAKANA,
+    Character.UnicodeScript.COMMON,
+    Character.UnicodeScript.INHERITED,
+)
+
+/**
+ * Returns why [text] must not be delivered below word level, or `null` when shaped-cluster
+ * delivery may split it. The paragraph must be left-to-right at every offset ([isLtrAt]), have no
+ * unpaired surrogates, and use only [SHAPED_CLUSTER_SCRIPTS]. Complex scripts (Arabic, Hebrew,
+ * Indic, Thai, Hangul and others) keep word delivery, as before.
+ */
+internal fun shapedClusterParagraphRefusal(text: String, isLtrAt: (Int) -> Boolean): String? {
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (Character.isSurrogate(ch) &&
+            !(Character.isHighSurrogate(ch) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1]))
+        ) {
+            return "unpaired-surrogate"
+        }
+        val cp = text.codePointAt(i)
+        if (cp != '\n'.code && Character.UnicodeScript.of(cp) !in SHAPED_CLUSTER_SCRIPTS) return "unsupported-script"
+        if (!isLtrAt(i)) return "non-ltr"
+        i += Character.charCount(cp)
+    }
+    return null
+}
+
 /**
  * Implements Two-Condition Admission + Region Coarsening (up to 3 rounds).
  */
@@ -180,22 +215,34 @@ internal object TwoConditionPartitioner {
             )
         }
 
-        // Condition 1: ONE authoritative character-safety predicate sharing the exact face
-        // assignment that produced wholeLayout. Fail closed when fontResolver is absent.
-        val certifier: ParagraphCharacterSafetyCertifier? =
-            if (requestedGranularity == PartitionGranularity.Character) {
-                config.fontResolver?.certifyParagraphCharacterSafety(
-                    paragraph = prepared.text,
-                    baseStyle = prepared.style,
-                    effectiveConfig = effectiveConfig,
-                    isLayoutLtrAtOffset = { offset ->
-                        val clamped = offset.coerceIn(0, (prepared.text.length - 1).coerceAtLeast(0))
-                        wholeLayout.getParagraphDirection(clamped) == ResolvedTextDirection.Ltr &&
-                            wholeLayout.getBidiRunDirection(clamped) == ResolvedTextDirection.Ltr
-                    },
-                    existingAssignment = faceAssignment,
-                    limits = config.condition1Limits,
-                )
+        // Condition 1 for `by: character`: shaped glyph clusters (#306). Ligatures stay on, and a
+        // boundary between graphemes is proposed only where the shaper says it is safe to break.
+        val isLtrAt: (Int) -> Boolean = { offset ->
+            val clamped = offset.coerceIn(0, (prepared.text.length - 1).coerceAtLeast(0))
+            wholeLayout.getParagraphDirection(clamped) == ResolvedTextDirection.Ltr &&
+                wholeLayout.getBidiRunDirection(clamped) == ResolvedTextDirection.Ltr
+        }
+        val c1Refusal: String? = if (requestedGranularity == PartitionGranularity.Character) {
+            shapedClusterParagraphRefusal(prepared.text.text, isLtrAt)
+        } else {
+            null
+        }
+        val clusterSplitter: ((Int, Int) -> List<TextRange>)? =
+            if (requestedGranularity == PartitionGranularity.Character && c1Refusal == null) {
+                val pxPerSp = density.density * density.fontScale
+                val defaultSizePx = prepared.style.fontSize.takeIf { it.isSp }?.value?.times(pxPerSp) ?: (16f * pxPerSp)
+                val splitter: (Int, Int) -> List<TextRange> = { start, end ->
+                    ShapedClusterSegmenter.clusters(
+                        text = prepared.text,
+                        baseStyle = prepared.style,
+                        start = start,
+                        end = end,
+                        fontResolver = config.fontResolver,
+                        fontFamilyResolver = wholeLayout.layoutInput.fontFamilyResolver,
+                        fontSizePx = { span -> span.fontSize.takeIf { it.isSp }?.value?.times(pxPerSp) ?: defaultSizePx },
+                    )
+                }
+                splitter
             } else {
                 null
             }
@@ -205,16 +252,8 @@ internal object TwoConditionPartitioner {
             style = prepared.style,
             wholeLayout = wholeLayout,
             requestedGranularity = requestedGranularity,
-            certifier = certifier,
+            clusterSplitter = clusterSplitter,
         )
-        val c1Refusal = certifier?.paragraphRefusedReason
-            ?: if (requestedGranularity == PartitionGranularity.Character && config.fontResolver == null) {
-                "missing-font-resolver"
-            } else if (certifier?.budgetExhausted == true) {
-                "tier-b-fixed-point-budget-exhausted"
-            } else {
-                null
-            }
         if (candidates.isEmpty()) {
             return paragraphResult(admitted = true, c1Refusal = c1Refusal)
         }
@@ -428,7 +467,7 @@ internal object TwoConditionPartitioner {
         style: TextStyle,
         wholeLayout: TextLayoutResult,
         requestedGranularity: PartitionGranularity,
-        certifier: ParagraphCharacterSafetyCertifier?,
+        clusterSplitter: ((Int, Int) -> List<TextRange>)?,
     ): List<CandidateSpan> {
         val raw = text.text
         val result = mutableListOf<CandidateSpan>()
@@ -489,25 +528,15 @@ internal object TwoConditionPartitioner {
 
         if (requestedGranularity == PartitionGranularity.Line) return result
 
-        // Batch-certify ALL words of the paragraph together via the single safety certifier so
-        // if any word's W fixed-point exhausts its budget, NO word of the paragraph is certified.
-        val wordSafety: BooleanArray? = if (requestedGranularity == PartitionGranularity.Character && certifier != null) {
-            certifier.certifyHalfOpenWordRanges(allWordInfos.map { it.start to it.end })
-        } else {
-            null
-        }
-
         for (i in allWordInfos.indices) {
             val info = allWordInfos[i]
-            val canSplitChars = requestedGranularity == PartitionGranularity.Character && wordSafety != null && wordSafety[i]
-            if (canSplitChars) {
-                val wordText = raw.substring(info.start, info.end)
-                val clusters = MagicTextDiff.splitGraphemeClusters(wordText)
+            val clusters = clusterSplitter?.invoke(info.start, info.end)
+            if (clusters != null) {
                 if (clusters.size > 1) {
                     for (cluster in clusters) {
                         result += CandidateSpan(
-                            start = info.start + cluster.start,
-                            end = info.start + cluster.end,
+                            start = cluster.start,
+                            end = cluster.end,
                             line = info.line,
                             level = PartitionGranularity.Character,
                             wordGroupId = info.wordGroupId,

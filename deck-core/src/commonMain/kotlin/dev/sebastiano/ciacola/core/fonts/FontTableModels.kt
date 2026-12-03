@@ -83,9 +83,14 @@ enum class EffectiveFontFeatureConfig(val fontFeatureSettings: String?) {
         /**
          * Single authoritative mapping from a text node's character-delivery requirement to its
          * effective feature configuration across Rest, Morph, Build, word tracks, and overlays.
+         *
+         * Every text node, including a character-delivery node, keeps the shaper defaults, so
+         * ligatures draw the same at rest and during a build. Character delivery splits text into
+         * shaped glyph clusters instead of turning ligatures off (#306), so a ligature moves as
+         * one piece. [CharacterForcedOff] remains for the font-table certifier and its tests.
          */
-        fun forTextNode(characterDeliveryNode: Boolean): EffectiveFontFeatureConfig =
-            if (characterDeliveryNode) CharacterForcedOff else ShaperDefaults
+        @Suppress("UNUSED_PARAMETER")
+        fun forTextNode(characterDeliveryNode: Boolean): EffectiveFontFeatureConfig = ShaperDefaults
 
         /**
          * Parses an explicit `fontFeatureSettings` string back into one of the two effective

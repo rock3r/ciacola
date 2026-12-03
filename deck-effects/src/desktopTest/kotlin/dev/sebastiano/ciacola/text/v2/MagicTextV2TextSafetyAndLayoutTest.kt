@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.text.v2
 
+import dev.bnorm.storyboard.text.magic.MagicTextDiff
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -178,7 +180,8 @@ class MagicTextV2TextSafetyAndLayoutTest {
             )
         }
 
-        // Character-delivery node keeps ligatures forced off even on a Word-track morph (zero ligature pop!).
+        // A character-delivery node uses the same feature config on a Word-track morph as at Rest
+        // (ligatures on in both, #306), so no ligature pops when the track starts.
         val hankenStyle = resolver.resolveTextStyle("HankenGrotesk", TextStyle(color = Color.White, fontSize = 32.sp))
         val ligFrom = StyledTextV2(AnnotatedString("fi fl office"), hankenStyle, maxWidthPx = 600)
         val ligTo = StyledTextV2(AnnotatedString("office fi fl"), hankenStyle, maxWidthPx = 600)
@@ -193,7 +196,7 @@ class MagicTextV2TextSafetyAndLayoutTest {
         )
         val charNodePlan = magicRenderer.planMorph(wordTrackOnCharNode, measurer, density, config = config)
         val restCharNodeLayout = TwoConditionPartitioner.measureWholeParagraph(
-            ligFrom.withEffectiveFeatureConfig(EffectiveFontFeatureConfig.CharacterForcedOff),
+            ligFrom.withEffectiveFeatureConfig(EffectiveFontFeatureConfig.ShaperDefaults),
             measurer,
         )
         val restCharPx = MagicTextV2TestSupport.renderCanvasToRgba(620, 120, density) { drawText(restCharNodeLayout) }
@@ -202,7 +205,7 @@ class MagicTextV2TextSafetyAndLayoutTest {
         }
         assertTrue(
             MagicTextV2TestSupport.compareRgba(restCharPx, wordTrackStartPx, tolerance = 2).maxDelta <= 2,
-            "Word track on character-delivery node must keep forced-off ligature config identically to Rest",
+            "Word track on character-delivery node must keep the same ligature config as Rest",
         )
 
         // Additive BlendMode.PLUS color cross-fade on kept piece: 0% luminance dip at t = 0.5!
@@ -381,22 +384,24 @@ class MagicTextV2TextSafetyAndLayoutTest {
                 by = MorphBy.Character,
                 expectCharacterSplits = false,
             ),
-            // 12: Emoji + ZWJ sequence routed via NotoEmoji monochrome fallback — refuses char split!
+            // 12: Emoji + ZWJ sequence routed via NotoEmoji monochrome fallback — each sequence is one piece
             Fixture(
                 name = "emoji-zwj-monochrome",
                 from = StyledTextV2(AnnotatedString("⏩\uFE0F Velocity 🔨 craft 👨\u200D🍳 chef"), hanken, maxWidthPx = 900),
                 to = StyledTextV2(AnnotatedString("💖 Devs 😎 ship 👨\u200D🍳 chef"), hanken, maxWidthPx = 900),
                 by = MorphBy.Character,
-                expectCharacterSplits = false,
+                // Shaped clusters (#306): words split, each ZWJ sequence stays one piece.
+                expectCharacterSplits = true,
                 expectAdmittedBoth = true,
             ),
-            // 13: Combining marks (non-NFC + M* refuses char split!)
+            // 13: Combining marks — each base letter and its marks are one piece
             Fixture(
                 name = "combining-marks",
                 from = StyledTextV2(AnnotatedString("cafe\u0301 re\u0301sume\u0301 na\u0308ive"), inter, maxWidthPx = 760),
                 to = StyledTextV2(AnnotatedString("na\u0308ive cafe\u0301 re\u0301sume\u0301"), inter, maxWidthPx = 760),
                 by = MorphBy.Character,
-                expectCharacterSplits = false,
+                // Shaped clusters (#306): each base letter keeps its combining mark in one piece.
+                expectCharacterSplits = true,
             ),
             // 14: Italic overhang
             Fixture(
@@ -532,13 +537,14 @@ class MagicTextV2TextSafetyAndLayoutTest {
                 to = StyledTextV2(AnnotatedString("Normal"), inter, maxWidthPx = 800),
                 by = MorphBy.Word,
             ),
-            // 23: Uncovered codepoint in paragraph -> refuses ENTIRE paragraph for Character!
+            // 23: Uncovered codepoint in paragraph -> only the uncovered run stays whole
             Fixture(
                 name = "fallback-uncovered-codepoint-paragraph",
                 from = StyledTextV2(AnnotatedString("Hello ✦world today"), hanken, maxWidthPx = 800),
                 to = StyledTextV2(AnnotatedString("today ✦world Hello"), hanken, maxWidthPx = 800),
                 by = MorphBy.Character,
-                expectCharacterSplits = false,
+                // Shaped clusters (#306): covered words split; a run the face does not cover stays whole.
+                expectCharacterSplits = true,
                 expectAdmittedBoth = true,
             ),
             // 24: Plain monochrome emoji (no joiner/selector) routed to NotoEmoji IS judged normally!
@@ -612,6 +618,14 @@ class MagicTextV2TextSafetyAndLayoutTest {
             if (fx.expectAdmittedBoth == true) {
                 assertTrue(fwdPlan.fromPartition.admitted, "Expected from admitted for ${fx.name} (reason=${fwdPlan.fromPartition.refusalReason})")
                 assertTrue(fwdPlan.toPartition.admitted, "Expected to admitted for ${fx.name} (reason=${fwdPlan.toPartition.refusalReason})")
+            }
+            // A character piece never cuts inside a grapheme cluster (ZWJ emoji, base + combining mark).
+            for (partition in listOf(fwdPlan.fromPartition, fwdPlan.toPartition)) {
+                val raw = partition.wholeText.text
+                val graphemeStarts = MagicTextDiff.splitGraphemeClusters(raw).map { it.start }.toSet() + raw.length
+                for (piece in partition.pieces) {
+                    assertTrue(piece.start in graphemeStarts && piece.end in graphemeStarts, "${fx.name}: piece [${piece.start}, ${piece.end}) cuts a grapheme")
+                }
             }
             if (fx.expectCharacterSplits == true) {
                 assertTrue(fwdPlan.fromPartition.pieces.any { it.level == PartitionGranularity.Character }, "Expected character pieces for ${fx.name}")
@@ -690,8 +704,8 @@ class MagicTextV2TextSafetyAndLayoutTest {
         assertEquals(1, rev.groups.size, "ba -> ab must symmetrically coalesce into 1 CrossFadeInPlace component")
         assertEquals(DrawableGroupKind.CrossFadeInPlace, rev.groups.single().kind)
 
-        // 2. Real synthetic `ccmp` ligature (f + i) via production Tier B predicate:
-        //    "fi" stays 1 Word piece while "fz" splits into 2 Character pieces ("f", "z")!
+        // 2. Real synthetic `ccmp` ligature (f + i): the shaper draws "fi" as one glyph, so it is one
+        //    shaped cluster (1 piece), while "fz" splits into 2 Character pieces ("f", "z").
         val interBase = resolver.resolveFace("Inter", FontWeight.Normal, FontStyle.Normal)!!
         val interTf = resolver.renderingTypeface(interBase)!!
         val gF = interTf.getUTF32Glyph('f'.code).toInt() and 0xFFFF
@@ -725,9 +739,8 @@ class MagicTextV2TextSafetyAndLayoutTest {
             density,
             config = ccmpCfg,
         )
-        assertEquals(1, ccmpPlan.fromPartition.pieces.size, "Tier B ccmp f+i must keep 'fi' as 1 Word piece")
-        assertEquals(PartitionGranularity.Word, ccmpPlan.fromPartition.pieces.single().level)
-        assertEquals(2, ccmpPlan.toPartition.pieces.size, "Tier B must split 'fz' into 2 Character pieces")
+        assertEquals(1, ccmpPlan.fromPartition.pieces.size, "ccmp f+i must keep 'fi' as 1 shaped-cluster piece")
+        assertEquals(2, ccmpPlan.toPartition.pieces.size, "'fz' must split into 2 Character pieces")
         assertTrue(ccmpPlan.toPartition.pieces.all { it.level == PartitionGranularity.Character })
         assertTrue(ccmpPlan.groups.any { it.kind == DrawableGroupKind.CrossFadeInPlace })
     }
@@ -780,6 +793,30 @@ class MagicTextV2TextSafetyAndLayoutTest {
             )
         }
 
+        // The font-table certifier (CharacterForcedOff) is no longer on the production character path
+        // (#306 delivers shaped glyph clusters with ligatures on), but it stays covered directly here.
+        fun certifyCat(ttfBytes: ByteArray, limits: GsubParserLimits = GsubParserLimits.Default): Boolean {
+            val res = DeckFontResolver(
+                declarations = listOf(DeckFontDeclaration(family = "Synth", src = "synth.ttf", weight = 400)),
+                resourceLoader = FontResourceLoader { if (it == "synth.ttf") ttfBytes else null },
+                systemFontLookup = SystemFontLookup { null },
+                gsubParserLimits = limits,
+            )
+            val style = res.resolveTextStyle("Synth", TextStyle(color = Color.White, fontSize = 28.sp))
+            val layout = measurer.measure(AnnotatedString("cat"), style)
+            return res.certifyParagraphCharacterSafety(
+                AnnotatedString("cat"),
+                style,
+                EffectiveFontFeatureConfig.CharacterForcedOff,
+                { off ->
+                    val c = off.coerceIn(0, 2)
+                    layout.getParagraphDirection(c) == androidx.compose.ui.text.style.ResolvedTextDirection.Ltr &&
+                        layout.getBidiRunDirection(c) == androidx.compose.ui.text.style.ResolvedTextDirection.Ltr
+                },
+                limits = limits,
+            ).isWordRangeSafe(0, 3)
+        }
+
         val dummyLig = SyntheticTtfBuilder.buildLigatureFormat1Subtable(listOf(listOf(gF, gI) to gZ))
         // Visually-identical self-mapping contextual rule (empty seqLookups -> draws IDENTICALLY to letters!).
         val visuallyIdenticalCtx1 = SyntheticTtfBuilder.buildContextFormat1Subtable(gC, listOf(gA), emptyList())
@@ -790,7 +827,7 @@ class MagicTextV2TextSafetyAndLayoutTest {
             features = listOf(SyntheticTtfBuilder.FeatureSpec("liga", listOf(0))),
         )
         assertTrue(
-            admitCatThroughProduction(plainLigaBytes).pieces.all { it.level == PartitionGranularity.Character },
+            certifyCat(plainLigaBytes),
             "Plain liga under CharacterForcedOff must split 'cat' to characters",
         )
         val plainSs01Bytes = SyntheticTtfBuilder.repackBaseInter(
@@ -798,8 +835,16 @@ class MagicTextV2TextSafetyAndLayoutTest {
             features = listOf(SyntheticTtfBuilder.FeatureSpec("ss01", listOf(0))),
         )
         assertTrue(
-            admitCatThroughProduction(plainSs01Bytes).pieces.all { it.level == PartitionGranularity.Character },
+            certifyCat(plainSs01Bytes),
             "Plain ss01 under CharacterForcedOff must split 'cat' to characters",
+        )
+
+        // Production path: shaped clusters. 'cat' splits fully, and the f+i ligature stays one piece.
+        val ligaPieces = admitCatThroughProduction(plainLigaBytes, text = "fit cat")
+        assertEquals(
+            listOf("fi", "t", "c", "a", "t"),
+            ligaPieces.pieces.map { ligaPieces.wholeText.text.substring(it.start, it.end) },
+            "Shaped clusters must keep the liga f+i glyph whole and split everything else",
         )
 
         // Required liga, ccmp, ss01 + FeatureVariations on liga, ccmp, ss01 + unregistered tag -> ALL refuse!
@@ -840,17 +885,7 @@ class MagicTextV2TextSafetyAndLayoutTest {
             ),
         )
         for ((label, bytes) in recordRejectFixtures) {
-            val part = admitCatThroughProduction(bytes)
-            assertFalse(
-                part.pieces.any { it.level == PartitionGranularity.Character },
-                "Record classification '$label' must reject character split on 'cat'",
-            )
-            // Low-alpha variant must ALSO reject structurally!
-            val lowAlphaPart = admitCatThroughProduction(bytes, color = Color(0x0AFFFFFF))
-            assertFalse(
-                lowAlphaPart.pieces.any { it.level == PartitionGranularity.Character },
-                "Low-alpha record classification '$label' must reject character split on 'cat'",
-            )
+            assertFalse(certifyCat(bytes), "Record classification '$label' must reject character split on 'cat'")
         }
 
         // 2. Alternating configuration guard on the SAME liga font (ShaperDefaults never inspects font!).
@@ -1009,21 +1044,18 @@ class MagicTextV2TextSafetyAndLayoutTest {
             ),
         )
         for ((label, bytes) in tierARejects) {
-            val part = admitCatThroughProduction(bytes)
-            assertFalse(part.pieces.any { it.level == PartitionGranularity.Character }, "Tier A '$label' must reject 'cat'")
-            val lowAlpha = admitCatThroughProduction(bytes, color = Color(0x0AFFFFFF))
-            assertFalse(lowAlpha.pieces.any { it.level == PartitionGranularity.Character }, "Tier A '$label' at low alpha must reject 'cat'")
+            assertFalse(certifyCat(bytes), "Tier A '$label' must reject 'cat'")
         }
 
         // Parse budget exceeded rejects!
-        val budgetExceededPart = admitCatThroughProduction(
+        val budgetExceeded = certifyCat(
             SyntheticTtfBuilder.repackBaseInter(
                 lookups = listOf(SyntheticTtfBuilder.LookupSpec(1, rawSubtables = listOf(benignType1))),
                 features = listOf(SyntheticTtfBuilder.FeatureSpec("ccmp", listOf(0))),
             ),
             limits = GsubParserLimits(maxParsedRules = 0),
         )
-        assertFalse(budgetExceededPart.pieces.any { it.level == PartitionGranularity.Character }, "Exceeded parse budget must fail closed")
+        assertFalse(budgetExceeded, "Exceeded parse budget must fail closed")
 
         // Positive Tier A boundaries: numGlyphs - 1, non-empty Type 2, and Type 1 under Always-On do NOT reject!
         val boundaryValid = SyntheticTtfBuilder.repackBaseInter(
@@ -1034,7 +1066,7 @@ class MagicTextV2TextSafetyAndLayoutTest {
             features = listOf(SyntheticTtfBuilder.FeatureSpec("rvrn", listOf(0, 1))),
         )
         assertTrue(
-            admitCatThroughProduction(boundaryValid).pieces.all { it.level == PartitionGranularity.Character },
+            certifyCat(boundaryValid),
             "numGlyphs-1, non-empty Type 2, and Type 1 under rvrn must NOT reject 'cat'",
         )
 
