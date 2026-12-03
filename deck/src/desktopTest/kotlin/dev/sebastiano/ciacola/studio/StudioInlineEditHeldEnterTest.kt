@@ -32,19 +32,22 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.performTextReplacement
+import dev.sebastiano.ciacola.document.DeckDocumentStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
  * In the Story window, a held Enter that commits the inline text editor must not reopen it from the
- * stage. The editor is drawn inside the stage, under the window's shortcut root, so the host latches
+ * stage, even when the commit was ⌘⏎ / Ctrl+Enter and the modifier is released first. The editor is drawn inside the stage, under the window's shortcut root, so the host latches
  * the commit press for the stage's Enter-to-edit binding until it is released (#329).
  */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class StudioInlineEditHeldEnterTest {
-    @Test
-    fun aHeldEnterThatCommitsTheInlineEditDoesNotReopenItFromTheStage() = runComposeUiTest {
+    /** Studio's stage with a selected text element, as the Story window wires it, focused. */
+    private fun ComposeUiTest.mountStage(): Triple<DeckDocumentStore, DocumentElementInspectorController, String> {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
         lateinit var elementController: DocumentElementInspectorController
@@ -86,11 +89,17 @@ class StudioInlineEditHeldEnterTest {
         runOnIdle { elementController.selectNode(textNode.id) }
         onNodeWithTag("stage").requestFocus()
         waitForIdle()
+        return Triple(store, elementController, textNode.id)
+    }
+
+    @Test
+    fun aHeldEnterThatCommitsTheInlineEditDoesNotReopenItFromTheStage() = runComposeUiTest {
+        val (_, elementController, textNodeId) = mountStage()
 
         // Enter on the stage opens the editor; a fresh Enter in the editor commits it.
         onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        assertEquals(textNode.id, elementController.inlineEditingNodeId, "Enter on the stage edits the selected text")
+        assertEquals(textNodeId, elementController.inlineEditingNodeId, "Enter on the stage edits the selected text")
         onNodeWithTag("ciacola-doc-inline-text-field").assertIsFocused()
         onNodeWithTag("ciacola-doc-inline-text-field").performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
@@ -109,6 +118,45 @@ class StudioInlineEditHeldEnterTest {
         waitForIdle()
         onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        assertEquals(textNode.id, elementController.inlineEditingNodeId, "A new Enter press edits the text again")
+        assertEquals(textNodeId, elementController.inlineEditingNodeId, "A new Enter press edits the text again")
+    }
+
+    @Test
+    fun aModifiedCommitWhoseModifierIsReleasedFirstDoesNotReopenTheEditor() = runComposeUiTest {
+        val (store, elementController, textNodeId) = mountStage()
+        onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(textNodeId, elementController.inlineEditingNodeId, "Enter on the stage edits the selected text")
+        val field = onNodeWithTag("ciacola-doc-inline-text-field")
+        field.assertIsFocused()
+        field.performTextReplacement("Edited")
+        waitForIdle()
+
+        // ⌘⏎ / Ctrl+Enter commits; the modifier is released first while Enter stays held.
+        field.performKeyInput {
+            keyDown(PrimaryModifierKey)
+            keyDown(Key.Enter)
+        }
+        waitForIdle()
+        assertNull(elementController.inlineEditingNodeId, "⌘⏎ / Ctrl+Enter commits the edit")
+        onNodeWithTag("stage").assertIsFocused()
+        onNodeWithTag("stage").performKeyInput { keyUp(PrimaryModifierKey) }
+        waitForIdle()
+
+        // The still-held Enter now repeats as a plain Enter: it must not reopen the editor.
+        repeat(3) {
+            onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+            waitForIdle()
+            assertNull(elementController.inlineEditingNodeId, "The held Enter's repeats must not reopen the editor")
+        }
+        val text = store.document.slides.flatMap { it.nodes }.first { it.id == textNodeId }.text?.value?.plainText
+        assertEquals("Edited", text, "No second action: the committed text gets no new line")
+
+        // Once released, a new Enter edits the text again.
+        onNodeWithTag("stage").performKeyInput { keyUp(Key.Enter) }
+        waitForIdle()
+        onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(textNodeId, elementController.inlineEditingNodeId, "A new Enter press edits the text again")
     }
 }
