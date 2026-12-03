@@ -164,7 +164,8 @@ fun ApplicationScope.DesktopEasel(
         }
 
         CompositionLocalProvider(
-            LocalPresentingFullscreen provides (storyWindowState.placement == WindowPlacement.Fullscreen),
+            LocalPresentingFullscreen provides
+                rememberSettledFullscreen(storyWindowState.placement == WindowPlacement.Fullscreen),
             LocalOverviewOpen provides overviewVisibility.isVisible,
         ) {
             decorator.decorate {
@@ -224,4 +225,33 @@ fun ApplicationScope.DesktopEasel(
             }
         }
     }
+}
+
+/** How long content keeps its full screen layout after a macOS full screen exit (its animation takes ~0.5-0.7 s). */
+internal const val FULLSCREEN_EXIT_LAYOUT_DELAY_MS: Long = 800L
+
+private val isMacOsHost: Boolean = System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)
+
+/**
+ * [fullscreen], but on macOS it stays `true` for [FULLSCREEN_EXIT_LAYOUT_DELAY_MS] after a full screen
+ * exit. macOS animates the exit by cross-fading a snapshot of the window, so content that switches
+ * to its windowed layout (for example, authoring chrome) before the snapshot shows twice for a few
+ * frames. The exit is detected in the same frame, so the windowed layout never flashes in first.
+ */
+@Composable
+internal fun rememberSettledFullscreen(fullscreen: Boolean): Boolean {
+    val last = remember { booleanArrayOf(fullscreen) }
+    val leaving = remember(fullscreen) {
+        val exiting = last[0] && !fullscreen && isMacOsHost
+        last[0] = fullscreen
+        exiting
+    }
+    var settled by remember(fullscreen) { mutableStateOf(false) }
+    if (leaving) {
+        LaunchedEffect(fullscreen) {
+            kotlinx.coroutines.delay(FULLSCREEN_EXIT_LAYOUT_DELAY_MS)
+            settled = true
+        }
+    }
+    return fullscreen || (leaving && !settled)
 }

@@ -140,11 +140,6 @@ fun rememberStudioShellWindow(
 }
 
 /** Whether the App Bar and Studio chrome are shown (pure for tests). */
-/** How long the Studio chrome stays hidden after a macOS full screen exit (its animation takes ~0.5-0.7 s). */
-internal const val FULLSCREEN_EXIT_CHROME_DELAY_MS: Long = 800L
-
-private val isMacOsHost: Boolean = System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)
-
 fun isStudioChromeVisible(mode: StudioMode, overviewOpen: Boolean, presentingFullscreen: Boolean): Boolean =
     mode != StudioMode.Present && !overviewOpen && !presentingFullscreen
 
@@ -165,28 +160,7 @@ internal fun StudioShell(
         if (workspace.overviewOpen != overviewOpen) workspace.overviewOpen = overviewOpen
         workspace.syncFullscreenPresenting(fullscreen)
     }
-    // On macOS, leaving full screen plays an animation that cross-fades a snapshot of the window.
-    // If the Studio chrome appears before macOS takes that snapshot, the slide shows twice at two
-    // sizes for a few frames. So the chrome stays hidden for a moment after full screen ends. The
-    // exit is detected in the same frame, so the chrome never flashes in first.
-    val lastFullscreen = remember { booleanArrayOf(fullscreen) }
-    val leavingFullscreen = remember(fullscreen) {
-        val leaving = lastFullscreen[0] && !fullscreen && isMacOsHost
-        lastFullscreen[0] = fullscreen
-        leaving
-    }
-    var exitSettled by remember(fullscreen) { mutableStateOf(false) }
-    if (leavingFullscreen) {
-        LaunchedEffect(fullscreen) {
-            delay(FULLSCREEN_EXIT_CHROME_DELAY_MS)
-            exitSettled = true
-        }
-    }
-    val chromeVisible = isStudioChromeVisible(
-        workspace.mode,
-        overviewOpen,
-        fullscreen || (leavingFullscreen && !exitSettled),
-    )
+    val chromeVisible = isStudioChromeVisible(workspace.mode, overviewOpen, fullscreen)
     val presenting = workspace.mode == StudioMode.Present
     var swallowEscapeKeyUp by remember { mutableStateOf(false) }
     var revealBar by remember { mutableStateOf(false) }
