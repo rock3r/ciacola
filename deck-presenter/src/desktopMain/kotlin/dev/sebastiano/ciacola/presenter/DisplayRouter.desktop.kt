@@ -286,7 +286,9 @@ class AwtDisplayRouter internal constructor(
             pendingTransitions.remove(storyWin.key)?.cancel()
             activeExits.remove(storyWin.key)
             if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating
-            val saved = storyBoundsBeforeFullscreen.remove(storyWin.key) ?: return@runOnEdt
+            // Kept until a restore completes, so presenting again mid-restore cannot replace it with
+            // the transitional, screen-sized bounds.
+            val saved = storyBoundsBeforeFullscreen[storyWin.key] ?: return@runOnEdt
             restoreBoundsAfterExit(storyWin, saved, startedAtMs = clockMillis())
         }
         return true
@@ -315,9 +317,17 @@ class AwtDisplayRouter internal constructor(
         boundsRestore?.cancel()
         boundsRestore = scheduler.scheduleOnce(timings.exitPollIntervalMs) {
             boundsRestore = null
-            if (!isWindowAlive(window) || pendingTransitions.containsKey(window.key)) return@scheduleOnce
+            if (!isWindowAlive(window)) {
+                storyBoundsBeforeFullscreen.remove(window.key)
+                return@scheduleOnce
+            }
+            // Presenting again: keep the saved bounds for the next exit.
+            if (pendingTransitions.containsKey(window.key)) return@scheduleOnce
             val elapsed = clockMillis() - startedAtMs
-            if (elapsed > timings.exitTimeoutMs + timings.restoreMinDelayMs) return@scheduleOnce
+            if (elapsed > timings.exitTimeoutMs + timings.restoreMinDelayMs) {
+                storyBoundsBeforeFullscreen.remove(window.key)
+                return@scheduleOnce
+            }
             val minDelay = if (isMacOs) timings.restoreMinDelayMs else 0
             if (elapsed < minDelay) {
                 restoreBoundsAfterExit(window, saved, startedAtMs, 0)
@@ -333,6 +343,8 @@ class AwtDisplayRouter internal constructor(
             }
             if (stablePolls + 1 < timings.restoreStablePolls) {
                 restoreBoundsAfterExit(window, saved, startedAtMs, stablePolls + 1)
+            } else {
+                storyBoundsBeforeFullscreen.remove(window.key)
             }
         }
     }
