@@ -14,15 +14,18 @@ uses it does not change when the real Jewel package arrives.
 | | |
 |---|---|
 | Upstream repository | <https://github.com/rock3r/intellij-community> |
-| Commit | `5adb3b70215357d4701c82fe5e031931f03bef21` (branch `ijpl-212347-2b-display-text`) |
+| Commit | `800564d9fb11cbb4f540d0503fe6f0d197fbd203` (branch `ijpl-212347-2b-display-text`) |
 | Upstream pull requests | <https://github.com/JetBrains/intellij-community/pull/3781> (IJPL-212347, the engine) and <https://github.com/JetBrains/intellij-community/pull/3793> (JEWEL-1517, key labels), stacked on it |
 | Specification | <https://specs.sebastiano.dev/actions/> |
-| Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (11 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
+| Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (12 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
 | License | Apache License 2.0, Copyright 2000-2026 JetBrains s.r.o. and contributors (file headers kept unchanged) |
 
 The commit "Copy the Jewel shortcut engine from upstream 5adb3b70" in this repository is a
-byte-for-byte copy of those files. Every later change is an adaptation listed below and marked in the
-source with a `// Ciacola vendoring:` comment. One file exists only in Ciacola: `JewelFlags.kt`.
+byte-for-byte copy of those files. The later commit "Copy the Jewel shortcut host from upstream
+800564d9" replaces `JewelShortcutHost.kt` and adds `ShortcutHostFocusMoveLatchUiTest.kt` the same
+way. No other file changed upstream between those two commits. Every later change is an
+adaptation listed below and marked in the source with a `// Ciacola vendoring:` comment. One file
+exists only in Ciacola: `JewelFlags.kt`.
 
 Earlier copies came from upstream commits `ced94a18b7e31a7e8d017335bc85445ce1f2cca3`,
 `f8a745e573ca334c70dd71158acd2ab1990112f0` and `978380318d6c4d1360555efe21fd7be051b0a48e`. Their other adaptations are no longer needed, because
@@ -39,6 +42,10 @@ upstream now does the same thing:
 - **A held key's repeat latch survives a focus move inside the root.** A focus-loss reset requested
   while a key is being dispatched now waits until the dispatch returns and runs only if no root still
   has focus (`ShortcutHostBehaviorUiTest.kt`).
+- **A focus move outside key dispatch keeps the repeat latch too.** When a handler opens a node
+  that requests focus later, from a `LaunchedEffect`, the root briefly reports no focus. Upstream
+  now waits for that focus change to settle, then resets only if no root has focus
+  (`ShortcutHostFocusMoveLatchUiTest.kt`).
 
 ## Adaptations
 
@@ -52,7 +59,7 @@ upstream now does the same thing:
 Nothing else needed changing. `com.intellij.platform.icons.IconDescriptor` comes from
 `com.jetbrains.intellij.platform:icons-api`, which is already on the classpath through Jewel 0.42 and
 the IntelliJ Platform icons. `org.jetbrains.jewel.foundation.util.myLogger`, `ExperimentalJewelApi`,
-`InternalJewelApi` and `GenerateDataFunctions` exist in Jewel 0.42. All 11 upstream test files run
+`InternalJewelApi` and `GenerateDataFunctions` exist in Jewel 0.42. All 12 upstream test files run
 here unchanged, apart from the import in adaptation 1.
 
 ## Left out

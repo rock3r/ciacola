@@ -2,11 +2,13 @@
 package org.jetbrains.jewel.foundation.shortcut
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -45,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.InternalJewelApi
@@ -404,29 +407,74 @@ public class JewelShortcutHostState(
             return block()
         } finally {
             dispatchDepth--
-            if (dispatchDepth == 0 && focusLossResetDeferred) {
-                focusLossResetDeferred = false
-                if (activeRoots().none { it.subtreeHadFocusState }) reset()
+            if (dispatchDepth == 0 && focusLossResetDeferred && focusLossResetJob == null) {
+                flushDeferredFocusLossReset()
             }
         }
     }
 
     /**
      * Number of key events currently being dispatched (handlers can re-enter dispatch). A focus-loss reset requested by
-     * a root while this is non-zero is deferred to the end of the outermost dispatch; see [onRootFocusLost].
+     * a root while this is non-zero is deferred to the end of the outermost dispatch; outside dispatch it is deferred
+     * past the current focus transaction and same-frame `LaunchedEffect`s via [focusLossResetJob].
      */
     private var dispatchDepth = 0
     private var focusLossResetDeferred = false
+    private var focusLossResetJob: Job? = null
 
     /**
-     * Called by a resolver root whose subtree lost focus. Outside key dispatch this resets right away. During dispatch
-     * the reset waits until the dispatch returns and then runs only if no active root has focus any more: a handler
-     * that hands focus to another node under the same root (closing an overlay and giving the stage its focus back)
-     * makes the subtree report `hasFocus = false` for a moment, and resetting then would drop the OnceUntilRelease
-     * latch of the very press whose handler moved focus, so that key's auto-repeat would run the command again.
+     * Called by a resolver root whose subtree lost focus. During key dispatch the reset waits until the outermost
+     * dispatch returns; outside dispatch it yields past the current focus transaction and any `LaunchedEffect`s queued
+     * in the same composition pass (for example, a newly opened inline editor requesting focus a frame after the key
+     * press that opened it). In both cases `reset()` runs only if no active root holds focus once focus settles, so
+     * moving focus between nodes under the root preserves `OnceUntilRelease` latches and pending chords while real
+     * focus loss still clears them.
      */
     internal fun onRootFocusLost() {
-        if (dispatchDepth > 0) focusLossResetDeferred = true else reset()
+        focusLossResetDeferred = true
+        if (dispatchDepth > 0) return
+        scheduleDeferredFocusLossReset()
+    }
+
+    internal fun onRootFocusGained() {
+        if (activeRoots().any { it.subtreeHadFocusState }) {
+            focusLossResetDeferred = false
+            focusLossResetJob?.cancel()
+            focusLossResetJob = null
+        }
+    }
+
+    private fun scheduleDeferredFocusLossReset() {
+        focusLossResetJob?.cancel()
+        val scope =
+            (activeRoots().firstOrNull { it.activeCoroutineScope() != null }
+                    ?: attachedRoots.firstOrNull { it.activeCoroutineScope() != null })
+                ?.activeCoroutineScope()
+        if (scope == null) {
+            focusLossResetJob = null
+            flushDeferredFocusLossReset()
+            return
+        }
+        focusLossResetJob =
+            scope.launch {
+                // Suspend across the frame boundary so UnconfinedTestDispatcher (where isDispatchNeeded is false)
+                // cannot flush synchronously inside FocusTargetNode.onDetach() before a newly composed node's
+                // LaunchedEffect runs requestFocus().
+                if (coroutineContext[MonotonicFrameClock] != null) {
+                    withFrameNanos {}
+                }
+                yield()
+                focusLossResetJob = null
+                flushDeferredFocusLossReset()
+            }
+    }
+
+    private fun flushDeferredFocusLossReset() {
+        if (!focusLossResetDeferred) return
+        focusLossResetDeferred = false
+        if (activeRoots().none { it.subtreeHadFocusState }) {
+            reset()
+        }
     }
 
     private fun dispatchPreviewKeyEvent(event: KeyEvent, os: OS, localToTopRoot: Boolean): Boolean {
@@ -611,6 +659,9 @@ public class JewelShortcutHostState(
 
     /** Clears chord/typed state; call on focus loss or host disposal. */
     public fun reset() {
+        focusLossResetDeferred = false
+        focusLossResetJob?.cancel()
+        focusLossResetJob = null
         engine.reset()
     }
 
@@ -873,8 +924,13 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
      */
     override fun onFocusEvent(focusState: FocusState) {
         val hasFocus = focusState.hasFocus
-        if (subtreeHadFocus && !hasFocus) state.onRootFocusLost()
+        val lostFocus = subtreeHadFocus && !hasFocus
+        val gainedFocus = !subtreeHadFocus && hasFocus
         subtreeHadFocus = hasFocus
+        when {
+            lostFocus -> state.onRootFocusLost()
+            gainedFocus -> state.onRootFocusGained()
+        }
     }
 
     internal fun refreshWindowOverlayState() {
