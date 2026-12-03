@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -137,7 +138,8 @@ class StudioAppBarAndShellTest {
         val barCenter = (bar.left + bar.right).value / 2f
         val modeCenter = (mode.left + mode.right).value / 2f
         assertTrue(abs(barCenter - modeCenter) < 2f, "Mode control must be centered ($modeCenter vs $barCenter)")
-        onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).assertTextEquals("Read-only")
+        // Text label or icon, depending on room (#205): both describe the state.
+        onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).assertContentDescriptionEquals("Save state: Read-only")
         onNodeWithTag("ciacola-app-bar-issues-errors", useUnmergedTree = true).assertTextEquals("52")
         onNodeWithTag("ciacola-app-bar-issues-warnings", useUnmergedTree = true).assertTextEquals("270")
         onNodeWithTag("ciacola-app-bar-breadcrumb", useUnmergedTree = true)

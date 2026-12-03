@@ -109,11 +109,8 @@ class StudioAppBarOverflowTest {
 
     @Test fun `1000dp keeps everything reachable`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(1_000)
-        // Labels go before any action moves into ⋯: Presenter is icon-only before the save state leaves.
-        val presenter = checkNotNull(bounds("ciacola-app-bar-presenter"))
-        if (bounds("ciacola-app-bar-save-state") == null) {
-            assertTrue(presenter.width < with(density) { 40.dp.toPx() }, "Presenter is icon-only at 1000dp: $presenter")
-        }
+        // Labels go before any action moves into ⋯, and the save state never moves into ⋯.
+        assertTrue(bounds("ciacola-app-bar-save-state") != null, "the save state stays on the bar at 1000dp")
         assertReachable(1_000)
     }
 
@@ -131,9 +128,11 @@ class StudioAppBarOverflowTest {
 
     @Test fun `820dp keeps everything reachable`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(820)
-        assertEquals(null, bounds("ciacola-app-bar-save-state"), "the save state is the first to move into ⋯")
+        // The save state is the first to shrink, to an icon; it never moves into ⋯ (#205).
+        val saveState = checkNotNull(bounds("ciacola-app-bar-save-state")) { "the save state stays on the bar at 820dp" }
+        assertTrue(saveState.width <= with(density) { 32.dp.toPx() }, "the save state is icon-only at 820dp: $saveState")
         assertReachable(820)
-        assertEquals(1, onAllNodesWithTag("ciacola-overflow-savestate", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithTag("ciacola-overflow-savestate", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test fun `the breadcrumb drops its build segment first and opens Quick Jump`() = runDesktopComposeUiTest(width = 1_600, height = 400) {

@@ -361,7 +361,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.DetachedTimeline, stroke(Key.F6)),
                 define(StudioActions.DeckTheme, stroke(Key.F7)),
                 define(StudioActions.Issues, stroke(Key.F8)),
-                define(StudioActions.Inspector),
+                define(StudioActions.Inspector, stroke(Key.I, primary = true, alt = true)),
                 define(StudioActions.ReducedMotion),
                 define(StudioActions.PauseAmbientLoops),
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
