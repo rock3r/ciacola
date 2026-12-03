@@ -610,9 +610,9 @@ class TimelineUiTest {
         play.requestFocus()
         waitForIdle()
         play.performKeyInput {
-            keyDown(Key.CtrlLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.F)
-            keyUp(Key.CtrlLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
         onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true).assertIsFocused()
@@ -641,9 +641,9 @@ class TimelineUiTest {
         node.requestFocus()
         waitForIdle()
         node.performKeyInput {
-            keyDown(Key.CtrlLeft)
+            keyDown(PrimaryModifierKey)
             pressKey(Key.F)
-            keyUp(Key.CtrlLeft)
+            keyUp(PrimaryModifierKey)
         }
         waitForIdle()
     }
