@@ -104,4 +104,29 @@ class StageMultiSelectOverlayTest {
         assertEquals(setOf("a", "b"), c.selectedNodeIds)
         assertEquals("b", c.selectedNodeId)
     }
+
+    @Test
+    fun primaryModifierClickOnStageAddsToTheSelection() = runComposeUiTest {
+        val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
+                }
+            }
+        }
+        waitForIdle()
+        val px = density.density
+        val overlay = onNodeWithTag("ciacola-doc-stage-direct-edit")
+        // ⌘-click on macOS, Ctrl-click elsewhere: the standard multi-select gesture.
+        overlay.performKeyInput { keyDown(PrimaryModifierKey) }
+        overlay.performMouseInput { click(Offset(225f * px, 162f * px)) }
+        overlay.performKeyInput { keyUp(PrimaryModifierKey) }
+        waitForIdle()
+        assertEquals(setOf("a", "b"), c.selectedNodeIds)
+        assertEquals("b", c.selectedNodeId)
+    }
 }

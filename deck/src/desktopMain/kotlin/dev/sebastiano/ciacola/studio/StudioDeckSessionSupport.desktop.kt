@@ -324,6 +324,10 @@ internal fun wireReviewAndWorkspaceCallbacks(
         studioWorkspace.isStudioOpen && !isAnyTextInputActive() && studioWorkspace.keyboardController?.isCaptured != true
     }
     reviewStageCoordinator.isAudiencePresentingProvider = isAudiencePresentingProvider
+    // In Edit, Ctrl (or ⌘) click adds to the selection, so holding Ctrl must not arm the comment pin.
+    reviewStageCoordinator.holdToInspectAllowedProvider = {
+        !(studioWorkspace.isStudioOpen && studioWorkspace.mode == StudioMode.Edit)
+    }
     reviewStageCoordinator.fallbackNodeIdResolver = { stagePoint, dragRect ->
         stageInspectionRegistry.nodes.values
             .filter { snap ->

@@ -132,7 +132,9 @@ private fun ElementInspectorContent(
 
                 when {
                     resolvedNode == null -> InspectorEmptyState(
-                        message = "Select an element on the stage or in Layers. Shift-click or drag a marquee to select several.",
+                        message = "Select an element on the stage or in Layers. Shift-click, " +
+                            (if (DocumentElementArrangeOps.isMacOs()) "⌘-click" else "Ctrl-click") +
+                            " or drag a marquee to select several.",
                         testTag = "ciacola-doc-inspector-empty",
                         modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
                     )

@@ -252,6 +252,14 @@ class ReviewStageCoordinator : ReviewStageBridge {
      */
     var claimFocusOnPressProvider: () -> Boolean = { false }
 
+    /**
+     * When it answers `false`, holding Ctrl no longer arms inspect and Ctrl+Click no longer opens the
+     * comment composer. Hosts answer `false` while the stage is in an editing mode, where Ctrl (or `⌘`
+     * on macOS) click belongs to multi-selection. Review mode and explicit inspect ([inspectModeEnabled])
+     * are unaffected.
+     */
+    var holdToInspectAllowedProvider: () -> Boolean = { true }
+
     private var audiencePresentingProviderState: () -> Boolean by mutableStateOf({ false })
 
     /** Guard preventing keyboard comment pinning and background disk polling while presenting is active. */
@@ -573,7 +581,8 @@ private fun ReviewStageLayer(
 
     val scope = rememberCoroutineScope()
     val isAudiencePresenting = LocalAudiencePresenting.current
-    val isInspectActive = coordinator.isCtrlKeyHeld || coordinator.inspectModeEnabled
+    val isInspectActive = (coordinator.isCtrlKeyHeld && coordinator.holdToInspectAllowedProvider()) ||
+        coordinator.inspectModeEnabled
 
     DisposableEffect(coordinator) {
         onDispose {
@@ -643,9 +652,9 @@ private fun ReviewStageLayer(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val ctrlNow = event.keyboardModifiers.isCtrlPressed ||
-                            coordinator.isCtrlKeyHeld ||
-                            coordinator.inspectModeEnabled
+                        val holdToInspect = coordinator.holdToInspectAllowedProvider() &&
+                            (event.keyboardModifiers.isCtrlPressed || coordinator.isCtrlKeyHeld)
+                        val ctrlNow = holdToInspect || coordinator.inspectModeEnabled
 
                         val pos = event.changes.firstOrNull()?.position
                         if (!ctrlNow && coordinator.dragStartStagePoint == null) {
