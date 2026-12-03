@@ -31,8 +31,11 @@ interface DisplayRoutingAdapter {
     /** Moves the presenter view to [screen], waiting briefly for it to open. */
     fun placePresenterOn(screen: DisplayScreenInfo): Boolean = false
 
-    /** The id of the screen that shows the presenter view now, or `null` when it is not open. */
-    fun presenterScreenId(): String? = null
+    /**
+     * The id of the screen [swapAudienceAndPresenter] would move the slides to now, or `null` when
+     * a swap is not possible.
+     */
+    fun swapSlidesDestinationId(): String? = null
 
     /** Leaves full screen on the Story window. */
     fun exitStoryFullscreen(): Boolean = false
@@ -205,15 +208,7 @@ class AwtDisplayRouter internal constructor(
             val presenterWin = findPresenterWindow() ?: return@runOnEdt
 
             val storyPending = pendingTransitions[storyWin.key]
-            val presenterPending = pendingTransitions[presenterWin.key]
-
-            val currentStoryScreen = storyPending?.let { screenForBounds(it.targetBounds, allScreens) }
-                ?: screenForWindow(storyWin, allScreens)
-                ?: allScreens.first()
-            val currentPresenterScreen = (presenterPending?.let { screenForBounds(it.targetBounds, allScreens) }
-                ?: screenForWindow(presenterWin, allScreens))
-                ?.takeIf { it.id != currentStoryScreen.id }
-                ?: allScreens.first { it.id != currentStoryScreen.id }
+            val (currentStoryScreen, currentPresenterScreen) = swapScreens(storyWin, presenterWin, allScreens)
 
             val storyWasFullscreen = storyPending?.targetFullscreen
                 ?: (storyWin.placement == WindowPlacement.Fullscreen)
@@ -245,11 +240,33 @@ class AwtDisplayRouter internal constructor(
         scheduler.scheduleOnce(timings.presenterShowPollMs) { placePresenterWhenShown(targetBounds, attempt + 1) }
     }
 
-    override fun presenterScreenId(): String? {
-        val presenterWin = findPresenterWindow() ?: return null
-        val pending = pendingTransitions[presenterWin.key]
+    override fun swapSlidesDestinationId(): String? {
         val allScreens = screens()
-        return (pending?.let { screenForBounds(it.targetBounds, allScreens) } ?: screenForWindow(presenterWin, allScreens))?.id
+        if (allScreens.size < 2) return null
+        val storyWin = findStoryWindow() ?: return null
+        val presenterWin = findPresenterWindow() ?: return null
+        return swapScreens(storyWin, presenterWin, allScreens).second.id
+    }
+
+    /**
+     * The `(story, presenter)` screens a swap starts from, counting pending moves. The presenter
+     * screen is always a different screen than the story one: the slides move there.
+     */
+    private fun swapScreens(
+        storyWin: DisplayWindowTarget,
+        presenterWin: DisplayWindowTarget,
+        allScreens: List<DisplayScreenInfo>,
+    ): Pair<DisplayScreenInfo, DisplayScreenInfo> {
+        val storyPending = pendingTransitions[storyWin.key]
+        val presenterPending = pendingTransitions[presenterWin.key]
+        val storyScreen = storyPending?.let { screenForBounds(it.targetBounds, allScreens) }
+            ?: screenForWindow(storyWin, allScreens)
+            ?: allScreens.first()
+        val presenterScreen = (presenterPending?.let { screenForBounds(it.targetBounds, allScreens) }
+            ?: screenForWindow(presenterWin, allScreens))
+            ?.takeIf { it.id != storyScreen.id }
+            ?: allScreens.first { it.id != storyScreen.id }
+        return storyScreen to presenterScreen
     }
 
     override fun exitStoryFullscreen(): Boolean {

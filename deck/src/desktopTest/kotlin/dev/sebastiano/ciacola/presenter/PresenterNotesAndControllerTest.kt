@@ -245,7 +245,7 @@ class PresenterNotesAndControllerTest {
             return true
         }
 
-        override fun presenterScreenId(): String? = presenterOn
+        override fun swapSlidesDestinationId(): String? = presenterOn
 
         override fun exitStoryFullscreen(): Boolean {
             events += "exit"

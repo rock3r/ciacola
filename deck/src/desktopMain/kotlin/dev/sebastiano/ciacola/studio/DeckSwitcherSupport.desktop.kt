@@ -234,8 +234,10 @@ internal class SessionPresentScreenMemory(
         if (choices.put(layoutKey, screenId) == screenId) return
         scope.launch(ioDispatcher) {
             runCatching {
+                // Writes the latest choices, read under the store lock, so a write that runs late
+                // never brings back an older choice.
                 studioSessionStore(rootStoryboardDir).update { state ->
-                    val updated = state.workspaceLayout.presentScreenChoices + (layoutKey to screenId)
+                    val updated = state.workspaceLayout.presentScreenChoices + choices
                     state.copy(workspaceLayout = state.workspaceLayout.copy(presentScreenChoices = updated))
                 }
             }

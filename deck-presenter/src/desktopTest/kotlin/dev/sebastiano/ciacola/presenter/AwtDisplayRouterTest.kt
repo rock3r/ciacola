@@ -528,12 +528,28 @@ class AwtDisplayRouterTest {
     }
 
     @Test
-    fun presenterScreenIdReportsTheScreenUnderThePresenterWindow() {
+    fun swapSlidesDestinationIsThePresenterScreen() {
+        val story = FakeWindowTarget("Talk - Story", display1.bounds, WindowPlacement.Fullscreen)
         val presenter = FakeWindowTarget("Talk - Presenter", Rectangle(2200, 200, 1120, 680))
-        val router = createRouter(listOf(presenter))
 
-        assertEquals("d2", router.presenterScreenId())
-        assertEquals(null, createRouter(emptyList()).presenterScreenId())
+        assertEquals("d2", createRouter(listOf(story, presenter)).swapSlidesDestinationId())
+        assertEquals(null, createRouter(listOf(presenter)).swapSlidesDestinationId())
+        assertEquals(null, createRouter(listOf(story, presenter), screens = listOf(display1)).swapSlidesDestinationId())
+    }
+
+    @Test
+    fun swapSlidesDestinationIsAnotherScreenWhenBothWindowsShareOne() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", display2.bounds, WindowPlacement.Fullscreen)
+        val presenter = FakeWindowTarget("Talk - Presenter", Rectangle(2200, 200, 1120, 680))
+        val router = createRouter(listOf(story, presenter), scheduler = scheduler)
+
+        assertEquals("d1", router.swapSlidesDestinationId())
+
+        assertTrue(router.swapAudienceAndPresenter())
+        scheduler.drain()
+        val entered = story.fullscreenEnteredOnBounds!!
+        assertTrue(display1.bounds.contains(entered.x + entered.width / 2, entered.y + entered.height / 2))
     }
 
     @Test

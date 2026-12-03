@@ -524,7 +524,7 @@ class PresenterController(
     }
 
     fun swapAudienceAndPresenterDisplays(): Boolean {
-        val newSlidesScreenId = displayRouter.presenterScreenId()
+        val newSlidesScreenId = displayRouter.swapSlidesDestinationId()
         val swapped = displayRouter.swapAudienceAndPresenter()
         if (swapped && newSlidesScreenId != null) rememberSlidesScreen(newSlidesScreenId)
         return swapped
