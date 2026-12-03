@@ -737,7 +737,9 @@ private fun buildAnnotatedText(
             var span = SpanStyle(
                 color = run.color?.let { colorResolver.resolve(it, Color.Unspecified) } ?: Color.Unspecified,
                 fontSize = run.size?.toStageSp(density) ?: TextUnit.Unspecified,
-                fontWeight = run.weight?.let { FontWeight(it.coerceIn(1, 1000)) },
+                // A run without a weight inherits the paragraph's resolved weight (role, then node).
+                // Leaving it null would make the font resolver bind the run at FontWeight.Normal.
+                fontWeight = run.weight?.let { FontWeight(it.coerceIn(1, 1000)) } ?: baseStyle.fontWeight,
                 fontStyle = run.italic?.let { if (it) FontStyle.Italic else FontStyle.Normal },
                 letterSpacing = run.tracking?.toStageSp(density) ?: TextUnit.Unspecified,
                 textDecoration = textDecoration,
