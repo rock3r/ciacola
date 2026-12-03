@@ -71,6 +71,8 @@ internal data class DisplayTransitionTimings(
     val presenterShowAttempts: Int = 40,
     /** On macOS, the earliest a size restore after leaving full screen may run (the exit animates). */
     val restoreMinDelayMs: Int = 600,
+    /** How many polls in a row the restored bounds must hold before the restore stops checking. */
+    val restoreStablePolls: Int = 8,
 )
 
 private class ComposeDisplayWindowTarget(
@@ -298,37 +300,39 @@ class AwtDisplayRouter internal constructor(
     }
 
     /**
-     * Puts back [saved] once the full screen exit has finished. Compose reports `Floating` at once,
-     * but macOS animates the exit and can end it with the window maximized, so this un-maximizes
-     * it, waits until the bounds stop changing, then checks once more and puts them back again if
-     * macOS moved them.
+     * Puts back [saved] after leaving full screen. Compose reports `Floating` at once, but macOS
+     * animates the exit, may ignore `setBounds` until it ends, and can end it with the window
+     * maximized. So this un-maximizes the window and keeps putting [saved] back until the bounds
+     * have stayed there for [DisplayTransitionTimings.restoreStablePolls] polls in a row, or until
+     * the exit timeout plus [DisplayTransitionTimings.restoreMinDelayMs] has passed.
      */
     private fun restoreBoundsAfterExit(
         window: DisplayWindowTarget,
         saved: Rectangle,
         startedAtMs: Long,
-        lastBounds: Rectangle? = null,
-        verified: Boolean = false,
+        stablePolls: Int = 0,
     ) {
         boundsRestore?.cancel()
         boundsRestore = scheduler.scheduleOnce(timings.exitPollIntervalMs) {
             boundsRestore = null
             if (!isWindowAlive(window) || pendingTransitions.containsKey(window.key)) return@scheduleOnce
             val elapsed = clockMillis() - startedAtMs
-            // macOS can end the exit maximized (zoomed) rather than floating.
-            if (window.placement == WindowPlacement.Maximized) window.placement = WindowPlacement.Floating
-            val bounds = window.bounds
+            if (elapsed > timings.exitTimeoutMs + timings.restoreMinDelayMs) return@scheduleOnce
             val minDelay = if (isMacOs) timings.restoreMinDelayMs else 0
-            val settled = window.placement == WindowPlacement.Floating && elapsed >= minDelay && bounds == lastBounds
-            if (!settled && elapsed < timings.exitTimeoutMs) {
-                restoreBoundsAfterExit(window, saved, startedAtMs, Rectangle(bounds), verified)
+            if (elapsed < minDelay) {
+                restoreBoundsAfterExit(window, saved, startedAtMs, 0)
                 return@scheduleOnce
             }
-            if (window.placement != WindowPlacement.Floating) return@scheduleOnce
-            if (bounds != saved) window.setBounds(saved.x, saved.y, saved.width, saved.height)
-            if (!verified) {
-                // Check once more after a short pause, in case the window manager moved it again.
-                restoreBoundsAfterExit(window, saved, clockMillis() - minDelay, null, verified = true)
+            if (window.placement == WindowPlacement.Maximized) window.placement = WindowPlacement.Floating
+            if (window.placement != WindowPlacement.Floating || window.bounds != saved) {
+                if (window.placement == WindowPlacement.Floating) {
+                    window.setBounds(saved.x, saved.y, saved.width, saved.height)
+                }
+                restoreBoundsAfterExit(window, saved, startedAtMs, 0)
+                return@scheduleOnce
+            }
+            if (stablePolls + 1 < timings.restoreStablePolls) {
+                restoreBoundsAfterExit(window, saved, startedAtMs, stablePolls + 1)
             }
         }
     }

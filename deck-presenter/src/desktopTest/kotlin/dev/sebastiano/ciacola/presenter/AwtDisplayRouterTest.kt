@@ -607,4 +607,26 @@ class AwtDisplayRouterTest {
         assertEquals(WindowPlacement.Floating, story.placement)
         assertEquals(Rectangle(100, 80, 1280, 720), story.bounds)
     }
+
+    @Test
+    fun exitStoryFullscreenKeepsRestoringUntilASlowNativeExitEnds() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        story.nowMsProvider = { scheduler.nowMs }
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+
+        // Compose reports Floating at once, Cocoa ignores setBounds for 1.5 s, then leaves the window
+        // at the screen's size.
+        story.setFloatingRestoreBounds(display1.bounds)
+        story.keepPlacementFullscreenDuringExit = false
+        story.simulatedFullscreenExitDurationMs = 1_500L
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds, "The restore outlasts a slow exit animation")
+    }
 }
