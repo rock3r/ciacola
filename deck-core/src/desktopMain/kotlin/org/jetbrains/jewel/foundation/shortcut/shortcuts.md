@@ -150,16 +150,19 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   and commands in both hosts, re-arms on release of the latched key (including normalized numpad
   equivalents such as `NumPadEnter` for `Enter`), and resets on window focus loss
   (`LocalWindowInfo.isWindowFocused` -> `false`) so opening a modal dialog or switching apps never
-  leaves a stale latch behind. When a modifier releases while a latched stroke's main key has not
-  released yet (for example, `Cmd`/`Ctrl` up while keeping `Enter` held after `Cmd+Enter`), the engine
-  transfers the latch to the main key for any remaining subset of modifiers so bare auto-repeats stay
-  suppressed across `OnceUntilRelease` bindings and claims until the main key releases, while still
-  clearing immediately on a fresh press that re-introduces a released modifier, on another non-modifier
-  key-down, on focus loss/`reset()`, or after the auto-repeat window (1,200 ms) so a macOS dropped
-  key-up while Command is held can never leave a latch stuck. In the IJPL bridge, `KEY_RELEASED` is
-  observed via a non-consuming `IdeEventQueue` preprocessor as well as the wrapper's `KeyEventDispatcher`,
-  so latches still clear even when a popup or another window intercepts the release; standalone windows
-  rely on the window focus-loss reset whenever another window or dialog takes focus.
+  leaves a stale latch behind. Every `OnceUntilRelease` latch also tracks its last activity timestamp and
+  expires automatically after 1,200 ms without a repeat (while genuine held keys refresh the latch on
+  every suppressed auto-repeat), so a dropped key-up — for example during a macOS full-screen Space
+  transition or while Command is held — never swallows a later fresh press. When a modifier releases while
+  a latched stroke's main key has not released yet (for example, `Cmd`/`Ctrl` up while keeping `Enter`
+  held after `Cmd+Enter`), the engine transfers the latch to the main key for any remaining subset of
+  modifiers so bare auto-repeats stay suppressed across `OnceUntilRelease` bindings and claims until the
+  main key releases, while still clearing immediately on a fresh press that re-introduces a released
+  modifier, on another non-modifier key-down, on focus loss/`reset()`, or when the 1,200 ms window expires.
+  In the IJPL bridge, `KEY_RELEASED` is observed via a non-consuming `IdeEventQueue` preprocessor as well
+  as the wrapper's `KeyEventDispatcher`, so latches still clear even when a popup or another window
+  intercepts the release; standalone windows rely on the window focus-loss reset whenever another window
+  or dialog takes focus.
 - Numpad keys sharing a virtual key code with a main-keyboard key (`NumPadEnter`, numpad arrows, Home/End,
   Page Up/Down, Insert, Delete) canonicalize to standard key location, and dedicated numpad codes
   (`VK_NUMPAD0..9`, `VK_ADD`, `VK_SUBTRACT`, etc.) canonicalize to numpad location, so Compose key-down/key-up

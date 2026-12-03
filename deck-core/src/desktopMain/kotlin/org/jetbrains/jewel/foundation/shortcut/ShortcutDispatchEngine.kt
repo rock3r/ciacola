@@ -166,10 +166,14 @@ internal constructor(
     private var suppressNextTyped = false
 
     /**
-     * Strokes whose OnceUntilRelease invocation already fired; each entry clears when its key or any required modifier
-     * releases. A set handles overlapping holds (e.g. `Ctrl+C` down -> `Ctrl+V` down -> `V` up -> `C` auto-repeat).
+     * Strokes whose OnceUntilRelease invocation already fired mapped to their last activity timestamp; each entry
+     * clears when its key releases, transfers to [modifierReleasedKeyLatches] when a required modifier releases, or
+     * expires after [DEFAULT_REPEAT_LATCH_WINDOW_MILLIS] without a repeat (so a dropped key-up, such as across a macOS
+     * full-screen Space transition, never swallows a later fresh press). Real held keys keep refreshing the timestamp
+     * on each suppressed auto-repeat. A map handles overlapping holds (e.g. `Ctrl+C` down -> `Ctrl+V` down -> `V` up ->
+     * `C` auto-repeat).
      */
-    private val repeatLatchedStrokes = LinkedHashSet<JewelKeyStroke>()
+    private val repeatLatchedStrokes = LinkedHashMap<JewelKeyStroke, Long>()
 
     /**
      * Main keys whose modified `OnceUntilRelease` stroke lost a modifier before the main key's own key-up arrived.
@@ -238,50 +242,73 @@ internal constructor(
         val canonicalReleased = key.canonicalShortcutKey()
         val releasedModifierBit = modifierBit(key.nativeKeyCode)
         if (releasedModifierBit == 0) {
-            repeatLatchedStrokes.removeAll { it.key.canonicalShortcutKey() == canonicalReleased }
+            repeatLatchedStrokes.keys.removeAll { it.key.canonicalShortcutKey() == canonicalReleased }
             modifierReleasedKeyLatches.remove(canonicalReleased)
             return
         }
+        onModifierKeyUp(releasedModifierBit)
+    }
+
+    private fun onModifierKeyUp(releasedModifierBit: Int) {
         val now = clockMillis()
-        for (latch in modifierReleasedKeyLatches.values) {
-            if (latch.remainingModifiersMask and releasedModifierBit != 0) {
+        val releasedIterator = modifierReleasedKeyLatches.values.iterator()
+        while (releasedIterator.hasNext()) {
+            val latch = releasedIterator.next()
+            if (isRepeatLatchExpired(latch.lastActivityMillis, now)) {
+                releasedIterator.remove()
+            } else if (latch.remainingModifiersMask and releasedModifierBit != 0) {
                 latch.remainingModifiersMask = latch.remainingModifiersMask and releasedModifierBit.inv()
                 latch.lastActivityMillis = now
             }
         }
-        val iterator = repeatLatchedStrokes.iterator()
-        while (iterator.hasNext()) {
-            val latched = iterator.next()
-            val latchedModifiers = latched.modifierMask()
-            if (latchedModifiers and releasedModifierBit != 0) {
-                iterator.remove()
-                val mainKey = latched.key.canonicalShortcutKey()
-                val remainingModifiers = latchedModifiers and releasedModifierBit.inv()
-                val existing = modifierReleasedKeyLatches[mainKey]
-                if (existing != null) {
-                    existing.remainingModifiersMask = existing.remainingModifiersMask or remainingModifiers
-                    existing.lastActivityMillis = now
-                } else {
-                    modifierReleasedKeyLatches[mainKey] = ReleasedModifierKeyLatch(remainingModifiers, now)
-                }
+        val strokeIterator = repeatLatchedStrokes.entries.iterator()
+        while (strokeIterator.hasNext()) {
+            val (latched, latchedAt) = strokeIterator.next()
+            if (isRepeatLatchExpired(latchedAt, now)) {
+                strokeIterator.remove()
+            } else if (latched.modifierMask() and releasedModifierBit != 0) {
+                strokeIterator.remove()
+                transferLatchAfterModifierRelease(latched, releasedModifierBit, now)
             }
         }
     }
 
+    private fun transferLatchAfterModifierRelease(latched: JewelKeyStroke, releasedModifierBit: Int, now: Long) {
+        val mainKey = latched.key.canonicalShortcutKey()
+        val remainingModifiers = latched.modifierMask() and releasedModifierBit.inv()
+        val existing = modifierReleasedKeyLatches[mainKey]
+        if (existing != null) {
+            existing.remainingModifiersMask = existing.remainingModifiersMask or remainingModifiers
+            existing.lastActivityMillis = now
+        } else {
+            modifierReleasedKeyLatches[mainKey] = ReleasedModifierKeyLatch(remainingModifiers, now)
+        }
+    }
+
+    private fun isRepeatLatchExpired(lastActivityMillis: Long, now: Long): Boolean =
+        now - lastActivityMillis >= DEFAULT_REPEAT_LATCH_WINDOW_MILLIS
+
     /**
-     * Retires expired or invalidated post-modifier-release latches when a non-modifier key goes down: any other key
-     * stops OS auto-repeat of the previously held key, and re-introducing a modifier that was not still held proves a
-     * fresh press rather than a continued repeat.
+     * Retires expired latches and invalidates post-modifier-release latches when a non-modifier key goes down: any
+     * other key stops OS auto-repeat of the previously held key, and re-introducing a modifier that was not still held
+     * proves a fresh press rather than a continued repeat.
      */
     internal fun onNonModifierKeyDown(key: Key, stroke: JewelKeyStroke? = null) {
-        if (modifierReleasedKeyLatches.isEmpty()) return
+        if (repeatLatchedStrokes.isEmpty() && modifierReleasedKeyLatches.isEmpty()) return
         val now = clockMillis()
+        val strokeIterator = repeatLatchedStrokes.entries.iterator()
+        while (strokeIterator.hasNext()) {
+            if (isRepeatLatchExpired(strokeIterator.next().value, now)) {
+                strokeIterator.remove()
+            }
+        }
+        if (modifierReleasedKeyLatches.isEmpty()) return
         val canonicalKey = key.canonicalShortcutKey()
         val strokeModifiers = stroke?.modifierMask() ?: 0
         val iterator = modifierReleasedKeyLatches.entries.iterator()
         while (iterator.hasNext()) {
             val (latchedKey, latch) = iterator.next()
-            val expired = now - latch.lastActivityMillis >= DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS
+            val expired = isRepeatLatchExpired(latch.lastActivityMillis, now)
             val differentKey = latchedKey != canonicalKey
             val readdedOrUnmapped = stroke == null || (strokeModifiers and latch.remainingModifiersMask.inv()) != 0
             if (expired || differentKey || readdedOrUnmapped) {
@@ -291,12 +318,19 @@ internal constructor(
     }
 
     private fun isRepeatSuppressedOrLatch(stroke: JewelKeyStroke): Boolean {
-        if (stroke in repeatLatchedStrokes) return true
+        val now = clockMillis()
+        val latchedAt = repeatLatchedStrokes[stroke]
+        if (latchedAt != null) {
+            if (!isRepeatLatchExpired(latchedAt, now)) {
+                repeatLatchedStrokes[stroke] = now
+                return true
+            }
+            repeatLatchedStrokes.remove(stroke)
+        }
         val canonicalKey = stroke.key.canonicalShortcutKey()
         val releasedLatch = modifierReleasedKeyLatches[canonicalKey]
         if (releasedLatch != null) {
-            val now = clockMillis()
-            val expired = now - releasedLatch.lastActivityMillis >= DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS
+            val expired = isRepeatLatchExpired(releasedLatch.lastActivityMillis, now)
             val readdedModifier = (stroke.modifierMask() and releasedLatch.remainingModifiersMask.inv()) != 0
             if (!expired && !readdedModifier) {
                 releasedLatch.lastActivityMillis = now
@@ -304,7 +338,7 @@ internal constructor(
             }
             modifierReleasedKeyLatches.remove(canonicalKey)
         }
-        repeatLatchedStrokes.add(stroke)
+        repeatLatchedStrokes[stroke] = now
         return false
     }
 
@@ -548,12 +582,12 @@ internal constructor(
         public const val DEFAULT_CHORD_TIMEOUT_MILLIS: Long = 2_000L
 
         /**
-         * Maximum gap after releasing a modifier (or between consecutive suppressed repeats) before a
-         * post-modifier-release main-key latch expires automatically. Covers OS initial key-repeat delays up to 1,000
-         * ms (Windows max / macOS slow notch) plus jitter while ensuring a macOS dropped key-up while Command is held
-         * cannot leave a latch stuck indefinitely.
+         * Maximum silence after latching a `OnceUntilRelease` stroke, releasing a modifier, or suppressing an
+         * auto-repeat before the latch expires automatically. Covers OS initial key-repeat delays up to 1,000 ms
+         * (Windows max / macOS slow notch) plus jitter while ensuring dropped key-ups (such as macOS Command-held
+         * releases or full-screen Space transitions) never leave a latch stuck indefinitely.
          */
-        internal const val DEFAULT_MODIFIER_RELEASE_REPEAT_WINDOW_MILLIS: Long = 1_200L
+        internal const val DEFAULT_REPEAT_LATCH_WINDOW_MILLIS: Long = 1_200L
     }
 }
 
