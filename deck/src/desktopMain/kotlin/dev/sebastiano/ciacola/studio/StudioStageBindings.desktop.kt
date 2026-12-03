@@ -9,16 +9,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageArrangeMath
 import dev.sebastiano.ciacola.ui.shortcut.StageNudge
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.holdKeyAfterUnseenPress
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
-import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
-import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
@@ -85,19 +81,14 @@ fun Modifier.studioStageBindings(
             workspace.timelineController.refreshSnapshot()
         }
 
-    // The inline editor commits plain Enter in its own key handler, not through a keymap binding, so the
-    // host never latches that press. Its auto-repeats would reach the stage's Enter binding and
-    // reopen the editor, so they are held back here (holdEnter) until release. Part 3 moves the
-    // editor's keys onto the keymap, which makes this unnecessary. The editor's own Enter guard has
-    // no use once it is closed.
+    // A held Enter opens or commits an inline edit once: EditText here and the editor's commit are
+    // once-until-release, and the editor is drawn inside the stage, under this window's shortcut root,
+    // so the host latches that press until its release, across the focus moves into and out of the
+    // editor. The editor's own Enter guard (swallowNextEnterKeyUp) has no use once it is closed.
     val inlineEditing = element.inlineEditingNodeId != null
     var wasInlineEditing by remember { mutableStateOf(false) }
-    var holdEnter by remember { mutableStateOf(false) }
     LaunchedEffect(inlineEditing) {
-        if (wasInlineEditing && !inlineEditing) {
-            if (element.swallowNextEnterKeyUp) holdEnter = true
-            element.swallowNextEnterKeyUp = false
-        }
+        if (wasInlineEditing && !inlineEditing) element.swallowNextEnterKeyUp = false
         wasInlineEditing = inlineEditing
     }
 
@@ -147,7 +138,7 @@ fun Modifier.studioStageBindings(
         .shortcut(
             StudioActions.EditText,
             enabled = stageKeys && picking && !workspace.inlineEditBlockedProvider() &&
-                !element.swallowNextEnterKeyUp && element.canStartInlineEditForSelection(),
+                element.canStartInlineEditForSelection(),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             // The editor swallows this press's repeats until its release.
@@ -175,9 +166,6 @@ fun Modifier.studioStageBindings(
                 !overviewOpen && !sheetOpen && !workspace.chromeHasFocus && !workspace.isTextInputActiveProvider() &&
                 workspace.onPinReviewComment != null,
         ) { workspace.onPinReviewComment?.invoke() }
-    bindings = bindings
-        .holdKeyAfterUnseenPress(EnterStroke, holding = holdEnter) { holdEnter = false }
-        .holdKeyAfterUnseenPress(NumPadEnterStroke, holding = holdEnter) { holdEnter = false }
     // Arrow nudges move document content, so they only apply while the stage itself holds the
     // keyboard: arrows pressed after clicking the timeline belong to the timeline.
     val nudgeKeys = elementKeys && designTab && stageFocused && element.canNudgeSelection()
@@ -190,8 +178,6 @@ fun Modifier.studioStageBindings(
     bindings
 }
 
-private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
-private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
 
 private fun StageNudge.stepInStageUnits(): Double = when (size) {
     StageNudge.Size.Small -> StageArrangeMath.nudgeStep(isAltPressed = false, isShiftPressed = false)

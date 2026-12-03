@@ -297,18 +297,6 @@ fun DocumentStageDirectEditOverlay(
             .fillMaxSize()
             .onSizeChanged { overlaySizePx = it }
             .onFocusChanged { stageHasFocus = it.hasFocus }
-            // Left by hand: clears the guard against the held Enter that opened or committed the inline
-            // editor (swallowNextEnterKeyUp) when that Enter is released. The keymap has no key-up hook, and
-            // the shortcut host drops its own press latch whenever focus moves into or out of the editor.
-            .onPreviewKeyEvent { ev ->
-                val enterUp = ev.type == KeyEventType.KeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)
-                if (enterUp && controller.swallowNextEnterKeyUp) {
-                    controller.swallowNextEnterKeyUp = false
-                    true
-                } else {
-                    false
-                }
-            }
             // Focused text fields and keyboard-captured specimens keep their arrows and `⌘A`.
             .elementStageBindings(
                 controller = controller,

@@ -68,8 +68,7 @@ internal fun Modifier.elementStageBindings(
         // Once per press: a held Enter must not commit the editor it opens, nor reopen it after a commit.
         .shortcut(
             StudioActions.EditText,
-            enabled = free && allowInlineEnter && !controller.swallowNextEnterKeyUp &&
-                controller.canStartInlineEditForSelection(),
+            enabled = free && allowInlineEnter && controller.canStartInlineEditForSelection(),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) { if (controller.startInlineEditForSelection()) controller.swallowNextEnterKeyUp = true }
         .arrange(StudioActions.DeleteElements, hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(controller) }
