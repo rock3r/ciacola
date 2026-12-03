@@ -249,6 +249,12 @@ class PresenterController(
     var availableDisplays: List<DisplayScreenInfo> by mutableStateOf(displayRouter.screens())
         private set
 
+    /** Remembers which screen shows the slides, per set of connected screens (#330). */
+    internal var presentScreenMemory: PresentScreenMemory = InMemoryPresentScreenMemory()
+
+    /** `true` after [startPresenting] put the Story window in full screen, until [stopPresenting]. */
+    private var presentingFullscreen = false
+
     private var advanceJob: Job? = null
 
     val currentIndex: Storyboard.Index
@@ -511,11 +517,44 @@ class PresenterController(
         return screens
     }
 
-    fun presentOnDisplay(screen: DisplayScreenInfo): Boolean =
-        displayRouter.presentStoryOn(screen)
+    fun presentOnDisplay(screen: DisplayScreenInfo): Boolean {
+        val moved = displayRouter.presentStoryOn(screen)
+        if (moved) rememberSlidesScreen(screen.id)
+        return moved
+    }
 
-    fun swapAudienceAndPresenterDisplays(): Boolean =
-        displayRouter.swapAudienceAndPresenter()
+    fun swapAudienceAndPresenterDisplays(): Boolean {
+        val newSlidesScreenId = displayRouter.swapSlidesDestinationId()
+        val swapped = displayRouter.swapAudienceAndPresenter()
+        if (swapped && newSlidesScreenId != null) rememberSlidesScreen(newSlidesScreenId)
+        return swapped
+    }
+
+    private fun rememberSlidesScreen(screenId: String) {
+        val screens = availableDisplays
+        if (screens.size < 2 || screens.none { it.id == screenId }) return
+        presentScreenMemory.rememberSlidesScreen(PresentScreenPlanner.layoutKey(screens), screenId)
+    }
+
+    /**
+     * Starts presenting: the slides go full screen on the chosen screen and, with two or more
+     * screens, the presenter view opens on another one. With a single screen the presenter view
+     * closes. [setPresenterViewVisible] shows or hides the presenter view window.
+     */
+    fun startPresenting(setPresenterViewVisible: (Boolean) -> Unit): PresentScreenPlan? {
+        val plan = PresentScreenPlanner.plan(refreshDisplays(), presentScreenMemory) ?: return null
+        setPresenterViewVisible(plan.presenter != null)
+        plan.presenter?.let { displayRouter.placePresenterOn(it) }
+        presentingFullscreen = displayRouter.presentStoryOn(plan.slides)
+        return plan
+    }
+
+    /** Leaves the full screen that [startPresenting] entered. Does nothing otherwise. */
+    fun stopPresenting(): Boolean {
+        if (!presentingFullscreen) return false
+        presentingFullscreen = false
+        return displayRouter.exitStoryFullscreen()
+    }
 
     fun step(scope: CoroutineScope, direction: AdvanceDirection) {
         if (isEditingNotes) commitEditingNotesIfDirty()

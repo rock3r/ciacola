@@ -758,7 +758,20 @@ private fun ApplicationScope.CiacolaStudioApplication(
             runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess
         },
         commandBindings = studioCommandKeys,
+        presentScreenMemory = remember(appScope, rootStoryboardDir) {
+            dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope)
+        },
     ).also { presenterWindowHolder = it }
+    // Starting to present goes full screen on the chosen screen, with the presenter view on another
+    // one when there are two or more; leaving Present mode leaves that full screen (#330).
+    val presentMode = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present
+    LaunchedEffect(presenterWindow, presentMode) {
+        if (presentMode) {
+            presenterWindow.controller.startPresenting { presenterWindow.visible = it }
+        } else {
+            presenterWindow.controller.stopPresenting()
+        }
+    }
 
     var reviewWindowHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
     val prevReviewVisible = reviewWindowHolder?.visible == true

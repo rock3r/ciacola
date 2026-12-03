@@ -201,6 +201,7 @@ fun rememberPresenterWindow(
     onNotesFontSizeChanged: ((Float) -> Unit)? = null,
     displayRouter: DisplayRoutingAdapter = remember { AwtDisplayRouter() },
     commandBindings: Modifier? = null,
+    presentScreenMemory: PresentScreenMemory? = null,
 ): PresenterWindow {
     val controller = remember {
         PresenterController(
@@ -238,6 +239,7 @@ fun rememberPresenterWindow(
         it.onSaveSpeakerNote = onSaveSpeakerNote
         it.notesEditingBlockedProvider = notesEditingBlockedProvider
         it.onNotesFontSizeChanged = onNotesFontSizeChanged
+        if (presentScreenMemory != null) it.presentScreenMemory = presentScreenMemory
     }
 
     return remember(controller) {
