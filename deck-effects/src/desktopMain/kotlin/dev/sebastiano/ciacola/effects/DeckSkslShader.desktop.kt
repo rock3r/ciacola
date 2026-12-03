@@ -72,6 +72,7 @@ private class CachedShaderHolder(val effect: RuntimeEffect) {
     val builder = RuntimeShaderBuilder(effect)
     var lastSize: Size = Size.Unspecified
     var lastUniforms: Map<String, DeckShaderUniformValue>? = null
+    var lastUniformsVersion: Int = -1
     var skiaShader: SkiaShader? = null
     var brush: ShaderBrush? = null
 
@@ -79,11 +80,14 @@ private class CachedShaderHolder(val effect: RuntimeEffect) {
         hasResolution: Boolean,
         drawSize: Size,
         uniforms: Map<String, DeckShaderUniformValue>,
+        uniformsVersion: Int,
         shaderId: String,
         onUniformError: (String) -> Unit,
     ): ShaderBrush {
         val existingBrush = brush
-        if (existingBrush != null && lastSize == drawSize && lastUniforms == uniforms) {
+        // The live map stays the same object; its version says whether any value changed.
+        val unchanged = lastSize == drawSize && lastUniforms === uniforms && lastUniformsVersion == uniformsVersion
+        if (existingBrush != null && unchanged) {
             return existingBrush
         }
         if (hasResolution) {
@@ -112,6 +116,7 @@ private class CachedShaderHolder(val effect: RuntimeEffect) {
         brush = nextBrush
         lastSize = drawSize
         lastUniforms = uniforms
+        lastUniformsVersion = uniformsVersion
         previous?.close()
         return nextBrush
     }
@@ -121,6 +126,7 @@ private class CachedShaderHolder(val effect: RuntimeEffect) {
         skiaShader = null
         brush = null
         lastUniforms = null
+        lastUniformsVersion = -1
         builder.close()
     }
 }
@@ -187,9 +193,10 @@ actual fun DeckSkslShader(
 
     val uniformScope = remember(id) { DeckShaderUniformScope(id) }
     uniformScope.uniforms()
-    val snapshotUniforms = LinkedHashMap(uniformScope.boundValues)
     val shaderUniformSpecs = uniformScope.declaredSpecs
-    LocalShaderUniformObserver.current?.invoke(id, snapshotUniforms)
+    // Copy the bound values only for an observer, which may keep the map it receives.
+    LocalShaderUniformObserver.current?.invoke(id, LinkedHashMap(uniformScope.boundValues))
+    val uniformNamesVersion = uniformScope.namesVersion
 
     val compileResult = remember(sksl) { compileOrGetSkslEffect(sksl) }
     val effect = compileResult.getOrNull()
@@ -197,11 +204,11 @@ actual fun DeckSkslShader(
         err.message ?: err::class.simpleName ?: "Unknown SkSL compilation failure"
     }
     val declaredUniformNames = remember(sksl) { parseDeclaredSkslUniformNames(sksl) }
-    val undeclaredUniformError = remember(id, effect, snapshotUniforms.keys) {
+    val undeclaredUniformError = remember(id, effect, uniformNamesVersion) {
         if (effect == null) {
             null
         } else {
-            val undeclared = snapshotUniforms.keys.filter { it !in declaredUniformNames }
+            val undeclared = uniformScope.boundValues.keys.filter { it !in declaredUniformNames }
             if (undeclared.isEmpty()) {
                 null
             } else {
@@ -299,7 +306,8 @@ actual fun DeckSkslShader(
                 publishSnapshot(coords)
             }
             .drawBehind {
-                val activeUniforms = LinkedHashMap(uniformScope.boundValues)
+                // Reading the version invalidates this draw when a uniform changes.
+                val uniformsVersion = uniformScope.valuesVersion
                 val holder = shaderHolder
                 if (holder == null || size.width <= 0.5f || size.height <= 0.5f) {
                     drawRect(fallbackColor)
@@ -308,7 +316,8 @@ actual fun DeckSkslShader(
                 val brush = holder.obtainBrush(
                     hasResolution = hasResolution,
                     drawSize = size,
-                    uniforms = activeUniforms,
+                    uniforms = uniformScope.boundValues,
+                    uniformsVersion = uniformsVersion,
                     shaderId = id,
                     onUniformError = { msg ->
                         if (uniformError == null) uniformError = msg
