@@ -179,6 +179,7 @@ val requestedBeatsProp = ciacolaArgProp("ciacola.beats")
 val requestedOutProp = ciacolaArgProp("ciacola.out")
 val requestedFpsProp = ciacolaArgProp("ciacola.fps")
 val requestedSizeProp = ciacolaArgProp("ciacola.size")
+val requestedDirectionProp = ciacolaArgProp("ciacola.direction")
 val requestedThemeProp = ciacolaArgProp("ciacola.theme")
 val requestedFailOnProp = ciacolaArgProp("ciacola.failOn")
 val requestedJsonProp = ciacolaArgProp("ciacola.json")
@@ -271,7 +272,7 @@ tasks.register<JavaExec>("verifyRewrite") {
 }
 
 tasks.register<JavaExec>("insightsIgnoreList") {
-    description = "Lists Insights suppressions in <deckId>.insights-ignores.json (use -Pciacola.deck=<id|path>)."
+    description = "Lists Insights suppressions in <deckId>.insights-ignores.json (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward])."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -337,7 +338,7 @@ tasks.register<JavaExec>("insightsIgnoreRestore") {
 }
 
 tasks.register<JavaExec>("renderSlides") {
-    description = "Headlessly renders deterministic PNG slide stills and manifest.json (use -Pciacola.deck=<id|path>)."
+    description = "Headlessly renders deterministic PNG slide stills and manifest.json (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward])."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -354,7 +355,7 @@ tasks.register<JavaExec>("renderSlides") {
 }
 
 tasks.register<JavaExec>("exportVideo") {
-    description = "Headlessly exports a deck (or slide subset) to CFR H.264 MP4 and .spans.tsv (use -Pciacola.deck=<id|path>)."
+    description = "Headlessly exports a deck (or slide subset) to CFR H.264 MP4 and .spans.tsv (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward])."
     group = "distribution"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -368,6 +369,13 @@ tasks.register<JavaExec>("exportVideo") {
     requestedFpsProp.orNull?.let { args("--fps=$it") }
     requestedSizeProp.orNull?.let { args("--size=$it") }
     requestedThemeProp.orNull?.let { args("--theme=$it") }
+    requestedDirectionProp.orNull?.let { direction ->
+        when (direction.trim().lowercase()) {
+            "forward", "" -> Unit
+            "backward" -> args("--backward")
+            else -> throw GradleException("Invalid -Pciacola.direction=$direction (use forward or backward)")
+        }
+    }
 }
 
 val requestedTimeoutProp = ciacolaArgProp("ciacola.timeout")

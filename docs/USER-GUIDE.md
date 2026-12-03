@@ -224,6 +224,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 
 # Export CFR H.264 MP4 headlessly
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/out.mp4
+# The same, played backward from the last beat (checks backward transitions)
+./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
 
 # Canonicalize or verify tracked *.deck.json files
 ./gradlew :deck:formatDecks

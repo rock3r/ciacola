@@ -582,7 +582,7 @@ class DeckAgentCliIntegrationTest {
         val prevFactory = DeckAgentCli.videoExporterFactory
         try {
             // 1. Missing ffmpeg -> ExportStatus.Failed before writing any MP4 or spans file.
-            DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan ->
+            DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan, _ ->
                 StoryboardVideoExporter(
                     fps = fps,
                     ffmpegChecker = { false },
@@ -615,7 +615,7 @@ class DeckAgentCliIntegrationTest {
             assertFalse(Files.exists(missingFfmpegSpans), "Must not create spans.tsv when export fails")
 
             // 2. Encoder sink I/O failure mid-export -> ExportStatus.Failed, nonzero exit, no spans file.
-            DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan ->
+            DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan, _ ->
                 StoryboardVideoExporter(
                     fps = fps,
                     ffmpegChecker = { true },
