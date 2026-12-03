@@ -334,11 +334,11 @@ class StudioInsertAndStageAuthoringTest {
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-theme", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-undo").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-redo").fetchSemanticsNodes().size)
-        // The save state stays on the bar as an icon (#205), so exactly one form of it is placed.
-        assertEquals(1, onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().size)
         onNodeWithTag("ciacola-app-bar-undo", useUnmergedTree = true).assertIsNotDisplayed()
         onNodeWithTag("ciacola-app-bar-redo", useUnmergedTree = true).assertIsNotDisplayed()
-        onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).assertIsDisplayed()
+        // The save state has a label and an icon form, so a hidden one keeps no tagged node at all.
+        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(1, onAllNodesWithTag("ciacola-app-bar-overflow", useUnmergedTree = true).fetchSemanticsNodes().size)
 
         onNodeWithTag("ciacola-app-bar-overflow").performClick()

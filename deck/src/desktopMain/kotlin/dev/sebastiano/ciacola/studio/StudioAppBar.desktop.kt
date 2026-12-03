@@ -291,6 +291,9 @@ fun StudioAppBar(
                 state = overflowState,
                 slots = slots,
                 spacing = if (narrow) 2.dp else 4.dp,
+                // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
+                // quiet default and gives up its room first, like before.
+                isPinned = { it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved },
                 hasLabel = {
                     it == AppBarSlot.SaveState ||
                         it == AppBarSlot.Theme ||

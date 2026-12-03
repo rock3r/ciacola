@@ -38,11 +38,12 @@ import org.jetbrains.jewel.ui.typography
 /**
  * The App Bar's right-hand actions, in display order. When the bar runs out of room they move into
  * `⋯` in [collapseRank] order (0 first). Presenter is the last to go; the inspector toggle goes before
- * Hector, Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway. A [pinned] slot
- * only loses its label: save state shrinks to an icon with a tooltip and is never moved into `⋯`.
+ * Hector, Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway. Save state never
+ * moves into `⋯`: a pinned slot (see `AppBarOverflowRow`'s `isPinned`) only loses its label, and an
+ * unpinned save state simply leaves the bar.
  */
-internal enum class AppBarSlot(val collapseRank: Int, val pinned: Boolean = false) {
-    SaveState(0, pinned = true),
+internal enum class AppBarSlot(val collapseRank: Int) {
+    SaveState(0),
     Undo(3),
     Redo(2),
     Theme(1),
@@ -78,6 +79,7 @@ internal fun AppBarOverflowRow(
     spacing: Dp,
     hasLabel: (AppBarSlot) -> Boolean,
     modifier: Modifier = Modifier,
+    isPinned: (AppBarSlot) -> Boolean = { false },
     slotContent: @Composable (slot: AppBarSlot, labelled: Boolean, visible: Boolean) -> Unit,
     overflow: @Composable () -> Unit,
 ) {
@@ -146,7 +148,7 @@ internal fun AppBarOverflowRow(
         }
         for (index in collapseOrder) {
             if (usedWidth(items, shown) <= constraints.maxWidth) break
-            if (slots[index].pinned) continue
+            if (isPinned(slots[index])) continue
             shown[index] = false
         }
         val hidden = slots.filterIndexed { index, _ -> !shown[index] && full[index].width > 0 }.toSet()
@@ -250,7 +252,7 @@ internal fun MenuScope.hiddenSlotItems(
     for (slot in AppBarSlot.entries) {
         if (slot !in hidden) continue
         when (slot) {
-            // Save state never moves into `⋯`: it stays on the bar as an icon (see [AppBarSlot.pinned]).
+            // Save state never moves into `⋯`: it stays on the bar as an icon, or leaves it when there is nothing to report.
             AppBarSlot.SaveState -> Unit
             AppBarSlot.Undo -> item(slot, "Undo", enabled = model.canUndo, shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
             AppBarSlot.Redo -> item(slot, "Redo", enabled = model.canRedo, shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)

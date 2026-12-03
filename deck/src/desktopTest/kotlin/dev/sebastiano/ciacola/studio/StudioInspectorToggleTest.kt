@@ -56,17 +56,18 @@ import org.jetbrains.jewel.ui.component.Text
 /**
  * The inspector has one state and three ways to change it (#205): an App Bar toggle button, the
  * `⌥⌘I` / `Ctrl+Alt+I` keymap shortcut, and a plain `⋯` command that is never drawn selected.
- * Short on room, the save state stays on the bar as an icon instead of becoming a disabled `⋯` row.
+ * Short on room, the save state never becomes a disabled `⋯` row: a state that needs attention stays on
+ * the bar as an icon, and the quiet "Saved" state leaves the bar.
  */
 @OptIn(ExperimentalTestApi::class)
 class StudioInspectorToggleTest {
 
-    private fun model(inspectorVisible: Boolean) = StudioAppBarModel(
+    private fun model(inspectorVisible: Boolean, saveState: StudioSaveState = StudioSaveState.Saved) = StudioAppBarModel(
         breadcrumb = "Slide 3 of 45 · “Live SkSL Shaders” · Build 1 of 2",
         mode = StudioMode.Edit,
         canUndo = true,
         canRedo = true,
-        saveState = StudioSaveState.Saved,
+        saveState = saveState,
         themeOpen = false,
         issuesOpen = false,
         timelineOpen = true,
@@ -79,13 +80,17 @@ class StudioInspectorToggleTest {
     )
 
     /** An App Bar whose inspector state lives in the test, like the Studio shell wires it. */
-    private fun ComposeUiTest.showAppBar(widthDp: Int, initiallyVisible: Boolean = true): () -> Boolean {
+    private fun ComposeUiTest.showAppBar(
+        widthDp: Int,
+        initiallyVisible: Boolean = true,
+        saveState: StudioSaveState = StudioSaveState.Saved,
+    ): () -> Boolean {
         var visible by mutableStateOf(initiallyVisible)
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(widthDp.dp).height(60.dp)) {
                     StudioAppBar(
-                        model = model(visible),
+                        model = model(visible, saveState),
                         actions = StudioAppBarActions(
                             {}, {}, {}, {}, {}, {}, {},
                             onToggleOverview = {},
@@ -142,16 +147,26 @@ class StudioInspectorToggleTest {
     }
 
     @Test
-    fun aNarrowBarKeepsTheSaveStateAsAnIconInsteadOfAMenuRow() = runDesktopComposeUiTest(width = 1_600, height = 400) {
-        showAppBar(820)
+    fun aNarrowBarKeepsASaveStateThatNeedsAttentionAsAnIcon() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+        showAppBar(640, saveState = StudioSaveState.Failed)
         val saveState = onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().single()
         assertEquals(
-            listOf("Save state: Saved"),
+            listOf("Save state: Save failed"),
             saveState.config[SemanticsProperties.ContentDescription],
             "the icon keeps the save state readable",
         )
-        assertTrue(saveState.boundsInRoot.width <= with(density) { 32.dp.toPx() }, "icon-only at 820dp: ${saveState.boundsInRoot}")
+        assertTrue(saveState.boundsInRoot.width <= with(density) { 32.dp.toPx() }, "icon-only at 640dp: ${saveState.boundsInRoot}")
+        assertNoSaveStateMenuRow()
+    }
 
+    @Test
+    fun aNarrowBarDropsTheSavedStateWithoutAMenuRow() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+        showAppBar(820, saveState = StudioSaveState.Saved)
+        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().size)
+        assertNoSaveStateMenuRow()
+    }
+
+    private fun ComposeUiTest.assertNoSaveStateMenuRow() {
         onNodeWithTag("ciacola-app-bar-overflow").performClick()
         waitForIdle()
         assertEquals(0, onAllNodesWithTag("ciacola-overflow-savestate", useUnmergedTree = true).fetchSemanticsNodes().size)
