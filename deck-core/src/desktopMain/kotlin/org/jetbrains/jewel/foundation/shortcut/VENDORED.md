@@ -14,7 +14,7 @@ uses it does not change when the real Jewel package arrives.
 | | |
 |---|---|
 | Upstream repository | <https://github.com/rock3r/intellij-community> |
-| Commit | `911537d2a56bbd45714e5767e3edfedfbc9786f8` (branch `ijpl-212347-2b-display-text`, stacked on the engine commit `47a705949091`) |
+| Commit | `a8e151a36e488721f1ac00580c8511188e677994` (branch `ijpl-212347-2b-display-text`, stacked on the engine commit `409a8c56443e`) |
 | Upstream pull requests | <https://github.com/JetBrains/intellij-community/pull/3781> (IJPL-212347, the engine) and <https://github.com/JetBrains/intellij-community/pull/3793> (JEWEL-1517, key labels), stacked on it |
 | Specification | <https://specs.sebastiano.dev/actions/> |
 | Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
@@ -25,7 +25,9 @@ byte-for-byte copy of those files. The later commit "Copy the Jewel shortcut hos
 800564d9" replaces `JewelShortcutHost.kt` and adds `ShortcutHostFocusMoveLatchUiTest.kt` the same
 way. The commit "Copy the Jewel shortcut engine from upstream 911537d2" replaces
 `JewelShortcutHost.kt`, `ShortcutDispatchEngine.kt`, `shortcuts.md` and four test files, and adds
-`ShortcutRepeatLatchTest.kt`. No other file changed upstream between those commits. Every later
+`ShortcutRepeatLatchTest.kt`. The commit "Copy the Jewel shortcut engine from upstream a8e151a3"
+replaces `ShortcutDispatchEngine.kt`, `ShortcutRepeatLatchTest.kt` and `shortcuts.md`. No other file
+changed upstream between those commits. Every later
 change is an adaptation listed below and marked in the source with a `// Ciacola vendoring:`
 comment. One file exists only in Ciacola: `JewelFlags.kt`.
 
@@ -52,6 +54,10 @@ upstream now does the same thing:
   while `Enter` is still held used to let the bare `Enter` auto-repeat dispatch as a new press.
   Upstream now keeps a key-only latch until that key's own key-up, another key-down, a reset, or
   the end of the auto-repeat window (`ShortcutRepeatLatchTest.kt`).
+- **A dropped key-up no longer swallows the next press.** On macOS, a key that moves the window into
+  or out of a full screen Space can lose its key-up, which left the key latched. Upstream now lets a
+  plain stroke's latch expire when no auto-repeat arrives within the repeat window, so the next real
+  press runs (`ShortcutRepeatLatchTest.kt`).
 
 ## Adaptations
 
