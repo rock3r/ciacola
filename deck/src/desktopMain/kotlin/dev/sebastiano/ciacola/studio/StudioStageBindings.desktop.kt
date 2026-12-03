@@ -95,8 +95,8 @@ fun Modifier.studioStageBindings(
     val overview = workspace.overview
     var bindings = this
         // The end of the Escape chain, and the Overview's own Esc: it closes the open Overview (unless
-        // its quick jump field is open, which keeps Esc), opens it while presenting full screen, and
-        // otherwise leaves Present. Once per press: a held Esc must not toggle the Overview again, nor
+        // its quick jump field is open, which keeps Esc), leaves Present (full screen or not), and
+        // opens the Overview only in a full screen that is not Present. Once per press: a held Esc must not toggle the Overview again, nor
         // close it after closing the quick jump field (the Overview holds that press until release).
         .shortcut(
             StudioActions.Cancel,
@@ -112,6 +112,7 @@ fun Modifier.studioStageBindings(
                     workspace.onRestoreStageFocus?.invoke()
                     overview.close()
                 }
+                workspace.mode == StudioMode.Present -> workspace.switchMode(StudioMode.Edit)
                 workspace.isFullscreenPresenting -> overview.open()
                 else -> workspace.switchMode(StudioMode.Edit)
             }

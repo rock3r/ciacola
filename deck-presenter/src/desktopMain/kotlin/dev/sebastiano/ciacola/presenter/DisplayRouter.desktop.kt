@@ -69,6 +69,10 @@ internal data class DisplayTransitionTimings(
     val relocateSettleMs: Int = 150,
     val presenterShowPollMs: Int = 50,
     val presenterShowAttempts: Int = 40,
+    /** On macOS, the earliest a size restore after leaving full screen may run (the exit animates). */
+    val restoreMinDelayMs: Int = 600,
+    /** How many polls in a row the restored bounds must hold before the restore stops checking. */
+    val restoreStablePolls: Int = 8,
 )
 
 private class ComposeDisplayWindowTarget(
@@ -185,6 +189,11 @@ class AwtDisplayRouter internal constructor(
     private val pendingTransitions = mutableMapOf<Any, PendingTransition>()
     private val activeExits = mutableMapOf<Any, ActiveExitState>()
 
+    // The Story window's floating bounds from before presenting took it full screen, restored by
+    // exitStoryFullscreen. Leaving full screen alone can leave the window at the screen's size.
+    private val storyBoundsBeforeFullscreen = mutableMapOf<Any, Rectangle>()
+    private var boundsRestore: ScheduledHandle? = null
+
     override fun screens(): List<DisplayScreenInfo> = screensProvider()
 
     override fun presentStoryOn(screen: DisplayScreenInfo): Boolean {
@@ -192,6 +201,7 @@ class AwtDisplayRouter internal constructor(
         val targetBounds = Rectangle(screen.bounds)
         scheduler.runOnEdt {
             val resolvedStory = findStoryWindow() ?: storyWin
+            rememberFloatingBounds(resolvedStory)
             moveAndFullscreen(resolvedStory, targetBounds)
         }
         return true
@@ -276,8 +286,67 @@ class AwtDisplayRouter internal constructor(
             pendingTransitions.remove(storyWin.key)?.cancel()
             activeExits.remove(storyWin.key)
             if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating
+            // Kept until a restore completes, so presenting again mid-restore cannot replace it with
+            // the transitional, screen-sized bounds.
+            val saved = storyBoundsBeforeFullscreen[storyWin.key] ?: return@runOnEdt
+            restoreBoundsAfterExit(storyWin, saved, startedAtMs = clockMillis())
         }
         return true
+    }
+
+    private fun rememberFloatingBounds(window: DisplayWindowTarget) {
+        if (window.key in storyBoundsBeforeFullscreen) return
+        if (window.placement != WindowPlacement.Floating || pendingTransitions.containsKey(window.key)) return
+        val bounds = window.bounds
+        if (bounds.width > 0 && bounds.height > 0) storyBoundsBeforeFullscreen[window.key] = Rectangle(bounds)
+    }
+
+    /**
+     * Puts back [saved] after leaving full screen. Compose reports `Floating` at once, but macOS
+     * animates the exit, may ignore `setBounds` until it ends, and can end it with the window
+     * maximized. So this un-maximizes the window and keeps putting [saved] back until the bounds
+     * have stayed there for [DisplayTransitionTimings.restoreStablePolls] polls in a row, or until
+     * the exit timeout plus [DisplayTransitionTimings.restoreMinDelayMs] has passed.
+     */
+    private fun restoreBoundsAfterExit(
+        window: DisplayWindowTarget,
+        saved: Rectangle,
+        startedAtMs: Long,
+        stablePolls: Int = 0,
+    ) {
+        boundsRestore?.cancel()
+        boundsRestore = scheduler.scheduleOnce(timings.exitPollIntervalMs) {
+            boundsRestore = null
+            if (!isWindowAlive(window)) {
+                storyBoundsBeforeFullscreen.remove(window.key)
+                return@scheduleOnce
+            }
+            // Presenting again: keep the saved bounds for the next exit.
+            if (pendingTransitions.containsKey(window.key)) return@scheduleOnce
+            val elapsed = clockMillis() - startedAtMs
+            if (elapsed > timings.exitTimeoutMs + timings.restoreMinDelayMs) {
+                storyBoundsBeforeFullscreen.remove(window.key)
+                return@scheduleOnce
+            }
+            val minDelay = if (isMacOs) timings.restoreMinDelayMs else 0
+            if (elapsed < minDelay) {
+                restoreBoundsAfterExit(window, saved, startedAtMs, 0)
+                return@scheduleOnce
+            }
+            if (window.placement == WindowPlacement.Maximized) window.placement = WindowPlacement.Floating
+            if (window.placement != WindowPlacement.Floating || window.bounds != saved) {
+                if (window.placement == WindowPlacement.Floating) {
+                    window.setBounds(saved.x, saved.y, saved.width, saved.height)
+                }
+                restoreBoundsAfterExit(window, saved, startedAtMs, 0)
+                return@scheduleOnce
+            }
+            if (stablePolls + 1 < timings.restoreStablePolls) {
+                restoreBoundsAfterExit(window, saved, startedAtMs, stablePolls + 1)
+            } else {
+                storyBoundsBeforeFullscreen.remove(window.key)
+            }
+        }
     }
 
     private fun findStoryWindow(): DisplayWindowTarget? =

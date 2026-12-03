@@ -568,4 +568,91 @@ class AwtDisplayRouterTest {
         assertEquals(WindowPlacement.Floating, fullscreenStory.placement)
         assertFalse(createRouter(emptyList()).exitStoryFullscreen())
     }
+
+    @Test
+    fun exitStoryFullscreenPutsBackTheWindowSizeFromBeforePresenting() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        story.nowMsProvider = { scheduler.nowMs }
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+
+        // macOS can leave the window at the screen's size when it leaves full screen.
+        story.setFloatingRestoreBounds(display1.bounds)
+        story.simulatedFullscreenExitDurationMs = 800L
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds, "The window gets back its size and place from before")
+    }
+
+    @Test
+    fun exitStoryFullscreenUnMaximizesTheWindowAndPutsBackItsSize() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        story.nowMsProvider = { scheduler.nowMs }
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        assertTrue(router.exitStoryFullscreen())
+        // macOS can end the full screen exit with the window maximized to the screen.
+        story.placement = WindowPlacement.Maximized
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds)
+    }
+
+    @Test
+    fun exitStoryFullscreenKeepsRestoringUntilASlowNativeExitEnds() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        story.nowMsProvider = { scheduler.nowMs }
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+
+        // Compose reports Floating at once, Cocoa ignores setBounds for 1.5 s, then leaves the window
+        // at the screen's size.
+        story.setFloatingRestoreBounds(display1.bounds)
+        story.keepPlacementFullscreenDuringExit = false
+        story.simulatedFullscreenExitDurationMs = 1_500L
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds, "The restore outlasts a slow exit animation")
+    }
+
+    @Test
+    fun presentingAgainBeforeTheRestoreEndsKeepsTheOriginalBounds() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        story.nowMsProvider = { scheduler.nowMs }
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.setFloatingRestoreBounds(display1.bounds)
+        story.keepPlacementFullscreenDuringExit = false
+        story.simulatedFullscreenExitDurationMs = 1_500L
+        assertTrue(router.exitStoryFullscreen())
+
+        // Present again while the exit still runs and the window is still screen-sized.
+        scheduler.advanceBy(1_000L)
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.setFloatingRestoreBounds(display1.bounds)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds, "The second exit restores the first saved bounds")
+    }
 }

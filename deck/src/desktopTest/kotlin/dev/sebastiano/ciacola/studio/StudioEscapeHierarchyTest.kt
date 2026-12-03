@@ -152,27 +152,34 @@ class StudioEscapeHierarchyTest {
     }
 
     @Test
-    fun `in Present, Esc returns to Edit, and only fullscreen presenting opens the overview`() = runComposeUiTest {
-        val workspace = showStudio()
-        runOnIdle { workspace.switchMode(StudioMode.Present) }
-        press(Key.Escape)
-        assertEquals(StudioMode.Edit, workspace.mode, "Esc returns to Edit as the Present tooltip says")
-        assertEquals(false, workspace.overview.isVisible)
+    fun `in Present, Esc returns to Edit even full screen, and only a full screen outside Present opens the overview`() =
+        runComposeUiTest {
+            val workspace = showStudio()
+            runOnIdle { workspace.switchMode(StudioMode.Present) }
+            press(Key.Escape)
+            assertEquals(StudioMode.Edit, workspace.mode, "Esc returns to Edit as the Present tooltip says")
+            assertEquals(false, workspace.overview.isVisible)
 
-        runOnIdle {
-            workspace.switchMode(StudioMode.Present)
-            workspace.syncFullscreenPresenting(true)
+            // Present always goes full screen, and a clicker's Esc must still stop the show.
+            runOnIdle {
+                workspace.switchMode(StudioMode.Present)
+                workspace.syncFullscreenPresenting(true)
+            }
+            press(Key.Escape)
+            assertEquals(StudioMode.Edit, workspace.mode, "Esc leaves full screen Present too")
+            assertEquals(false, workspace.overview.isVisible, "leaving Present does not open the overview")
+
+            runOnIdle { workspace.syncFullscreenPresenting(true) }
+            press(Key.Escape)
+            assertEquals(true, workspace.overview.isVisible, "a full screen outside Present keeps Esc for the overview")
+            assertEquals(StudioMode.Edit, workspace.mode)
         }
-        press(Key.Escape)
-        assertEquals(true, workspace.overview.isVisible, "fullscreen presenting keeps Esc for the overview")
-        assertEquals(StudioMode.Present, workspace.mode)
-    }
 
     @Test
-    fun `a held Esc toggles the overview once per press while presenting full screen`() = runComposeUiTest {
+    fun `a held Esc toggles the overview once per press in a full screen outside Present`() = runComposeUiTest {
         val workspace = showStudio()
         runOnIdle {
-            workspace.switchMode(StudioMode.Present)
+            workspace.elementController.selectNode(null)
             workspace.syncFullscreenPresenting(true)
         }
         waitForIdle()
@@ -206,7 +213,7 @@ class StudioEscapeHierarchyTest {
         escape(KeyEventType.KeyUp)
         settle()
         assertEquals(false, workspace.overview.isVisible)
-        assertEquals(StudioMode.Present, workspace.mode)
+        assertEquals(StudioMode.Edit, workspace.mode)
 
         // After the release, the next press opens it again.
         escape(KeyEventType.KeyDown)
