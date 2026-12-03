@@ -416,7 +416,7 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_8WAY,
                     args = listOf(
-                        ParamSpec.FloatParam("distance", defaultValue = 48f, range = 0f..1920f),
+                        ParamSpec.FloatParam("distance", label = "Distance", defaultValue = 48f, range = 0f..1920f),
                     ),
                     defaultDurationMs = 600,
                 ),
@@ -426,7 +426,7 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_8WAY,
                     args = listOf(
-                        ParamSpec.BooleanParam("bounce", defaultValue = false),
+                        ParamSpec.BooleanParam("bounce", label = "Bounce", defaultValue = false),
                     ),
                     defaultDurationMs = 650,
                 ),
@@ -443,8 +443,8 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_IRIS,
                     args = listOf(
-                        ParamSpec.FloatParam("centerX", defaultValue = 0.5f, range = 0f..1f),
-                        ParamSpec.FloatParam("centerY", defaultValue = 0.5f, range = 0f..1f),
+                        ParamSpec.FloatParam("centerX", label = "Center X", defaultValue = 0.5f, range = 0f..1f),
+                        ParamSpec.FloatParam("centerY", label = "Center Y", defaultValue = 0.5f, range = 0f..1f),
                     ),
                     defaultDurationMs = 600,
                 ),
@@ -453,9 +453,9 @@ class BuildEffectRegistry(
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.FloatParam("fromScale", defaultValue = 0.8f, range = 0.01f..20f),
-                        ParamSpec.FloatParam("toScale", defaultValue = 1f, range = 0.01f..20f),
-                        ParamSpec.FloatParam("scaleDelay", defaultValue = 0f, range = 0f..0.85f, step = 0.01f),
+                        ParamSpec.FloatParam("fromScale", label = "Start scale", defaultValue = 0.8f, range = 0.01f..20f),
+                        ParamSpec.FloatParam("toScale", label = "End scale", defaultValue = 1f, range = 0.01f..20f),
+                        ParamSpec.FloatParam("scaleDelay", label = "Scale delay", defaultValue = 0f, range = 0f..0.85f, step = 0.01f),
                     ),
                     defaultDurationMs = 500,
                 ),
@@ -470,7 +470,7 @@ class BuildEffectRegistry(
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.FloatParam("radius", defaultValue = 24f, range = 0f..200f),
+                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 24f, range = 0f..200f),
                     ),
                     defaultDurationMs = 500,
                 ),
@@ -486,9 +486,9 @@ class BuildEffectRegistry(
                     supportedNodeKinds = setOf(NodeKind.Text),
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.IntParam("seed", defaultValue = 1, range = Int.MIN_VALUE..Int.MAX_VALUE),
-                        ParamSpec.BooleanParam("caret", defaultValue = true),
-                        ParamSpec.FloatParam("charsPerSec", defaultValue = 22f, range = 1f..120f),
+                        ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = Int.MIN_VALUE..Int.MAX_VALUE),
+                        ParamSpec.BooleanParam("caret", label = "Caret", defaultValue = true),
+                        ParamSpec.FloatParam("charsPerSec", label = "Typing speed", defaultValue = 22f, range = 1f..120f),
                     ),
                     defaultDurationMs = 50,
                     pieceStartMs = ::keyboardPieceStartMs,
@@ -499,7 +499,7 @@ class BuildEffectRegistry(
                     supportedNodeKinds = setOf(NodeKind.Shape, NodeKind.Connector),
                     supportedDirections = DIRECTIONS_LINE_DRAW,
                     args = listOf(
-                        ParamSpec.BooleanParam("includeEndpoints", defaultValue = true),
+                        ParamSpec.BooleanParam("includeEndpoints", label = "Include endpoints", defaultValue = true),
                     ),
                     defaultDurationMs = 800,
                 ),
@@ -540,8 +540,8 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     isEmphasis = true,
                     args = listOf(
-                        ParamSpec.FloatParam("amplitude", defaultValue = 6f, range = 0f..90f),
-                        ParamSpec.IntParam("cycles", defaultValue = 3, range = 1..20),
+                        ParamSpec.FloatParam("amplitude", label = "Amplitude", defaultValue = 6f, range = 0f..90f),
+                        ParamSpec.IntParam("cycles", label = "Cycles", defaultValue = 3, range = 1..20),
                     ),
                     defaultDurationMs = 500,
                 ),

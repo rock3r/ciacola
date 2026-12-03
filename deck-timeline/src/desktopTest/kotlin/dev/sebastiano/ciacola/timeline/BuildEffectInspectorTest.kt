@@ -7,6 +7,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -94,6 +97,14 @@ class BuildEffectInspectorTest {
         onNodeWithTag("ciacola-effect-arg-distance-modified-dot", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(emptyMap(), (controller.build("s1:prose") as Build.Enter).args)
+    }
+
+    @Test
+    fun `an effect argument row shows a readable label, not the raw parameter name (#301)`() = runComposeUiTest {
+        showBuildOf("s1:prose") // Enter · fadeMove, which declares the "distance" argument
+        val inArgs = hasAnyAncestor(hasTestTag("ciacola-track-effect-args"))
+        onNode(hasText("Distance") and inArgs, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, onAllNodes(hasText("distance") and inArgs, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test
