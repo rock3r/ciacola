@@ -533,6 +533,9 @@ class AwtDisplayRouter internal constructor(
         // Already on the target screen: go full screen from where the window is. Moving it first
         // makes it visibly jump before the full screen animation starts.
         if (fullscreen && isCenteredOn(window.bounds, targetBounds)) {
+            // A restore from an earlier exit must not keep polling (and drop the saved bounds).
+            boundsRestore?.cancel()
+            boundsRestore = null
             window.placement = WindowPlacement.Fullscreen
             cleanupWindow(window.key, existingTransition)
             return

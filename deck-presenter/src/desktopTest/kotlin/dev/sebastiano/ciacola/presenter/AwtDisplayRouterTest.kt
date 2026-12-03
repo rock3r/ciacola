@@ -642,6 +642,33 @@ class AwtDisplayRouterTest {
     }
 
     @Test
+    fun presentingAgainOnTheSameScreenDuringARestoreKeepsTheOriginalBounds() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        val router = createRouter(listOf(story), screens = listOf(display1), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        // macOS ends the exit with a screen-sized window; the restore then waits for it to settle.
+        story.setFloatingRestoreBounds(display1.bounds)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.advanceBy(200L)
+
+        // Presenting again goes full screen in place; the pending restore must not time out and
+        // drop the bounds saved before the first Present.
+        assertTrue(router.presentStoryOn(display1))
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+        scheduler.drain()
+
+        story.setFloatingRestoreBounds(display1.bounds)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds)
+    }
+
+    @Test
     fun presentingAgainBeforeTheRestoreEndsKeepsTheOriginalBounds() {
         val scheduler = VirtualTransitionScheduler()
         val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
