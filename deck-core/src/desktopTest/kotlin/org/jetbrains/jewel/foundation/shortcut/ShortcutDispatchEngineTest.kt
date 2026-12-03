@@ -680,4 +680,39 @@ internal class ShortcutDispatchEngineTest {
         assertEquals(ActionDispatchRejection.Disabled, disabledEngine.resolveFocusedBindingRejection(selectAll))
         assertEquals(ActionDispatchRejection.NoFocusedBinding, disabledEngine.resolveFocusedBindingRejection(reformat))
     }
+
+    @Test
+    fun `in-flight two-stroke chord resolves its second stroke ahead of a focused claim`() {
+        val recorder = Recorder()
+        val engine =
+            engine(
+                bindings = { listOf(recorder.binding(reformat, "chord")) },
+                claims = {
+                    listOf(
+                        recorder.claim(JewelKeySequence(ctrlD), "claim-d"),
+                        recorder.claim(JewelKeySequence(ctrlA), "claim-a"),
+                    )
+                },
+            )
+
+        // Matching second stroke completes the in-flight chord instead of running the single-stroke claim.
+        assertEquals(
+            DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordPrefix),
+            engine.onKeyDown(ctrlK),
+        )
+        assertEquals(
+            DispatchDecision.Consumed(reformat, JewelKeySequence(ctrlK, ctrlD), DispatchDecision.Consumed.Route.Keymap),
+            engine.onKeyDown(ctrlD),
+        )
+        assertEquals(listOf("chord"), recorder.invocations)
+
+        // Nonmatching second stroke cancels and consumes the chord instead of running a claim on that key.
+        engine.onKeyDown(ctrlK)
+        assertEquals(
+            DispatchDecision.Consumed(null, null, DispatchDecision.Consumed.Route.ChordCancelled),
+            engine.onKeyDown(ctrlA),
+        )
+        assertFalse(engine.isAwaitingSecondStroke)
+        assertEquals(listOf("chord"), recorder.invocations)
+    }
 }

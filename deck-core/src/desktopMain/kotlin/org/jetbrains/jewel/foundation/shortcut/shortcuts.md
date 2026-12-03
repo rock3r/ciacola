@@ -11,7 +11,7 @@ content a first-class way to participate in keyboard dispatch in both hosts:
   use them for editor-like surfaces that must own keys such as <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, not as a
   convenience to skip registering commands.
 
-Precedence, in both hosts: **open Jewel menu scope → focused claims (`claimShortcut`, then `claimKeyEvent`) → host keymap commands → ordinary Compose input.** An
+Precedence, in both hosts: **open Jewel menu scope → in-flight two-stroke chord completion/cancellation → focused claims (`claimShortcut`, then `claimKeyEvent`) → host keymap commands → ordinary Compose input.** An
 unbound key is never consumed.
 
 ## Binding commands and claims
@@ -131,9 +131,11 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   a pending two-stroke sequence.
 - Any consumed key-down arms one-shot suppression of the trailing KEY_TYPED event.
 - An exact one-stroke command wins immediately over entering a two-stroke sequence sharing its first
-  stroke. A pending sequence's nonmatching second stroke cancels the sequence and is consumed —
-  deliberately stricter than the IntelliJ dispatcher, which consumes wrong second strokes and keeps
-  waiting until a key release or timeout.
+  stroke. Once a two-stroke sequence is in flight (its first stroke was unclaimed and armed the chord),
+  the next non-modifier keystroke resolves the pending chord ahead of single-stroke claims (`claimShortcut`
+  and `claimKeyEvent`), matching IntelliJ's `IdeKeyEventDispatcher.inSecondStrokeInProgressState`. A pending
+  sequence's nonmatching second stroke cancels the sequence and is consumed — deliberately stricter than the
+  IntelliJ dispatcher, which consumes wrong second strokes and keeps waiting until a key release or timeout.
 - Claims must be active when focus enters the component. Toggling a claim on between the strokes of an
   in-flight IDE chord leaves the platform's pending second-stroke state behind; it self-heals on key
   release or the `actionSystem.secondKeystrokeTimeout` timeout, but one unclaimed stroke can be
@@ -145,13 +147,19 @@ Window(onPreviewKeyEvent = state::onPreviewKeyEvent, onCloseRequest = ...) {
   its own keymap for a stroke Jewel would not deliver. Two-stroke claims may follow in a later slice.
 - `OnceUntilRelease` latches each held key stroke independently (so overlapping key holds such as `Ctrl+C`
   then `Ctrl+V` keep suppressing repeats of the first stroke after the second releases) for both claims
-  and commands in both hosts, re-arms on release of either the latched key (including normalized numpad
-  equivalents such as `NumPadEnter` for `Enter`) or any required modifier key, and resets on window focus
-  loss (`LocalWindowInfo.isWindowFocused` -> `false`) so opening a modal dialog or switching apps never
-  leaves a stale latch behind. In the IJPL bridge, `KEY_RELEASED` is observed via a non-consuming
-  `IdeEventQueue` preprocessor as well as the wrapper's `KeyEventDispatcher`, so latches still clear even
-  when a popup or another window intercepts the release; standalone windows rely on the window focus-loss
-  reset whenever another window or dialog takes focus.
+  and commands in both hosts, re-arms on release of the latched key (including normalized numpad
+  equivalents such as `NumPadEnter` for `Enter`), and resets on window focus loss
+  (`LocalWindowInfo.isWindowFocused` -> `false`) so opening a modal dialog or switching apps never
+  leaves a stale latch behind. When a modifier releases while a latched stroke's main key has not
+  released yet (for example, `Cmd`/`Ctrl` up while keeping `Enter` held after `Cmd+Enter`), the engine
+  transfers the latch to the main key for any remaining subset of modifiers so bare auto-repeats stay
+  suppressed across `OnceUntilRelease` bindings and claims until the main key releases, while still
+  clearing immediately on a fresh press that re-introduces a released modifier, on another non-modifier
+  key-down, on focus loss/`reset()`, or after the auto-repeat window (1,200 ms) so a macOS dropped
+  key-up while Command is held can never leave a latch stuck. In the IJPL bridge, `KEY_RELEASED` is
+  observed via a non-consuming `IdeEventQueue` preprocessor as well as the wrapper's `KeyEventDispatcher`,
+  so latches still clear even when a popup or another window intercepts the release; standalone windows
+  rely on the window focus-loss reset whenever another window or dialog takes focus.
 - Numpad keys sharing a virtual key code with a main-keyboard key (`NumPadEnter`, numpad arrows, Home/End,
   Page Up/Down, Insert, Delete) canonicalize to standard key location, and dedicated numpad codes
   (`VK_NUMPAD0..9`, `VK_ADD`, `VK_SUBTRACT`, etc.) canonicalize to numpad location, so Compose key-down/key-up

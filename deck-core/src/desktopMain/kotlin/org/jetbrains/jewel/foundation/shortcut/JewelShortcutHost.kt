@@ -51,7 +51,7 @@ import kotlinx.coroutines.yield
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.InternalJewelApi
-// Ciacola vendoring: Jewel 0.42 has no JewelFlags.strictMode; JewelFlags resolves to the vendored stand-in in this package.
+import org.jetbrains.jewel.foundation.JewelFlags
 import org.jetbrains.jewel.foundation.LocalComponent
 import org.jetbrains.jewel.foundation.util.myLogger
 import org.jetbrains.skiko.OS
@@ -482,6 +482,9 @@ public class JewelShortcutHostState(
             KeyEventType.KeyDown -> {
                 val isAltGr = JewelKeyStroke.isAltGrKeyDown(event, os)
                 val stroke = if (isAltGr) null else JewelKeyStroke.fromKeyDownOrNull(event, os)
+                if (!JewelKeyStroke.isModifierOrUnmappable(event)) {
+                    engine.onNonModifierKeyDown(event.key, stroke)
+                }
                 // An AltGr typing press yields no stroke, so `onClaimKeyDown(null)` will skip its normal
                 // `suppressNextTyped = false` reset. Clear any stale latch here without disturbing a live chord
                 // or repeat latch; a matching raw claim at step 3 still re-arms suppression for this press.
@@ -503,13 +506,28 @@ public class JewelShortcutHostState(
                     presentations.invalidate()
                     return true
                 }
-                // 2) Focused sequence claims.
+                // 2) In-flight two-stroke chord: completes or cancels ahead of single-stroke claims, matching
+                // IdeKeyEventDispatcher.inSecondStrokeInProgressState (which never consults KeyboardAwareContainer).
+                val localBindingsOnly = localToTopRoot || menuScopes.isNotEmpty()
+                val keymapBindings =
+                    if (localBindingsOnly) activeRoots().lastOrNull()?.engineBindings().orEmpty() else null
+                val pendingChordDecision =
+                    if (keymapBindings != null) {
+                        engine.onPendingChordKeyDown(stroke, bindings = keymapBindings, localToTopRoot = true)
+                    } else {
+                        engine.onPendingChordKeyDown(stroke)
+                    }
+                if (pendingChordDecision is DispatchDecision.Consumed) {
+                    notifyConsumedDispatch(pendingChordDecision)
+                    return true
+                }
+                // 3) Focused sequence claims.
                 val claimDecision = engine.onClaimKeyDown(stroke)
                 if (claimDecision is DispatchDecision.Consumed) {
                     notifyConsumedDispatch(claimDecision)
                     return true
                 }
-                // 3) Focused raw key claims (deliberately local, innermost enabled wins, ahead of host keymap).
+                // 4) Focused raw key claims (deliberately local, innermost enabled wins, ahead of host keymap).
                 resolveRawClaim(event)?.let { claim ->
                     engine.onRawClaimConsumed()
                     claim.onKeyEvent(event)
@@ -522,11 +540,10 @@ public class JewelShortcutHostState(
                     )
                     return true
                 }
-                // 4) Pending two-stroke chord / exact keymap command / chord prefix.
+                // 5) Exact keymap command / chord prefix.
                 val keymapDecision =
-                    if (localToTopRoot || menuScopes.isNotEmpty()) {
-                        val topBindings = activeRoots().lastOrNull()?.engineBindings().orEmpty()
-                        engine.onKeymapKeyDown(stroke, bindings = topBindings, localToTopRoot = true)
+                    if (keymapBindings != null) {
+                        engine.onKeymapKeyDown(stroke, bindings = keymapBindings, localToTopRoot = true)
                     } else {
                         engine.onKeymapKeyDown(stroke)
                     }
@@ -620,6 +637,7 @@ public class JewelShortcutHostState(
         checkUiThread("retireStaleTypedSuppressionForUnclaimedKeyDown")
         if (!JewelKeyStroke.isModifierOrUnmappable(event)) {
             engine.clearTypedSuppression()
+            engine.onNonModifierKeyDown(event.key, JewelKeyStroke.fromKeyDownOrNull(event))
         }
     }
 
