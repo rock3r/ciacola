@@ -69,6 +69,8 @@ internal data class DisplayTransitionTimings(
     val relocateSettleMs: Int = 150,
     val presenterShowPollMs: Int = 50,
     val presenterShowAttempts: Int = 40,
+    /** On macOS, the earliest a size restore after leaving full screen may run (the exit animates). */
+    val restoreMinDelayMs: Int = 600,
 )
 
 private class ComposeDisplayWindowTarget(
@@ -185,6 +187,11 @@ class AwtDisplayRouter internal constructor(
     private val pendingTransitions = mutableMapOf<Any, PendingTransition>()
     private val activeExits = mutableMapOf<Any, ActiveExitState>()
 
+    // The Story window's floating bounds from before presenting took it full screen, restored by
+    // exitStoryFullscreen. Leaving full screen alone can leave the window at the screen's size.
+    private val storyBoundsBeforeFullscreen = mutableMapOf<Any, Rectangle>()
+    private var boundsRestore: ScheduledHandle? = null
+
     override fun screens(): List<DisplayScreenInfo> = screensProvider()
 
     override fun presentStoryOn(screen: DisplayScreenInfo): Boolean {
@@ -192,6 +199,7 @@ class AwtDisplayRouter internal constructor(
         val targetBounds = Rectangle(screen.bounds)
         scheduler.runOnEdt {
             val resolvedStory = findStoryWindow() ?: storyWin
+            rememberFloatingBounds(resolvedStory)
             moveAndFullscreen(resolvedStory, targetBounds)
         }
         return true
@@ -276,8 +284,53 @@ class AwtDisplayRouter internal constructor(
             pendingTransitions.remove(storyWin.key)?.cancel()
             activeExits.remove(storyWin.key)
             if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating
+            val saved = storyBoundsBeforeFullscreen.remove(storyWin.key) ?: return@runOnEdt
+            restoreBoundsAfterExit(storyWin, saved, startedAtMs = clockMillis())
         }
         return true
+    }
+
+    private fun rememberFloatingBounds(window: DisplayWindowTarget) {
+        if (window.key in storyBoundsBeforeFullscreen) return
+        if (window.placement != WindowPlacement.Floating || pendingTransitions.containsKey(window.key)) return
+        val bounds = window.bounds
+        if (bounds.width > 0 && bounds.height > 0) storyBoundsBeforeFullscreen[window.key] = Rectangle(bounds)
+    }
+
+    /**
+     * Puts back [saved] once the full screen exit has finished. Compose reports `Floating` at once,
+     * but macOS animates the exit and can end it with the window maximized, so this un-maximizes
+     * it, waits until the bounds stop changing, then checks once more and puts them back again if
+     * macOS moved them.
+     */
+    private fun restoreBoundsAfterExit(
+        window: DisplayWindowTarget,
+        saved: Rectangle,
+        startedAtMs: Long,
+        lastBounds: Rectangle? = null,
+        verified: Boolean = false,
+    ) {
+        boundsRestore?.cancel()
+        boundsRestore = scheduler.scheduleOnce(timings.exitPollIntervalMs) {
+            boundsRestore = null
+            if (!isWindowAlive(window) || pendingTransitions.containsKey(window.key)) return@scheduleOnce
+            val elapsed = clockMillis() - startedAtMs
+            // macOS can end the exit maximized (zoomed) rather than floating.
+            if (window.placement == WindowPlacement.Maximized) window.placement = WindowPlacement.Floating
+            val bounds = window.bounds
+            val minDelay = if (isMacOs) timings.restoreMinDelayMs else 0
+            val settled = window.placement == WindowPlacement.Floating && elapsed >= minDelay && bounds == lastBounds
+            if (!settled && elapsed < timings.exitTimeoutMs) {
+                restoreBoundsAfterExit(window, saved, startedAtMs, Rectangle(bounds), verified)
+                return@scheduleOnce
+            }
+            if (window.placement != WindowPlacement.Floating) return@scheduleOnce
+            if (bounds != saved) window.setBounds(saved.x, saved.y, saved.width, saved.height)
+            if (!verified) {
+                // Check once more after a short pause, in case the window manager moved it again.
+                restoreBoundsAfterExit(window, saved, clockMillis() - minDelay, null, verified = true)
+            }
+        }
     }
 
     private fun findStoryWindow(): DisplayWindowTarget? =

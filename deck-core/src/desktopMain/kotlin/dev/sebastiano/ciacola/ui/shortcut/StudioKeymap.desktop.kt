@@ -193,8 +193,8 @@ object StudioActions {
      * `Esc`: cancels the nearest thing that can be cancelled. Every surface that cancels something
      * binds it, enabled only while it has something to cancel, so the binding nearest the focus with
      * something to cancel wins: leave a keyboard specimen, cancel a gesture, close a sheet, clear the
-     * stage selection, close the quick slide jump, lift a curtain, and finally leave Present (or open
-     * the Overview while presenting full screen).
+     * stage selection, close the quick slide jump, lift a curtain, and finally leave Present, full
+     * screen or not (or open the Overview in a full screen outside Present).
      */
     val Cancel: JewelAction = command("edit.cancel", "Cancel", "Edit")
 
