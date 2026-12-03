@@ -5,10 +5,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -106,19 +111,30 @@ class IssuesPanelTest {
         }
         waitForIdle()
         onNodeWithText("Not checked yet", useUnmergedTree = true).assertExists()
-        onNodeWithTag("ciacola-doc-lint-check-deck", useUnmergedTree = true).assertExists()
         onAllNodesWithText("No lint issues reported.", useUnmergedTree = true).assertCountEquals(0)
-        // One `Check deck` only: the toolbar hides its copy while the empty state offers it.
-        onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).assertDoesNotExist()
+        // The toolbar owns the only `Check deck`; the empty state carries no second copy.
+        onNodeWithTag("ciacola-doc-lint-check-deck", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-doc-lint-summary", useUnmergedTree = true).assertDoesNotExist()
+        val deckBefore = onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).getBoundsInRoot()
+        val slideBefore = onNodeWithTag("ciacola-doc-lint-audit-slide", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(deckBefore.left < slideBefore.left, "Check deck comes before Check slide")
 
         runBlocking { controller.lintSlideNow(slideIndex = 1, themeNames = listOf("dark")) }
         waitForIdle()
         assertEquals(LintAuditScope.Slide, controller.auditScope)
-        onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).assertExists()
+        // Neither toolbar button moves after the first check.
+        assertEquals(deckBefore, onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).getBoundsInRoot())
+        assertEquals(slideBefore, onNodeWithTag("ciacola-doc-lint-audit-slide", useUnmergedTree = true).getBoundsInRoot())
         val contrast = controller.issues.first { it.code == "LOW_CONTRAST" }
         onNodeWithTag("ciacola-doc-lint-group-s2", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-lint-stripe-${contrast.id}", useUnmergedTree = true).assertExists()
+        // The theme reads as a plain, explained label instead of an unexplained bordered tag.
+        onNodeWithTag("ciacola-doc-lint-theme-${contrast.id}", useUnmergedTree = true).assertTextEquals("Dark theme")
+        // Row actions stay hidden until the row is hovered.
+        onNodeWithTag("ciacola-doc-lint-show-${contrast.id}", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-lint-fix-${contrast.id}", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-lint-issue-${contrast.id}", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        waitForIdle()
         onNodeWithTag("ciacola-doc-lint-show-${contrast.id}", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(listOf(contrast.id), jumped)
@@ -135,6 +151,34 @@ class IssuesPanelTest {
         onNodeWithTag("ciacola-doc-lint-group-s2", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-doc-lint-show-${contrast.id}", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun rowActionsAppearOnKeyboardFocusAndWhenSelected() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1100.dp, 320.dp)) {
+                    DocumentDeckLintPanel(controller = controller, currentSlideIndex = 1, autoAuditCurrentSlide = false)
+                }
+            }
+        }
+        runBlocking { controller.lintSlideNow(slideIndex = 1, themeNames = listOf("dark")) }
+        waitForIdle()
+        val (first, second) = controller.issues.filter { it.slideId == "s2" }.take(2)
+        onNodeWithTag("ciacola-doc-lint-show-${first.id}", useUnmergedTree = true).assertDoesNotExist()
+
+        // Keyboard focus on a row reveals its actions, without a hover.
+        onNodeWithTag("ciacola-doc-lint-issue-${first.id}", useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-lint-show-${first.id}", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-doc-lint-show-${second.id}", useUnmergedTree = true).assertDoesNotExist()
+
+        // The selected row keeps its actions visible.
+        runOnIdle { controller.selectedIssueId = second.id }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-lint-show-${second.id}", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
