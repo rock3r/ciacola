@@ -1004,14 +1004,15 @@ class MagicTextV2EffectsAndRenderingTest {
         )
         val coarsenPlan = renderer.planBuild(coarsenBuild, measurer, density, config = ccmpConfig)
         assertTrue(coarsenPlan.partition.admitted)
-        // "fig" coarsens to 1 Word piece; "box" remains 3 Character pieces ('b', 'o', 'x') -> 4 total pieces!
-        assertEquals(4, coarsenPlan.pieceTimings.size, "Expected 1 coarsened 'fig' Word + 3 'box' Character pieces")
-        val figTiming = coarsenPlan.pieceTimings[0]
-        assertEquals(PartitionGranularity.Word, figTiming.piece.level)
+        // The ccmp "fi" ligature is one shaped glyph cluster: "fig" -> 'fi', 'g'; "box" -> 'b', 'o', 'x'.
+        assertEquals(5, coarsenPlan.pieceTimings.size, "Expected shaped clusters 'fi', 'g', 'b', 'o', 'x'")
+        val fiTiming = coarsenPlan.pieceTimings[0]
+        assertEquals("fi", coarsenedText.substring(fiTiming.piece.start, fiTiming.piece.end))
+        assertEquals(PartitionGranularity.Character, fiTiming.piece.level)
         val fSlot = assertNotNull(coarsenSched.slotFor("f#0"))
-        val gSlot = assertNotNull(coarsenSched.slotFor("g#0"))
-        assertEquals(fSlot.startMs, figTiming.startMs, "Coarsened word piece startMs must equal minStart of member char slots")
-        assertEquals(gSlot.endMs, figTiming.endMs, "Coarsened word piece endMs must equal maxEnd of member char slots")
+        val iSlot = assertNotNull(coarsenSched.slotFor("i#0"))
+        assertEquals(fSlot.startMs, fiTiming.startMs, "Cluster piece startMs must equal minStart of member char slots")
+        assertEquals(iSlot.endMs, fiTiming.endMs, "Cluster piece endMs must equal maxEnd of member char slots")
 
         // 6. Reduced motion via real SegmentPlanner -> whole-paragraph fade across both halves
         val (rmSched, rmTotalMs) = planRealTextBuildSchedule(

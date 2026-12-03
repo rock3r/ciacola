@@ -40,7 +40,39 @@ guessed clusters or v1 token boxes (**which remain explicitly rejected**), Magic
 whole paragraphs with Compose `TextMeasurer` and admits piece partitions only when **both**
 conditions below hold.
 
-### Condition 1 — Authoritative Character-Safety Engine (checked before drawing)
+### Condition 1 for `Character` — shaped glyph clusters (checked before drawing)
+
+`by: character` delivers **shaped glyph clusters**, not code points (#306). A shaped glyph cluster
+is one or more grapheme clusters that the shaper draws as one unit. A ligature such as `--` or `->`
+in JetBrains Mono, an emoji ZWJ sequence, or a base letter with its combining marks moves as one
+piece. Plain prose still moves one character at a time.
+
+- **Ligatures stay on.** Every text node, including a character-delivery node, uses
+  `ShaperDefaults` (`effectiveFeatureConfigForTextNode` always returns it). The node looks the same
+  at rest, during the build, and after a slide change, so no ligature splits apart or snaps
+  together.
+- **Paragraph preconditions.** The paragraph must resolve to left-to-right at every offset, contain
+  no unpaired surrogates, and use only the Latin, Greek, Cyrillic, Han, Hiragana, Katakana, Common
+  and Inherited scripts (`shapedClusterParagraphRefusal`). Otherwise delivery stays at `Word`, as
+  before, for Arabic, Hebrew, Indic, Thai, Hangul and other complex scripts.
+- **Safe-to-break check (`ShapedClusterSegmenter`).** Inside each word and each style run, the
+  segmenter starts from grapheme clusters. It keeps a boundary only when shaping the text on each
+  side alone (Skia `Shaper` with the run's typeface and features) gives exactly the glyph ids of
+  shaping the whole run. This catches real ligatures (the glyph count changes) and contextual
+  ligatures (JetBrains Mono's `calt` keeps one glyph per character but changes the glyph ids, so
+  raw shaper clusters alone would not group them). A run whose typeface cannot be resolved, or lacks
+  a glyph for one of its characters, stays one piece.
+- **Timing.** The planner still emits one slot per grapheme. Build plans join slots to pieces by
+  UTF-16 range intersection, so a cluster piece runs from its first member's start to its last
+  member's end.
+
+Condition 2 below still verifies every piece against the whole paragraph.
+
+The font-table engine described next (`CharacterSafetyEngine`) is no longer on the production
+`Character` path. It remains available, with its tests, for the `CharacterForcedOff` configuration.
+
+### Font-table character-safety engine (`CharacterForcedOff` only)
+
 
 Every proposed piece boundary is validated structurally (never inferred solely from pixels):
 
@@ -269,6 +301,11 @@ macOS 27.2.1 (`26B131`, `aarch64`), Metal 4, JDK `25.0.4.1`, Skiko `0.156.1`, `D
 
 All 24 difficult fixtures executed in both directions with real mid-morph frames (`p = 0.35, 0.5, 0.7`)
 and independent pixel-delta verification:
+
+The table below was recorded before shaped-cluster delivery (#306). Since then, fixtures 12
+(`emoji-zwj-monochrome`), 13 (`combining-marks`) and 23 (`fallback-uncovered-codepoint-paragraph`)
+split to `Character`, with each ZWJ sequence, each base letter plus marks, and each uncovered run
+kept as one piece. Their level columns have not been re-measured.
 
 | # | Fixture | From (admitted / level / rounds / maxΔ) | To (admitted / level / rounds / maxΔ) | Groups |
 |---:|---|---|---|---:|
