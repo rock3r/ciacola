@@ -97,7 +97,8 @@ internal fun selectionHaloFor(slideBackground: Color): Color =
 
 /**
  * Document-backed Stage Direct Edit overlay:
- * - Click selects; `Shift+Click` toggles nodes in the multi-selection; dragging empty canvas draws
+ * - Click selects; `Shift+Click` or primary-click (`⌘` on macOS, `Ctrl` elsewhere) toggles nodes in the
+ *   multi-selection; dragging empty canvas draws
  *   a marquee selecting intersecting top-level nodes; `Alt+Click` selects a live specimen container.
  * - Dragging any selected node moves the whole selection together (live `StageDragPreview` offsets,
  *   smart snap guides, `Alt` disables snap, `Shift` locks the dominant axis) and commits ONE undo step.
@@ -373,8 +374,11 @@ fun DocumentStageDirectEditOverlay(
                         return@awaitEachGesture
                     }
                     val mods = currentEvent.keyboardModifiers
-                    if (mods.isCtrlPressed || mods.isMetaPressed) return@awaitEachGesture
-                    val shift = mods.isShiftPressed
+                    // The primary modifier (⌘ on macOS, Ctrl elsewhere) adds to the selection like Shift.
+                    // Any other Ctrl or ⌘ press (for example ⌃-click on macOS) stays a context gesture.
+                    val primary = DocumentElementArrangeOps.isPrimaryCommandDown(mods.isCtrlPressed, mods.isMetaPressed)
+                    if (!primary && (mods.isCtrlPressed || mods.isMetaPressed)) return@awaitEachGesture
+                    val shift = mods.isShiftPressed || primary
                     val scale = latestSafeScale
                     val nodes = latestResolvedNodes
                     val stagePt = Offset(down.position.x / scale, down.position.y / scale)
