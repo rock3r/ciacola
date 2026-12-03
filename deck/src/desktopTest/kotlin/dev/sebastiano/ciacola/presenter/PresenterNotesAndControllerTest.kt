@@ -224,6 +224,149 @@ class PresenterNotesAndControllerTest {
         assertTrue(swapped)
     }
 
+    private class RecordingRouter(var fakeScreens: List<DisplayScreenInfo>) : DisplayRoutingAdapter {
+        val events = mutableListOf<String>()
+        var presenterOn: String? = null
+
+        override fun screens(): List<DisplayScreenInfo> = fakeScreens
+        override fun presentStoryOn(screen: DisplayScreenInfo): Boolean {
+            events += "story:${screen.id}"
+            return true
+        }
+
+        override fun swapAudienceAndPresenter(): Boolean {
+            events += "swap"
+            return true
+        }
+
+        override fun placePresenterOn(screen: DisplayScreenInfo): Boolean {
+            events += "presenter:${screen.id}"
+            presenterOn = screen.id
+            return true
+        }
+
+        override fun presenterScreenId(): String? = presenterOn
+
+        override fun exitStoryFullscreen(): Boolean {
+            events += "exit"
+            return true
+        }
+    }
+
+    private val laptopScreen =
+        DisplayScreenInfo("laptop", "Display 1", Rectangle(0, 0, 1512, 982), isPrimary = true, isBuiltIn = true)
+    private val projectorScreen =
+        DisplayScreenInfo("projector", "Display 2", Rectangle(1512, 0, 1920, 1080), isPrimary = false, isBuiltIn = false)
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun withPresenterController(router: DisplayRoutingAdapter, block: (PresenterController) -> Unit) =
+        runComposeUiTest {
+            val deck = buildFoundationTestStoryboard()
+            lateinit var controller: PresenterController
+            setContent {
+                val animatic = rememberAnimatic(storyboard = { deck })
+                controller = PresenterController(initialAnimatic = animatic, displayRouter = router)
+                Box(Modifier.size(10.dp))
+            }
+            waitForIdle()
+            block(controller)
+        }
+
+    @Test
+    fun startPresentingOnOneScreenShowsOnlyTheSlidesFullScreen() {
+        val router = RecordingRouter(listOf(laptopScreen))
+        withPresenterController(router) { controller ->
+            var presenterVisible: Boolean? = null
+
+            val plan = controller.startPresenting { presenterVisible = it }
+
+            assertEquals(laptopScreen, plan?.slides)
+            assertEquals(false, presenterVisible)
+            assertEquals(listOf("story:laptop"), router.events)
+        }
+    }
+
+    @Test
+    fun startPresentingOnLaptopPlusExternalSplitsSlidesAndPresenterView() {
+        val router = RecordingRouter(listOf(laptopScreen, projectorScreen))
+        withPresenterController(router) { controller ->
+            var presenterVisible: Boolean? = null
+
+            controller.startPresenting { presenterVisible = it }
+
+            assertEquals(true, presenterVisible)
+            assertEquals(listOf("presenter:laptop", "story:projector"), router.events)
+        }
+    }
+
+    @Test
+    fun manualScreenChoicesAreRememberedForTheNextPresentation() {
+        val router = RecordingRouter(listOf(laptopScreen, projectorScreen))
+        withPresenterController(router) { controller ->
+            controller.startPresenting {}
+            assertTrue(controller.swapAudienceAndPresenterDisplays())
+            router.events.clear()
+
+            controller.startPresenting {}
+            assertEquals(listOf("presenter:projector", "story:laptop"), router.events)
+
+            controller.presentOnDisplay(projectorScreen)
+            router.events.clear()
+            controller.startPresenting {}
+            assertEquals(listOf("presenter:laptop", "story:projector"), router.events)
+        }
+    }
+
+    @Test
+    fun rememberedChoiceFallsBackToTheDefaultWhenTheScreensChange() {
+        val router = RecordingRouter(listOf(laptopScreen, projectorScreen))
+        withPresenterController(router) { controller ->
+            controller.refreshDisplays()
+            controller.presentOnDisplay(laptopScreen)
+            val venueProjector = projectorScreen.copy(id = "venue")
+            router.fakeScreens = listOf(laptopScreen, venueProjector)
+            router.events.clear()
+
+            controller.startPresenting {}
+
+            assertEquals(listOf("presenter:laptop", "story:venue"), router.events)
+        }
+    }
+
+    @Test
+    fun stopPresentingLeavesFullScreenOnlyAfterStartPresenting() {
+        val router = RecordingRouter(listOf(laptopScreen))
+        withPresenterController(router) { controller ->
+            assertFalse(controller.stopPresenting())
+            controller.startPresenting {}
+            assertTrue(controller.stopPresenting())
+            assertFalse(controller.stopPresenting())
+            assertEquals(listOf("story:laptop", "exit"), router.events)
+        }
+    }
+
+    @Test
+    fun presentScreenChoicesPersistAcrossSessions() = kotlinx.coroutines.runBlocking {
+        val dir = Files.createTempDirectory("present-screens-")
+        try {
+            val job = kotlinx.coroutines.SupervisorJob()
+            val scope = kotlinx.coroutines.CoroutineScope(job + kotlinx.coroutines.Dispatchers.Unconfined)
+            val first = dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(
+                dir,
+                scope,
+                ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            )
+            assertEquals(null, first.slidesScreenIdFor("laptop,projector"))
+            first.rememberSlidesScreen("laptop,projector", "laptop")
+
+            val second = dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(dir, scope)
+            assertEquals("laptop", second.slidesScreenIdFor("laptop,projector"))
+            job.cancel()
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun notesFontSizePersistsAcrossSessions() {
         val dir = Files.createTempDirectory("presenter-notes-zoom-")

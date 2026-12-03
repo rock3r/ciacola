@@ -61,6 +61,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.StudioSessionStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.presenter.PresenterController
+import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.ui.InspectorSectionState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -203,6 +204,41 @@ fun persistPresenterNotesFontSizeSp(rootStoryboardDir: Path, fontSizeSp: Float) 
             ?: PresenterController.DEFAULT_NOTES_FONT_SP
         studioSessionStore(rootStoryboardDir).update { state ->
             state.copy(workspaceLayout = state.workspaceLayout.copy(presenterNotesFontSizeSp = clamped))
+        }
+    }
+}
+
+/**
+ * Remembers the screen that shows the slides for each set of connected screens, in
+ * `.storyboard/session.json`. Reads once at creation; writes happen off the UI thread.
+ */
+internal class SessionPresentScreenMemory(
+    private val rootStoryboardDir: Path,
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : PresentScreenMemory {
+    private val choices = java.util.concurrent.ConcurrentHashMap<String, String>(
+        runCatching {
+            val store = studioSessionStore(rootStoryboardDir)
+            if (java.nio.file.Files.isRegularFile(store.sessionFile)) {
+                store.load().workspaceLayout.presentScreenChoices
+            } else {
+                emptyMap()
+            }
+        }.getOrDefault(emptyMap()),
+    )
+
+    override fun slidesScreenIdFor(layoutKey: String): String? = choices[layoutKey]
+
+    override fun rememberSlidesScreen(layoutKey: String, screenId: String) {
+        if (choices.put(layoutKey, screenId) == screenId) return
+        scope.launch(ioDispatcher) {
+            runCatching {
+                studioSessionStore(rootStoryboardDir).update { state ->
+                    val updated = state.workspaceLayout.presentScreenChoices + (layoutKey to screenId)
+                    state.copy(workspaceLayout = state.workspaceLayout.copy(presentScreenChoices = updated))
+                }
+            }
         }
     }
 }

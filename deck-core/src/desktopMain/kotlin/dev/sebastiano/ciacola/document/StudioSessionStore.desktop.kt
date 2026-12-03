@@ -35,6 +35,8 @@ data class WorkspaceLayoutState(
     val presenterNotesFontSizeSp: Float = 20f,
     /** Ids of the inspector sections the author collapsed. */
     val collapsedInspectorSections: List<String> = emptyList(),
+    /** For each set of connected screens, the id of the screen that shows the slides when presenting. */
+    val presentScreenChoices: Map<String, String> = emptyMap(),
 )
 
 /**

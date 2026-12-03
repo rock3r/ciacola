@@ -493,4 +493,63 @@ class AwtDisplayRouterTest {
         assertTrue(display1.bounds.contains(presenter.bounds.x + presenter.bounds.width / 2, presenter.bounds.y + presenter.bounds.height / 2))
         assertTrue(display2.bounds.contains(story.bounds.x + story.bounds.width / 2, story.bounds.y + story.bounds.height / 2))
     }
+
+    @Test
+    fun placePresenterOnWaitsForThePresenterWindowToOpenThenMovesItWithoutFullscreen() {
+        val scheduler = VirtualTransitionScheduler()
+        val presenter = FakeWindowTarget(
+            title = "Talk - Presenter",
+            initialBounds = Rectangle(200, 140, 1120, 680),
+            minimumSize = Dimension(760, 500),
+        ).apply { isShowing = false }
+        val router = createRouter(listOf(presenter), scheduler = scheduler)
+
+        assertTrue(router.placePresenterOn(display1))
+        assertTrue(presenter.setBoundsCalls.isEmpty(), "The presenter window has not opened yet")
+
+        presenter.isShowing = true
+        scheduler.drain()
+
+        val bounds = presenter.bounds
+        assertTrue(display1.bounds.contains(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2))
+        assertEquals(WindowPlacement.Floating, presenter.placement)
+        assertEquals(0, scheduler.activeTaskCount)
+    }
+
+    @Test
+    fun placePresenterOnGivesUpWhenThePresenterWindowNeverOpens() {
+        val scheduler = VirtualTransitionScheduler()
+        val router = createRouter(emptyList(), scheduler = scheduler)
+
+        assertTrue(router.placePresenterOn(display1))
+        scheduler.drain()
+
+        assertEquals(0, scheduler.activeTaskCount)
+    }
+
+    @Test
+    fun presenterScreenIdReportsTheScreenUnderThePresenterWindow() {
+        val presenter = FakeWindowTarget("Talk - Presenter", Rectangle(2200, 200, 1120, 680))
+        val router = createRouter(listOf(presenter))
+
+        assertEquals("d2", router.presenterScreenId())
+        assertEquals(null, createRouter(emptyList()).presenterScreenId())
+    }
+
+    @Test
+    fun exitStoryFullscreenLeavesFullscreenAndCancelsAPendingTransition() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+        assertEquals(WindowPlacement.Floating, story.placement, "A pending full screen must not land after exiting")
+
+        val fullscreenStory = FakeWindowTarget("Talk - Story", display1.bounds, WindowPlacement.Fullscreen)
+        assertTrue(createRouter(listOf(fullscreenStory)).exitStoryFullscreen())
+        assertEquals(WindowPlacement.Floating, fullscreenStory.placement)
+        assertFalse(createRouter(emptyList()).exitStoryFullscreen())
+    }
 }

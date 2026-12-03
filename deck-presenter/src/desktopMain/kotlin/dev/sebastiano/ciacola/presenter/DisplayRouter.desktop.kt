@@ -18,6 +18,8 @@ data class DisplayScreenInfo(
     val bounds: Rectangle,
     val isPrimary: Boolean,
     val device: GraphicsDevice? = null,
+    /** `true` for the laptop's own screen, `false` for an external one, `null` when unknown. */
+    val isBuiltIn: Boolean? = null,
 )
 
 /** Abstracts connected display discovery and window routing for testability. */
@@ -25,6 +27,15 @@ interface DisplayRoutingAdapter {
     fun screens(): List<DisplayScreenInfo>
     fun presentStoryOn(screen: DisplayScreenInfo): Boolean
     fun swapAudienceAndPresenter(): Boolean
+
+    /** Moves the presenter view to [screen], waiting briefly for it to open. */
+    fun placePresenterOn(screen: DisplayScreenInfo): Boolean = false
+
+    /** The id of the screen that shows the presenter view now, or `null` when it is not open. */
+    fun presenterScreenId(): String? = null
+
+    /** Leaves full screen on the Story window. */
+    fun exitStoryFullscreen(): Boolean = false
 }
 
 internal interface DisplayWindowTarget {
@@ -53,6 +64,8 @@ internal data class DisplayTransitionTimings(
     val exitTimeoutMs: Long = 2_000L,
     val postExitSettleMs: Int = 120,
     val relocateSettleMs: Int = 150,
+    val presenterShowPollMs: Int = 50,
+    val presenterShowAttempts: Int = 40,
 )
 
 private class ComposeDisplayWindowTarget(
@@ -211,6 +224,41 @@ class AwtDisplayRouter internal constructor(
             } else {
                 moveWindowToBounds(storyWin, Rectangle(currentPresenterScreen.bounds), fullscreen = false)
             }
+        }
+        return true
+    }
+
+    override fun placePresenterOn(screen: DisplayScreenInfo): Boolean {
+        val targetBounds = Rectangle(screen.bounds)
+        scheduler.runOnEdt { placePresenterWhenShown(targetBounds, attempt = 0) }
+        return true
+    }
+
+    // The presenter view may have been made visible just now; its window appears a few frames later.
+    private fun placePresenterWhenShown(targetBounds: Rectangle, attempt: Int) {
+        val presenterWin = findPresenterWindow()
+        if (presenterWin != null) {
+            moveWindowToBounds(presenterWin, targetBounds, fullscreen = false)
+            return
+        }
+        if (attempt >= timings.presenterShowAttempts) return
+        scheduler.scheduleOnce(timings.presenterShowPollMs) { placePresenterWhenShown(targetBounds, attempt + 1) }
+    }
+
+    override fun presenterScreenId(): String? {
+        val presenterWin = findPresenterWindow() ?: return null
+        val pending = pendingTransitions[presenterWin.key]
+        val allScreens = screens()
+        return (pending?.let { screenForBounds(it.targetBounds, allScreens) } ?: screenForWindow(presenterWin, allScreens))?.id
+    }
+
+    override fun exitStoryFullscreen(): Boolean {
+        if (findStoryWindow() == null) return false
+        scheduler.runOnEdt {
+            val storyWin = findStoryWindow() ?: return@runOnEdt
+            pendingTransitions.remove(storyWin.key)?.cancel()
+            activeExits.remove(storyWin.key)
+            if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating
         }
         return true
     }

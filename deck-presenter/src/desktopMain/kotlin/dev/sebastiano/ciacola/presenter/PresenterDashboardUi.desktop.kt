@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -80,14 +82,18 @@ fun PresenterDashboard(
     val clock = remember(controller) { PresenterClock(controller) }
     var displayPopupOpen by remember { mutableStateOf(false) }
     LaunchedEffect(controller) {
-        var tick = 0
         while (true) {
             clock.tick()
-            if (tick % 8 == 0) {
-                controller.refreshDisplays()
-            }
-            tick++
             delay(250L)
+        }
+    }
+    // Screens are read when this window comes to the front (a screen may have been plugged in
+    // meanwhile) and when the display menu opens, never on a timer: reading them can stall the UI (#226).
+    // Read in the effect, not in composition, so a focus change does not recompose the dashboard.
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(controller, windowInfo) {
+        snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
+            if (focused) controller.refreshDisplays()
         }
     }
 
