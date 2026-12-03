@@ -71,8 +71,8 @@ internal data class DisplayTransitionTimings(
     val presenterShowAttempts: Int = 40,
     /** On macOS, the earliest a size restore after leaving full screen may run (the exit animates). */
     val restoreMinDelayMs: Int = 600,
-    /** How many polls in a row the restored bounds must hold before the restore stops checking. */
-    val restoreStablePolls: Int = 8,
+    /** How many polls in a row the window must stand still before the restore acts or checks. */
+    val restoreStablePolls: Int = 5,
 )
 
 private class ComposeDisplayWindowTarget(
@@ -302,17 +302,20 @@ class AwtDisplayRouter internal constructor(
     }
 
     /**
-     * Puts back [saved] after leaving full screen. Compose reports `Floating` at once, but macOS
-     * animates the exit, may ignore `setBounds` until it ends, and can end it with the window
-     * maximized. So this un-maximizes the window and keeps putting [saved] back until the bounds
-     * have stayed there for [DisplayTransitionTimings.restoreStablePolls] polls in a row, or until
-     * the exit timeout plus [DisplayTransitionTimings.restoreMinDelayMs] has passed.
+     * Puts back [saved] after leaving full screen. macOS animates the exit (and, when it ends the
+     * exit maximized, the un-maximize too), and `setBounds` during an animation fights it frame by
+     * frame. So this only acts once the window has stood still for
+     * [DisplayTransitionTimings.restoreStablePolls] polls: first it un-maximizes, then it sets
+     * [saved] once, then it checks again. A `setBounds` that macOS ignores changes nothing on
+     * screen, and the next still period tries again, until the exit timeout plus
+     * [DisplayTransitionTimings.restoreMinDelayMs] has passed.
      */
     private fun restoreBoundsAfterExit(
         window: DisplayWindowTarget,
         saved: Rectangle,
         startedAtMs: Long,
-        stablePolls: Int = 0,
+        lastSeen: Pair<WindowPlacement, Rectangle>? = null,
+        stillPolls: Int = 0,
     ) {
         boundsRestore?.cancel()
         boundsRestore = scheduler.scheduleOnce(timings.exitPollIntervalMs) {
@@ -328,24 +331,24 @@ class AwtDisplayRouter internal constructor(
                 storyBoundsBeforeFullscreen.remove(window.key)
                 return@scheduleOnce
             }
+            val seen = window.placement to window.bounds
+            val still = if (seen == lastSeen) stillPolls + 1 else 0
             val minDelay = if (isMacOs) timings.restoreMinDelayMs else 0
-            if (elapsed < minDelay) {
-                restoreBoundsAfterExit(window, saved, startedAtMs, 0)
+            if (elapsed < minDelay || still < timings.restoreStablePolls) {
+                restoreBoundsAfterExit(window, saved, startedAtMs, seen, still)
                 return@scheduleOnce
             }
-            if (window.placement == WindowPlacement.Maximized) window.placement = WindowPlacement.Floating
-            if (window.placement != WindowPlacement.Floating || window.bounds != saved) {
-                if (window.placement == WindowPlacement.Floating) {
+            when {
+                seen.first == WindowPlacement.Maximized -> window.placement = WindowPlacement.Floating
+                seen.first == WindowPlacement.Floating && seen.second != saved ->
                     window.setBounds(saved.x, saved.y, saved.width, saved.height)
+                seen.first == WindowPlacement.Floating -> {
+                    storyBoundsBeforeFullscreen.remove(window.key)
+                    return@scheduleOnce
                 }
-                restoreBoundsAfterExit(window, saved, startedAtMs, 0)
-                return@scheduleOnce
             }
-            if (stablePolls + 1 < timings.restoreStablePolls) {
-                restoreBoundsAfterExit(window, saved, startedAtMs, stablePolls + 1)
-            } else {
-                storyBoundsBeforeFullscreen.remove(window.key)
-            }
+            // Wait for the window to stand still again before checking the result.
+            restoreBoundsAfterExit(window, saved, startedAtMs, null, 0)
         }
     }
 
