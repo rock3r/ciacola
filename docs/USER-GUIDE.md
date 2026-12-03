@@ -123,6 +123,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Detached Timeline | `F6` | `F6` |
 | View | Deck Theme | `F7` | `F7` |
 | View | Issues | `F8` | `F8` |
+| View | Inspector | `⌥⌘I` | `Ctrl+Alt+I` |
 | View | Fullscreen | `⌥⌘P` | `Ctrl+Alt+P` |
 | View | Overview | `⇧⌘O` | `Ctrl+Shift+O` |
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |

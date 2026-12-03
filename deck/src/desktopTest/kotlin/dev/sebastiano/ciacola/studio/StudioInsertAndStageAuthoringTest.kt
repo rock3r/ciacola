@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -264,7 +265,8 @@ class StudioInsertAndStageAuthoringTest {
         waitForIdle()
 
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-insert", useUnmergedTree = true).fetchSemanticsNodes().size)
-        onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).assertTextEquals("Read-only")
+        // Text label or icon, depending on room (#205): both describe the state.
+        onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).assertContentDescriptionEquals("Save state: Read-only")
         onNodeWithTag("ciacola-app-bar-overflow").performClick()
         waitForIdle()
         assertEquals(0, onAllNodesWithTag("ciacola-overflow-insert", useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -335,7 +337,8 @@ class StudioInsertAndStageAuthoringTest {
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().size)
         onNodeWithTag("ciacola-app-bar-undo", useUnmergedTree = true).assertIsNotDisplayed()
         onNodeWithTag("ciacola-app-bar-redo", useUnmergedTree = true).assertIsNotDisplayed()
-        onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).assertIsNotDisplayed()
+        // The save state has a label and an icon form, so a hidden one keeps no tagged node at all.
+        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(1, onAllNodesWithTag("ciacola-app-bar-overflow", useUnmergedTree = true).fetchSemanticsNodes().size)
 
         onNodeWithTag("ciacola-app-bar-overflow").performClick()

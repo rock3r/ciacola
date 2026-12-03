@@ -131,9 +131,10 @@ class StudioAppBarOverflowTest {
 
     @Test fun `820dp keeps everything reachable`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(820)
-        assertEquals(null, bounds("ciacola-app-bar-save-state"), "the save state is the first to move into ⋯")
+        // "Saved" is the first to leave the bar, and it never becomes a disabled ⋯ row (#205).
+        assertEquals(null, bounds("ciacola-app-bar-save-state"), "a Saved state is the first to leave the bar")
         assertReachable(820)
-        assertEquals(1, onAllNodesWithTag("ciacola-overflow-savestate", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithTag("ciacola-overflow-savestate", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test fun `the breadcrumb drops its build segment first and opens Quick Jump`() = runDesktopComposeUiTest(width = 1_600, height = 400) {

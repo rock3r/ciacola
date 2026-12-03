@@ -11,7 +11,6 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudioKeymapTest {
@@ -50,7 +49,8 @@ class StudioKeymapTest {
         assertEquals(KeyShortcut(Key.P, ctrl = true, alt = true), linux.keyShortcut(StudioActions.Fullscreen))
         assertEquals(KeyShortcut(Key.G, meta = true), mac.keyShortcut(StudioActions.JumpToSlide))
         assertEquals(KeyShortcut(Key.Three, ctrl = true, alt = true), linux.keyShortcut(StudioActions.SwitchToDeck[2]))
-        assertNull(linux.keyShortcut(StudioActions.Inspector))
+        assertEquals(KeyShortcut(Key.I, ctrl = true, alt = true), linux.keyShortcut(StudioActions.Inspector))
+        assertEquals(KeyShortcut(Key.I, meta = true, alt = true), mac.keyShortcut(StudioActions.Inspector))
     }
 
     @Test

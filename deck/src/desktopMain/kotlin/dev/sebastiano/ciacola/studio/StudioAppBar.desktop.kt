@@ -291,8 +291,12 @@ fun StudioAppBar(
                 state = overflowState,
                 slots = slots,
                 spacing = if (narrow) 2.dp else 4.dp,
+                // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
+                // quiet default and gives up its room first, like before.
+                isPinned = { it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved },
                 hasLabel = {
-                    it == AppBarSlot.Theme ||
+                    it == AppBarSlot.SaveState ||
+                        it == AppBarSlot.Theme ||
                         it == AppBarSlot.Insert ||
                         it == AppBarSlot.Timeline ||
                         it == AppBarSlot.Presenter
@@ -333,7 +337,8 @@ private fun AppBarSlotContent(
     fun slotTag(tag: String): String = if (visible) tag else ""
     when (slot) {
         // Save state sits left of Undo/Redo so its width changes never shift the buttons.
-        AppBarSlot.SaveState -> SaveStateIndicator(model.saveState)
+        // Short on room, it turns into an icon with the same tooltip instead of moving into `⋯`.
+        AppBarSlot.SaveState -> SaveStateIndicator(model.saveState, iconOnly = !labelled, testTag = slotTag("ciacola-app-bar-save-state"))
         AppBarSlot.Undo -> AppBarButton(
             icon = AllIconsKeys.Actions.Undo,
             label = null,
@@ -581,8 +586,11 @@ private fun AppBarOverflowMenuButton(
                     .testTag("ciacola-app-bar-overflow-menu"),
             ) {
                 hiddenSlotItems(hidden, model, actions, onDone = { expanded = false })
+                // A plain command: the label already says what it does, so the row is never drawn
+                // selected (Jewel's `selected` is a highlight, not a check mark).
                 selectableItem(
-                    selected = model.inspectorVisible,
+                    selected = false,
+                    keybinding = StudioKeymap.Default.shortcutText(StudioActions.Inspector)?.let { setOf(it) },
                     onClick = {
                         expanded = false
                         actions.onToggleInspector()
@@ -828,7 +836,7 @@ private fun AppBarDivider() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SaveStateIndicator(state: StudioSaveState) {
+private fun SaveStateIndicator(state: StudioSaveState, iconOnly: Boolean, testTag: String) {
     val globalColors = JewelTheme.globalColors
     val palette = JewelTheme.colorPalette
     val isDark = JewelTheme.isDark
@@ -839,28 +847,52 @@ private fun SaveStateIndicator(state: StudioSaveState) {
         StudioSaveState.Conflict, StudioSaveState.Failed, StudioSaveState.Invalid ->
             palette.redOrNull(if (isDark) 7 else 4) ?: globalColors.text.error
     }
-    val tooltip = when (state) {
-        StudioSaveState.Saved -> "All edits are saved to the .deck.json file"
-        StudioSaveState.Saving -> "Edits are being written to the .deck.json file"
-        StudioSaveState.ReadOnly -> "This deck is bundled read-only; edits are disabled"
-        StudioSaveState.Conflict -> "The file changed on disk; resolve the conflict in the sync banner"
-        StudioSaveState.Failed -> "The last save failed; see the sync banner for details"
-        StudioSaveState.Invalid -> "The file on disk is not valid JSON; see the sync banner"
+    val tooltip = saveStateTooltip(state)
+    val description = "Save state: ${state.label}"
+    Tooltip(tooltip = { Text(if (iconOnly) "${state.label}: $tooltip" else tooltip) }) {
+        if (iconOnly) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .semantics { contentDescription = description }
+                    .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(key = saveStateIcon(state), contentDescription = null)
+            }
+        } else {
+            Text(
+                text = state.label,
+                style = JewelTheme.typography.regular,
+                color = tint,
+                maxLines = 1,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .widthIn(min = 64.dp)
+                    .padding(horizontal = 4.dp)
+                    .semantics { contentDescription = description }
+                    .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
+            )
+        }
     }
-    Tooltip(tooltip = { Text(tooltip) }) {
-        Text(
-            text = state.label,
-            style = JewelTheme.typography.regular,
-            color = tint,
-            maxLines = 1,
-            textAlign = TextAlign.End,
-            modifier = Modifier
-                .widthIn(min = 64.dp)
-                .padding(horizontal = 4.dp)
-                .semantics { contentDescription = "Save state: ${state.label}" }
-                .testTag("ciacola-app-bar-save-state"),
-        )
-    }
+}
+
+private fun saveStateTooltip(state: StudioSaveState): String = when (state) {
+    StudioSaveState.Saved -> "All edits are saved to the .deck.json file"
+    StudioSaveState.Saving -> "Edits are being written to the .deck.json file"
+    StudioSaveState.ReadOnly -> "This deck is bundled read-only; edits are disabled"
+    StudioSaveState.Conflict -> "The file changed on disk; resolve the conflict in the sync banner"
+    StudioSaveState.Failed -> "The last save failed; see the sync banner for details"
+    StudioSaveState.Invalid -> "The file on disk is not valid JSON; see the sync banner"
+}
+
+/** The compact save-state icon, used when the App Bar has no room for the text label. */
+internal fun saveStateIcon(state: StudioSaveState): IconKey = when (state) {
+    StudioSaveState.Saved -> AllIconsKeys.General.GreenCheckmark
+    StudioSaveState.Saving -> AllIconsKeys.Actions.Refresh
+    StudioSaveState.ReadOnly -> AllIconsKeys.General.Information
+    StudioSaveState.Conflict -> AllIconsKeys.General.Warning
+    StudioSaveState.Failed, StudioSaveState.Invalid -> AllIconsKeys.General.Error
 }
 
 @OptIn(ExperimentalFoundationApi::class)
