@@ -26,6 +26,7 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
+import dev.sebastiano.ciacola.studio.PrimaryModifierKey
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
@@ -194,11 +195,11 @@ class SlideReviewSystemTest {
             onNodeWithTag("ciacola-review-note-input").assertIsFocused()
             onNodeWithTag("ciacola-review-note-input").performTextInput("Make this headline punchier and warm coral")
 
-            // Submit via real Ctrl+Enter keyboard shortcut!
+            // Submit via real primary+Enter (⌘⏎ on macOS, Ctrl+Enter elsewhere) keyboard shortcut!
             onNodeWithTag("ciacola-review-note-input").performKeyInput {
-                keyDown(Key.CtrlLeft)
+                keyDown(PrimaryModifierKey)
                 pressKey(Key.Enter)
-                keyUp(Key.CtrlLeft)
+                keyUp(PrimaryModifierKey)
             }
 
             waitUntil(timeoutMillis = 5_000) {
