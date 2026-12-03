@@ -14,18 +14,20 @@ uses it does not change when the real Jewel package arrives.
 | | |
 |---|---|
 | Upstream repository | <https://github.com/rock3r/intellij-community> |
-| Commit | `800564d9fb11cbb4f540d0503fe6f0d197fbd203` (branch `ijpl-212347-2b-display-text`) |
+| Commit | `911537d2a56bbd45714e5767e3edfedfbc9786f8` (branch `ijpl-212347-2b-display-text`, stacked on the engine commit `47a705949091`) |
 | Upstream pull requests | <https://github.com/JetBrains/intellij-community/pull/3781> (IJPL-212347, the engine) and <https://github.com/JetBrains/intellij-community/pull/3793> (JEWEL-1517, key labels), stacked on it |
 | Specification | <https://specs.sebastiano.dev/actions/> |
-| Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (12 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
+| Upstream paths | `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/foundation/src/test/kotlin/org/jetbrains/jewel/foundation/shortcut/*.kt` (13 files), `platform/jewel/docs/shortcuts.md` (copied here as [shortcuts.md](shortcuts.md)) |
 | License | Apache License 2.0, Copyright 2000-2026 JetBrains s.r.o. and contributors (file headers kept unchanged) |
 
 The commit "Copy the Jewel shortcut engine from upstream 5adb3b70" in this repository is a
 byte-for-byte copy of those files. The later commit "Copy the Jewel shortcut host from upstream
 800564d9" replaces `JewelShortcutHost.kt` and adds `ShortcutHostFocusMoveLatchUiTest.kt` the same
-way. No other file changed upstream between those two commits. Every later change is an
-adaptation listed below and marked in the source with a `// Ciacola vendoring:` comment. One file
-exists only in Ciacola: `JewelFlags.kt`.
+way. The commit "Copy the Jewel shortcut engine from upstream 911537d2" replaces
+`JewelShortcutHost.kt`, `ShortcutDispatchEngine.kt`, `shortcuts.md` and four test files, and adds
+`ShortcutRepeatLatchTest.kt`. No other file changed upstream between those commits. Every later
+change is an adaptation listed below and marked in the source with a `// Ciacola vendoring:`
+comment. One file exists only in Ciacola: `JewelFlags.kt`.
 
 Earlier copies came from upstream commits `ced94a18b7e31a7e8d017335bc85445ce1f2cca3`,
 `f8a745e573ca334c70dd71158acd2ab1990112f0` and `978380318d6c4d1360555efe21fd7be051b0a48e`. Their other adaptations are no longer needed, because
@@ -46,6 +48,10 @@ upstream now does the same thing:
   that requests focus later, from a `LaunchedEffect`, the root briefly reports no focus. Upstream
   now waits for that focus change to settle, then resets only if no root has focus
   (`ShortcutHostFocusMoveLatchUiTest.kt`).
+- **Releasing the modifier first keeps the held key from repeating.** After `⌘⏎` runs, releasing `⌘`
+  while `Enter` is still held used to let the bare `Enter` auto-repeat dispatch as a new press.
+  Upstream now keeps a key-only latch until that key's own key-up, another key-down, a reset, or
+  the end of the auto-repeat window (`ShortcutRepeatLatchTest.kt`).
 
 ## Adaptations
 
