@@ -235,11 +235,17 @@ internal fun StudioShell(
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     // The stage hairline and the panel-coloured pasteboard are authoring aids: Edit only,
-                    // never in Review or Present.
+                    // never in Review or Present. Present letterboxes the slide in black, like a
+                    // projector, instead of in the deck background.
                     val editing = workspace.mode == StudioMode.Edit
+                    val pasteboard = when (workspace.mode) {
+                        StudioMode.Present -> Color.Black
+                        StudioMode.Edit -> chromeBackground
+                        else -> null
+                    }
                     CompositionLocalProvider(
                         LocalStageViewportHairline provides editing,
-                        LocalStagePasteboardColor provides (if (editing) chromeBackground else null),
+                        LocalStagePasteboardColor provides pasteboard,
                     ) {
                         content()
                     }
