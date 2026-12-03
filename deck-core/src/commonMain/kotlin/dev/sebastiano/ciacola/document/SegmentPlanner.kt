@@ -30,6 +30,7 @@ object SegmentPlanner {
 
         val beatSpec = slide.beats[beat]
         val themeMotion = resolveThemeMotion(document, themeName)
+        val themeTypography = resolveThemeTypography(document, themeName)
         val flatNodes = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes)
         val resolveCache = SegmentStaggerOrdering.BeatResolveCache()
 
@@ -150,6 +151,7 @@ object SegmentPlanner {
                 effects = effects,
                 isSequenced = isSequenced,
                 dependencyEndMs = dependencyEndMs,
+                themeTypography = themeTypography,
             )
         }
 
@@ -462,6 +464,7 @@ object SegmentPlanner {
         effects: BuildEffectRegistry,
         isSequenced: Boolean,
         dependencyEndMs: Int,
+        themeTypography: Map<String, TextStyleOverride> = emptyMap(),
     ): TrackPlan {
         val node = task.nodeEntry.node
         val build = task.build
@@ -552,6 +555,7 @@ object SegmentPlanner {
                         effectDecl = effectDecl,
                         args = args,
                         isExit = build is Build.Exit,
+                        themeTypography = themeTypography,
                     )
                     TrackPlan(
                         nodeId = node.id,
@@ -751,12 +755,21 @@ object SegmentPlanner {
         effectDecl: BuildEffectDeclaration?,
         args: Map<String, kotlinx.serialization.json.JsonElement>,
         isExit: Boolean,
+        themeTypography: Map<String, TextStyleOverride> = emptyMap(),
     ): PieceSchedule {
+        // `by: character` delivers a programming ligature in a ligating font as one unit (#306):
+        // its characters keep their own addresses but share one rank, so they start together.
+        var characterUnits: IntArray? = null
         val items: List<Pair<String, Int>> = when (by) {
             DeliveryBy.Child -> node.children.mapIndexed { idx, child -> child.id to idx }
             DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character -> {
                 val plain = node.text?.value?.plainText.orEmpty()
                 val tokens = TextTokenizer.tokenizeForDelivery(plain, by)
+                val text = node.text
+                if (by == DeliveryBy.Character && text != null) {
+                    val ligating = ProgrammingLigatures.ligatingRanges(text, themeTypography)
+                    if (ligating.isNotEmpty()) characterUnits = ProgrammingLigatures.characterUnits(plain, tokens, ligating)
+                }
                 tokens.map { tok ->
                     val rankGroup = if (stagger?.order == StaggerOrder.TopToBottom) tok.lineIndex else -1
                     tok.address to rankGroup
@@ -770,6 +783,8 @@ object SegmentPlanner {
         }
 
         val count = items.size
+        val units = characterUnits
+        val unitCount = units?.let { (it.maxOrNull() ?: -1) + 1 } ?: count
         val reverse = (stagger?.reverse == true) xor (isExit && effectDecl?.id == "keyboard")
         val orderedIndices = if (reverse) (count - 1 downTo 0).toList() else (0 until count).toList()
 
@@ -792,6 +807,10 @@ object SegmentPlanner {
             for (i in items.indices) {
                 rankByOrigIndex[i] = lineRank[items[i].second] ?: 0
             }
+        } else if (units != null) {
+            for (i in items.indices) {
+                rankByOrigIndex[i] = if (reverse) unitCount - 1 - units[i] else units[i]
+            }
         } else {
             for ((rank, origIdx) in orderedIndices.withIndex()) {
                 rankByOrigIndex[origIdx] = rank
@@ -805,7 +824,7 @@ object SegmentPlanner {
             val rank = rankByOrigIndex[origIdx]
             val slotStart = when {
                 stagger != null && addr in stagger.manual -> stagger.manual.getValue(addr)
-                effectDecl?.pieceStartMs != null -> effectDecl.pieceStartMs.invoke(rank, count, stagger, args)
+                effectDecl?.pieceStartMs != null -> effectDecl.pieceStartMs.invoke(rank, unitCount, stagger, args)
                 stagger != null -> StaggerShaping.delayMs(stagger, rank, rankCount)
                 else -> 0
             }
@@ -1036,6 +1055,9 @@ object SegmentPlanner {
 
     private fun resolveThemeMotion(document: DeckDocument, themeName: String?): ThemeMotionDefaults? =
         (themeName?.let { document.themes[it] } ?: document.themes.values.firstOrNull())?.motion
+
+    private fun resolveThemeTypography(document: DeckDocument, themeName: String?): Map<String, TextStyleOverride> =
+        (themeName?.let { document.themes[it] } ?: document.themes.values.firstOrNull())?.typography.orEmpty()
 
     private fun staggerDelayFor(nodeId: String, ranks: Map<String, Int>, stagger: Stagger?): Int = when {
         stagger == null -> 0
