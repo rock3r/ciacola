@@ -238,13 +238,10 @@ class AwtDisplayRouterTest {
         assertEquals(WindowPlacement.Floating, story.placement)
         assertTrue(story.setBoundsCalls.isEmpty(), "Must allow post-exit settle after leaving fullscreen bounds")
 
+        // The restored floating window is already on Display 1, so Story enters Fullscreen there
+        // without being moved first.
         scheduler.advanceBy(120L)
-        assertEquals(1, story.setBoundsCalls.size)
-        assertTrue(display1.bounds.contains(story.bounds.x + story.bounds.width / 2, story.bounds.y + story.bounds.height / 2))
-        assertEquals(WindowPlacement.Floating, story.placement)
-
-        // After relocateSettleMs (150ms), Story enters Fullscreen on Display 1.
-        scheduler.advanceBy(150L)
+        assertTrue(story.setBoundsCalls.isEmpty())
         assertEquals(WindowPlacement.Fullscreen, story.placement)
         val entered = story.fullscreenEnteredOnBounds!!
         assertTrue(display1.bounds.contains(entered.x + entered.width / 2, entered.y + entered.height / 2))
@@ -348,6 +345,20 @@ class AwtDisplayRouterTest {
         assertEquals(WindowPlacement.Fullscreen, story.placement)
         val entered = story.fullscreenEnteredOnBounds!!
         assertTrue(display2.bounds.contains(entered.x + entered.width / 2, entered.y + entered.height / 2))
+        assertEquals(0, scheduler.activeTaskCount)
+    }
+
+    @Test
+    fun presentStoryOnTheWindowsOwnScreenEntersFullscreenWithoutMovingIt() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        val router = createRouter(listOf(story), screens = listOf(display1), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+
+        assertTrue(story.setBoundsCalls.isEmpty(), "The window must not jump before going full screen")
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+        assertEquals(Rectangle(100, 80, 1280, 720), story.fullscreenEnteredOnBounds)
         assertEquals(0, scheduler.activeTaskCount)
     }
 
