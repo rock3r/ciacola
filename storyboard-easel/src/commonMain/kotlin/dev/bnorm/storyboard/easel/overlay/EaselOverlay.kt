@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,8 +36,15 @@ fun EaselOverlay(
                 visible = state.visible,
                 enter = fadeIn(), exit = fadeOut()
             ) {
-                val alpha by animateFloatAsState(if (state.inside) 0.75f else 0.25f)
-                Box(Modifier.fillMaxSize().alpha(alpha)) {
+                val alpha = animateFloatAsState(if (state.inside) 0.75f else 0.25f)
+                // Read in the layer phase so the fade does not recompose the overlay. Same as
+                // `Modifier.alpha`, which clips when alpha is below 1.
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        this.alpha = alpha.value
+                        clip = true
+                    },
+                ) {
                     val scope = remember(state, this) {
                         BoxEaselOverlayScope(
                             state = state,

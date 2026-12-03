@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +61,7 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import kotlin.math.roundToInt
 
 /**
  * Full Jewel-styled Presenter View dashboard rendered inside the `F2` Presenter window.
@@ -71,15 +74,15 @@ fun PresenterDashboard(
     val scope = rememberCoroutineScope()
     val globalColors = JewelTheme.globalColors
     val palette = rememberPresenterStatusPalette()
+    LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.DASHBOARD)
 
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    var wallClock by remember { mutableStateOf(controller.wallClockText()) }
+    // Only the clock leaves read this state, so a tick does not recompose the whole window.
+    val clock = remember(controller) { PresenterClock(controller) }
     var displayPopupOpen by remember { mutableStateOf(false) }
     LaunchedEffect(controller) {
         var tick = 0
         while (true) {
-            nowMillis = System.currentTimeMillis()
-            wallClock = controller.wallClockText()
+            clock.tick()
             if (tick % 8 == 0) {
                 controller.refreshDisplays()
             }
@@ -143,8 +146,7 @@ fun PresenterDashboard(
         Column(modifier = Modifier.fillMaxSize()) {
             PresenterTopControlBar(
                 controller = controller,
-                wallClock = wallClock,
-                elapsedSeconds = controller.timer.elapsedSeconds(nowMillis),
+                clock = clock,
                 palette = palette,
                 displayPopupOpen = displayPopupOpen,
                 onDisplayPopupOpenChange = { open ->
@@ -208,6 +210,22 @@ fun PresenterDashboard(
             )
         }
     }
+}
+
+/**
+ * Same as `Modifier.fillMaxWidth(fraction)`, but reads [fraction] in the layout phase so a changing
+ * fraction re-measures this node instead of recomposing its parent.
+ */
+private fun Modifier.fillMaxWidthFraction(fraction: () -> Float): Modifier = layout { measurable, constraints ->
+    val childConstraints = if (constraints.hasBoundedWidth) {
+        val width = (constraints.maxWidth * fraction()).roundToInt()
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        constraints.copy(minWidth = width, maxWidth = width)
+    } else {
+        constraints
+    }
+    val placeable = measurable.measure(childConstraints)
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 /** Width share of the speaker notes pane: 40% with notes (or while editing), 28% when empty. */
@@ -283,6 +301,10 @@ private fun PresenterPreviewColumn(
 ) {
     val scope = rememberCoroutineScope()
     val globalColors = JewelTheme.globalColors
+    LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.PREVIEW_COLUMN)
+    // `isTransitioning` reads the per-frame transition fraction; derive it so this column
+    // recomposes only when the flag flips, not on every frame of a transition.
+    val isTransitioning by remember(controller) { derivedStateOf { controller.isTransitioning } }
 
     // Side by side, the pair is vertically centred so a short row never strands the column's lower half.
     Box(
@@ -345,8 +367,7 @@ private fun PresenterPreviewColumn(
                         )
                     }
                     // Subtle themed transition progress track at the bottom of the preview frame.
-                    val progress = controller.transitionProgress
-                    val barColor = if (controller.isTransitioning) palette.transitioning else palette.ready
+                    val barColor = if (isTransitioning) palette.transitioning else palette.ready
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -357,7 +378,7 @@ private fun PresenterPreviewColumn(
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .fillMaxWidth(progress)
+                                .fillMaxWidthFraction { controller.transitionProgress }
                                 .background(barColor),
                         )
                     }

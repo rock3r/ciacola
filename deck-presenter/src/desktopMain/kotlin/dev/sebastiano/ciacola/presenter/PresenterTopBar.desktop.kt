@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,8 +71,7 @@ import org.jetbrains.jewel.ui.typography
 @Composable
 internal fun PresenterTopControlBar(
     controller: PresenterController,
-    wallClock: String,
-    elapsedSeconds: Long,
+    clock: PresenterClock,
     palette: PresenterStatusPalette,
     displayPopupOpen: Boolean,
     onDisplayPopupOpenChange: (Boolean) -> Unit,
@@ -79,14 +79,13 @@ internal fun PresenterTopControlBar(
     val scope = rememberCoroutineScope()
     val globalColors = JewelTheme.globalColors
     val displays = controller.availableDisplays
+    LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.TOP_BAR)
+    // `isTransitioning` reads the per-frame transition fraction; derive it so the bar recomposes
+    // only when the flag flips, not on every frame of a transition.
+    val isTransitioning by remember(controller) { derivedStateOf { controller.isTransitioning } }
 
     val slideLabel = "Slide ${controller.currentSceneIndex + 1} of ${controller.slideCount.coerceAtLeast(1)}" +
         " · Build ${controller.currentBeatIndex + 1} of ${controller.currentBeatCount}"
-    val pace = controller.timer.paceStatus(
-        elapsedSeconds = elapsedSeconds,
-        flatBeatIndex = controller.flatBeatIndex,
-        totalBeats = controller.totalFlatBeats,
-    )
     val timerRunning = controller.timer.runState == TimerRunState.Running
 
     // One width for both rows: the toolbar labels and the timer controls compact together.
@@ -186,7 +185,7 @@ internal fun PresenterTopControlBar(
                         }
 
                         StageStatusIndicator(
-                            isTransitioning = controller.isTransitioning,
+                            isTransitioning = isTransitioning,
                             compact = compactStatus,
                             palette = palette,
                         )
@@ -289,29 +288,13 @@ internal fun PresenterTopControlBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LabeledReadout(label = "Clock", labelTestTag = "ciacola-presenter-wall-clock-label") {
-                        Text(
-                            text = wallClock,
-                            style = JewelTheme.typography.medium.copy(
-                                fontFeatureSettings = "tnum",
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = presenterSecondaryTextColor(JewelTheme.isDark),
-                            modifier = Modifier.testTag("ciacola-presenter-wall-clock"),
-                        )
+                        PresenterWallClockText(clock)
                     }
 
                     Divider(Orientation.Vertical, Modifier.height(18.dp))
 
                     LabeledReadout(label = "Elapsed", labelTestTag = "ciacola-presenter-elapsed-label") {
-                        Text(
-                            text = PresenterTimerState.formatMmSs(elapsedSeconds),
-                            style = JewelTheme.typography.h2TextStyle.copy(
-                                fontFeatureSettings = "tnum",
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = globalColors.text.normal,
-                            modifier = Modifier.testTag("ciacola-presenter-elapsed-timer"),
-                        )
+                        PresenterElapsedText(clock)
                     }
 
                     val timerToggleLabel = if (timerRunning) "Pause timer" else "Start timer"
@@ -381,18 +364,64 @@ internal fun PresenterTopControlBar(
                         onClick = { controller.timer.adjustTargetMinutes(PresenterTimerState.TARGET_STEP_MINUTES) },
                     )
 
-                    PaceStatusPill(
-                        remainingText = PresenterTimerState.formatRemaining(
-                            elapsedSeconds = elapsedSeconds,
-                            targetMinutes = controller.timer.targetDurationMinutes,
-                        ),
-                        pace = pace,
-                        palette = palette,
-                    )
+                    PresenterPaceReadout(controller = controller, clock = clock, palette = palette)
                 }
             }
         }
     }
+}
+
+/** Leaf for the wall clock, so a clock tick recomposes only this text. */
+@Composable
+private fun PresenterWallClockText(clock: PresenterClock) {
+    LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.WALL_CLOCK)
+    Text(
+        text = clock.wallClock,
+        style = JewelTheme.typography.medium.copy(
+            fontFeatureSettings = "tnum",
+            fontWeight = FontWeight.Medium,
+        ),
+        color = presenterSecondaryTextColor(JewelTheme.isDark),
+        modifier = Modifier.testTag("ciacola-presenter-wall-clock"),
+    )
+}
+
+/** Leaf for the elapsed timer, so a clock tick recomposes only this text. */
+@Composable
+private fun PresenterElapsedText(clock: PresenterClock) {
+    LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.ELAPSED)
+    Text(
+        text = PresenterTimerState.formatMmSs(clock.elapsedSeconds.value),
+        style = JewelTheme.typography.h2TextStyle.copy(
+            fontFeatureSettings = "tnum",
+            fontWeight = FontWeight.Bold,
+        ),
+        color = JewelTheme.globalColors.text.normal,
+        modifier = Modifier.testTag("ciacola-presenter-elapsed-timer"),
+    )
+}
+
+/** Leaf for the remaining time and pace, so a clock tick recomposes only this pill. */
+@Composable
+private fun PresenterPaceReadout(
+    controller: PresenterController,
+    clock: PresenterClock,
+    palette: PresenterStatusPalette,
+) {
+    val elapsedSeconds = clock.elapsedSeconds.value
+    val pace = controller.timer.paceStatus(
+        elapsedSeconds = elapsedSeconds,
+        flatBeatIndex = controller.flatBeatIndex,
+        totalBeats = controller.totalFlatBeats,
+    )
+    PaceStatusPill(
+        remainingText = PresenterTimerState.formatRemaining(
+            elapsedSeconds = elapsedSeconds,
+            targetMinutes = controller.timer.targetDurationMinutes,
+        ),
+        pace = pace,
+        palette = palette,
+    )
 }
 
 /**

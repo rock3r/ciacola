@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,9 +46,25 @@ class DeckShaderUniformScope internal constructor(
     internal val declaredSpecs: List<StageShaderUniformSpec>
         get() = specsByName.values.toList()
 
+    /**
+     * Bumped on every bound-value change. Reading it in a draw lambda invalidates that draw when a
+     * uniform changes, and lets the renderer skip rebinding without copying [boundValues].
+     */
+    private val valuesVersionState = mutableIntStateOf(0)
+
+    internal val valuesVersion: Int
+        get() = valuesVersionState.intValue
+
+    /** Bumped only when a new uniform name is bound; a cheap key for name-based checks. */
+    internal var namesVersion: Int = 0
+        private set
+
     private fun putUniform(name: String, value: DeckShaderUniformValue) {
-        if (liveValues[name] != value) {
+        val previous = liveValues[name]
+        if (previous != value) {
+            if (previous == null) namesVersion++
             liveValues[name] = value
+            valuesVersionState.intValue++
         }
     }
 

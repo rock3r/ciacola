@@ -13,6 +13,13 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
@@ -22,9 +29,11 @@ import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Applies a full [LayerState] on Desktop Skia, including Skia [ImageFilter.makeBlur],
@@ -523,6 +532,9 @@ fun renderContentEffectImage(
  * Compose modifier applying a Content-tier SkSL shader (`trace`, `sparkle`, `shimmer`) to any child
  * composable via Compose's native `GraphicsLayer` + Skia `ImageFilter.makeRuntimeShader`, so the
  * child is captured at full stage/device resolution without per-frame CPU raster allocations.
+ *
+ * Prefer the `progress: () -> Float` overload for animated values: it reads progress in the layer
+ * phase, so animated frames do not trigger recomposition.
  */
 fun Modifier.applyContentEffect(
     effectId: String,
@@ -552,33 +564,17 @@ fun Modifier.applyContentEffect(
         }
     }
 
-    val p = if (curve != null) curve.sample(rawP).coerceIn(0f, 1f) else rawP
     val sksl = ContentEffectShaders.skslFor(effectId) ?: return this
-    val effect = compileOrGetSkslEffect(sksl).getOrNull() ?: return this
+    compileOrGetSkslEffect(sksl).getOrNull() ?: return this
 
-    return this.graphicsLayer {
-        val w = size.width.coerceAtLeast(1f)
-        val h = size.height.coerceAtLeast(1f)
-        val builder = RuntimeShaderBuilder(effect)
-        try {
-            bindContentEffectUniforms(
-                builder = builder,
-                effectId = effectId,
-                kind = kind,
-                progress = p,
-                width = w,
-                height = h,
-                args = args,
-            )
-            renderEffect = ImageFilter.makeRuntimeShader(
-                runtimeShaderBuilder = builder,
-                shaderName = "content",
-                input = null,
-            ).asComposeRenderEffect()
-        } finally {
-            builder.close()
-        }
-    }
+    return applyContentEffectDynamic(
+        effectIdProvider = { effectId },
+        kindProvider = { kind },
+        progressProvider = { rawP },
+        argsProvider = { args },
+        reducedMotion = false,
+        curveProvider = { curve },
+    )
 }
 
 /**
@@ -604,6 +600,10 @@ fun Modifier.applyContentEffect(
 /**
  * Deferred [applyContentEffect] evaluating all effect parameters inside `graphicsLayer`.
  * When [effectIdProvider] returns `null`, the modifier acts as an identity pass-through.
+ *
+ * The modifier node keeps one [RuntimeShaderBuilder] per compiled effect for its whole lifetime
+ * (see [ContentEffectShaderCache]) and only rewrites `uProgress` and `iResolution` on animated
+ * frames. The builder is closed when the node detaches.
  */
 fun Modifier.applyContentEffectDynamic(
     effectIdProvider: () -> String?,
@@ -612,52 +612,117 @@ fun Modifier.applyContentEffectDynamic(
     argsProvider: () -> EffectArgs,
     reducedMotion: Boolean = false,
     curveProvider: () -> CurveV2? = { null },
-): Modifier = this.graphicsLayer {
-    val effectId = effectIdProvider()
+): Modifier = this then ContentEffectElement(
+    effectIdProvider = effectIdProvider,
+    kindProvider = kindProvider,
+    progressProvider = progressProvider,
+    argsProvider = argsProvider,
+    reducedMotion = reducedMotion,
+    curveProvider = curveProvider,
+)
+
+private data class ContentEffectElement(
+    val effectIdProvider: () -> String?,
+    val kindProvider: () -> EffectBuildKind,
+    val progressProvider: () -> Float,
+    val argsProvider: () -> EffectArgs,
+    val reducedMotion: Boolean,
+    val curveProvider: () -> CurveV2?,
+) : ModifierNodeElement<ContentEffectNode>() {
+    override fun create(): ContentEffectNode = ContentEffectNode(this)
+
+    override fun update(node: ContentEffectNode) {
+        node.element = this
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "applyContentEffect"
+        properties["reducedMotion"] = reducedMotion
+    }
+}
+
+/**
+ * Layout node equivalent to `Modifier.graphicsLayer { ... }` that owns a [ContentEffectShaderCache]
+ * for its attached lifetime.
+ */
+private class ContentEffectNode(element: ContentEffectElement) : Modifier.Node(), LayoutModifierNode {
+    private val cache = ContentEffectShaderCache()
+
+    // A new block instance makes the layer re-run it after `update`, like `graphicsLayer {}` does
+    // when its lambda changes; state reads inside the block re-run it on their own.
+    private var layerBlock: GraphicsLayerScope.() -> Unit = blockFor(element)
+
+    var element: ContentEffectElement = element
+        set(value) {
+            field = value
+            layerBlock = blockFor(value)
+        }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0, layerBlock = layerBlock)
+        }
+    }
+
+    override fun onDetach() {
+        cache.close()
+    }
+
+    private fun blockFor(element: ContentEffectElement): GraphicsLayerScope.() -> Unit = {
+        applyContentEffectLayer(element, cache)
+    }
+}
+
+private fun GraphicsLayerScope.applyContentEffectLayer(
+    element: ContentEffectElement,
+    cache: ContentEffectShaderCache,
+) {
+    val effectId = element.effectIdProvider()
     if (effectId == null) {
         alpha = 1f
         renderEffect = null
-        return@graphicsLayer
+        return
     }
-    val kind = kindProvider()
-    val rawP = progressProvider().coerceIn(0f, 1f)
-    val curve = curveProvider()
-    if (reducedMotion) {
+    val kind = element.kindProvider()
+    val rawP = element.progressProvider().coerceIn(0f, 1f)
+    val curve = element.curveProvider()
+    if (element.reducedMotion) {
         val dissolved = LayerEffects.evaluateDissolve(kind, rawP, curve)
         alpha = dissolved.alpha.coerceIn(0f, 1f)
         renderEffect = null
-        return@graphicsLayer
+        return
     }
     when (kind) {
         EffectBuildKind.Enter -> {
             if (rawP <= 0f) {
                 alpha = 0f
                 renderEffect = null
-                return@graphicsLayer
+                return
             }
             if (rawP >= 1f) {
                 alpha = 1f
                 renderEffect = null
-                return@graphicsLayer
+                return
             }
         }
         EffectBuildKind.Exit -> {
             if (rawP <= 0f) {
                 alpha = 1f
                 renderEffect = null
-                return@graphicsLayer
+                return
             }
             if (rawP >= 1f) {
                 alpha = 0f
                 renderEffect = null
-                return@graphicsLayer
+                return
             }
         }
         EffectBuildKind.Emphasis -> {
             if (rawP <= 0f || rawP >= 1f) {
                 alpha = 1f
                 renderEffect = null
-                return@graphicsLayer
+                return
             }
         }
     }
@@ -668,31 +733,97 @@ fun Modifier.applyContentEffectDynamic(
     if (effect == null) {
         alpha = 1f
         renderEffect = null
-        return@graphicsLayer
+        return
     }
     alpha = 1f
-    val w = size.width.coerceAtLeast(1f)
-    val h = size.height.coerceAtLeast(1f)
-    val builder = RuntimeShaderBuilder(effect)
-    try {
-        bindContentEffectUniforms(
-            builder = builder,
-            effectId = effectId,
-            kind = kind,
-            progress = p,
-            width = w,
-            height = h,
-            args = argsProvider(),
-        )
-        renderEffect = ImageFilter.makeRuntimeShader(
-            runtimeShaderBuilder = builder,
+    renderEffect = cache.renderEffectFor(
+        effect = effect,
+        effectId = effectId,
+        kind = kind,
+        args = element.argsProvider(),
+        progress = p,
+        width = size.width.coerceAtLeast(1f),
+        height = size.height.coerceAtLeast(1f),
+    )
+}
+
+/**
+ * Reuses one [RuntimeShaderBuilder] per compiled [RuntimeEffect]. Static uniforms (direction,
+ * colors, seed, mode flags) are bound only when the effect, kind, or args change; `uProgress` and
+ * `iResolution` are rewritten in place on each new frame. Mirrors `GlassLensEffectCache`.
+ */
+internal class ContentEffectShaderCache {
+    private var effect: RuntimeEffect? = null
+    private var builder: RuntimeShaderBuilder? = null
+    private var boundEffectId: String? = null
+    private var boundKind: EffectBuildKind? = null
+    private var boundArgs: EffectArgs? = null
+    private var lastProgress = Float.NaN
+    private var lastWidth = Float.NaN
+    private var lastHeight = Float.NaN
+    private var lastRenderEffect: RenderEffect? = null
+
+    fun renderEffectFor(
+        effect: RuntimeEffect,
+        effectId: String,
+        kind: EffectBuildKind,
+        args: EffectArgs,
+        progress: Float,
+        width: Float,
+        height: Float,
+    ): RenderEffect {
+        var b = builder
+        if (b == null || this.effect !== effect) {
+            b?.close()
+            b = RuntimeShaderBuilder(effect)
+            contentEffectBuildersCreated.incrementAndGet()
+            builder = b
+            this.effect = effect
+            boundEffectId = null
+            lastRenderEffect = null
+        }
+        if (effectId != boundEffectId || kind != boundKind || (args !== boundArgs && args != boundArgs)) {
+            bindStaticContentEffectUniforms(b, effectId, kind, args)
+            boundEffectId = effectId
+            boundKind = kind
+            boundArgs = args
+            lastRenderEffect = null
+        }
+        val cached = lastRenderEffect
+        if (cached != null && progress == lastProgress && width == lastWidth && height == lastHeight) {
+            return cached
+        }
+        b.uniform("iResolution", width, height)
+        b.uniform("uProgress", progress)
+        // The image filter snapshots the builder's uniforms, so the builder stays reusable.
+        val next = ImageFilter.makeRuntimeShader(
+            runtimeShaderBuilder = b,
             shaderName = "content",
             input = null,
         ).asComposeRenderEffect()
-    } finally {
-        builder.close()
+        lastProgress = progress
+        lastWidth = width
+        lastHeight = height
+        lastRenderEffect = next
+        return next
+    }
+
+    fun close() {
+        builder?.close()
+        builder = null
+        effect = null
+        boundEffectId = null
+        boundKind = null
+        boundArgs = null
+        lastRenderEffect = null
+        lastProgress = Float.NaN
+        lastWidth = Float.NaN
+        lastHeight = Float.NaN
     }
 }
+
+/** Number of [RuntimeShaderBuilder]s created by [ContentEffectShaderCache]; exposed for tests. */
+internal val contentEffectBuildersCreated = AtomicLong(0)
 
 private fun bindContentEffectUniforms(
     builder: RuntimeShaderBuilder,
@@ -705,6 +836,15 @@ private fun bindContentEffectUniforms(
 ) {
     builder.uniform("iResolution", width, height)
     builder.uniform("uProgress", progress)
+    bindStaticContentEffectUniforms(builder, effectId, kind, args)
+}
+
+private fun bindStaticContentEffectUniforms(
+    builder: RuntimeShaderBuilder,
+    effectId: String,
+    kind: EffectBuildKind,
+    args: EffectArgs,
+) {
     val defaultDir = when (effectId) {
         BuildEffects.SHIMMER -> EffectDirection8.TopLeftToBottomRight
         else -> EffectDirection8.LeftToRight

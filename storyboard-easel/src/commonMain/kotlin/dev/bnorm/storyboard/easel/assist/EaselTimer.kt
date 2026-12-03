@@ -18,10 +18,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.Path
 import androidx.compose.ui.graphics.vector.PathData
 import androidx.compose.ui.graphics.vector.VectorPainter
@@ -132,7 +132,7 @@ private fun TimerButtons(timer: Timer) {
                         },
                         modifier = Modifier
                             .sharedElement(rememberSharedContentState("reset"))
-                            .rotate(spin.value),
+                            .graphicsLayer { rotationZ = spin.value },
                     )
                 }
             } else {
@@ -150,7 +150,7 @@ private fun TimerButtons(timer: Timer) {
                                 rememberSharedContentState("reset"),
                                 boundsTransform = { _, _ -> tween(300, 200, easing = EaseOut) },
                             )
-                            .rotate(spin.value),
+                            .graphicsLayer { rotationZ = spin.value },
                     )
                     PlayPause(
                         pause = transition,
