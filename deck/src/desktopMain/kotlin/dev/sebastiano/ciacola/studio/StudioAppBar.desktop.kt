@@ -47,9 +47,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorFilter
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
@@ -738,7 +738,6 @@ private fun ModeSegment(
                     shape,
                 )
                 .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
                 .semantics {
                     this.selected = selected
@@ -794,7 +793,6 @@ internal fun AppBarButton(
                 .clip(shape)
                 .background(bg, shape)
                 .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
                 .trackPointerActivation(activation)
                 .clickable(
                     interactionSource = interaction,
@@ -817,7 +815,7 @@ internal fun AppBarButton(
                     key = icon,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = if (enabled) Color.Unspecified else globalColors.text.disabled,
+                    colorFilter = if (enabled) null else DisabledIconColorFilter,
                 )
             }
             if (label != null) {
@@ -954,7 +952,6 @@ private fun IssuesBadgeButton(
                 .clip(shape)
                 .background(bg, shape)
                 .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .pointerHoverIcon(PointerIcon.Hand)
                 .trackPointerActivation(activation)
                 .clickable(
                     interactionSource = interaction,
@@ -990,12 +987,10 @@ private fun IssuesBadgeButton(
                 if (insightCount != null) {
                     val isDark = JewelTheme.isDark
                     val insightErrorColor = if (isDark) Color(0xFFF28B82) else Color(0xFFC62828)
-                    val neutralInsightTint = if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
                     Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
                     Icon(
                         key = AllIconsKeys.General.ShowInfos,
                         contentDescription = null,
-                        tint = if (hasCopyError) insightErrorColor else neutralInsightTint,
                         modifier = Modifier.size(14.dp).testTag("ciacola-app-bar-issues-insights-icon"),
                     )
                     Text(
@@ -1073,3 +1068,14 @@ private fun Modifier.trackPointerActivation(tracker: PointerActivationTracker): 
             false
         }
         .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { tracker.fromPointer = true }
+
+/**
+ * Greys out a disabled icon the way IntelliJ draws disabled icons: no colour, half opacity. Unlike a
+ * flat tint, it keeps the shading inside multi-colour Int UI icons (#219).
+ */
+internal fun disabledIconColorMatrix(): ColorMatrix = ColorMatrix().apply {
+    setToSaturation(0f)
+    this[3, 3] = 0.5f
+}
+
+private val DisabledIconColorFilter by lazy { ColorFilter.colorMatrix(disabledIconColorMatrix()) }

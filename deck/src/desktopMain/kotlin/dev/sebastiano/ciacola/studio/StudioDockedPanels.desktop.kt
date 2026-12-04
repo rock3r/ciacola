@@ -191,7 +191,6 @@ private fun BottomDockTabChip(
                 .background(bg, shape)
                 .border(1.dp, border, shape)
                 .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(
                     interactionSource = interaction,
                     indication = null,

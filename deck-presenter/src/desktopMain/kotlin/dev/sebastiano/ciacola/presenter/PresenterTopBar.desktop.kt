@@ -34,8 +34,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -641,7 +639,6 @@ internal fun PresenterToolbarButton(
                 .border(1.dp, border, RoundedCornerShape(4.dp))
                 .onFocusChanged { focused = it.isFocused }
                 .accessibleFocusRing(focused = focused, ringColor = focusRingColor, cornerRadius = 4.dp)
-                .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(horizontal = 10.dp)
                 .semantics {

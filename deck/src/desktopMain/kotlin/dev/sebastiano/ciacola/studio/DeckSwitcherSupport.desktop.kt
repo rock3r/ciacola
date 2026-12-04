@@ -37,8 +37,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -485,7 +483,6 @@ fun DeckSwitcherDropdown(
                         },
                     )
                     .accessibleFocusRing(buttonFocused && !expanded, focusRingColor, cornerRadius = 4.dp)
-                    .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(
                         interactionSource = interaction,
                         indication = null,

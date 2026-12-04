@@ -10,8 +10,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -786,7 +784,6 @@ private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() 
                         Modifier
                             .background(if (hovered) colors.borders.normal.copy(alpha = 0.3f) else Color.Transparent, STUDIO_CONTROL_SHAPE)
                             .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                            .pointerHoverIcon(PointerIcon.Hand)
                             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onGoToSlide)
                     } else {
                         Modifier.hoverable(interaction)

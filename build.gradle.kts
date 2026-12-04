@@ -470,6 +470,16 @@ val ciacolaStaticCheck = tasks.register("ciacolaStaticCheck") {
         val rawThreadRegex = Regex("""(?:java\.lang\.)?\bThread\s*\(""")
         // Jewel buttons keep their theme colours: recolouring them forks the component (#218).
         val buttonColorsRegex = Regex("""\bButtonColors\s*\(""")
+        // Int UI keeps the arrow cursor on buttons, tabs and toolbar controls; the hand is for hyperlinks
+        // and for objects dragged or clicked on the stage and timeline (#219).
+        val handCursorRegex = Regex("""\bPointerIcon\.Hand\b""")
+        val handCursorAllowedFiles = setOf(
+            "DocumentTimelineTrackLane.desktop.kt",
+            "TimelineHeaderBand.desktop.kt",
+            "ReviewStageCoordinator.desktop.kt",
+            "DeckLintStageOverlay.desktop.kt",
+            "PresenterDashboardUi.desktop.kt",
+        )
 
         for (moduleName in allowedDeckDeps.keys) {
             for (sourceSet in listOf("commonMain", "desktopMain")) {
@@ -492,6 +502,9 @@ val ciacolaStaticCheck = tasks.register("ciacolaStaticCheck") {
                         }
                         if (buttonColorsRegex.containsMatchIn(content)) {
                             violations += "Recoloured Jewel button (ButtonColors(...)) in $rel: use the theme's button styles"
+                        }
+                        if (file.name !in handCursorAllowedFiles && handCursorRegex.containsMatchIn(content)) {
+                            violations += "Hand cursor (PointerIcon.Hand) on a control in $rel: Int UI buttons keep the arrow cursor"
                         }
                         forbiddenSymbolsByModule[moduleName]?.forEach { pattern ->
                             if (pattern.containsMatchIn(content)) {
