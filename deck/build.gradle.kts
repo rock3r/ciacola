@@ -118,6 +118,16 @@ compose.desktop {
     application {
         mainClass = "dev.sebastiano.ciacola.MainKt"
         javaHome = jbr25.get().metadata.installationPath.asFile.absolutePath
+        // Debug-only frame-time logging (see DebugFrameTimes): forwarded to `:deck:run` only when
+        // set on the Gradle command line, for example -Pciacola.debug.autoAdvanceMs=1500.
+        listOf(
+            "ciacola.debug.frameTimes",
+            "ciacola.debug.autoAdvanceMs",
+            "ciacola.debug.exitAfterAutoAdvance",
+            "ciacola.debug.frameBudgetMs",
+        ).forEach { key ->
+            providers.systemProperty(key).orElse(providers.gradleProperty(key)).orNull?.let { jvmArgs += "-D$key=$it" }
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Ciacola"

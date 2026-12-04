@@ -1,0 +1,69 @@
+package dev.sebastiano.ciacola.studio
+
+import dev.bnorm.storyboard.Storyboard
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+
+class DebugFrameTimeRecorderTest {
+
+    @Test
+    fun `summary reports nearest-rank percentiles, max and dropped frames`() {
+        val window = FrameTimeWindow("rest slide 1 beat 0", frameBudgetMs = 1_000.0 / 60.0)
+        // 18 on-time frames, one frame that took two budgets and one that took three.
+        repeat(18) { window.add(16.7) }
+        window.add(33.3)
+        window.add(50.0)
+
+        val summary = window.summary()!!
+
+        assertEquals(20, summary.frames)
+        assertEquals(16.7, summary.p50Ms)
+        assertEquals(33.3, summary.p95Ms)
+        assertEquals(50.0, summary.maxMs)
+        assertEquals(3, summary.droppedFrames)
+        assertEquals(
+            "rest slide 1 beat 0: frames=20 p50=16.7ms p95=33.3ms max=50.0ms dropped=3",
+            summary.format(),
+        )
+    }
+
+    @Test
+    fun `an empty window has no summary`() {
+        assertNull(FrameTimeWindow("empty", frameBudgetMs = 16.67).summary())
+    }
+
+    @Test
+    fun `labels name the resting beat or the transition target with its slide id`() {
+        val ids = listOf("intro", "outro")
+        val slideIdAt = { scene: Int -> ids.getOrNull(scene) }
+
+        assertEquals(
+            "rest slide 1 (intro) beat 2",
+            frameTimeWindowLabel(Storyboard.Index(0, 2), Storyboard.Index(0, 2), slideIdAt),
+        )
+        assertEquals(
+            "transition to slide 2 (outro) beat 0",
+            frameTimeWindowLabel(Storyboard.Index(0, 2), Storyboard.Index(1, 0), slideIdAt),
+        )
+        assertEquals(
+            "rest slide 3 beat 0",
+            frameTimeWindowLabel(Storyboard.Index(2, 0), Storyboard.Index(2, 0), slideIdAt),
+        )
+    }
+
+    @Test
+    fun `recording is off unless a debug property is set`() {
+        val keys = listOf(DebugFrameTimes.ENABLED_PROPERTY, DebugFrameTimes.AUTO_ADVANCE_PROPERTY)
+        val saved = keys.associateWith { System.getProperty(it) }
+        try {
+            keys.forEach { System.clearProperty(it) }
+            assertFalse(DebugFrameTimes.enabled)
+            assertNull(DebugFrameTimes.autoAdvanceDwellMs)
+            assertEquals(DebugFrameTimes.DEFAULT_FRAME_BUDGET_MS, DebugFrameTimes.frameBudgetMs)
+        } finally {
+            saved.forEach { (key, value) -> if (value != null) System.setProperty(key, value) }
+        }
+    }
+}
