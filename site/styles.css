@@ -262,7 +262,7 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 
 .s3-file {
   position: absolute; left: calc(80 * var(--u)); top: calc(72 * var(--u)); margin: 0;
-  font: 500 calc(17 * var(--u))/1 var(--mono); color: var(--st-subtle); letter-spacing: 0.02em;
+  font: 500 calc(17 * var(--u))/1 var(--mono); color: var(--st-muted); letter-spacing: 0.02em;
 }
 .code { left: calc(80 * var(--u)); top: calc(176 * var(--u)); font: 600 calc(46 * var(--u))/1.55 var(--mono); letter-spacing: -0.01em; }
 .k-kw { color: var(--st-accent); }
@@ -602,7 +602,7 @@ kbd {
 .term.tall { padding-block: 28px; font-size: 15.5px; }
 .demo-frame .term { margin-top: 14px; }
 .t-p { color: var(--st-accent); user-select: none; }
-.t-c { color: var(--st-subtle); }
+.t-c { color: var(--st-muted); }
 
 /* ---------- Footer ---------- */
 
