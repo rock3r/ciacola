@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import kotlin.math.abs
 
 /** The role of one entry in the Magic Move Root Transition Overlay. */
 internal enum class OverlayLayerRole { Matched, Exiting, Entering }
@@ -199,15 +200,27 @@ internal fun MatchedPair.fromStageBounds(): Rect? = overlayAffineStageBounds(fro
 internal fun MatchedPair.toStageBounds(): Rect? = overlayAffineStageBounds(toNode, toAffine, isDocumentDetermined)
 
 /**
- * Conservative stage area a matched node sweeps while it moves: the box around both endpoints when
- * its rotation does not change, `null` (unknown) otherwise. With a constant rotation every corner
- * moves on a straight line, so the endpoint boxes hold the whole path; a changing rotation can
- * swing corners outside both of them.
+ * Conservative stage area a matched node sweeps while it moves: the box around both endpoints
+ * when that box provably holds the whole path, `null` (unknown) otherwise.
+ *
+ * The overlay draws the node at `T(t) + R(t) * S(t) * (x, y)` for local points `0..w(t)`,
+ * `0..h(t)`, and interpolates the translation `T`, rotation `R`, scale `S` and size `w`, `h` each
+ * on its own (see `DocumentTravellingOverlayNode`). Pivot and origin only shift `T` at the
+ * endpoints, and a sheared transform never travels. The box is safe when every corner moves on a
+ * straight line: the rotation is constant, and on each axis the size or the scale is constant, so
+ * the corner coordinate is linear in `t`. A product of a changing size and a changing scale, or a
+ * changing rotation, can reach outside both endpoints.
  */
 internal fun MatchedPair.sweptStageBounds(): Rect? {
     val from = fromStageBounds() ?: return null
     val to = toStageBounds() ?: return null
     val turn = ((toTransform.rotationDeg - fromTransform.rotationDeg) % 360.0 + 360.0) % 360.0
-    if (turn > 1e-6 && turn < 360.0 - 1e-6) return null
+    if (turn > SWEEP_EPSILON && turn < 360.0 - SWEEP_EPSILON) return null
+    fun same(a: Double?, b: Double?) = a != null && b != null && abs(a - b) <= SWEEP_EPSILON
+    val xLinear = same(fromNode.frame?.w, toNode.frame?.w) || same(fromTransform.scaleX, toTransform.scaleX)
+    val yLinear = same(fromNode.frame?.h, toNode.frame?.h) || same(fromTransform.scaleY, toTransform.scaleY)
+    if (!xLinear || !yLinear) return null
     return overlayBoundsUnion(from, to)
 }
+
+private const val SWEEP_EPSILON = 1e-6

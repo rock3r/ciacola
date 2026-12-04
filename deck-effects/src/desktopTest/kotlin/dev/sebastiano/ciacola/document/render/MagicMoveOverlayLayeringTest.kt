@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.SurfaceSpec
@@ -236,6 +237,36 @@ class MagicMoveOverlayLayeringTest {
     }
 
     /** A 100 x 100 square at (400, 300) that turns from [fromDeg] to [toDeg] while it travels. */
+    /** A 50 px tall box that goes from width [fromW] at scaleX [fromSx] to width [toW] at scaleX [toSx]. */
+    private fun resizingBox(fromW: Double, fromSx: Double, toW: Double, toSx: Double): MatchedPair {
+        fun slide(id: String, w: Double, sx: Double) = SlideSpec(
+            id = id,
+            nodes = listOf(
+                NodeSpec(
+                    id = "box",
+                    frame = FrameSpec(400.0, 300.0, w, 50.0),
+                    scale = ScaleValue.NonUniform(sx, 1.0),
+                    stack = ContainerPayload(),
+                ),
+            ),
+        )
+        return CrossSlideGeometry.matchCrossSlidePairs(slide("a", fromW, fromSx), slide("b", toW, toSx)).pairs.single()
+    }
+
+    @Test
+    fun `a matched node whose size and scale both change sweeps unknown bounds`() {
+        // Width 100 -> 200 while scaleX 2 -> 1: 200 px wide at both ends, but 150 * 1.5 = 225 px at the midpoint.
+        val box = resizingBox(fromW = 100.0, fromSx = 2.0, toW = 200.0, toSx = 1.0)
+        assertEquals(200f, box.fromStageBounds()!!.width, 1e-3f)
+        assertEquals(200f, box.toStageBounds()!!.width, 1e-3f)
+        assertNull(box.sweptStageBounds())
+        // Only one of them changing keeps every corner on a straight line.
+        val grows = resizingBox(fromW = 100.0, fromSx = 1.0, toW = 200.0, toSx = 1.0)
+        assertEquals(overlayBoundsUnion(grows.fromStageBounds()!!, grows.toStageBounds()!!), grows.sweptStageBounds())
+        val scales = resizingBox(fromW = 100.0, fromSx = 1.0, toW = 100.0, toSx = 2.0)
+        assertEquals(overlayBoundsUnion(scales.fromStageBounds()!!, scales.toStageBounds()!!), scales.sweptStageBounds())
+    }
+
     private fun turningSquare(fromDeg: Double, toDeg: Double): MatchedPair {
         fun slide(id: String, rotation: Double) = SlideSpec(
             id = id,
