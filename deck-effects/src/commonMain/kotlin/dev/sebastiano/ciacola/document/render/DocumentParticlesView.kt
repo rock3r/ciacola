@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
@@ -118,6 +119,38 @@ internal val LocalParticlesLayerAlpha = staticCompositionLocalOf<(() -> Float)?>
 
 /** Bounds of the layer a faded particles system draws in: far larger than any stage. */
 private val UnboundedLayer = Rect(-1e6f, -1e6f, 1e6f, 1e6f)
+
+/**
+ * True when [node] is a `particles` node or a container that holds one at any depth. A fade on such
+ * a node must not use a translucent graphics layer: that layer draws offscreen at the size of the
+ * node frame and cuts off particles that fly outside it. See [unboundedFade].
+ */
+internal fun containsParticles(node: NodeSpec): Boolean =
+    node.particles != null || node.children.any(::containsParticles)
+
+/**
+ * Fades the content by [alpha] in a layer without bounds, so content drawn outside the node frame
+ * (particles) stays visible. Use it with the node's own graphics layer alpha kept at 1. Inside the
+ * frame the result is the same as a graphics layer alpha: both draw the content into one layer and
+ * blend it once, so overlapping children still fade as a group. Does nothing when [enabled] is false.
+ */
+internal fun Modifier.unboundedFade(enabled: Boolean, alpha: () -> Float): Modifier {
+    if (!enabled) return this
+    val paint = Paint()
+    return drawWithContent {
+        val a = alpha().coerceIn(0f, 1f)
+        when {
+            a <= 0f -> Unit
+            a >= 1f -> drawContent()
+            else -> {
+                paint.alpha = a
+                drawContext.canvas.saveLayer(UnboundedLayer, paint)
+                drawContent()
+                drawContext.canvas.restore()
+            }
+        }
+    }
+}
 
 /** Retained-store key of a particles node's runtime. */
 internal fun particleRuntimeKey(slideId: String, nodeId: String): String = "particles:$slideId/$nodeId"

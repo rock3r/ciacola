@@ -120,11 +120,14 @@ expect fun documentFontAxisDefaults(
     italic: Boolean,
 ): Map<String, Double>
 
-/** Applies a full [LayerState] (including blur, colorMatrix, Wipe/Iris clip). */
-expect fun Modifier.applyDocumentLayerState(state: LayerState): Modifier
+/**
+ * Applies a full [LayerState] (including blur, colorMatrix, Wipe/Iris clip). With [fadeUnbounded],
+ * the alpha does not cut off content outside the node frame (see [unboundedFade]).
+ */
+expect fun Modifier.applyDocumentLayerState(state: LayerState, fadeUnbounded: Boolean = false): Modifier
 
 /** Deferred [applyDocumentLayerState] reading [stateProvider] inside layer/draw scopes. */
-expect fun Modifier.applyDocumentLayerState(stateProvider: () -> LayerState): Modifier
+expect fun Modifier.applyDocumentLayerState(fadeUnbounded: Boolean = false, stateProvider: () -> LayerState): Modifier
 
 /** Applies a Content-tier SkSL shader (`trace`, `sparkle`, `shimmer`) on platforms that support it. */
 expect fun Modifier.applyDocumentContentEffect(

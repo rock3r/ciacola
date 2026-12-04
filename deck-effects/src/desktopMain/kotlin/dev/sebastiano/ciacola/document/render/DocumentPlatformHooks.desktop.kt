@@ -211,11 +211,11 @@ fun createDocumentFontResolver(
     )
 }
 
-actual fun Modifier.applyDocumentLayerState(state: LayerState): Modifier =
-    this.applyLayerState(state)
+actual fun Modifier.applyDocumentLayerState(state: LayerState, fadeUnbounded: Boolean): Modifier =
+    this.applyLayerState(state, fadeUnbounded)
 
-actual fun Modifier.applyDocumentLayerState(stateProvider: () -> LayerState): Modifier =
-    this.applyLayerState(stateProvider)
+actual fun Modifier.applyDocumentLayerState(fadeUnbounded: Boolean, stateProvider: () -> LayerState): Modifier =
+    this.applyLayerState(fadeUnbounded, stateProvider)
 
 actual fun Modifier.applyDocumentContentEffect(
     effectId: String,

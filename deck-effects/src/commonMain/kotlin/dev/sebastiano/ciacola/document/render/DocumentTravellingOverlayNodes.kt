@@ -63,6 +63,7 @@ internal fun DocumentStaticRootOverlayNode(
         effectiveAlphaProvider = effectiveAlphaProvider,
         enabled = hooksEnabled,
     )
+    val holdsNestedParticles = remember(node) { node.particles == null && containsParticles(node) }
     val rootMod = Modifier
         .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}")
         .trackLookaheadGeometry(lookaheadStore)
@@ -88,9 +89,11 @@ internal fun DocumentStaticRootOverlayNode(
             rotationZ = t.rotationDeg.toFloat()
             scaleX = t.scaleX.toFloat()
             scaleY = t.scaleY.toFloat()
-            // A particles system fades itself (see LocalParticlesLayerAlpha).
-            alpha = if (node.particles != null) 1f else effectiveAlphaProvider()
+            // A particles system fades itself (see LocalParticlesLayerAlpha), and a container that
+            // holds one fades in a layer without bounds (see unboundedFade).
+            alpha = if (node.particles != null || holdsNestedParticles) 1f else effectiveAlphaProvider()
         }
+        .unboundedFade(holdsNestedParticles, effectiveAlphaProvider)
         .applyDocumentLayerState { effectLayerProvider() ?: LayerState.Identity }
         .then(stageHooksMod)
         .approachSlideConstraints(
@@ -171,6 +174,7 @@ internal fun DocumentTravellingOverlayNode(
         enabled = true,
     )
 
+    val holdsNestedParticles = remember(baseNode) { baseNode.particles == null && containsParticles(baseNode) }
     val overlayTransformMod = Modifier
         .testTag("doc-overlay-node-${pair.nodeId}")
         .trackLookaheadGeometry(lookaheadStore)
@@ -186,9 +190,11 @@ internal fun DocumentTravellingOverlayNode(
             rotationZ = t.rotationDeg.toFloat()
             scaleX = t.scaleX.toFloat()
             scaleY = t.scaleY.toFloat()
-            // A particles system fades itself (see LocalParticlesLayerAlpha).
-            alpha = if (baseNode.particles != null) 1f else eval.opacity
+            // A particles system fades itself (see LocalParticlesLayerAlpha), and a container that
+            // holds one fades in a layer without bounds (see unboundedFade).
+            alpha = if (baseNode.particles != null || holdsNestedParticles) 1f else eval.opacity
         }
+        .unboundedFade(holdsNestedParticles) { evalProvider().opacity }
         .then(stageHooksMod)
         .approachSlideConstraints(
             store = lookaheadStore,

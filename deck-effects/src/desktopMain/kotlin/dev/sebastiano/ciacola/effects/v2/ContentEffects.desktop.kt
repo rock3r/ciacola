@@ -20,6 +20,7 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import dev.sebastiano.ciacola.document.render.unboundedFade
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
@@ -38,15 +39,18 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * Applies a full [LayerState] on Desktop Skia, including Skia [ImageFilter.makeBlur],
  * 4×5 [ColorMatrix] filters (`fromDarkness`), and 8-way `Wipe` / `Iris` clipping.
+ *
+ * With [fadeUnbounded], the alpha is drawn in a layer without bounds instead of on the graphics
+ * layer, so content outside the node frame (particles) is not cut off (see [unboundedFade]).
  */
-fun Modifier.applyLayerState(state: LayerState): Modifier =
-    if (state.isIdentity) this else applyLayerState { state }
+fun Modifier.applyLayerState(state: LayerState, fadeUnbounded: Boolean = false): Modifier =
+    if (state.isIdentity) this else applyLayerState(fadeUnbounded) { state }
 
 /**
  * Deferred [applyLayerState] that reads [stateProvider] strictly inside `graphicsLayer` and
  * `drawWithContent` so animated layer frames never trigger recomposition.
  */
-fun Modifier.applyLayerState(stateProvider: () -> LayerState): Modifier {
+fun Modifier.applyLayerState(fadeUnbounded: Boolean = false, stateProvider: () -> LayerState): Modifier {
     val filterCache = object {
         var hasCached: Boolean = false
         var blurRadiusPx: Float = 0f
@@ -91,7 +95,7 @@ fun Modifier.applyLayerState(stateProvider: () -> LayerState): Modifier {
         }
         .graphicsLayer {
             val state = stateProvider()
-            alpha = state.alpha.coerceIn(0f, 1f)
+            alpha = if (fadeUnbounded) 1f else state.alpha.coerceIn(0f, 1f)
             translationX = state.translationX
             translationY = state.translationY
             scaleX = state.scaleX
@@ -103,6 +107,7 @@ fun Modifier.applyLayerState(stateProvider: () -> LayerState): Modifier {
             cameraDistance = if (state.cameraDistance > 0f) state.cameraDistance else DefaultCameraDistance
             renderEffect = filterCache.resolve(state)
         }
+        .unboundedFade(fadeUnbounded) { stateProvider().alpha }
         .drawWithContent {
             val state = stateProvider()
             val perspective = state.perspective
