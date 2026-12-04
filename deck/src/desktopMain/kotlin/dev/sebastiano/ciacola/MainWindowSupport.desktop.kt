@@ -48,6 +48,8 @@ import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.sync.DeckErrorAgentHandoff
+import dev.sebastiano.ciacola.inspector.sync.LocalDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
@@ -390,6 +392,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     overviewProviders: OverviewSlideProviders,
     hostTheme: DeckTheme,
     onRegisterExportActions: (DesktopExportActions) -> Unit,
+    deckErrorAgentHandoff: DeckErrorAgentHandoff,
 ) {
     CompositionLocalProvider(
         LocalAmbientLoopsPaused provides ambientLoopsPaused,
@@ -399,6 +402,8 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,
         // Every Studio window (the story stage, the detached timeline) reaches "Ask Agent…" here.
         LocalReviewAgentRequester provides studioWorkspace.reviewAgentRequester,
+        // The invalid-deck Details popup sends its error report to a listening agent from here.
+        LocalDeckErrorAgentHandoff provides deckErrorAgentHandoff,
         *overviewProviders.localValues(),
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {

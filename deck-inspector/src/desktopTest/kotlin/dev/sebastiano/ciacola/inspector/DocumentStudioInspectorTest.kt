@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,6 +55,7 @@ import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentLoadStateGate
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.inspector.sync.RecoverySource
+import dev.sebastiano.ciacola.inspector.sync.SyncBannerLabels
 import dev.sebastiano.ciacola.inspector.sync.SyncUiTestTags
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -348,9 +350,7 @@ class DocumentStudioInspectorTest {
 
             waitForIdle()
             onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
-            onNodeWithTag(SyncUiTestTags.BTN_KEEP_MINE).assertExists()
-            onNodeWithTag(SyncUiTestTags.BTN_TAKE_THEIRS).assertExists()
-            onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).assertExists()
+            onNodeWithText(SyncBannerLabels.OPEN_RECOVERY, useUnmergedTree = true).assertExists()
             onNodeWithText("Keep Studio Version", useUnmergedTree = true).assertExists()
             onNodeWithText("Reload from Disk", useUnmergedTree = true).assertExists()
 
@@ -365,7 +365,7 @@ class DocumentStudioInspectorTest {
             assertEquals(CloseGuardState.Idle, controller.closeGuard)
 
             // Open recovery picker from sticky banner.
-            onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).performClick()
+            onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).performClick()
             // The picker opens once the recovery copies are listed on the sync's IO dispatcher, which
             // waitForIdle() does not wait for (#288).
             waitUntil(timeoutMillis = 10_000) { controller.recoveryPickerOpen }
@@ -619,11 +619,11 @@ class DocumentStudioInspectorTest {
             waitForIdle()
 
             onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
-            onNodeWithTag(SyncUiTestTags.BTN_EXTERNAL_RELOAD_KEEP_STUDIO).assertExists()
-            onNodeWithTag(SyncUiTestTags.BTN_EXTERNAL_RELOAD_DISMISS).assertExists()
+            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).assertExists()
             assertEquals("External Edit", store.document.title)
 
-            onNodeWithTag(SyncUiTestTags.BTN_EXTERNAL_RELOAD_DISMISS).performClick()
+            onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).performClick()
             waitForIdle()
             onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
             assertEquals("External Edit", store.document.title)

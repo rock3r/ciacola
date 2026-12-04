@@ -87,6 +87,7 @@ import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
+import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
@@ -925,5 +926,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         overviewProviders = renderPipelines.overviewProviders,
         hostTheme = hostTheme,
         onRegisterExportActions = { exportActionsHolder = it },
+        deckErrorAgentHandoff = remember(reviewStore, store) {
+            ReviewQueueDeckErrorAgentHandoff(reviewStore, documentProvider = { store.document })
+        },
     )
 }
