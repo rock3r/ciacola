@@ -44,6 +44,7 @@ internal data class LintCliRequest(
     /** `--style-guide` value (library ID or Markdown path); `null` uses the picked guide. */
     val styleGuide: String? = null,
     val frameBudgetMs: Double = PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
+    val playbackBackend: PlaybackBackend = PlaybackBackend.Raster,
     val playbackFps: Int = 60,
     val playbackSize: IntSize = IntSize(1280, 720),
 )
@@ -194,7 +195,7 @@ internal object DeckAgentCliLint {
             emptyList()
         }
 
-        val playbackInsights: List<DocumentLintIssue> = if (request.playbackCheck && request.insightsLevel != InsightsLevel.Off) {
+        val playbackProfile: PlaybackProfileResult? = if (request.playbackCheck && request.insightsLevel != InsightsLevel.Off) {
             runCatching {
                 val activeThemeForPlayback = themeNames.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(doc)
                 DeckPlaybackPerformanceCli.profileDeckPlayback(
@@ -209,6 +210,7 @@ internal object DeckAgentCliLint {
                     frameBudgetMs = request.frameBudgetMs,
                     widthPx = request.playbackSize.width,
                     heightPx = request.playbackSize.height,
+                    backend = request.playbackBackend,
                 )
             }.getOrElse { err ->
                 return emitLintCliError(
@@ -218,8 +220,9 @@ internal object DeckAgentCliLint {
                 )
             }
         } else {
-            emptyList()
+            null
         }
+        val playbackInsights = playbackProfile?.issues.orEmpty()
 
         var styleGuide: SpeakerStyleGuide? = null
         val visualInsights: List<DocumentLintIssue> = if (request.visualCritique) {
@@ -328,6 +331,8 @@ internal object DeckAgentCliLint {
                 },
                 trend = trend,
                 styleGuide = styleGuide?.id,
+                playbackBackend = playbackProfile?.backend,
+                playbackBackendFallback = playbackProfile?.fallbackReason,
             )
             println(DeckAgentCli.prettyJson.encodeToString(jsonReport))
         } else {
@@ -345,6 +350,10 @@ internal object DeckAgentCliLint {
                 println("Trend: ${InsightsTrend.summary(it)} (${it.changedSlideCount} slide(s) changed)")
             }
             styleGuide?.let { println("Style guide: ${it.name} (${it.id})") }
+            playbackProfile?.let { profile ->
+                val fallback = profile.fallbackReason?.let { " (GPU requested, fell back: $it)" }.orEmpty()
+                println("Playback backend: ${profile.backend}$fallback")
+            }
             for (issue in allIssues) {
                 val sev = when (issue.severity) {
                     LintSeverity.Error -> "ERROR"
