@@ -11,6 +11,10 @@ import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineSelection
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
+import dev.sebastiano.ciacola.timeline.hasMultiRowSelection
+import dev.sebastiano.ciacola.timeline.selectRow
+import dev.sebastiano.ciacola.timeline.selectedTrackIds
+import dev.sebastiano.ciacola.timeline.toggleTrackInSelection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

@@ -64,26 +64,20 @@ class DocumentTimelineController(
      * The primary timeline selection: a track or loop row, a beat or transition header, or nothing.
      * With several rows selected it is the row clicked last; [selectedTrackIds] lists them all.
      * Every change through this setter drops the other rows, so only the multi-selection operations
-     * keep them.
+     * (see `TimelineRowSelection.desktop.kt`) keep them.
      */
     var selection: DocumentTimelineSelection
         get() = selectionState
-        private set(value) {
+        internal set(value) {
             selectionState = value
-            if (multiSelectedTrackIds.isNotEmpty()) multiSelectedTrackIds = emptyList()
-            selectionAnchorTrackId = null
+            rowSelection.reset()
         }
 
-    /** Every selected row (primary included) in timeline order when more than one is selected, else empty. */
-    internal var multiSelectedTrackIds: List<String> by mutableStateOf(emptyList())
-        private set
-
-    /** The row a `Shift`-click range starts from; `null` means the primary row. */
-    internal var selectionAnchorTrackId: String? = null
-        private set
+    /** The extra rows of a multi-row selection; see `TimelineRowSelection.desktop.kt`. */
+    internal val rowSelection = TimelineRowSelection()
 
     var expandedTextTrackId: String? by mutableStateOf(null)
-        private set
+        internal set
 
     var selectedFragmentAddress: String? by mutableStateOf(null)
 
@@ -127,7 +121,7 @@ class DocumentTimelineController(
      * When `true`, scope auto-framing must not yank the ruler zoom/scroll under the pointer.
      */
     var suppressAutoFrameFromScrub: Boolean by mutableStateOf(false)
-        private set
+        internal set
 
     var trackSearchQuery: String by mutableStateOf("")
 
@@ -310,7 +304,7 @@ class DocumentTimelineController(
 
     /** Bumped whenever the current selection should be scrolled into view (rows + time bar). */
     var revealRequestNonce: Int by mutableIntStateOf(0)
-        private set
+        internal set
 
     /** Bumped when an external shortcut or context menu asks the Animate tab to open the Add Animation menu. */
     var addAnimationMenuRequestNonce: Int by mutableIntStateOf(0)
@@ -318,7 +312,7 @@ class DocumentTimelineController(
 
     /** True while an Add Animation menu open request has not yet been consumed by the Animate inspector. */
     var pendingAddAnimationMenuRequest: Boolean by mutableStateOf(false)
-        private set
+        internal set
 
     fun requestOpenAddAnimationMenu() {
         pendingAddAnimationMenuRequest = true
@@ -375,7 +369,7 @@ class DocumentTimelineController(
         revealRequestNonce++
     }
 
-    private fun clearNodeScopedSelection() {
+    internal fun clearNodeScopedSelection() {
         if (selection is DocumentTimelineSelection.Track || selection is DocumentTimelineSelection.Loop) {
             selection = DocumentTimelineSelection.None
             expandedTextTrackId = null
@@ -679,25 +673,7 @@ class DocumentTimelineController(
         onSelectedNodeChanged?.invoke(null)
     }
 
-    // ── Multi-Row Selection ──────────────────────────────────────────────────────────────────────
-
-    /**
-     * Every selected track or loop row, primary included: the multi-selection in timeline order, or
-     * the single selected row, or nothing when no row (or a header) is selected. Loop rows use their
-     * `doc:loop:<id>` row id.
-     */
-    val selectedTrackIds: List<String>
-        get() = multiSelectedTrackIds.ifEmpty { listOfNotNull(primarySelectedRowId()) }
-
-    /** Whether more than one row is selected. */
-    val hasMultiRowSelection: Boolean
-        get() = multiSelectedTrackIds.size > 1
-
-    private fun primarySelectedRowId(): String? = when (val sel = selection) {
-        is DocumentTimelineSelection.Track -> sel.trackId
-        is DocumentTimelineSelection.Loop -> "doc:loop:${sel.loopId}"
-        else -> null
-    }
+    // ── Multi-Row Selection (operations in TimelineRowSelection.desktop.kt) ──────────────────────
 
     /**
      * Fired with the primary element and every selected element when the user selects several rows
@@ -705,116 +681,6 @@ class DocumentTimelineController(
      * [onSelectedNodeChanged] gets the primary element only.
      */
     var onSelectedNodesChanged: ((primaryNodeId: String?, nodeIds: List<String>) -> Unit)? = null
-
-    /**
-     * `⌘`-click (`Ctrl`-click on Linux and Windows): adds [trackId] to the row selection, or removes
-     * it when it is already selected. [orderedRowIds] are the rows the panel shows, in order; the
-     * selection keeps that order. Removing the last row clears the selection.
-     */
-    fun toggleTrackInSelection(trackId: String, orderedRowIds: List<String>) {
-        val current = selectedTrackIds
-        if (trackId in current) {
-            val remaining = current - trackId
-            if (remaining.isEmpty()) {
-                clearSelection()
-                return
-            }
-            val primary = primarySelectedRowId()?.takeIf { it in remaining } ?: remaining.last()
-            applyRowSelection(primary, remaining, orderedRowIds, anchor = primary)
-        } else {
-            applyRowSelection(trackId, current + trackId, orderedRowIds, anchor = trackId)
-        }
-    }
-
-    /**
-     * `Shift`-click: selects every row of [orderedRowIds] from the anchor (the row last clicked
-     * without `Shift`) to [trackId]. Without an anchor in [orderedRowIds] it selects [trackId] alone.
-     */
-    fun selectTrackRange(trackId: String, orderedRowIds: List<String>) {
-        val anchor = (selectionAnchorTrackId ?: primarySelectedRowId())?.takeIf { it in orderedRowIds }
-        val to = orderedRowIds.indexOf(trackId)
-        if (anchor == null || to < 0) {
-            selectRow(trackId)
-            return
-        }
-        val from = orderedRowIds.indexOf(anchor)
-        val range = orderedRowIds.subList(minOf(from, to), maxOf(from, to) + 1)
-        applyRowSelection(trackId, range, orderedRowIds, anchor = anchor)
-    }
-
-    /**
-     * `⌘A` / `Ctrl+A`: selects every row in [rowIds] (the rows the panel shows on the presented
-     * slide). Keeps the primary row when it is among them. Returns `false` when there is no row.
-     */
-    fun selectAllTracks(rowIds: List<String>): Boolean {
-        if (rowIds.isEmpty()) return false
-        val primary = primarySelectedRowId()?.takeIf { it in rowIds } ?: rowIds.first()
-        applyRowSelection(primary, rowIds, rowIds, anchor = rowIds.first())
-        return true
-    }
-
-    /** Selects one track or loop row by its row id, as a plain click does. */
-    fun selectRow(trackId: String) {
-        val ref = snapshot.trackRefsByTrackId[trackId]
-        if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
-            selectLoop(ref.loopId)
-        } else {
-            selectTrack(trackId, snapshot.snapshot.tracks.firstOrNull { it.trackId == trackId }?.blocks?.firstOrNull()?.id)
-        }
-    }
-
-    private fun applyRowSelection(primary: String, rows: List<String>, orderedRowIds: List<String>, anchor: String) {
-        val distinct = rows.distinct()
-        if (distinct.size <= 1) {
-            selectRow(primary)
-            return
-        }
-        val order = orderedRowIds.withIndex().associate { (index, id) -> id to index }
-        val ordered = distinct.sortedBy { order[it] ?: Int.MAX_VALUE }
-        pendingAddAnimationMenuRequest = false
-        suppressAutoFrameFromScrub = false
-        val ref = snapshot.trackRefsByTrackId[primary]
-        selection = if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
-            DocumentTimelineSelection.Loop(ref.loopId)
-        } else {
-            DocumentTimelineSelection.Track(primary, snapshot.snapshot.tracks.firstOrNull { it.trackId == primary }?.blocks?.firstOrNull()?.id)
-        }
-        multiSelectedTrackIds = ordered
-        selectionAnchorTrackId = anchor
-        expandedTextTrackId = null
-        selectedFragmentAddress = null
-        val primaryNode = ref?.referencedNodeId()
-        highlightedNodeId = primaryNode
-        revealRequestNonce++
-        val nodeIds = ordered.mapNotNull { snapshot.trackRefsByTrackId[it]?.referencedNodeId() }.distinct()
-        val multi = onSelectedNodesChanged
-        if (multi != null) multi(primaryNode, nodeIds) else onSelectedNodeChanged?.invoke(primaryNode)
-    }
-
-    /** The references of every selected row, in [selectedTrackIds] order. */
-    fun selectedTrackRefs(): List<DocumentTimelineTrackRef> =
-        selectedTrackIds.mapNotNull { snapshot.trackRefsByTrackId[it] }
-
-    /**
-     * Keeps several selected rows in step with the stage. When the stage selection on [slideId] no
-     * longer matches the elements of the selected rows (for example, the stage went from two
-     * elements to one and kept the same primary), the rows collapse to the row of [primaryNodeId].
-     * Only elements for which [isOnStage] is true take part in the comparison, so rows on other
-     * slides do not collapse the selection. Returns whether the selection changed.
-     */
-    fun reconcileRowsWithStageSelection(
-        slideId: String,
-        stageNodeIds: Set<String>,
-        primaryNodeId: String?,
-        isOnStage: (String) -> Boolean,
-    ): Boolean {
-        if (!hasMultiRowSelection) return false
-        val rowNodeIds = selectedTrackRefs().mapNotNull { it.referencedNodeId() }.filter(isOnStage).toSet()
-        if (rowNodeIds == stageNodeIds) return false
-        selectTracksForNode(slideId, primaryNodeId)
-        if (hasMultiRowSelection) clearNodeScopedSelection()
-        return true
-    }
 
     fun selectedTrackRef(): DocumentTimelineTrackRef? = when (val sel = selection) {
         is DocumentTimelineSelection.Track -> snapshot.trackRefsByTrackId[sel.trackId]

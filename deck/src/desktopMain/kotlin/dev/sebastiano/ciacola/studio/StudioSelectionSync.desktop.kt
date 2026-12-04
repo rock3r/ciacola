@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
+import dev.sebastiano.ciacola.timeline.reconcileRowsWithStageSelection
 import kotlinx.coroutines.launch
 
 /** Maps [DeckDocumentStore.sync] onto the plain-language App Bar save indicator. */
