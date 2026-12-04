@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -155,11 +156,31 @@ class MagicMoveOverlayLayeringTest {
 
     @Test
     fun `an unchanged panel does not crossfade`() {
-        val exit = codePanel()
-        val enter = codePanel(builds = listOf(Build.Change(beat = 1, set = JsonObject(emptyMap()))))
-        val mode = collidingCrossfadeMode(exit, enter)
-        assertEquals(CollidingCrossfade.Unchanged, mode)
+        val mode = collidingCrossfadeMode(codePanel(), codePanel(), sameBeatCount = false)
+        assertEquals(CollidingCrossfade.Unchanged, mode, "without builds the beat count does not matter")
         assertEquals(0f to 1f, collidingLayerAlphas(mode, exitFade = 0.4f, enterFade = 0.6f))
+    }
+
+    @Test
+    fun `a fitted code panel crossfades when its build timeline differs`() {
+        // shrinkToWidth sizes the text to the longest snippet in the timeline, so a future long line on the
+        // destination makes the same current snippet render smaller there.
+        val longLine = JsonObject(mapOf("code" to JsonObject(mapOf("value" to JsonPrimitive("val x = 1 // ${"x".repeat(200)}")))))
+        fun fitted(builds: List<Build> = emptyList()) = codePanel(builds = builds).let {
+            it.copy(code = it.code!!.copy(fit = "shrinkToWidth"))
+        }
+        val grows = listOf(Build.Change(beat = 1, set = longLine))
+        // Both slides resolve the same snippet now; only the destination grows a long line later.
+        assertEquals(
+            CollidingCrossfade.Dissolve,
+            collidingCrossfadeMode(fitted(), fitted(), rawExit = fitted(), rawEnter = fitted(grows)),
+        )
+        assertEquals(
+            CollidingCrossfade.Dissolve,
+            collidingCrossfadeMode(fitted(grows), fitted(grows), sameBeatCount = false),
+            "the same builds over a different beat count give a different timeline",
+        )
+        assertEquals(CollidingCrossfade.Unchanged, collidingCrossfadeMode(fitted(grows), fitted(grows), sameBeatCount = true))
     }
 
     /** A chip nested in an unmatched host stack at (400, 300); the hosts differ, so only the chip travels. */

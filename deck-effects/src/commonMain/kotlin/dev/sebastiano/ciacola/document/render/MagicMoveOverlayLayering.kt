@@ -159,18 +159,32 @@ internal enum class CollidingCrossfade {
  * [sameStacking] tells whether the incoming copy sits on the same side of every overlapping
  * overlay entry as the outgoing copy (see [overlappingEntryBetween]); hiding the outgoing copy
  * would otherwise flip the visible stacking at once.
+ *
+ * The copies must also feed the static overlay the same inputs. A code panel draws from its
+ * resolved spec (value, language, highlights, fit, surface, frame) and from a timeline that
+ * `WarpCodeAdapter` builds out of the node's builds over its slide's beat count; with `fit`,
+ * `computeFittedCodeStyle` sizes the text to the longest snippet in that timeline. So the
+ * resolved nodes ([exitNode], [enterNode]) and the raw nodes ([rawExit], [rawEnter]) must be
+ * equal, builds included, and when there are builds both slides must have the same beat count
+ * ([sameBeatCount]). Theme, fonts and density are shared by both copies, and colours are covered
+ * by [sameColorContext].
  */
 internal fun collidingCrossfadeMode(
     exitNode: NodeSpec,
     enterNode: NodeSpec,
+    rawExit: NodeSpec = exitNode,
+    rawEnter: NodeSpec = enterNode,
+    sameBeatCount: Boolean = true,
     fadeUnmatched: Boolean = true,
     sameColorContext: Boolean = true,
     sameStacking: Boolean = true,
 ): CollidingCrossfade {
     if (!fadeUnmatched || !sameColorContext || !sameStacking) return CollidingCrossfade.Dissolve
     if (!overlayRendersFromSpecAlone(exitNode)) return CollidingCrossfade.Dissolve
-    val identical = exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())
-    return if (identical) CollidingCrossfade.Unchanged else CollidingCrossfade.Dissolve
+    if (exitNode != enterNode || rawExit != rawEnter) return CollidingCrossfade.Dissolve
+    // Without builds the timeline holds one state whatever the beat count.
+    if (rawExit.builds.isNotEmpty() && !sameBeatCount) return CollidingCrossfade.Dissolve
+    return CollidingCrossfade.Unchanged
 }
 
 /**

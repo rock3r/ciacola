@@ -352,9 +352,13 @@ internal fun DocumentMagicMoveOverlayLayer(
                             val enterIdx = entries.indexOfFirst { it is RootOverlayEntry.Entering && it.node.id == id }
                             val exitNode = (entries[exitIdx] as RootOverlayEntry.Exiting).node
                             val nodeBounds = overlayUnmatchedStageBounds(exitNode, exitEffect ?: enterEffect)
+                            val enterEntry = entries[enterIdx] as RootOverlayEntry.Entering
                             collidingModes[id] = collidingCrossfadeMode(
                                 exitNode = exitNode,
-                                enterNode = (entries[enterIdx] as RootOverlayEntry.Entering).node,
+                                enterNode = enterEntry.node,
+                                rawExit = (entries[exitIdx] as RootOverlayEntry.Exiting).rawNode,
+                                rawEnter = enterEntry.rawNode,
+                                sameBeatCount = fromSlide.beats.size.coerceAtLeast(1) == toSlide.beats.size.coerceAtLeast(1),
                                 sameStacking = unchangedKeepsStacking(entries, exitIdx, enterIdx, ::overlayRoleOf) {
                                     when (it) {
                                         // A moving node counts with the whole area it sweeps.
