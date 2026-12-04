@@ -147,7 +147,7 @@ class ReviewFeedCardsLayoutTest {
 
                 for (b in listOf(copyBounds, appliedBounds, dispatchBounds, resolveBounds)) {
                     assertTrue(
-                        abs(b.top.value - copyBounds.top.value) <= 1f,
+                        abs((b.top.value + b.bottom.value) - (copyBounds.top.value + copyBounds.bottom.value)) / 2f <= 1f,
                         "Expected single action row at 460dp for ${item.id} ($expectedLabel); got $b vs $copyBounds",
                     )
                     assertTrue(
@@ -231,7 +231,7 @@ class ReviewFeedCardsLayoutTest {
                 .assertIsDisplayed().getBoundsInRoot()
             for (b in listOf(copyBounds, appliedBounds, setAgentBounds, resolveBounds)) {
                 assertTrue(
-                    abs(b.top.value - copyBounds.top.value) <= 1f,
+                    abs((b.top.value + b.bottom.value) - (copyBounds.top.value + copyBounds.bottom.value)) / 2f <= 1f,
                     "Expected Set Agent + Resolve on a single row at 460dp; got $b vs $copyBounds",
                 )
                 assertTrue(

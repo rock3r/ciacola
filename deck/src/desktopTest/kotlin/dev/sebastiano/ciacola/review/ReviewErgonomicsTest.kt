@@ -394,7 +394,13 @@ class ReviewErgonomicsTest {
 
         waitForIdle()
 
-        // 1. Target Agent Conversation ID lives in a compact header bar pinned at the VERY TOP of F4.
+        // 1. The Conversation ID is setup, not content: it stays behind the toolbar's Agent
+        // Settings toggle, and opens between the toolbar and the comments.
+        assertEquals(0, onAllNodesWithTag("ciacola-review-panel-conv-id-input").fetchSemanticsNodes().size)
+        onNodeWithTag("ciacola-review-agent-config-toggle").performClick()
+        waitForIdle()
+        val toolbarBounds = onNodeWithTag("ciacola-review-toolbar").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
         val headerBounds = onNodeWithTag("ciacola-review-header-bar").assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
         val convInputBounds = onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsDisplayed()
@@ -403,8 +409,9 @@ class ReviewErgonomicsTest {
             .fetchSemanticsNode().boundsInRoot
 
         assertTrue(
-            headerBounds.top <= 16f && convInputBounds.bottom <= firstCardBounds.top,
-            "Target Agent Conversation ID header bar ($headerBounds) must be pinned at the top of F4 above comments ($firstCardBounds)",
+            toolbarBounds.top <= 1f && headerBounds.top >= toolbarBounds.bottom &&
+                convInputBounds.bottom <= firstCardBounds.top,
+            "Agent settings ($headerBounds) must open under the toolbar ($toolbarBounds) and above comments ($firstCardBounds)",
         )
 
         // 2. Auto-detected Conversation ID is pre-populated and displays a clear indicator badge.
@@ -412,10 +419,11 @@ class ReviewErgonomicsTest {
         onNodeWithTag("ciacola-review-conv-autodetected-badge").assertIsDisplayed()
         onNode(hasText("Auto-detected (ANTIGRAVITY_CONVERSATION_ID)")).assertIsDisplayed()
 
-        // 3. Scrolling to the bottom of the 18-comment feed leaves the top header bar pinned and visible!
+        // 3. Scrolling to the bottom of the 18-comment feed leaves the toolbar and agent settings visible.
         onNodeWithTag("ciacola-review-comments-list").performScrollToIndex(17)
         waitForIdle()
         onNode(hasText("Review feedback item #17")).assertIsDisplayed()
+        onNodeWithTag("ciacola-review-toolbar").assertIsDisplayed()
         onNodeWithTag("ciacola-review-header-bar").assertIsDisplayed()
         onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsDisplayed()
         onNodeWithTag("ciacola-review-conv-autodetected-badge").assertIsDisplayed()
