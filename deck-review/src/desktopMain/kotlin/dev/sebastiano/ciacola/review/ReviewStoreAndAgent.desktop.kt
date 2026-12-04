@@ -198,7 +198,7 @@ class ReviewCommentStore(
     suspend fun awaitIdle() {
         initialLoadJob.join()
         while (true) {
-            val snapshot = pendingJobs.toList()
+            val snapshot = snapshotOf(pendingJobs)
             if (snapshot.isEmpty()) break
             snapshot.joinAll()
         }
@@ -292,7 +292,7 @@ class ReviewCommentStore(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         stopWatching()
-        val remaining = pendingJobs.toList()
+        val remaining = snapshotOf(pendingJobs)
         if (remaining.isEmpty()) {
             storeScope.cancel()
             return
@@ -885,3 +885,12 @@ class ReviewCommentStore(
         )
     }
 }
+
+/**
+ * Copies a set that other threads change while we read it.
+ *
+ * Kotlin's `toList()` reads `size` first and, for one element, then calls `iterator().next()`; if
+ * that element is removed in between, `next()` throws `NoSuchElementException` (#288). `ArrayList`
+ * copies through `toArray()`, which concurrent sets fill from one consistent pass.
+ */
+internal fun <T> snapshotOf(set: Set<T>): List<T> = ArrayList(set)
