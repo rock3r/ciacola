@@ -413,7 +413,9 @@ val ciacolaStaticCheck = tasks.register("ciacolaStaticCheck") {
             "deck-core" to emptySet(),
             "deck-effects" to setOf("deck-core"),
             "deck-presenter" to setOf("deck-core"),
-            "deck-review" to setOf("deck-core"),
+            // deck-review-material-bridge is temporary; remove it with the review MaterialTheme wrapper.
+            "deck-review" to setOf("deck-core", "deck-review-material-bridge"),
+            "deck-review-material-bridge" to setOf("deck-core"),
             "deck-timeline" to setOf("deck-core"),
             "deck-inspector" to setOf("deck-core", "deck-effects"),
             "deck" to setOf(

@@ -344,7 +344,10 @@ private fun SliderTrack(
     }
 }
 
-/** Vector icons used by the Easel chrome, drawn on a 24 x 24 viewport. */
+/**
+ * Vector icons used by the Easel chrome, drawn on a 24 x 24 viewport. The path data comes from
+ * Material Design Icons (Copyright Google LLC, Apache License 2.0).
+ */
 internal object EaselIcons {
     val ArrowBack: ImageVector by lazy {
         icon(
