@@ -68,6 +68,54 @@ class InsightsModelListerTest {
     }
 
     @Test
+    fun `Cloudflare model search suggests the callable name, not the internal id`() = runBlocking {
+        // Shape of GET /accounts/{id}/ai/models/search: every entry has a UUID `id` and a `name`.
+        val body = """
+            {
+              "success": true,
+              "errors": [],
+              "messages": [],
+              "result": [
+                {
+                  "id": "f8703a00-ed54-4f98-bdc3-cd9a813286f3",
+                  "source": 1,
+                  "name": "@cf/cloudflare/clef",
+                  "description": "Decision model",
+                  "task": {"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34", "name": "Text Classification"},
+                  "properties": [{"property_id": "beta", "value": "true"}]
+                },
+                {
+                  "id": "0f002249-7d86-4698-aabf-8529ed86cefb",
+                  "source": 1,
+                  "name": "@cf/cloudflare/clef-flash",
+                  "task": {"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34", "name": "Text Classification"}
+                }
+              ],
+              "result_info": {"count": 2, "page": 1, "per_page": 50, "total_count": 2}
+            }
+        """.trimIndent()
+        val expected = listOf("@cf/cloudflare/clef", "@cf/cloudflare/clef-flash")
+        assertEquals(expected, InsightsModelLister.parseModelList(body, InsightsProviderKind.CloudflareWorkersAi))
+
+        val lister = InsightsModelLister(
+            credentialResolver = InsightsCredentialResolver(env = { null }),
+            transport = InsightsModelListTransport { _, _, _ -> InsightsHttpTextResponse(200, body) },
+        )
+        val config = InsightsConfig(
+            provider = InsightsProviderKind.CloudflareWorkersAi,
+            endpoint = "https://api.cloudflare.com/client/v4/accounts/abc123/ai/run",
+            apiKey = "literal-test-key",
+        )
+        assertEquals(expected, lister.listModels(config))
+
+        // OpenAI-style lists keep using `id`, which is the callable name there.
+        assertEquals(
+            listOf("jev-1.14.0"),
+            InsightsModelLister.parseModelList("""{"data":[{"id":"jev-1.14.0","name":"Jev 1.14"}]}"""),
+        )
+    }
+
+    @Test
     fun `lister returns null when listing is unavailable`() = runBlocking {
         val config = InsightsConfig(
             provider = InsightsProviderKind.TypeSafeJev,

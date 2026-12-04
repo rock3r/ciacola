@@ -67,6 +67,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.insights.requestModelSuggestions
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
 import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -171,14 +172,13 @@ fun InsightsSettingsPage(
     }
 
     // Suggest model names while the user edits the endpoint or key. The catalog debounces,
-    // fetches off the UI thread, and drops results for stale input.
+    // fetches off the UI thread, and drops results for stale input. Uncommitted `op://` or
+    // `!command` keys are never resolved: the saved key is used until the field is committed.
     LaunchedEffect(controller) {
         snapshotFlow {
-            Triple(controller.config.provider, endpointState.text.toString(), apiKeyState.text.toString())
-        }.collect { (provider, endpoint, apiKey) ->
-            controller.modelCatalog.request(
-                controller.config.copy(provider = provider, endpoint = endpoint, apiKey = apiKey.ifBlank { null }),
-            )
+            Triple(controller.config, endpointState.text.toString(), apiKeyState.text.toString())
+        }.collect { (_, endpoint, apiKey) ->
+            controller.requestModelSuggestions(endpointDraft = endpoint, apiKeyDraft = apiKey)
         }
     }
 

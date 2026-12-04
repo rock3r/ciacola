@@ -59,7 +59,7 @@ class InsightsModelLister(
             return null
         }
         if (response.status !in 200..299) return null
-        return parseModelList(response.body).takeIf { it.isNotEmpty() }
+        return parseModelList(response.body, normalized.provider).takeIf { it.isNotEmpty() }
     }
 
     override fun close() {
@@ -105,24 +105,33 @@ class InsightsModelLister(
          * `{"models":[{"name":…}]}`, Cloudflare `{"result":[{"name":…}]}`, or a plain array.
          * Returns names sorted case-insensitively without duplicates; unknown shapes give an
          * empty list.
+         *
+         * For [InsightsProviderKind.CloudflareWorkersAi], only `name` is used: Cloudflare's `id` is
+         * an internal UUID, while `name` (`@cf/…`) is what inference calls need. For other
+         * providers, `id` comes first because OpenAI-style lists put the callable name there.
          */
-        fun parseModelList(body: String): List<String> {
+        fun parseModelList(body: String, provider: InsightsProviderKind? = null): List<String> {
             val root = runCatching { json.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
             val array = when (root) {
                 is JsonArray -> root
                 is JsonObject -> (root["data"] ?: root["models"] ?: root["result"]) as? JsonArray
                 else -> null
             } ?: return emptyList()
-            return array.mapNotNull(::modelName)
+            val nameKeys = if (provider == InsightsProviderKind.CloudflareWorkersAi) {
+                listOf("name")
+            } else {
+                listOf("id", "name", "model")
+            }
+            return array.mapNotNull { modelName(it, nameKeys) }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
                 .sortedWith(String.CASE_INSENSITIVE_ORDER)
         }
 
-        private fun modelName(element: JsonElement): String? = when (element) {
+        private fun modelName(element: JsonElement, nameKeys: List<String>): String? = when (element) {
             is JsonPrimitive -> element.contentOrNull?.takeIf { element.isString }
-            is JsonObject -> listOf("id", "name", "model").firstNotNullOfOrNull { key ->
+            is JsonObject -> nameKeys.firstNotNullOfOrNull { key ->
                 (element[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             }
             else -> null

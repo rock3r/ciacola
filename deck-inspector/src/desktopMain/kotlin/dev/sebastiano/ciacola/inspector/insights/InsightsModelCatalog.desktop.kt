@@ -98,3 +98,23 @@ class InsightsModelCatalog(
         const val DEFAULT_DEBOUNCE_MS: Long = 500L
     }
 }
+
+/**
+ * Asks [StudioInsightsController.modelCatalog] for suggestions while the user edits the settings.
+ *
+ * [endpointDraft] is used as typed. [apiKeyDraft] is used as typed only when it is a literal key
+ * (or blank). An external reference (`op://`, `!command`, `env:`, a file path) runs a command or
+ * reads outside state when resolved, so a half-typed reference must never be resolved: until it
+ * is committed, the saved API key is used instead.
+ */
+fun StudioInsightsController.requestModelSuggestions(endpointDraft: String, apiKeyDraft: String) {
+    val committed = config
+    val draftKey = normalizeInsightsFieldInput(apiKeyDraft).ifEmpty { null }
+    val apiKey = when {
+        draftKey == null -> null
+        draftKey == committed.apiKey -> draftKey
+        isExternalCredentialSpec(draftKey) -> committed.apiKey
+        else -> draftKey
+    }
+    modelCatalog.request(committed.copy(endpoint = endpointDraft, apiKey = apiKey))
+}

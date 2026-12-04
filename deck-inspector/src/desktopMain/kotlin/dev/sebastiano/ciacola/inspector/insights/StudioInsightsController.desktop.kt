@@ -948,7 +948,7 @@ private fun hasConfiguredEndpointAndModel(
         supportsServerSelectedModel(config.provider)
 }
 
-private fun isExternalCredentialSpec(spec: String): Boolean =
+internal fun isExternalCredentialSpec(spec: String): Boolean =
     spec.startsWith("op://") ||
         spec.startsWith("!") ||
         spec.startsWith("env:", ignoreCase = true) ||
