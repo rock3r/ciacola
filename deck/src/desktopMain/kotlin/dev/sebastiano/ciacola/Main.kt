@@ -54,6 +54,7 @@ import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
+import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
@@ -614,6 +615,14 @@ private fun ApplicationScope.CiacolaStudioApplication(
             }
         }
     }
+
+    // Debug-only frame-time logging and automatic run; inert unless a ciacola.debug.* property is set.
+    DebugFrameTimeRecorderEffect(
+        animatic = animatic,
+        slideIdAt = { sceneIndex -> currentDoc.slides.filterNot { it.skipped }.getOrNull(sceneIndex)?.id },
+        onEnterPresent = { studioWorkspace.switchMode(dev.sebastiano.ciacola.studio.StudioMode.Present) },
+        onExitApplication = ::requestExitApplication,
+    )
 
     val isAnyTextInputActive = {
         textInputTracker.hasFocusedTextInput ||

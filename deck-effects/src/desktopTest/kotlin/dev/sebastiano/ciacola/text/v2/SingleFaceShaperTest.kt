@@ -8,6 +8,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Font as SkiaFont
+import org.jetbrains.skia.FontEdging
+import org.jetbrains.skia.FontHinting
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontVariation
 import org.jetbrains.skia.Typeface as SkiaTypeface
@@ -55,6 +57,44 @@ class SingleFaceShaperTest {
             shaper.close()
         }
         assertEquals(faces.size * optionsList.size * samples.size, compared, "Every sample must be covered and compared")
+    }
+
+    @Test
+    fun `shaping matches Skia shapeLine with the vector outline font settings`() {
+        // VectorGlyphOutlineBuilder shapes with subpixel, linear metrics, no hinting and subpixel
+        // edging, at fractional sizes that a size morph produces.
+        val googleSans = load("GoogleSans-VariableFont_GRAD_opsz_wght.ttf")
+        val faces = listOf(
+            googleSans.makeClone(arrayOf(FontVariation("wght", 400f)), 0),
+            googleSans.makeClone(arrayOf(FontVariation("wght", 600f)), 0),
+            load("JetBrainsMono-Bold.ttf"),
+            load("Inter-Bold.ttf"),
+        )
+        val texts = listOf("torph-compose · pull request #8", "Desktop (KMP) support", "fillBoundingBoxes() → [ ]") + samples
+        val options = VectorGlyphOutlineBuilder.parseShapingOptions(null, isRtl = false)
+        var compared = 0
+        val shaper = Shaper.makeShapeDontWrapOrReorder()
+        try {
+            for (face in faces) for (size in listOf(28f, 33.37f, 60f)) for (text in texts) {
+                if (!SingleFaceShaper.covers(face, text)) continue
+                SkiaFont(face, size).use { font ->
+                    font.isSubpixel = true
+                    font.isLinearMetrics = true
+                    font.hinting = FontHinting.NONE
+                    font.edging = FontEdging.SUBPIXEL_ANTI_ALIAS
+                    val actual = SingleFaceShaper.shape(text, font, options)
+                    shaper.shapeLine(text, font, options).use { expected ->
+                        assertContentEquals(expected.glyphs, actual.glyphs, "glyphs of '$text' at $size")
+                        assertContentEquals(expected.positions, actual.positions, "positions of '$text' at $size")
+                        assertEquals(expected.width, actual.width, "width of '$text' at $size")
+                        compared++
+                    }
+                }
+            }
+        } finally {
+            shaper.close()
+        }
+        assertTrue(compared >= faces.size * 3 * 3, "Expected the talk strings to be covered, compared $compared")
     }
 
     @Test
