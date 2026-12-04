@@ -1,223 +1,316 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package dev.sebastiano.ciacola.inspector.sync
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocumentIssue
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.DefaultButton
-import org.jetbrains.jewel.ui.component.Icon
-import org.jetbrains.jewel.ui.component.InlineErrorBanner
+import org.jetbrains.jewel.ui.component.DefaultErrorBanner
+import org.jetbrains.jewel.ui.component.Divider
+import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.ui.typography
 
 object InvalidJsonBannerTestTags {
     const val BANNER = "sync-invalid-json-banner"
+    const val DETAILS_POPUP = "sync-invalid-json-details"
     const val LOCATION = "sync-invalid-json-location"
     const val MESSAGE = "sync-invalid-json-message"
+    const val RAW_MESSAGE = "sync-invalid-json-raw-message"
+    const val FILE_PATH = "sync-invalid-json-file-path"
     const val BTN_COPY_FOR_AGENT = "sync-copy-error-for-agent"
-    const val COPIED = "sync-copy-error-copied"
-    const val BTN_RETRY = "sync-retry-reload"
+    const val BTN_SEND_TO_AGENT = "sync-send-error-to-agent"
+    const val HANDOFF_DONE = "sync-copy-error-copied"
+    const val OVERWRITE_CONFIRMATION = "sync-overwrite-confirmation"
+    const val BTN_OVERWRITE_CONFIRM = "sync-overwrite-confirm"
+    const val BTN_OVERWRITE_CANCEL = "sync-overwrite-cancel"
 }
 
-/** `Line 12, column 5`, or the JSON address when no line is known. */
-fun invalidJsonLocation(issue: DocumentIssue?): String = when {
-    issue == null -> "Unknown location"
-    issue.line != null -> "Line ${issue.line}, column ${issue.column ?: 1}"
-    issue.address.isNotBlank() -> issue.address
-    else -> "Unknown location"
-}
-
-/**
- * Formats invalid-JSON errors as a self-contained fix request an author can paste to an agent:
- * the file path, every error with its exact location, and the reload contract.
- */
-fun formatInvalidJsonAgentReport(filePath: String, errors: List<DocumentIssue>): String = buildString {
-    appendLine("The Ciacola deck file `$filePath` is not valid, so the Studio is still showing the last valid version and has paused saving.")
-    appendLine()
-    appendLine("Fix ${if (errors.size == 1) "this error" else "these ${errors.size} errors"} in that file and save it; the Studio reloads it automatically:")
-    if (errors.isEmpty()) {
-        appendLine("- The file could not be parsed.")
-    }
-    for (err in errors) {
-        val address = err.address.takeIf { it.isNotBlank() && err.line != null }?.let { " (at $it)" }.orEmpty()
-        appendLine("- ${invalidJsonLocation(err)} — ${err.code}: ${err.message}$address")
-    }
-    appendLine()
-    append("Keep the `.deck.json` v1 structure intact and change only what is needed to fix the errors.")
+object InvalidJsonBannerLabels {
+    const val RELOAD = "Reload"
+    const val DETAILS = "Details…"
+    const val COPY_TOOLTIP = "Copy the full error for an agent"
+    const val SEND_TO_AGENT = "Send to Agent"
+    const val SEND_TOOLTIP = "Ask the connected agent to fix this"
+    const val OVERWRITE = "Overwrite with Studio’s Version…"
+    const val OVERWRITE_QUESTION =
+        "Replace the file on disk with Studio’s last valid version? Studio first saves the invalid file as a recovery copy."
 }
 
 /**
- * Actionable banner shown when an agent (or any editor) writes invalid JSON to the deck file:
- * the exact error location and message, `Copy Error for Agent`, `Retry`, and the existing
- * overwrite / recovery actions.
+ * Stock Jewel edge-to-edge error banner shown while the deck file on disk is not valid JSON: one
+ * line of text plus **Reload** (re-reads the file) and **Details…** (opens [InvalidJsonDetailsPopup]
+ * with the location, the parser message, the agent hand-off, and the less common recovery actions).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentInvalidJsonBanner(
     filePath: String,
     errors: List<DocumentIssue>,
     isBusy: Boolean,
-    onRetry: () -> Unit,
+    onReload: () -> Unit,
     onOverwrite: () -> Unit,
     onOpenRecovery: () -> Unit,
-    onCopyText: (String) -> Boolean,
     modifier: Modifier = Modifier,
-    statusMessage: String? = null,
-    statusSeverity: SyncStatusSeverity = SyncStatusSeverity.Info,
+    document: DeckDocument? = null,
+    handoff: DeckErrorAgentHandoff = LocalDeckErrorAgentHandoff.current,
+    initiallyShowDetails: Boolean = false,
 ) {
-    val palette = rememberSyncBannerPalette()
-    val baseTextStyle = JewelTheme.defaultTextStyle
-    val first = errors.firstOrNull()
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(2_000)
-            copied = false
+    var detailsOpen by remember { mutableStateOf(initiallyShowDetails) }
+    // Jewel 0.42 remembers banner link actions from the first composition only, so the actions
+    // read the latest values through state.
+    val currentIsBusy by rememberUpdatedState(isBusy)
+    val currentOnReload by rememberUpdatedState(onReload)
+    Box(modifier = modifier.fillMaxWidth()) {
+        DefaultErrorBanner(
+            text = INVALID_JSON_BANNER_TEXT,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(InvalidJsonBannerTestTags.BANNER),
+            linkActions = {
+                action(InvalidJsonBannerLabels.RELOAD) { if (!currentIsBusy) currentOnReload() }
+                action(InvalidJsonBannerLabels.DETAILS) { detailsOpen = true }
+            },
+        )
+        if (detailsOpen) {
+            InvalidJsonDetailsPopup(
+                filePath = filePath,
+                errors = errors,
+                document = document,
+                isBusy = isBusy,
+                handoff = handoff,
+                onOverwrite = onOverwrite,
+                onOpenRecovery = {
+                    detailsOpen = false
+                    onOpenRecovery()
+                },
+                onDismiss = { detailsOpen = false },
+            )
         }
     }
+}
 
-    InlineErrorBanner(
+/** Compact stock Jewel popup, anchored under the banner's right edge, with the full error details. */
+@Composable
+internal fun InvalidJsonDetailsPopup(
+    filePath: String,
+    errors: List<DocumentIssue>,
+    document: DeckDocument?,
+    isBusy: Boolean,
+    handoff: DeckErrorAgentHandoff,
+    onOverwrite: () -> Unit,
+    onOpenRecovery: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PopupContainer(
+        onDismissRequest = { _ -> onDismiss() },
+        horizontalAlignment = Alignment.End,
+        popupProperties = PopupProperties(focusable = true),
+        modifier = Modifier
+            .width(440.dp)
+            .onPreviewKeyEvent { event ->
+                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            }
+            .testTag(InvalidJsonBannerTestTags.DETAILS_POPUP),
+    ) {
+        InvalidJsonDetailsContent(
+            filePath = filePath,
+            errors = errors,
+            document = document,
+            isBusy = isBusy,
+            handoff = handoff,
+            onOverwrite = onOverwrite,
+            onOpenRecovery = onOpenRecovery,
+        )
+    }
+}
+
+@Composable
+internal fun InvalidJsonDetailsContent(
+    filePath: String,
+    errors: List<DocumentIssue>,
+    document: DeckDocument?,
+    isBusy: Boolean,
+    handoff: DeckErrorAgentHandoff,
+    onOverwrite: () -> Unit,
+    onOpenRecovery: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val first = errors.firstOrNull()
+    val infoColor = JewelTheme.globalColors.text.info
+    var handedOff by remember { mutableStateOf(false) }
+    var confirmingOverwrite by remember { mutableStateOf(false) }
+    LaunchedEffect(handedOff) {
+        if (handedOff) {
+            delay(2_000)
+            handedOff = false
+        }
+    }
+    val sendReport = { handedOff = handoff.send(formatInvalidJsonAgentReport(filePath, errors, document)) }
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag(InvalidJsonBannerTestTags.BANNER),
-        title = "Deck file has invalid JSON",
-        style = palette.errorBannerStyle,
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Showing the last valid version; saving is paused.",
-                style = baseTextStyle.copy(
-                    fontSize = 12.sp,
-                    color = palette.textNormal,
-                ),
+                text = "Invalid JSON in the deck file",
+                style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.weight(1f),
             )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            if (handedOff) {
                 Text(
-                    text = invalidJsonLocation(first),
-                    style = baseTextStyle.copy(
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = palette.textNormal,
-                    ),
-                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.LOCATION),
-                )
-                Text(
-                    text = first?.message ?: "The file could not be parsed.",
-                    style = baseTextStyle.copy(
-                        fontSize = 12.sp,
-                        color = palette.textNormal,
-                    ),
-                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.MESSAGE),
+                    text = if (handoff.isAgentConnected) "Sent" else "Copied",
+                    color = infoColor,
+                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.HANDOFF_DONE),
                 )
             }
-            val extra = errors.size - 1
-            Text(
-                text = if (extra > 0) "$filePath · $extra more ${if (extra == 1) "error" else "errors"}" else filePath,
-                style = baseTextStyle.copy(
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = palette.textSecondary,
-                ),
-            )
-            if (statusMessage != null) {
-                val statusIcon = when (statusSeverity) {
-                    SyncStatusSeverity.Error -> AllIconsKeys.General.Error
-                    SyncStatusSeverity.Success -> AllIconsKeys.General.GreenCheckmark
-                    SyncStatusSeverity.Info -> AllIconsKeys.General.Information
+            if (handoff.isAgentConnected) {
+                Tooltip(tooltip = { Text(InvalidJsonBannerLabels.SEND_TOOLTIP) }) {
+                    OutlinedButton(
+                        onClick = sendReport,
+                        modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_SEND_TO_AGENT),
+                    ) {
+                        Text(InvalidJsonBannerLabels.SEND_TO_AGENT)
+                    }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        key = statusIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = statusMessage,
-                        style = baseTextStyle.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.textNormal,
-                        ),
-                    )
-                }
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                DefaultButton(
-                    onClick = onRetry,
-                    enabled = !isBusy,
-                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_RETRY),
-                ) {
-                    Text("Retry", style = baseTextStyle.copy(fontSize = 11.sp))
-                }
-                OutlinedButton(
-                    onClick = {
-                        // Only confirm when the clipboard write actually succeeded.
-                        copied = onCopyText(formatInvalidJsonAgentReport(filePath, errors))
-                    },
+            } else {
+                IconActionButton(
+                    key = AllIconsKeys.Actions.Copy,
+                    contentDescription = InvalidJsonBannerLabels.COPY_TOOLTIP,
+                    onClick = sendReport,
                     modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_COPY_FOR_AGENT),
-                ) {
-                    Text("Copy Error for Agent", style = baseTextStyle.copy(fontSize = 11.sp))
-                }
-                OutlinedButton(
-                    onClick = onOverwrite,
-                    enabled = !isBusy,
-                    modifier = Modifier.testTag(SyncUiTestTags.BTN_OVERWRITE_INVALID),
-                ) {
-                    Text("Overwrite with Studio\u2019s Version", style = baseTextStyle.copy(fontSize = 11.sp))
-                }
-                OutlinedButton(
+                    tooltip = { Text(InvalidJsonBannerLabels.COPY_TOOLTIP) },
+                )
+            }
+        }
+
+        DetailRow("Where", plainDeckErrorLocation(first, document), InvalidJsonBannerTestTags.LOCATION)
+        DetailRow(
+            "Problem",
+            first?.let(::plainDeckErrorMessage) ?: "The file could not be read.",
+            InvalidJsonBannerTestTags.MESSAGE,
+        )
+        // The full message, JSON input included, is in the copied report.
+        first?.let { DetailRow("Parser", it.message.substringBefore("\nJSON input:").trim(),InvalidJsonBannerTestTags.RAW_MESSAGE, muted = true, maxLines = 4) }
+        DetailRow("File", filePath, InvalidJsonBannerTestTags.FILE_PATH, muted = true, maxLines = 2)
+        val extra = errors.size - 1
+        if (extra > 0) {
+            Text(
+                text = "$extra more ${if (extra == 1) "error is" else "errors are"} in the full report.",
+                color = infoColor,
+            )
+        }
+
+        Divider(orientation = Orientation.Horizontal, modifier = Modifier.fillMaxWidth())
+
+        if (!confirmingOverwrite) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Link(
+                    text = "Open Recovery Copy…",
                     onClick = onOpenRecovery,
                     enabled = !isBusy,
                     modifier = Modifier.testTag(SyncUiTestTags.BTN_OPEN_RECOVERY),
+                )
+                Link(
+                    text = InvalidJsonBannerLabels.OVERWRITE,
+                    onClick = { confirmingOverwrite = true },
+                    enabled = !isBusy,
+                    modifier = Modifier.testTag(SyncUiTestTags.BTN_OVERWRITE_INVALID),
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.testTag(InvalidJsonBannerTestTags.OVERWRITE_CONFIRMATION),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(InvalidJsonBannerLabels.OVERWRITE_QUESTION)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    Text("Open Recovery Copy\u2026", style = baseTextStyle.copy(fontSize = 11.sp))
-                }
-                if (copied) {
-                    Text(
-                        text = "Copied",
-                        style = baseTextStyle.copy(
-                            fontSize = 11.sp,
-                            color = palette.textSecondary,
-                        ),
-                        modifier = Modifier.testTag(InvalidJsonBannerTestTags.COPIED),
-                    )
+                    OutlinedButton(
+                        onClick = { confirmingOverwrite = false },
+                        modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_OVERWRITE_CANCEL),
+                    ) {
+                        Text("Cancel")
+                    }
+                    DefaultButton(
+                        onClick = {
+                            confirmingOverwrite = false
+                            onOverwrite()
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_OVERWRITE_CONFIRM),
+                    ) {
+                        Text("Overwrite")
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailRow(
+    label: String,
+    value: String,
+    tag: String,
+    muted: Boolean = false,
+    maxLines: Int = 3,
+) {
+    val infoColor = JewelTheme.globalColors.text.info
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = label, color = infoColor, modifier = Modifier.width(56.dp))
+        Text(
+            text = value,
+            color = if (muted) infoColor else JewelTheme.globalColors.text.normal,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .testTag(tag),
+        )
     }
 }
