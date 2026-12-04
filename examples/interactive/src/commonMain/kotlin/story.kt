@@ -1,6 +1,6 @@
-import androidx.compose.material.Surface
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.example.shared.ExampleSurface
 
 fun createStoryboard(): Storyboard {
     return Storyboard.build(
@@ -16,7 +16,7 @@ fun createStoryboard(): Storyboard {
 }
 
 private val theme = ContentDecorator { content ->
-    Surface {
+    ExampleSurface {
         content()
     }
 }

@@ -1,18 +1,18 @@
 package dev.sebastiano.ciacola.decks
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -38,14 +38,26 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/** Playback findings plus the backend that measured them. */
+internal data class PlaybackProfileResult(
+    val issues: List<DocumentLintIssue>,
+    /** Backend that drew the frames, for example `raster` or `gpu (Metal)`. */
+    val backend: String,
+    /** Why a requested GPU backend fell back to raster, when it did. */
+    val fallbackReason: String? = null,
+)
+
 /**
- * Headless mechanical-playback frame-budget profiler backed by an offscreen `ImageComposeScene`
- * driving [Animatic] through active transitions, animated/looping beats, and slides.
+ * Headless mechanical-playback frame-budget profiler backed by an offscreen Compose scene
+ * driving [Animatic] through active transitions, animated/looping beats, and slides. The scene
+ * draws with CPU raster (`ImageComposeScene`) by default, or into an offscreen GPU render target
+ * when [PlaybackBackend.Gpu] is requested; see [createPlaybackFrameRenderer].
  *
  * Static resting beats (`0 Hz`) do not enter active motion sampling and are never flagged; beats
  * with active transitions (`Entrance`, `Beat`, `Cross`) or continuous motion (mounted specimen
- * loops, live particles, or playing animated clips) are measured via real `ImageComposeScene.render`
- * wall-clock work duration against [frameBudgetMs] (skipping warmup frames).
+ * loops, live particles, or playing animated clips) are measured via the real frame render
+ * wall-clock work duration against [frameBudgetMs] (skipping warmup frames). On the GPU backend
+ * that wall time includes waiting for the GPU to finish the frame.
  */
 internal object DeckPlaybackPerformanceCli {
 
@@ -53,7 +65,10 @@ internal object DeckPlaybackPerformanceCli {
     private const val MAX_SEGMENT_FRAMES = 1_800
     private const val MAX_INITIAL_SETTLE_PASSES = 6
 
-    @OptIn(ExperimentalComposeUiApi::class)
+    /**
+     * Profiles the deck. All scene work, including the snapshot changes that drive playback, runs
+     * on the AWT event thread; see [OffscreenSceneThread].
+     */
     fun profileDeckPlayback(
         entry: DeckEntry,
         source: DeckSource,
@@ -66,16 +81,49 @@ internal object DeckPlaybackPerformanceCli {
         frameBudgetMs: Double = PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
         widthPx: Int = 1280,
         heightPx: Int = 720,
-    ): List<DocumentLintIssue> {
+        backend: PlaybackBackend = PlaybackBackend.Raster,
+    ): PlaybackProfileResult = OffscreenSceneThread.invokeAndWait {
+        profileOnEventThread(
+            entry = entry,
+            source = source,
+            document = document,
+            themeName = themeName,
+            slideIndices0Based = slideIndices0Based,
+            decksDir = decksDir,
+            ignoreStore = ignoreStore,
+            targetFps = targetFps,
+            frameBudgetMs = frameBudgetMs,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            backend = backend,
+        )
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun profileOnEventThread(
+        entry: DeckEntry,
+        source: DeckSource,
+        document: DeckDocument,
+        themeName: String,
+        slideIndices0Based: List<Int>?,
+        decksDir: Path?,
+        ignoreStore: InsightsIgnoreStore?,
+        targetFps: Int,
+        frameBudgetMs: Double,
+        widthPx: Int,
+        heightPx: Int,
+        backend: PlaybackBackend,
+    ): PlaybackProfileResult {
+        val empty = PlaybackProfileResult(emptyList(), backend.id)
         val nonSkippedSlides = document.slides.filterNot { it.skipped }
-        if (nonSkippedSlides.isEmpty()) return emptyList()
+        if (nonSkippedSlides.isEmpty()) return empty
 
         val selectedDocIndices = slideIndices0Based?.toSet()
         val preparedDoc = if (selectedDocIndices != null) {
             val filteredSlides = document.slides.filterIndexed { idx, slide ->
                 !slide.skipped && idx in selectedDocIndices
             }
-            if (filteredSlides.isEmpty()) return emptyList()
+            if (filteredSlides.isEmpty()) return empty
             document.copy(slides = filteredSlides)
         } else {
             document
@@ -96,8 +144,6 @@ internal object DeckPlaybackPerformanceCli {
         )
 
         val hostTheme = resolveDeckTheme(preparedDoc, themeName)
-        val materialColors = hostTheme.toMaterialColors()
-        val materialTypography = hostTheme.toMaterialTypography()
         val isDark = !hostTheme.isLight
         var structuralClock: dev.sebastiano.ciacola.document.DeckClock? = null
         var clockProvider: (() -> dev.sebastiano.ciacola.document.DeckClock?)? = null
@@ -111,10 +157,7 @@ internal object DeckPlaybackPerformanceCli {
             }
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CiacolaJewelTheme(isDark = isDark) {
-                    MaterialTheme(
-                        colors = materialColors,
-                        typography = materialTypography,
-                    ) {
+                    DeckHostTheme(hostTheme) {
                         inner()
                     }
                 }
@@ -149,7 +192,7 @@ internal object DeckPlaybackPerformanceCli {
         )
         val storyboard: Storyboard = buildDocumentStoryboard(session = session, config = config)
         val indices = storyboard.indices
-        if (indices.isEmpty()) return emptyList()
+        if (indices.isEmpty()) return empty
 
         val frameDurationNanos = (1_000_000_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
         val frameStepMillis = (1_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
@@ -162,11 +205,11 @@ internal object DeckPlaybackPerformanceCli {
             heightPx.toFloat() / preparedDoc.stage.height.toFloat(),
         ).coerceAtLeast(0.1f)
 
-        val scene = ImageComposeScene(
-            width = widthPx,
-            height = heightPx,
+        val selection = createPlaybackFrameRenderer(
+            requested = backend,
+            widthPx = widthPx,
+            heightPx = heightPx,
             density = Density(scale),
-            coroutineContext = Dispatchers.Unconfined,
         ) {
             val activeAnimatic = rememberAnimatic(
                 initialIndex = indices.first(),
@@ -175,6 +218,7 @@ internal object DeckPlaybackPerformanceCli {
             animatic = activeAnimatic
             Easel(activeAnimatic)
         }
+        val scene = selection.renderer
 
         fun renderAndRecord(
             isMotionActive: Boolean,
@@ -185,10 +229,7 @@ internal object DeckPlaybackPerformanceCli {
             clockNanos += frameDurationNanos
             simTimeMillis.longValue += frameStepMillis
             Snapshot.sendApplyNotifications()
-            val t0 = System.nanoTime()
-            val image = scene.render(clockNanos)
-            val renderWorkNanos = (System.nanoTime() - t0).coerceAtLeast(0L)
-            image.close()
+            val renderWorkNanos = scene.renderFrame(clockNanos).coerceAtLeast(0L)
 
             val clk = clockProvider?.invoke() ?: structuralClock
             val loc = DocumentDeckPlaybackInsights.activeLocationForSegment(
@@ -215,15 +256,14 @@ internal object DeckPlaybackPerformanceCli {
 
         try {
             val firstSlide = preparedDoc.slides.first { !it.skipped }
-            val initImg = scene.render(clockNanos)
-            initImg.close()
+            scene.renderFrame(clockNanos)
             var settlePasses = 0
             while (scene.hasInvalidations() && settlePasses < MAX_INITIAL_SETTLE_PASSES) {
                 clockNanos += frameDurationNanos
-                scene.render(clockNanos).close()
+                scene.renderFrame(clockNanos)
                 settlePasses++
             }
-            val activeAnimatic = animatic ?: return emptyList()
+            val activeAnimatic = animatic ?: return empty
 
             // Sample continuous loops on Beat 0 only when the beat genuinely has active continuous motion.
             val firstHasContinuous = DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
@@ -307,7 +347,7 @@ internal object DeckPlaybackPerformanceCli {
         }
 
         val hotspots = sampler.evaluateHotspots()
-        return DocumentDeckPlaybackInsights.buildIssues(
+        val issues = DocumentDeckPlaybackInsights.buildIssues(
             document = document,
             hotspots = hotspots,
             specimens = entry.specimens,
@@ -315,5 +355,6 @@ internal object DeckPlaybackPerformanceCli {
             ignoreStore = ignoreStore,
             thresholds = thresholds,
         )
+        return PlaybackProfileResult(issues, scene.label, selection.fallbackReason)
     }
 }

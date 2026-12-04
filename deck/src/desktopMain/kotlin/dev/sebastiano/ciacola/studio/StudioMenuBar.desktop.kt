@@ -65,6 +65,13 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
             withShortcut = withShortcut,
             onClick = { workspace.addBuildStep() },
         )
+        CommandItem(
+            workspace,
+            StudioActions.AskAgent,
+            enabled = !workspace.isAudiencePresenting,
+            withShortcut = withShortcut,
+            onClick = { workspace.askAgentAbout() },
+        )
     }
     Menu("View") {
         // Like the window's key handler, View accelerators yield while a text field or a captured

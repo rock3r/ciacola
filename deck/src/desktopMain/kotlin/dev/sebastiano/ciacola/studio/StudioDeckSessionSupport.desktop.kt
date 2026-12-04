@@ -347,6 +347,7 @@ internal fun wireReviewAndWorkspaceCallbacks(
     studioWorkspace.onCaptureReviewTargetNodeId = { nodeId -> reviewStageCoordinator.preferredTargetNodeId = nodeId }
     studioWorkspace.onActiveSlideChanged = { reviewStageCoordinator.preferredTargetNodeId = null }
     studioWorkspace.onPinReviewComment = { reviewStageCoordinator.pinCommentAtCurrentTarget(appScope) }
+    studioWorkspace.onAskAgentAbout = { nodeId -> reviewStageCoordinator.openComposerForElement(appScope, nodeId) }
     studioWorkspace.setReviewInspectMode = { enabled ->
         reviewStageCoordinator.inspectModeEnabled = enabled
         if (enabled) reviewStageCoordinator.showStageBadges = true else reviewStageCoordinator.dismissActivePopups()

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fallback configuration for every JVM that does not call CiacolaLogging.install(): the headless
+  CLIs, Gradle JavaExec tasks, and tests. It only prints warnings and errors, on stderr, so stdout
+  output stays unchanged. Ciacola Studio replaces it at startup with the rolling file log.
+-->
+<configuration>
+  <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+    <target>System.err</target>
+    <encoder>
+      <pattern>%-5level %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <root level="WARN">
+    <appender-ref ref="STDERR"/>
+  </root>
+</configuration>

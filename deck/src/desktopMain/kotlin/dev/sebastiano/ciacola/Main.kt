@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,14 +14,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ApplicationScope
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.application
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
+import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.core.logging.LoggingWindowExceptionHandlerFactory
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
@@ -87,6 +92,7 @@ import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
+import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
@@ -110,9 +116,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.reload.AfterHotReloadEffect
 import org.jetbrains.compose.reload.DelicateHotReloadApi
+import kotlin.system.exitProcess
 
 @OptIn(ExperimentalJewelApi::class)
 fun main() {
+    val logFile = CiacolaLogging.install()
+    CiacolaLogging.installUncaughtExceptionHandler()
+    CiacolaLogging.logStartup(logFile)
     val smokeDirectory = System.getenv("DECK_VISUAL_SMOKE_DIR")
     // Enable native JDialog popups only for real desktop Studio/sidecar windows, not the
     // plain Compose smoke-capture window where LocalPopupRenderer stays DefaultPopupRenderer.
@@ -128,9 +138,14 @@ fun main() {
         null
     }
     ciacolaApplication(smokeDirectory, launch)
+    CiacolaLogging.logExit()
+    CiacolaLogging.shutdown()
+    // application() would call exitProcess itself; doing it here lets the exit be logged first.
+    exitProcess(0)
 }
 
-private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) = application {
+@OptIn(ExperimentalComposeUiApi::class)
+private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) = application(exitProcessOnExit = false) {
     var motionMode by remember {
         mutableStateOf(parseReducedMotionEnv(System.getenv("CIACOLA_REDUCE_MOTION")))
     }
@@ -139,26 +154,30 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     val effectiveReducedMotion = resolveEffectiveReducedMotion(motionMode, systemReducedMotion)
     val textInputTracker = remember { AuthoringTextInputFocusTracker() }
 
-    DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
-        if (smokeDirectory == null && launch != null) {
-            CiacolaStudioApplication(
-                launch = launch,
-                motionMode = motionMode,
-                onSelectMotionMode = { motionMode = it },
-                ambientLoopsPaused = ambientLoopsPaused,
-                onToggleAmbientLoopsPaused = { ambientLoopsPaused = it },
-                systemReducedMotion = systemReducedMotion,
-                effectiveReducedMotion = effectiveReducedMotion,
-                textInputTracker = textInputTracker,
-                onExitApplication = ::exitApplication,
-            )
-        } else if (smokeDirectory != null) {
-            CiacolaVisualSmokeWindow(
-                smokeDirectory = smokeDirectory,
-                ambientLoopsPaused = ambientLoopsPaused,
-                effectiveReducedMotion = effectiveReducedMotion,
-                onExitApplication = ::exitApplication,
-            )
+    // Log window crashes with their stack trace before Compose shows its error dialog.
+    val windowExceptionHandlerFactory = remember { LoggingWindowExceptionHandlerFactory() }
+    CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory) {
+        DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
+            if (smokeDirectory == null && launch != null) {
+                CiacolaStudioApplication(
+                    launch = launch,
+                    motionMode = motionMode,
+                    onSelectMotionMode = { motionMode = it },
+                    ambientLoopsPaused = ambientLoopsPaused,
+                    onToggleAmbientLoopsPaused = { ambientLoopsPaused = it },
+                    systemReducedMotion = systemReducedMotion,
+                    effectiveReducedMotion = effectiveReducedMotion,
+                    textInputTracker = textInputTracker,
+                    onExitApplication = ::exitApplication,
+                )
+            } else if (smokeDirectory != null) {
+                CiacolaVisualSmokeWindow(
+                    smokeDirectory = smokeDirectory,
+                    ambientLoopsPaused = ambientLoopsPaused,
+                    effectiveReducedMotion = effectiveReducedMotion,
+                    onExitApplication = ::exitApplication,
+                )
+            }
         }
     }
 }
@@ -279,8 +298,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val hostTheme = remember(currentDoc, resolvedThemeName) {
         resolveDeckTheme(currentDoc, resolvedThemeName)
     }
-    val materialColors = remember(hostTheme) { hostTheme.toMaterialColors() }
-    val materialTypography = remember(hostTheme) { hostTheme.toMaterialTypography() }
 
     val elementController = remember(store, activeDeck.id) {
         DocumentElementInspectorController(
@@ -838,6 +855,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
                 commands = studioCommands,
                 insightsScope = appScope,
+                reviewStore = reviewStore,
+                onOpenReviewPanel = { reviewWindowHolder?.visible = true },
                 deckSwitcher = {
                     val availableDecks = currentAvailableDecks()
                     DeckSwitcherDropdown(
@@ -923,8 +942,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         stageInspectionRegistry = stageInspectionRegistry,
         stageInteractiveRegistry = stageInteractiveRegistry,
         overviewProviders = renderPipelines.overviewProviders,
-        materialColors = materialColors,
-        materialTypography = materialTypography,
+        hostTheme = hostTheme,
         onRegisterExportActions = { exportActionsHolder = it },
+        deckErrorAgentHandoff = remember(reviewStore, store) {
+            ReviewQueueDeckErrorAgentHandoff(reviewStore, documentProvider = { store.document })
+        },
     )
 }

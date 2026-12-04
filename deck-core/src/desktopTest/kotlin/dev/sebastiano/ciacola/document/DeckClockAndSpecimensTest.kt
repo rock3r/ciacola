@@ -33,6 +33,7 @@ import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.ScenePreview
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.theme.DeckTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -300,8 +301,9 @@ class DeckClockAndSpecimensTest {
 
         setContent {
             scope = rememberCoroutineScope()
-            animaticA = rememberAnimatic { boardA }
-            animaticB = rememberAnimatic { boardB }
+            // Reverse playback (the backward video export); live navigation steps back instantly.
+            animaticA = rememberAnimatic(backwardNavigation = BackwardNavigation.Animated) { boardA }
+            animaticB = rememberAnimatic(backwardNavigation = BackwardNavigation.Animated) { boardB }
             Box(Modifier.size(320.dp, 180.dp)) {
                 Easel(animaticA)
                 Easel(animaticB)

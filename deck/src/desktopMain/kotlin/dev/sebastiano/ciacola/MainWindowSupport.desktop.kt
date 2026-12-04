@@ -2,11 +2,9 @@
 
 package dev.sebastiano.ciacola
 
+import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.Colors
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +26,8 @@ import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
 import dev.bnorm.storyboard.plus
+import dev.sebastiano.ciacola.theme.DeckTheme
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -48,6 +48,8 @@ import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.sync.DeckErrorAgentHandoff
+import dev.sebastiano.ciacola.inspector.sync.LocalDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
@@ -62,6 +64,7 @@ import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
+import dev.sebastiano.ciacola.studio.isTimelinePlayheadResting
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
@@ -196,6 +199,10 @@ internal fun rememberMainRenderPipelines(
         subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
         loopActivationOriginMillis = { loopId, rawMs ->
             timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
+        },
+        playheadResting = { isTimelinePlayheadResting(studioWorkspace.isStudioOpen, timelineController) },
+        playheadSlideTiming = { slideId ->
+            timelineController.snapshot.playheadSlideTiming(slideId, timelineController.playheadMs)
         },
     )
     val liveSession = remember(store, activeDeck.id) { newPresentSession() }
@@ -388,9 +395,9 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     stageInspectionRegistry: StageInspectionRegistry,
     stageInteractiveRegistry: StageInteractiveRegistry,
     overviewProviders: OverviewSlideProviders,
-    materialColors: Colors,
-    materialTypography: Typography,
+    hostTheme: DeckTheme,
     onRegisterExportActions: (DesktopExportActions) -> Unit,
+    deckErrorAgentHandoff: DeckErrorAgentHandoff,
 ) {
     CompositionLocalProvider(
         LocalAmbientLoopsPaused provides ambientLoopsPaused,
@@ -398,14 +405,15 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         LocalStageDragPreview provides stageDragPreview,
         LocalStageInspectionRegistry provides stageInspectionRegistry,
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,
+        // Every Studio window (the story stage, the detached timeline) reaches "Ask Agent…" here.
+        LocalReviewAgentRequester provides studioWorkspace.reviewAgentRequester,
+        // The invalid-deck Details popup sends its error report to a listening agent from here.
+        LocalDeckErrorAgentHandoff provides deckErrorAgentHandoff,
         *overviewProviders.localValues(),
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {
             CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
-                MaterialTheme(
-                    colors = materialColors,
-                    typography = materialTypography,
-                ) {
+                DeckHostTheme(hostTheme) {
                     val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
                     DesktopEasel(
                         animatic = animatic,

@@ -124,7 +124,12 @@ class SceneZIndexAndFreezeBoundaryTest {
             coroutineContext = Dispatchers.Unconfined,
         ) {
             scope = rememberCoroutineScope()
-            val a = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
+            // Backward travel is only rendered in reverse by the video export, which animates it.
+            val a = rememberAnimatic(
+                initialIndex = initialIndex,
+                backwardNavigation = BackwardNavigation.Animated,
+                storyboard = { storyboard },
+            )
             animatic = a
             Easel(a, mode = SceneMode.Preview, sceneZIndex = easelSceneZIndexOverride)
         }

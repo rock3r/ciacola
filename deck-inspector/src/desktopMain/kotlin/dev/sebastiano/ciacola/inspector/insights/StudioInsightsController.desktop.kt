@@ -63,6 +63,7 @@ class StudioInsightsController(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val trendStore: InsightsTrendStore = InsightsTrendStore(appPaths),
     private val clockMillis: () -> Long = System::currentTimeMillis,
+    private val modelLister: InsightsModelLister = InsightsModelLister(credentialResolver),
 ) : AutoCloseable {
 
     private var evaluatorHolder: SystemOneInsightsEvaluator? = null
@@ -132,6 +133,9 @@ class StudioInsightsController(
     private var hasPausedCopyCheck: Boolean = false
     private var pausedCopyScope: PendingCopyRun? = null
     private var trendRunId: Long = 0L
+
+    /** Model names the provider offers, suggested by the Model field when listing works. */
+    val modelCatalog: InsightsModelCatalog = InsightsModelCatalog(backgroundScope) { modelLister.listModels(it) }
 
     private data class CredentialCacheKey(
         val provider: InsightsProviderKind,
@@ -298,7 +302,7 @@ class StudioInsightsController(
     }
 
     fun updateApiKey(apiKey: String) {
-        updateBackendSettings(apiKey = apiKey.trim().takeIf { it.isNotEmpty() })
+        updateBackendSettings(apiKey = normalizeInsightsFieldInput(apiKey).takeIf { it.isNotEmpty() })
     }
 
     fun updateSamples(samples: Int) {
@@ -330,7 +334,7 @@ class StudioInsightsController(
                     InsightsTestConnectionState.Success("Connected — checks are working")
                 } else {
                     InsightsTestConnectionState.Error(
-                        formatCalibrationFailureMessage(calibration, targetConfig),
+                        formatCalibrationFailureMessage(calibration, targetConfig, evaluator.logger.logFile),
                     )
                 }
             } catch (c: CancellationException) {
@@ -346,6 +350,7 @@ class StudioInsightsController(
             if (!closed && testRunId == runId && credentialCacheKeyFor(config.normalized()) == targetCredentialKey) {
                 testConnectionState = outcome
                 if (outcome is InsightsTestConnectionState.Success) {
+                    modelCatalog.request(targetConfig, force = true)
                     if (targetCredentialKey != null) {
                         resolvedCredentialConfigKey = targetCredentialKey
                         resolvedCredentialValid = true
@@ -540,7 +545,7 @@ class StudioInsightsController(
                     if (!calibration.passed) {
                         throw SystemOneCalibrationException(
                             calibration,
-                            formatCalibrationFailureMessage(calibration, activeConfig),
+                            formatCalibrationFailureMessage(calibration, activeConfig, evaluator.logger.logFile),
                         )
                     }
                     val issues = evaluateDocumentCopyInsights(
@@ -549,7 +554,8 @@ class StudioInsightsController(
                         themeName = activeThemeName,
                         config = activeConfig,
                         evaluator = evaluator,
-                        ignoreStore = lintController.ignoreStore,
+                        // The lint controller hides matching findings itself and keeps them for Show Hidden.
+                        ignoreStore = null,
                     )
                     val updatedCacheCount = runCatching { evaluator.verdictCache.entryCount() }
                         .getOrDefault(cacheEntryCount)
@@ -569,7 +575,7 @@ class StudioInsightsController(
                         lintController.replaceCopyInsights(collected)
                     } else {
                         val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
-                        val existingOther = lintController.issues.filter {
+                        val existingOther = lintController.allIssues.filter {
                             it.severity == LintSeverity.Insight &&
                                 it.source == DocumentLintSource.CopyInsight &&
                                 it.slideId != targetSlideId
@@ -589,7 +595,7 @@ class StudioInsightsController(
                         lintController.replaceCopyInsights(emptyList())
                     } else {
                         val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
-                        val existingOther = lintController.issues.filter {
+                        val existingOther = lintController.allIssues.filter {
                             it.severity == LintSeverity.Insight &&
                                 it.source == DocumentLintSource.CopyInsight &&
                                 it.slideId != targetSlideId
@@ -741,6 +747,7 @@ class StudioInsightsController(
         testJob = null
         cancelCopyCheck()
         backgroundScope.cancel()
+        modelLister.close()
         evaluatorHolder?.close()
         evaluatorHolder = null
     }
@@ -942,7 +949,7 @@ private fun hasConfiguredEndpointAndModel(
         supportsServerSelectedModel(config.provider)
 }
 
-private fun isExternalCredentialSpec(spec: String): Boolean =
+internal fun isExternalCredentialSpec(spec: String): Boolean =
     spec.startsWith("op://") ||
         spec.startsWith("!") ||
         spec.startsWith("env:", ignoreCase = true) ||
@@ -1015,12 +1022,19 @@ internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConf
     }
 }
 
+/**
+ * Says which calibration cases failed and why (wrong verdict, unsure, or request error), and
+ * where [logFile] keeps the full per-case trace.
+ */
 internal fun formatCalibrationFailureMessage(
     result: CalibrationResult,
     config: InsightsConfig,
+    logFile: Path? = null,
 ): String {
     val modelName = config.model.trim().ifEmpty { result.resolvedModel ?: "selected model" }
-    return "Connected, but \"$modelName\" did not pass the calibration battery. Try another model or see insights.log."
+    val where = logFile?.toString() ?: INSIGHTS_LOG_FILE_NAME
+    return "Connected, but \"$modelName\" did not pass the calibration battery. " +
+        "${result.describeMissedItems()} Full results are in $where."
 }
 
 private fun InsightsConfig.resolvedEndpointSafely(): String? =

@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ciacola: slides as JSON, motion on a timeline</title>
+  <meta name="description" content="Ciacola is an experimental Compose Desktop presentation app and Studio. A talk is a .deck.json file; Magic Move, text and code morphs and staggered, spring-driven builds play on one timeline that Studio scrubs both ways.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://static.sebastiano.dev">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alumni+Sans:wght@600..800&family=Hanken+Grotesk:wght@400..600&family=Inter:opsz,wght@14..32,100..900&family=JetBrains+Mono:wght@400..600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="hero.js" defer></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" focusable="false">
+    <filter id="pencil" x="-2%" y="-2%" width="104%" height="104%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+      <a class="wordmark" href="#top" aria-label="Ciacola, top of page">Ciacola</a>
+      <img class="plate plate-hatch" src="https://static.sebastiano.dev/public/4871c352-8331-4b51-8986-0db89f07c9d3.webp" alt="" width="1536" height="1024">
+      <span class="nav-divider" aria-hidden="true"></span>
+      <nav class="nav" aria-label="Sections">
+        <a href="#magic-move">Magic Move</a>
+        <a href="#text-and-code">Text and code</a>
+        <a href="#studio">Studio</a>
+        <a href="#presenter">Presenter</a>
+        <a href="#deck-json">.deck.json</a>
+        <a href="https://github.com/rock3r/ciacola">GitHub</a>
+      </nav>
+      <span class="header-rule" aria-hidden="true"></span>
+    </header>
+  <main id="main">
+    <div class="pad">
+
+
+        <section class="frame stage-frame" aria-labelledby="scene-label">
+          <div class="tab scene-tab"><span class="tab-chip" id="scene-label">Scene&nbsp;<span data-scene-no>01</span></span><span class="tab-caption" data-scene-caption>Kinetic type → axis rise → line draw</span></div>
+          <img class="plate plate-graphite" src="https://static.sebastiano.dev/public/934afe98-5135-4c30-9142-ab0f3ecaa606.webp" alt="" width="1985" height="64">
+          <div class="tab ratio-tab"><span class="tab-chip">16:9</span></div>
+
+          <div class="stage" data-stage role="img" aria-label="Three slides playing on a timeline: a title whose letters rise in on springs while their font weight sweeps, a grid of tiles that Magic Move into a new layout in a staggered ripple, and Kotlin code that morphs between versions.">
+            <canvas class="backdrop" data-backdrop data-el="backdrop"></canvas>
+            <div class="cube" data-cube>
+              <div class="slide slide-1" data-slide="1">
+                <p class="s1-title" data-el="type" data-title>Choreograph every letter.</p>
+                <p class="s1-sub" data-el="type" data-subtitle>Springs, staggers and font axes, on one clock.</p>
+                <canvas class="s1-swoosh" data-el="swoosh" data-swoosh></canvas>
+              </div>
+              <div class="slide slide-2" data-slide="2">
+                <div class="shapes" data-el="shapes" data-tiles></div>
+                <div class="morph caption" data-el="caption" data-morph="caption"></div>
+              </div>
+            </div>
+            <div class="slide slide-3" data-slide="3">
+              <p class="s3-file">foundation.deck.json · s4:code</p>
+              <div class="morph code" data-el="code" data-morph="code"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="frame notes-frame" aria-labelledby="hero-title">
+          <div class="tab notes-tab"><span class="tab-chip">Notes</span></div>
+          <h1 class="headline" id="hero-title">Slides as JSON. Motion like Keynote.</h1>
+          <p class="lede">Every Build Step is a state. Magic Move, text and code morphs play between them on one timeline.</p>
+          <a class="cta" href="https://github.com/rock3r/ciacola">
+            <img class="cta-mark" src="github-mark.svg" alt="" width="42" height="42">
+            <span class="cta-rule" aria-hidden="true"></span>
+            <span class="cta-label">View on GitHub</span>
+          </a>
+          <p class="attribution">Built on <a href="https://github.com/bnorm/storyboard">Storyboard</a>. Apache 2.0.</p>
+        </section>
+
+        <section class="frame steps-frame" aria-labelledby="timeline-label">
+          <div class="tab steps-tab"><span class="tab-chip" id="timeline-label">Timeline</span><span class="tab-caption">3 slides · 7 Build Steps · drag the playhead</span></div>
+
+          <div class="timeline" data-timeline>
+            <div class="tl-head">
+              <button class="tl-play" type="button" data-play aria-pressed="true">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="i-play" d="M4 2.5l9 5.5-9 5.5z"/></svg>
+                <span data-play-label>Pause</span>
+              </button>
+              <span class="tl-readout"><span data-timecode>00.00</span>s · <span data-build>1</span>/7</span>
+            </div>
+            <div class="tl-labels" aria-hidden="true">
+              <span class="tl-lane-label tl-slides-label">Slides</span>
+            </div>
+            <div class="tl-body" data-tl-body tabindex="0" role="slider" aria-label="Timeline playhead" aria-valuemin="0" aria-valuemax="11" aria-valuenow="0" aria-valuetext="0 seconds">
+              <div class="tl-ruler" data-ruler aria-hidden="true"></div>
+              <div class="tl-slides" data-slides aria-hidden="true"></div>
+              <div class="tl-tracks" data-tracks aria-hidden="true"></div>
+              <div class="tl-playhead" data-playhead aria-hidden="true"><span class="tl-handle"></span></div>
+            </div>
+          </div>
+
+          <span class="steps-divider" aria-hidden="true"></span>
+          <div class="step-controls">
+            <button type="button" class="step-btn" data-step="-1" aria-label="Step back (J)">
+              <span class="step-key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4 6 12l11 8z"/></svg></span>
+              <span class="step-word">Step<br>back</span>
+            </button>
+            <button type="button" class="step-btn" data-step="1" aria-label="Step forward (L)">
+              <span class="step-key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l11 8-11 8z"/></svg></span>
+              <span class="step-word">Step<br>forward</span>
+            </button>
+          </div>
+        </section>
+    </div>
+
+    <section class="sheet why" id="why" aria-labelledby="why-title">
+      <img class="mascot mascot-peek" src="https://static.sebastiano.dev/public/cbc3ebf4-634c-416d-9ff2-e944207aaabb.webp" alt="" width="512" height="512" loading="lazy">
+      <div class="sheet-head">
+        <h2 id="why-title">Keynote's editor, a motion designer's timeline, and a text file.</h2>
+        <p class="sheet-lede">Slide tools give you direct manipulation and a handful of presets. Web slide frameworks give you code and a browser. Ciacola keeps the editor and adds what both leave out.</p>
+      </div>
+      <div class="frame table-frame">
+        <div class="tab"><span class="tab-chip">Compare</span></div>
+        <table class="compare">
+          <thead>
+            <tr><th scope="col"><span class="sr-only">Aspect</span></th><th scope="col">Keynote, PowerPoint</th><th scope="col">Web slide frameworks</th><th scope="col" class="us">Ciacola</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Editing</th>
+              <td>Direct manipulation on the canvas.</td>
+              <td>Edit text or code, check the result in a browser.</td>
+              <td class="us">Studio: drag and snap on the stage, inline text, a Design | Animate inspector, a timeline and one undo history. The result is still a text file.</td>
+            </tr>
+            <tr>
+              <th scope="row">Motion</th>
+              <td>Preset builds and transitions. Magic Move cannot stagger or spring.</td>
+              <td>Whatever CSS and JavaScript can do, written by hand.</td>
+              <td class="us">Per-element tracks with springs, staggers, per-phase timing, path trimming, shaders and font axes. Studio scrubs every track both ways.</td>
+            </tr>
+            <tr>
+              <th scope="row">Files</th>
+              <td>A binary document. Diffs and review happen somewhere else.</td>
+              <td>Text in Git.</td>
+              <td class="us">One canonical <code>.deck.json</code>, diffable, linted and rendered from the command line.</td>
+            </tr>
+            <tr>
+              <th scope="row">Live code</th>
+              <td>Screenshots and screen recordings.</td>
+              <td>Live web pages.</td>
+              <td class="us">Live <code>@Composable</code> and SkSL specimens on the stage, with Compose Hot Reload.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sheet split" id="magic-move" aria-labelledby="mm-title">
+      <div class="sheet-head">
+        <h2 id="mm-title">Magic Move, with springs and a ripple.</h2>
+        <p class="sheet-lede">Nodes pair by <code>id</code>, or by a <code>match</code> key when the ids differ. Frame, colour, shape, corner radius, rotation, scale and text properties morph. Unmatched nodes fade, or arrive and leave with a build effect.</p>
+        <p class="sheet-body">Give the move a spring and a stagger, and choose how the stagger spreads. Keynote cannot combine Magic Move with either.</p>
+        <img class="mascot mascot-side" src="https://static.sebastiano.dev/public/df7d9c1a-3515-4ae0-9257-3535c5b93453.webp" alt="" width="512" height="512" loading="lazy">
+      </div>
+      <div class="frame demo-frame">
+        <div class="tab"><span class="tab-chip">Transition</span><span class="tab-caption">magicMove · spring</span></div>
+        <div class="mm-demo" data-mm>
+          <div class="mini-stage mm-stage" data-mm-stage aria-hidden="true"></div>
+          <pre class="json" data-mm-json></pre>
+          <div class="seg" role="radiogroup" aria-label="Stagger distribution" data-mm-dist>
+            <button type="button" role="radio" aria-checked="true" data-dist="fromCenter">fromCenter</button>
+            <button type="button" role="radio" aria-checked="false" data-dist="linear">linear</button>
+            <button type="button" role="radio" aria-checked="false" data-dist="fromEdges">fromEdges</button>
+            <button type="button" role="radio" aria-checked="false" data-dist="random">random</button>
+          </div>
+          <button type="button" class="pill-btn" data-mm-play>Next Build Step</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet split flip" id="text-and-code" aria-labelledby="tc-title">
+      <div class="sheet-head">
+        <h2 id="tc-title">Text and code that morph piece by piece.</h2>
+        <p class="sheet-lede">MagicText splits text by word, character, line or paragraph. Pieces that stay move to their new place, the rest leave and arrive. It all draws on one canvas.</p>
+        <p class="sheet-body">Code morphs use a Heckel diff of the tokens, built on Rahul Ravikumar's Warp: removed tokens fade out, kept tokens slide, added tokens fade in. Syntax highlighting covers 32 languages, with 11 bundled colour schemes and importers for IntelliJ and VS Code themes.</p>
+      </div>
+      <div class="frame demo-frame">
+        <div class="tab"><span class="tab-chip">Text morph</span><span class="tab-caption" data-tc-caption>by word</span></div>
+        <div class="tc-demo" data-tc>
+          <div class="mini-stage tc-stage" aria-hidden="true">
+            <div class="morph tc-text" data-tc-text></div>
+            <div class="morph tc-code" data-tc-code></div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Morph granularity" data-tc-by>
+            <button type="button" role="radio" aria-checked="true" data-by="word">word</button>
+            <button type="button" role="radio" aria-checked="false" data-by="character">character</button>
+          </div>
+          <button type="button" class="pill-btn" data-tc-play>Next Build Step</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet split" id="studio" aria-labelledby="studio-title">
+      <div class="sheet-head">
+        <h2 id="studio-title">A Studio you already know how to use.</h2>
+        <p class="sheet-lede">Edit, Review and Present modes. Drag, resize and snap on the stage, edit text in place, and tune builds in the inspector. Every change lands in the same <code>.deck.json</code>, under one undo history.</p>
+        <dl class="keys">
+          <div><dt><kbd>F9</kbd></dt><dd>Timeline, docked</dd></div>
+          <div><dt><kbd>F6</kbd></dt><dd>Timeline in its own window</dd></div>
+          <div><dt><kbd>F7</kbd></dt><dd>Deck Theme</dd></div>
+          <div><dt><kbd>F8</kbd></dt><dd>Issues, with fixes</dd></div>
+          <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Step through Build Steps</dd></div>
+          <div><dt><kbd>Space</kbd></dt><dd>Play and pause</dd></div>
+        </dl>
+      </div>
+      <div class="frame demo-frame studio-frame">
+        <div class="tab"><span class="tab-chip">Studio</span><span class="tab-caption">Edit mode · Animate tab</span></div>
+        <div class="studio" aria-hidden="true">
+          <div class="st-bar">
+            <span class="st-title">foundation.deck.json</span>
+            <span class="st-modes"><span class="on">Edit</span><span>Review</span><span>Present</span></span>
+          </div>
+          <div class="st-body">
+            <ol class="st-slides">
+              <li><span></span></li><li class="on"><span></span></li><li><span></span></li><li><span></span></li>
+            </ol>
+            <div class="st-canvas">
+              <div class="st-slide">
+                <span class="st-node st-n1"></span><span class="st-node st-n2 sel"></span><span class="st-node st-n3"></span>
+              </div>
+            </div>
+            <div class="st-inspector">
+              <div class="st-tabs"><span>Design</span><span class="on">Animate</span></div>
+              <div class="st-field"><span>Kind</span><b>change</b></div>
+              <div class="st-field"><span>Curve</span><b>spring 0.72 / 380</b></div>
+              <div class="st-field"><span>Settles in</span><b>≈ 600 ms</b></div>
+              <div class="st-field"><span>Stagger</span><b>40 ms · fromCenter</b></div>
+              <div class="st-field"><span>Build Step</span><b>2 of 4</b></div>
+            </div>
+          </div>
+          <div class="st-timeline">
+            <span class="st-tabs2"><span class="on">Timeline</span><span>Issues</span></span>
+            <div class="st-lanes">
+              <i style="--l:4%;--w:30%;--c:var(--bar-default)"></i>
+              <i style="--l:22%;--w:40%;--c:var(--bar-move)"></i>
+              <i style="--l:40%;--w:34%;--c:var(--bar-text)"></i>
+              <i style="--l:58%;--w:30%;--c:var(--bar-code)"></i>
+              <b class="st-playhead"></b>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet split flip" id="presenter" aria-labelledby="pv-title">
+      <div class="sheet-head">
+        <h2 id="pv-title">A Presenter View that keeps you on time.</h2>
+        <p class="sheet-lede">Press <kbd>F2</kbd>. You see the current slide, the next Build Step, your speaker notes, and a clock with elapsed and target time that tells you when you are running tight or over.</p>
+        <p class="sheet-body">Jump to any slide. Black out or white out the screen with <kbd>B</kbd> and <kbd>W</kbd> when you want the room's attention on you.</p>
+        <img class="mascot mascot-side" src="https://static.sebastiano.dev/public/cea6b480-4397-41b3-a802-41a444d8b8b9.webp" alt="" width="512" height="512" loading="lazy">
+      </div>
+      <div class="frame demo-frame">
+        <div class="tab"><span class="tab-chip">Presenter View</span><span class="tab-caption">F2</span></div>
+        <div class="pv" aria-hidden="true">
+          <div class="pv-cur"><span class="pv-label">Current · Slide 7</span><div class="pv-slide"><span class="pv-t">Choreograph every letter.</span></div></div>
+          <div class="pv-side">
+            <div class="pv-next"><span class="pv-label">Next Build Step (2 of 4)</span><div class="pv-slide small"><span class="pv-t">Choreograph every letter.</span><span class="pv-swoosh"></span></div></div>
+            <div class="pv-timer">
+              <div><span>Clock</span><b>14:32</b></div>
+              <div><span>Elapsed</span><b>08:41</b></div>
+              <div><span>Target</span><b>25:00</b></div>
+              <em>On pace</em>
+            </div>
+          </div>
+          <div class="pv-notes"><span class="pv-label">Speaker Notes</span><p>Let the letters land before you speak. Then press once: the weight wave and the swoosh run together.</p></div>
+          <div class="pv-foot"><span>Slide 7 of 24 · Build 1 of 4</span><span>Jump to Slide…</span><span>Blackout (B)</span><span>Whiteout (W)</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet split" id="deck-json" aria-labelledby="dj-title">
+      <div class="sheet-head">
+        <h2 id="dj-title">One JSON file that people and agents both edit.</h2>
+        <p class="sheet-lede">A talk is a <code>.deck.json</code>: slides, Build Steps, speaker notes, themes and every build, in one diffable file. A coding agent can write it, then check its own work without opening a window.</p>
+        <ul class="facts">
+          <li><code>:deck:lintDeck</code> checks the deck, with JSON output for tools (<code>-Pciacola.json=true</code>).</li>
+          <li><code>:deck:renderSlides</code> writes every slide as a PNG, with a manifest.</li>
+          <li><code>:deck:exportVideo</code> renders a 60 fps H.264 MP4 through ffmpeg.</li>
+          <li><kbd>Ctrl</kbd>+click the stage to leave a review comment, send it to a coding agent through <code>agentapi</code>, and resolve it with <code>:deck:reviewResolve</code>.</li>
+          <li>The repository ships a deck-authoring skill for agents.</li>
+        </ul>
+        <img class="mascot mascot-side" src="https://static.sebastiano.dev/public/40e55533-959e-4eb4-a63a-9563acc2b0a9.webp" alt="" width="512" height="512" loading="lazy">
+      </div>
+      <div class="frame demo-frame">
+        <div class="tab"><span class="tab-chip">foundation.deck.json</span><span class="tab-caption">s4:code</span></div>
+        <pre class="json big" tabindex="0" aria-label="Excerpt from foundation.deck.json"><code><span class="j-p">{</span>
+  <span class="j-k">"id"</span>: <span class="j-s">"s4:code"</span>,
+  <span class="j-k">"code"</span>: <span class="j-p">{</span> <span class="j-k">"value"</span>: <span class="j-s">"fun provisional() = Unit"</span>, <span class="j-k">"language"</span>: <span class="j-s">"kotlin"</span> <span class="j-p">}</span>,
+  <span class="j-k">"builds"</span>: <span class="j-p">[</span>
+    <span class="j-p">{</span>
+      <span class="j-k">"kind"</span>: <span class="j-s">"change"</span>, <span class="j-k">"beat"</span>: <span class="j-n">1</span>,
+      <span class="j-k">"set"</span>: <span class="j-p">{</span> <span class="j-k">"code"</span>: <span class="j-p">{</span> <span class="j-k">"value"</span>: <span class="j-s">"fun provisional() {\n    println(\"foundation\")\n}"</span> <span class="j-p">} }</span>,
+      <span class="j-k">"durationMs"</span>: <span class="j-n">280</span>,
+      <span class="j-k">"curve"</span>: <span class="j-p">{</span> <span class="j-k">"bezier"</span>: <span class="j-p">[</span><span class="j-n">0.2</span>, <span class="j-n">0</span>, <span class="j-n">0</span>, <span class="j-n">1</span><span class="j-p">] }</span>
+    <span class="j-p">}</span>
+  <span class="j-p">]</span>
+<span class="j-p">}</span></code></pre>
+        <pre class="term" tabindex="0" aria-label="Headless commands"><code><span class="t-p">$</span> ./gradlew :deck:lintDeck -Pciacola.json=true
+<span class="t-p">$</span> ./gradlew :deck:renderSlides
+<span class="t-p">$</span> ./gradlew :deck:exportVideo</code></pre>
+      </div>
+    </section>
+
+    <section class="sheet split flip" id="live-compose" aria-labelledby="lc-title">
+      <div class="sheet-head">
+        <h2 id="lc-title">Real Compose on the stage, hot reloaded.</h2>
+        <p class="sheet-lede">A <code>specimen</code> node puts a registered <code>@Composable</code> or SkSL shader on the slide, with typed parameters and its own tracks on the timeline. It runs live while you present.</p>
+        <p class="sheet-body">Start the deck with Compose Hot Reload and your code changes appear on the stage without a restart.</p>
+      </div>
+      <div class="frame demo-frame">
+        <div class="tab"><span class="tab-chip">Terminal</span></div>
+        <pre class="term tall" tabindex="0" aria-label="Hot reload commands"><code><span class="t-c"># starts the deck in the background</span>
+<span class="t-p">$</span> ./gradlew :deck:hotRunDesktopAsync
+
+<span class="t-c"># applies your source changes to the running deck</span>
+<span class="t-p">$</span> ./gradlew :deck:reload</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" aria-labelledby="start-title">
+    <div class="frame start-frame">
+      <div class="tab"><span class="tab-chip">Start here</span></div>
+      <div class="start">
+        <div class="start-copy">
+          <h2 id="start-title">Clone it and run a deck.</h2>
+          <p>Ciacola is experimental and changes often. <code>:deck:run</code> downloads the JetBrains Runtime 25 that the app runs on.</p>
+          <a class="cta cta-flow" href="https://github.com/rock3r/ciacola">
+            <img class="cta-mark" src="github-mark.svg" alt="" width="42" height="42">
+            <span class="cta-rule" aria-hidden="true"></span>
+            <span class="cta-label">View on GitHub</span>
+          </a>
+        </div>
+        <pre class="term" tabindex="0" aria-label="Commands to run the deck"><code><span class="t-p">$</span> git clone https://github.com/rock3r/ciacola
+<span class="t-p">$</span> cd ciacola
+<span class="t-p">$</span> ./gradlew :deck:run</code></pre>
+        <img class="mascot mascot-wave" src="https://static.sebastiano.dev/public/225830d7-ba9f-4043-b9da-bf9c5ade7be8.webp" alt="" width="512" height="512" loading="lazy">
+      </div>
+    </div>
+    <div class="foot-links">
+      <nav aria-label="More">
+        <h3>Storyboard examples, in your browser</h3>
+        <ul>
+          <li><a href="examples/basic/">Basic</a></li>
+          <li><a href="examples/diagram/">Diagram</a></li>
+          <li><a href="examples/interactive/">Interactive</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Reference">
+        <h3>Reference</h3>
+        <ul>
+          <li><a href="docs/api/latest/">API reference</a></li>
+          <li><a href="https://github.com/rock3r/ciacola">Source code</a></li>
+        </ul>
+      </nav>
+      <p class="credits">Ciacola is derived from Brian Norman's <a href="https://github.com/bnorm/storyboard">Storyboard</a> and is licensed under the Apache License 2.0. Code morphs build on Rahul Ravikumar's <a href="https://github.com/tikurahul/warp">Warp</a>. <span lang="vec">Ciàcola</span> is Venetian for a chat.</p>
+    </div>
+  </footer>
+  <script src="sections.js" defer></script>
+</body>
+</html>

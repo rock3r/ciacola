@@ -2,11 +2,11 @@ import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.bnorm.storyboard.StoryboardBuilder
 import dev.bnorm.storyboard.layout.template.Header
+import dev.bnorm.storyboard.text.Text
 
 @OptIn(ExperimentalTransitionApi::class)
 fun StoryboardBuilder.IntroScene() {

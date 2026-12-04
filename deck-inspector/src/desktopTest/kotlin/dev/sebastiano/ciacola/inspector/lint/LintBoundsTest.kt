@@ -1,11 +1,11 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -46,11 +46,12 @@ class LintBoundsTest {
         ) {
             Box(Modifier.fillMaxSize()) {
                 TestScaledStage(size = IntSize(1920, 1080), density = Density(2f)) {
-                    Surface(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .onGloballyPositioned { stageRootCoords = it },
-                        color = Color(0xFF11131A),
+                            .onGloballyPositioned { stageRootCoords = it }
+                            .background(Color(0xFF11131A)),
+                        propagateMinConstraints = true,
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 64.dp),

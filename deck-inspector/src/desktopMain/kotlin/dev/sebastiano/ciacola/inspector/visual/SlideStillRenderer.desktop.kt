@@ -1,15 +1,16 @@
 package dev.sebastiano.ciacola.inspector.visual
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckTextRendererProvider
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -51,7 +52,9 @@ class ComposeSlideStillRendererFactory(
     private val fontsDir: String?,
 ) : SlideStillRendererFactory {
     override fun open(document: DeckDocument, themeName: String, width: Int, height: Int): SlideStillRenderSession =
-        ComposeSlideStillRenderSession(document, themeName, width, height, specimens, assetsRootDir, fontsDir)
+        OffscreenSceneThread.invokeAndWait {
+            ComposeSlideStillRenderSession(document, themeName, width, height, specimens, assetsRootDir, fontsDir)
+        }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -74,13 +77,11 @@ private class ComposeSlideStillRenderSession(
 
     init {
         val hostTheme = resolveDeckTheme(document, themeName)
-        val materialColors = hostTheme.toMaterialColors()
-        val materialTypography = hostTheme.toMaterialTypography()
         val isDark = !hostTheme.isLight
         val stageDecorator = ContentDecorator { inner ->
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CiacolaJewelTheme(isDark = isDark) {
-                    MaterialTheme(colors = materialColors, typography = materialTypography) {
+                    DeckHostTheme(hostTheme) {
                         inner()
                     }
                 }
@@ -123,7 +124,11 @@ private class ComposeSlideStillRenderSession(
         }
     }
 
-    override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray {
+    // Every scene call runs on the AWT event thread, where Compose posts its RectList callbacks.
+    override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray =
+        OffscreenSceneThread.invokeAndWait { renderPngOnSceneThread(sceneIndex, beatIndex) }
+
+    private fun renderPngOnSceneThread(sceneIndex: Int, beatIndex: Int): ByteArray {
         val active = checkNotNull(animatic) { "Still scene did not compose" }
         val launchScope = checkNotNull(scope) { "Still scene did not compose" }
         val target = Storyboard.Index(sceneIndex, beatIndex)
@@ -149,7 +154,7 @@ private class ComposeSlideStillRenderSession(
         }
     }
 
-    override fun close() {
+    override fun close() = OffscreenSceneThread.invokeAndWait {
         bitmap.close()
         scene.close()
     }

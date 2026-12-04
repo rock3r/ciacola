@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
 
 /**
  * Diagnostics reported by [DocumentTimelinePlannerCache.buildSnapshot] for incremental planning
@@ -161,6 +162,45 @@ data class DocumentTimelineSnapshot(
 
     fun transitionHeader(fromSlideId: String, toSlideId: String): DocumentTransitionHeaderInfo? =
         transitionHeaders.firstOrNull { it.fromSlideId == fromSlideId && it.toSlideId == toSlideId }
+
+    /** Per slide: Timeline time of its first beat, then per beat its step start and hold start. */
+    private val slideBeatTimes: Map<String, SlideBeatTimes> by lazy {
+        val holdStarts = snapshot.stateSpans.asSequence()
+            .filter { it.isHold }
+            .associate { (it.sceneIndex to it.frameIndex) to it.startMs }
+        beatHeaders.groupBy { it.slideId }.mapValues { (_, headers) ->
+            val sorted = headers.sortedBy { it.beatIndex }
+            val originMs = sorted.first().startMs
+            SlideBeatTimes(
+                originMs = originMs,
+                segmentStartsMs = sorted.map { (it.startMs - originMs).toDouble() },
+                restEntriesMs = sorted.map {
+                    val holdStart = holdStarts[it.sceneIndex to it.beatIndex] ?: (it.startMs + it.segmentMs)
+                    (holdStart - originMs).toDouble()
+                },
+            )
+        }
+    }
+
+    /**
+     * Where [playheadMs] is on [slideId] and when that slide's beats start, in milliseconds since
+     * the slide's first beat began on the Timeline, or `null` when the slide is not on it.
+     * Simulations run on this time while the playhead drives the stage.
+     */
+    fun playheadSlideTiming(slideId: String, playheadMs: Int): PlayheadSlideTiming? {
+        val times = slideBeatTimes[slideId] ?: return null
+        return PlayheadSlideTiming(
+            slideMs = (playheadMs - times.originMs).toDouble(),
+            segmentStartsMs = times.segmentStartsMs,
+            restEntriesMs = times.restEntriesMs,
+        )
+    }
+
+    private class SlideBeatTimes(
+        val originMs: Int,
+        val segmentStartsMs: List<Double>,
+        val restEntriesMs: List<Double>,
+    )
 
     companion object {
         val Empty: DocumentTimelineSnapshot = DocumentTimelineSnapshot(

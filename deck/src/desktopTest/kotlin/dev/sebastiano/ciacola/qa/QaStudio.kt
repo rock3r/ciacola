@@ -2,13 +2,13 @@
 
 package dev.sebastiano.ciacola.qa
 
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1283,8 +1283,6 @@ fun launchStudio(
             reviewStore.defaultDeckFilePath = resolvedDeckFilePath
 
             val hostTheme = remember(activePreset) { DeckThemes.forPreset(activePreset) }
-            val materialColors = remember(hostTheme) { hostTheme.toMaterialColors() }
-            val materialTypography = remember(hostTheme) { hostTheme.toMaterialTypography() }
 
             fun closeAuthoringChrome() {
                 studioWindowHolder?.let {
@@ -1563,7 +1561,7 @@ fun launchStudio(
                     LocalStageDragPreview provides stageDragPreview,
                 ) {
                     CiacolaJewelTheme(isDark = activePreset == DeckThemePreset.StageDark) {
-                        MaterialTheme(colors = materialColors, typography = materialTypography) {
+                        DeckHostTheme(hostTheme) {
                             Window(
                                 onCloseRequest = ::exitApplication,
                                 title = "${animatic.storyboard.title} - Story",

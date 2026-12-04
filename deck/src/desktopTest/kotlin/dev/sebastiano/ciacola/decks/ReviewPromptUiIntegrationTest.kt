@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -100,9 +102,11 @@ class ReviewPromptUiIntegrationTest {
             // does not drive: wait for each result instead of assuming it lands within a frame (#288).
             onNodeWithTag("ciacola-review-composer-copy-prompt").performClick()
             waitForIdle()
-            // The button says "Copied" on the click itself, for two seconds of the test clock, so
-            // check it before waiting on the store, which lets that clock run on.
-            onNode(hasText("Copied")).assertIsDisplayed()
+            // The copy icon turns into a check and says "Copied" on the click itself, for two
+            // seconds of the test clock, so check it before waiting on the store, which lets that
+            // clock run on.
+            onNodeWithTag("ciacola-review-composer-copy-prompt")
+                .assert(hasContentDescription("Copied", substring = true))
             waitUntil(timeoutMillis = 10_000) { copiedPrompts.size == 1 }
             assertTrue(copiedPrompts.last().contains("Deck ID: `custom-talk`"))
             assertTrue(copiedPrompts.last().contains("slideId=s01"))

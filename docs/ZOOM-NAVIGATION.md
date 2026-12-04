@@ -89,7 +89,9 @@ The rest of this note describes option B.
 - On the last slide of a section, `"direction": "out"` with `via` naming the zoom node on the
   next slide (a hub reprise) plays the same move in reverse, so the section shrinks back into
   its thumbnail.
-- Going back plays the same transition in reverse, as every transition does today.
+- Going back does not play the zoom. Like every backward step, it rests on the previous beat at
+  once, the way Keynote steps back. Only the video export with `-Pciacola.direction=backward`
+  plays the zoom in reverse.
 - Lint:
   - `ZOOM_VIA_UNKNOWN`: `via` doesn't name a zoom node on the hub side.
   - `ZOOM_TARGET_MISMATCH`: the zoom-in's next slide is not the node's `target`.

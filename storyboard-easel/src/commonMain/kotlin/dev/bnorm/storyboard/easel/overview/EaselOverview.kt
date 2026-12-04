@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -21,6 +20,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.LocalEaselColors
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
@@ -177,7 +177,7 @@ fun EaselOverview(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colors.background)
+            .background(LocalEaselColors.current.background)
     ) {
         SharedTransitionLayout {
             AnimatedContent(
@@ -231,7 +231,7 @@ fun EaselOverview(
                                 abs(containerSize.height - viewportSize.height) > 1)
                         val showViewportHairline = LocalStageViewportHairline.current &&
                             (!LocalPresentingFullscreen.current || isLetterboxedOrPillarboxed)
-                        val colors = MaterialTheme.colors
+                        val colors = LocalEaselColors.current
                         val pasteboard = LocalStagePasteboardColor.current
                         val hairlineColor = colors.onBackground.copy(alpha = if (colors.isLight) 0.16f else 0.18f)
 

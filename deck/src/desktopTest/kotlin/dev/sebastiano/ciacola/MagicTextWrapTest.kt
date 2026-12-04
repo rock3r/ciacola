@@ -3,7 +3,7 @@ package dev.sebastiano.ciacola
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.ProvideTextStyle
+import dev.bnorm.storyboard.text.ProvideTextStyle
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi

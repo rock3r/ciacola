@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.insights.requestModelSuggestions
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -166,6 +168,17 @@ fun InsightsSettingsPage(
         val target = config.apiKey.orEmpty()
         if (apiKeyState.text.toString() != target) {
             apiKeyState.setTextAndPlaceCursorAtEnd(target)
+        }
+    }
+
+    // Suggest model names while the user edits the endpoint or key. The catalog debounces,
+    // fetches off the UI thread, and drops results for stale input. Uncommitted `op://` or
+    // `!command` keys are never resolved: the saved key is used until the field is committed.
+    LaunchedEffect(controller) {
+        snapshotFlow {
+            Triple(controller.config, endpointState.text.toString(), apiKeyState.text.toString())
+        }.collect { (_, endpoint, apiKey) ->
+            controller.requestModelSuggestions(endpointDraft = endpoint, apiKeyDraft = apiKey)
         }
     }
 
@@ -280,27 +293,11 @@ fun InsightsSettingsPage(
             }
 
             SettingsLabeledRow(label = "Model") {
-                val isDark = JewelTheme.isDark
-                TextField(
+                InsightsModelField(
                     state = modelState,
-                    placeholder = {
-                        Text(
-                            text = config.provider.defaultModel.ifBlank { "clef-flash" },
-                            style = JewelTheme.typography.regular,
-                            color = insightsSecondaryTextColor(isDark),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .trackAuthoringTextInputFocus()
-                        .onFocusChanged { state ->
-                            if (!state.isFocused) {
-                                controller.updateModel(modelState.text.toString())
-                            }
-                        }
-                        .testTag("ciacola-insights-model-field"),
+                    placeholder = config.provider.defaultModel.ifBlank { "clef-flash" },
+                    suggestions = controller.modelCatalog.models,
+                    onCommit = controller::updateModel,
                 )
             }
 
@@ -505,106 +502,6 @@ fun InsightsSettingsPage(
                     }
                 }
             }
-
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-
-            val lintCtrl = controller.lintController
-            val ignoreRev = lintCtrl.ignoreRevision
-            val currentSlideIndex = (
-                if (lintCtrl.auditScope == dev.sebastiano.ciacola.inspector.lint.LintAuditScope.Slide) {
-                    lintCtrl.lastAuditedSlideIndex
-                } else {
-                    null
-                }
-                ?: currentSlideIndexProvider?.invoke()
-                ?: lintCtrl.store.document.slides.indexOfFirst { !it.skipped }
-            ).coerceAtLeast(0)
-            val ignoreStore = remember(lintCtrl, ignoreRev) { lintCtrl.effectiveIgnoreStore() }
-            val decodeResult = remember(lintCtrl, ignoreRev) { lintCtrl.loadSuppressedIgnores() }
-            val suppressedEntries = when (decodeResult) {
-                is dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult.Loaded ->
-                    decodeResult.document.ignores
-                is dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult.FallbackEmpty ->
-                    emptyList()
-            }
-            val suppressedLoadError =
-                (decodeResult as? dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult.FallbackEmpty)?.reason
-            var suppressedExpanded by remember { mutableStateOf(false) }
-            var settingsRestoreError by remember(ignoreRev) { mutableStateOf<String?>(null) }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val suppressedInteraction = remember { MutableInteractionSource() }
-                val suppressedFocused by suppressedInteraction.collectIsFocusedAsState()
-                val suppressedHovered by suppressedInteraction.collectIsHoveredAsState()
-                val focusRingColor = rememberAccessibleFocusRingColor()
-                val rowBg = if (suppressedHovered) globalColors.borders.normal.copy(alpha = 0.25f) else Color.Transparent
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(rowBg)
-                        .accessibleFocusRing(suppressedFocused, focusRingColor, cornerRadius = 4.dp)
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(
-                            interactionSource = suppressedInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = { suppressedExpanded = !suppressedExpanded },
-                        )
-                        .semantics {
-                            stateDescription = if (suppressedExpanded) "Expanded" else "Collapsed"
-                        }
-                        .padding(horizontal = 4.dp)
-                        .testTag("ciacola-insights-suppressed-toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        key = if (suppressedExpanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = if (suppressedEntries.isEmpty()) {
-                            "Suppressed"
-                        } else {
-                            "Suppressed (${suppressedEntries.size})"
-                        },
-                        style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
-                        color = globalColors.text.normal,
-                    )
-                }
-
-                if (suppressedExpanded) {
-                    dev.sebastiano.ciacola.inspector.lint.InsightsSuppressedListContent(
-                        entries = suppressedEntries,
-                        document = lintCtrl.store.document,
-                        isReadOnly = ignoreStore == null || ignoreStore.isReadOnly,
-                        loadError = suppressedLoadError,
-                        restoreError = settingsRestoreError,
-                        useLazyList = false,
-                        onRestore = { entry ->
-                            val ok = lintCtrl.restoreSuppressedIgnore(
-                                entry = entry,
-                                refreshScope = scope,
-                                currentSlideIndex = currentSlideIndex,
-                                onExternalRefreshDeck = { controller.checkDeck(scope) },
-                                onExternalRefreshSlide = { idx -> controller.checkSlide(scope, idx) },
-                            )
-                            settingsRestoreError = if (ok) null else "Could not restore this suppressed insight."
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                    )
-                }
-            }
-
             Spacer(Modifier.height(4.dp))
         }
         VerticalScrollbar(

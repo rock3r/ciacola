@@ -21,6 +21,9 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
@@ -49,9 +52,13 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.insights.AveragedAnswer
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
+import dev.sebastiano.ciacola.inspector.insights.InsightsCommandOutput
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfigStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsCredentialResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsHttpTextResponse
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsLogger
+import dev.sebastiano.ciacola.inspector.insights.InsightsModelLister
 import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.InsightsVerdictCache
 import dev.sebastiano.ciacola.inspector.insights.SlideInsightCheckIds
@@ -381,12 +388,12 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-hector-popup").assertIsFocused()
             onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
 
-            onNodeWithTag("ciacola-hector-level-structure").performClick()
+            onNodeWithTag("ciacola-hector-level-structure", useUnmergedTree = true).performClick()
             waitForIdle()
             assertEquals(InsightsLevel.Structure, controller.level)
             onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
 
-            onNodeWithTag("ciacola-hector-level-all").performClick()
+            onNodeWithTag("ciacola-hector-level-all", useUnmergedTree = true).performClick()
             waitForIdle()
             assertEquals(InsightsLevel.All, controller.level)
             onNodeWithTag("ciacola-hector-no-model-row").assertIsDisplayed()
@@ -406,15 +413,22 @@ class StudioInsightsUiTest {
             assertTrue(workspace.issuesDockOpen)
             onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
 
-            // Keyboard activation on level stop + Esc returns focus to stage cleanly.
+            // Keyboard: Tab reaches the Jewel segmented control, ←/← steps All -> Structure -> Off,
+            // and Esc returns focus to stage cleanly.
             onNodeWithTag("ciacola-app-bar-hector").requestFocus()
             waitForIdle()
             onNodeWithTag("ciacola-app-bar-hector").performKeyInput { pressKey(Key.Enter) }
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
-            onNodeWithTag("ciacola-hector-level-off").requestFocus()
+            onNodeWithTag("ciacola-hector-popup").assertIsFocused()
+            onNodeWithTag("ciacola-hector-popup").performKeyInput { pressKey(Key.Tab) }
             waitForIdle()
-            onNodeWithTag("ciacola-hector-level-off").performKeyInput { pressKey(Key.Spacebar) }
+            onNode(isFocused() and hasAnyAncestor(hasTestTag("ciacola-hector-level-control")))
+                .performKeyInput { pressKey(Key.DirectionLeft) }
+            waitForIdle()
+            assertEquals(InsightsLevel.Structure, controller.level)
+            onNode(isFocused() and hasAnyAncestor(hasTestTag("ciacola-hector-level-control")))
+                .performKeyInput { pressKey(Key.DirectionLeft) }
             waitForIdle()
             assertEquals(InsightsLevel.Off, controller.level)
             onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
@@ -426,9 +440,7 @@ class StudioInsightsUiTest {
             // Verify Check this slide via split button dropdown triggers check action.
             onNodeWithTag("ciacola-app-bar-hector").performClick()
             waitForIdle()
-            onNodeWithTag("ciacola-hector-check-deck").performMouseInput {
-                click(androidx.compose.ui.geometry.Offset(width * 0.72f, centerY))
-            }
+            onNodeWithTag("Jewel.SplitButton.SecondaryAction", useUnmergedTree = true).performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-slide", useUnmergedTree = true).assertIsDisplayed().performClick()
             waitForIdle()
@@ -438,7 +450,7 @@ class StudioInsightsUiTest {
             // Reopen and click inline Configure… -> opens Insights Settings sheet.
             onNodeWithTag("ciacola-app-bar-hector").performClick()
             waitForIdle()
-            onNodeWithTag("ciacola-hector-level-all").performClick()
+            onNodeWithTag("ciacola-hector-level-all", useUnmergedTree = true).performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-inline-configure").performClick()
             waitForIdle()
@@ -479,6 +491,14 @@ class StudioInsightsUiTest {
                         logger = InsightsLogger(p),
                     )
                 },
+                // Model listing never spawns `op` or touches the network in tests.
+                modelLister = InsightsModelLister(
+                    credentialResolver = InsightsCredentialResolver(
+                        env = { null },
+                        commandRunner = { _, _ -> InsightsCommandOutput(0, "test-token", "") },
+                    ),
+                    transport = { _, _, _ -> InsightsHttpTextResponse(404, "") },
+                ),
             )
 
             setContent {

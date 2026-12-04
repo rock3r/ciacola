@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -78,7 +79,6 @@ internal class DocumentDeckLintBackdropRenderer(
     val hasAllocatedBitmap: Boolean
         get() = pixelBitmap != null
 
-    @OptIn(ExperimentalComposeUiApi::class)
     fun renderRealSlideBackdropBuffer(
         document: DeckDocument,
         slide: SlideSpec,
@@ -87,6 +87,21 @@ internal class DocumentDeckLintBackdropRenderer(
         deckDir: Path?,
         assetsDir: Path?,
         excludedOverlayNodeIds: Set<String> = emptySet(),
+    ): RealSlideRenderResult? = OffscreenSceneThread.invokeAndWait {
+        // The scene must be laid out on the AWT event thread: Compose posts its RectList callbacks
+        // there, and they corrupt a scene that another thread is laying out at the same time.
+        renderOnSceneThread(document, slide, beat, themeName, deckDir, assetsDir, excludedOverlayNodeIds)
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun renderOnSceneThread(
+        document: DeckDocument,
+        slide: SlideSpec,
+        beat: Int,
+        themeName: String,
+        deckDir: Path?,
+        assetsDir: Path?,
+        excludedOverlayNodeIds: Set<String>,
     ): RealSlideRenderResult? {
         val backdropSlide = hideTextGlyphsInSlide(slide, excludedOverlayNodeIds).copy(skipped = false)
         val backdropDoc = document.copy(slides = listOf(backdropSlide))
@@ -218,7 +233,7 @@ internal class DocumentDeckLintBackdropRenderer(
         return ratios[(ratios.size / 10).coerceIn(0, ratios.lastIndex)]
     }
 
-    override fun close() {
+    override fun close() = OffscreenSceneThread.invokeAndWait {
         runCatching { pixelScene?.close() }
         pixelScene = null
         runCatching { pixelBitmap?.close() }

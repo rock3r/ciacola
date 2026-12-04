@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
@@ -141,7 +142,12 @@ class StoryboardVideoExporter(
         }
     }
 
-    /** Headlessly exports [storyboard] directly to [path] without opening a save dialog. */
+    /**
+     * Headlessly exports [storyboard] directly to [path] without opening a save dialog.
+     *
+     * The offscreen scenes run on the AWT event thread, as they do in Studio's [export], even
+     * when the caller is on another thread. See [OffscreenSceneThread].
+     */
     suspend fun exportAsMp4(
         storyboard: Storyboard,
         path: Path,
@@ -150,7 +156,7 @@ class StoryboardVideoExporter(
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
-            exportAsMp4Locked(storyboard, path, updateStatus)
+            OffscreenSceneThread.run { exportAsMp4Locked(storyboard, path, updateStatus) }
         }
     }
 
@@ -203,6 +209,8 @@ class StoryboardVideoExporter(
             sceneScope = rememberCoroutineScope()
             val a = rememberAnimatic(
                 initialIndex = if (backward) indices.last() else indices.first(),
+                // Live navigation steps back instantly; the export renders reverse playback on purpose.
+                backwardNavigation = BackwardNavigation.Animated,
                 storyboard = { storyboard },
             )
             animatic = a

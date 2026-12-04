@@ -1,7 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
-import androidx.compose.material.Button
-import androidx.compose.material.Text
+import org.jetbrains.jewel.ui.component.DefaultButton
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +54,7 @@ class ShowModeNavigationFocusSpectreTest {
             specimen("test.springButton") {
                 content {
                     var triggered by remember { mutableStateOf(false) }
-                    Button(
+                    DefaultButton(
                         onClick = { triggered = !triggered },
                         modifier = Modifier
                             .stageHitRegion()

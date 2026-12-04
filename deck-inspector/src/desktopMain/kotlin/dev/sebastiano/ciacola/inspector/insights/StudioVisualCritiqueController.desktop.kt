@@ -108,7 +108,6 @@ class StudioVisualCritiqueController(
         val themeName = themeNameProvider()?.takeIf { it.isNotBlank() && it in doc.themes }
             ?: DocumentThemeResolver.resolveActiveThemeName(doc)
         val mechanical = lintController.issues.filter { it.source != DocumentLintSource.VisualInsight }
-        val ignoreStore = lintController.ignoreStore
         val deckFile = deckFileProvider()
         val styleGuide = insights.styleGuides.selected
         state = VisualCritiqueRunState.Capturing(0, 0)
@@ -128,7 +127,7 @@ class StudioVisualCritiqueController(
                     if (!calibration.passed) {
                         throw SystemOneCalibrationException(
                             calibration,
-                            formatCalibrationFailureMessage(calibration, config),
+                            formatCalibrationFailureMessage(calibration, config, evaluator.logger.logFile),
                         )
                     }
                     val brief = DeckBriefResolver.resolve(deckFile, doc.id)
@@ -142,7 +141,8 @@ class StudioVisualCritiqueController(
                         deckBrief = brief,
                         styleGuide = styleGuide?.criticExcerpt,
                         mechanicalIssues = mechanical,
-                        ignoreStore = ignoreStore,
+                        // The lint controller hides matching findings itself and keeps them for Show Hidden.
+                        ignoreStore = null,
                         assetFingerprints = { _, index -> capture.assetFingerprints[index].orEmpty() },
                         onProgress = { done, total -> update(VisualCritiqueRunState.Critiquing(done, total)) },
                     )

@@ -11,7 +11,6 @@ kotlin {
             api(project(":deck-core"))
             api(project(":storyboard"))
             api(project(":storyboard-easel"))
-            implementation(compose.material)
         }
     }
 }

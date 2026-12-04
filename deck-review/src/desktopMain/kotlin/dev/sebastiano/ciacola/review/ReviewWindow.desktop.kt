@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -36,6 +35,7 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.launch
@@ -207,8 +207,6 @@ private fun ReviewOuterWindowOverlay(
     val scope = rememberCoroutineScope()
     val preset = windowController.currentPresetProvider()
     val stageHostTheme = remember(preset) { DeckThemes.forPreset(preset) }
-    val stageMaterialColors = remember(stageHostTheme) { stageHostTheme.toMaterialColors() }
-    val stageMaterialTypography = remember(stageHostTheme) { stageHostTheme.toMaterialTypography() }
 
     val composerNoteState = rememberTextFieldState(initialText = coordinator.composerDraftText)
     var draftWasRestored by remember { mutableStateOf(false) }
@@ -373,10 +371,7 @@ private fun ReviewOuterWindowOverlay(
                 }
             },
     ) {
-        MaterialTheme(
-            colors = stageMaterialColors,
-            typography = stageMaterialTypography,
-        ) {
+        DeckHostTheme(stageHostTheme) {
             content()
         }
 

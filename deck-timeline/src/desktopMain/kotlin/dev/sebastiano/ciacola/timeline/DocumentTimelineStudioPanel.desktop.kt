@@ -237,6 +237,15 @@ fun DocumentTimelineStudioPanel(
             .shortcut(StudioActions.TimelinePreviousTrack, enabled = traversalEnabled) {
                 controller.selectAdjacentTrack(filteredTracks.map { it.trackId }, -1)
             }
+            // ⌘A / Ctrl+A anywhere in the panel selects the presented slide's rows (a focused text
+            // field keeps it to select its text).
+            .shortcut(StudioActions.TimelineSelectAll, enabled = openLoopRef == null && !textInputHasFocus) {
+                controller.selectAllTracks(
+                    filteredTracks.filterIndexed { index, _ ->
+                        controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide || groupScenes[index] == activeSceneIndex
+                    }.map { it.trackId },
+                )
+            }
             .timelineTransportBindings(
                 controller = controller,
                 keysEnabled = !textInputHasFocus,
@@ -569,6 +578,7 @@ fun DocumentTimelineStudioPanel(
                                     surface = surface,
                                     isExpandedText = isExpandedText,
                                     onActiveDragCursorChange = { activeDragCursor = it },
+                                    orderedRowIds = { filteredTracks.map { it.trackId } },
                                 )
                                 if (isExpandedText && ref != null) {
                                     InlineExpandedTextTrackSubRows(

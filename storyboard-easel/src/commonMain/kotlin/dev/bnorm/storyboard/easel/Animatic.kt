@@ -11,13 +11,16 @@ import dev.bnorm.storyboard.Storyboard
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Frames a freshly targeted segment rests at play time 0 before it is seeked forward, so content
@@ -57,6 +60,7 @@ private class RetainedAnimaticHolder(var current: Animatic? = null)
 @Composable
 fun rememberAnimatic(
     initialIndex: Storyboard.Index = Storyboard.Index(0, 0),
+    backwardNavigation: BackwardNavigation = BackwardNavigation.Instant,
     storyboard: () -> Storyboard,
 ): Animatic {
     val holder = remember { RetainedAnimaticHolder() }
@@ -90,6 +94,8 @@ fun rememberAnimatic(
             holder.current = next
         }
     }
+    // A plain property, not a key: changing the policy must not rebuild the animatic.
+    animatic.backwardNavigation = backwardNavigation
     LaunchedEffect(animatic) {
         animatic.restoreRetainedScrubIfNeeded()
     }
@@ -281,19 +287,37 @@ class Animatic internal constructor(
     /** The navigation currently animating, if any; a newer navigation supersedes (cancels) it. */
     private var inFlight: Job? = null
 
+    /** Counts calls to [exclusive], so a call can tell whether a newer one is already waiting. */
+    private var exclusiveRequests = 0
+
     /**
      * Runs [block] exclusively: an in-flight navigation is cancelled first (so rapid arrow presses
      * skip ahead instead of queueing), then callers are serialized. Returns `null` if [block] was
      * itself superseded by a newer call.
+     *
+     * [block] receives `superseded`, which is `true` once a newer call is waiting for its turn.
+     * That newer call cancelled whatever was in flight before this block existed, so it could not
+     * cancel this block: a block that must not be lost (an [advance] press) checks it to do only
+     * its essential part and leave the rest to the newer call.
+     *
+     * With [undispatched], [block] starts in the caller's frame and runs until its first
+     * suspension, so whatever it does before suspending cannot be cancelled by a newer call.
      */
-    private suspend fun <T> exclusive(block: suspend () -> T): T? {
+    private suspend fun <T> exclusive(
+        undispatched: Boolean = false,
+        block: suspend (superseded: () -> Boolean) -> T,
+    ): T? {
+        val request = ++exclusiveRequests
         inFlight?.cancel()
         return seekMutex.withLock {
             coroutineScope {
                 // Count frames on the clock of the window that renders this animatic: callers may
                 // live in another composition (e.g. an application-level controller) whose frame
                 // clock ticks independently, so settle frames would elapse before anything composed.
-                val work = async(renderFrameClock ?: EmptyCoroutineContext) { block() }
+                val work = async(
+                    context = renderFrameClock ?: EmptyCoroutineContext,
+                    start = if (undispatched) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
+                ) { block { request != exclusiveRequests } }
                 inFlight = work
                 try {
                     work.await()
@@ -757,15 +781,105 @@ class Animatic internal constructor(
      * Pressing again while animating snaps the running advance to its target and continues (or
      * reverses it), exactly like the original navigation model. Segments are animated by seeking
      * (see [runSegmentBySeeking]), so presenting and timeline scrubbing render identical frames.
+     * Backward steps follow [backwardNavigation]: by default they rest on the previous beat at
+     * once instead of animating ([stepBackwardInstantly]).
+     *
+     * Every press counts, however fast presses come: a press records its step before it first
+     * suspends, and a press that is still waiting for its turn when a newer one arrives only
+     * records its step and leaves the animation to the newer press. Callers may launch each press
+     * in its own coroutine, but must not cancel an earlier press's coroutine to supersede it
+     * (this function already does that): a press cancelled before its turn is lost.
      */
     suspend fun advance(direction: AdvanceDirection): Boolean {
         navigationEpoch += 1
-        return exclusive {
-            advanceLocked(direction)
+        return exclusive(undispatched = true) { superseded ->
+            if (direction == AdvanceDirection.Backward && backwardNavigation == BackwardNavigation.Instant) {
+                stepBackwardInstantly(registerOnly = superseded())
+            } else {
+                advanceLocked(direction, registerOnly = superseded())
+            }
         } ?: true
     }
 
-    private suspend fun advanceLocked(direction: AdvanceDirection): Boolean {
+    /**
+     * How [advance] steps backward. Every navigation caller (keyboard, clicker, overlay and
+     * assistant buttons, the presenter, Studio's beat buttons) goes through [advance], so this one
+     * policy decides for all of them. [rememberAnimatic] sets it.
+     */
+    var backwardNavigation: BackwardNavigation = BackwardNavigation.Instant
+
+    /**
+     * One backward step under [BackwardNavigation.Instant]: rests directly on the previous beat
+     * with no reverse animation.
+     *
+     * The destination is one beat before the beat [advance] has recorded as reached: the previous
+     * beat when resting, or the beat a forward segment (or a scrub paused inside a segment)
+     * started from. Like [advanceLocked], the step is recorded in [currentState] and
+     * [targetState] before the first suspension, so bursts of presses each count.
+     *
+     * The snap itself cannot be cancelled: a newer press waits for it, so [transitionState]
+     * always rests on [currentState] when the next press starts.
+     */
+    private suspend fun stepBackwardInstantly(registerOnly: Boolean): Boolean {
+        val heading = toDirection(currentState.index, targetState.index)
+        val destination = when (heading) {
+            // A forward segment is playing (or a scrub paused inside one): undo it.
+            AdvanceDirection.Forward -> currentState
+            // Resting, or heading backward already: one beat before where it is going.
+            else -> nextValueState(targetState, AdvanceDirection.Backward)
+                // Already on the first beat: nothing to do unless the transition still has to land.
+                ?: if (transitionState.currentState == targetState && transitionState.targetState == targetState) {
+                    return false
+                } else {
+                    targetState
+                }
+        }
+        val changed = transitionState.currentState != destination || transitionState.targetState != destination
+        currentState = destination
+        targetState = destination
+        restingMidSegment = false
+        restedAtBoundaryBySeek = false
+        retainedScrubSegment = -1
+        sceneCleanlySettled = true
+        // A cancelled chained segment may have left the stage frozen for its successor; this step
+        // takes that freeze over and ends it.
+        val inheritedFreeze = frozenForChainedSegment
+        frozenForChainedSegment = false
+        val wasSettling = scrubSettling && !inheritedFreeze
+        withContext(NonCancellable) {
+            if (registerOnly) {
+                // The newer press steps on from here; keep the transition on the recorded beat.
+                if (inheritedFreeze) scrubSettling = false
+                transitionState.snapTo(destination)
+                needsRestFrame = true
+                liveFramePresented = false
+                return@withContext
+            }
+            try {
+                if (!changed) return@withContext
+                if (renderFrameClock != null) {
+                    // Keep the last presented frame up while the snap composes, so neither a
+                    // mid-segment frame nor a half-snapped one reaches the screen.
+                    freezePresentedFrame()
+                    snapTransitionCleanly(destination)
+                } else {
+                    transitionState.snapTo(destination)
+                }
+                needsRestFrame = true
+            } finally {
+                scrubSettling = wasSettling
+            }
+        }
+        return true
+    }
+
+    /**
+     * Steps one resting beat in [direction]. The step is recorded in [currentState] and
+     * [targetState] before the first suspension, so a newer press that cancels this one continues
+     * from it. With [registerOnly] (a newer press is already waiting), only records the step, plus
+     * the snap that keeps [transitionState] between [currentState] and [targetState].
+     */
+    private suspend fun advanceLocked(direction: AdvanceDirection, registerOnly: Boolean = false): Boolean {
         val restingAtBoundary = restedAtBoundaryBySeek &&
             !restingMidSegment &&
             transitionState.currentState == transitionState.targetState &&
@@ -779,6 +893,11 @@ class Animatic internal constructor(
             toDirection(transitionState.currentState.index, transitionState.targetState.index)
         }
         if (currentDirection == direction && restingMidSegment) {
+            if (registerOnly) {
+                // The newer press snaps this segment to its target and steps on from there.
+                restingMidSegment = false
+                return true
+            }
             // Paused inside a segment by a scrub: finish the segment the stage shows (and any
             // boundary segments up to the next resting beat) instead of skipping its beat.
             var iterState = transitionState.targetState
@@ -792,25 +911,40 @@ class Animatic internal constructor(
         }
         if (currentDirection == null || currentDirection == direction) {
             if (currentDirection == direction) {
-                // Snap to the target and let it compose and lay out its settled anchors (e.g.
-                // canonical shared-bounds keys) before seeking the next segment.
-                transitionState.snapTo(targetState)
+                // Record the step first: the beat the running advance was heading for is reached,
+                // and this press heads for the one after it.
+                val reached = targetState
+                val next = nextValueState(reached, direction)
+                currentState = reached
+                if (next != null) targetState = next
+                // Snap to the reached beat even if a newer press cancels this one meanwhile, so
+                // the transition never lags behind [currentState].
+                withContext(NonCancellable) { transitionState.snapTo(reached) }
                 needsRestFrame = false
-                currentState = targetState
                 liveFramePresented = false
+                if (next == null) {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    return false
+                }
+                if (registerOnly) return true
+                // Let the reached beat compose and lay out its settled anchors (e.g. canonical
+                // shared-bounds keys) before seeking the next segment.
                 withFrameNanos { }
                 withFrameNanos { }
-                // Fall-through and continue with the next advancement.
+            } else {
+                // Find the next target frame index.
+                val targetFrame = findTargetFrame(direction) ?: return false
+                targetState = targetFrame
+                if (registerOnly) return true
             }
-
-            // Find the next target frame index.
-            val targetFrame = findTargetFrame(direction) ?: return false
-            targetState = targetFrame
         } else {
             // Reverse directions.
             val tmp = currentState
             currentState = targetState
             targetState = tmp
+            // The newer press continues (or reverses again) from the interrupted segment.
+            if (registerOnly) return true
 
             val segmentRevertTarget = if (
                 toDirection(transitionState.currentState.index, transitionState.targetState.index) == direction
@@ -866,6 +1000,15 @@ class Animatic internal constructor(
         if (changed) needsRestFrame = true
         true
         } ?: true
+    }
+
+    /** The next resting ([Frame.Value]) state after [from] in [direction], or `null` at the end. */
+    private fun nextValueState(from: LinkedState<*>, direction: AdvanceDirection): LinkedState<*>? {
+        var iterState = from.advance(direction) ?: return null
+        while (iterState.frame !is Frame.Value) {
+            iterState = iterState.advance(direction) ?: return null
+        }
+        return iterState
     }
 
     private fun findTargetFrame(direction: AdvanceDirection): LinkedState<*>? {

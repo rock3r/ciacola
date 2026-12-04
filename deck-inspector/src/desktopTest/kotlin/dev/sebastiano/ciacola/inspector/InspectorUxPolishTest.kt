@@ -40,7 +40,6 @@ import dev.sebastiano.ciacola.inspector.lint.compactLintFilterLabel
 import dev.sebastiano.ciacola.inspector.lint.humanInsightRuleTitle
 import dev.sebastiano.ciacola.inspector.lint.humanLintFilterLabel
 import dev.sebastiano.ciacola.inspector.lint.humanLintSourceLabel
-import dev.sebastiano.ciacola.inspector.lint.humanSuppressScopeLabel
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.snapSliderValue
 import java.util.Locale
@@ -273,9 +272,6 @@ class InspectorUxPolishTest {
         assertEquals("Contrast", humanLintSourceLabel(DocumentLintSource.StaticContrast))
         assertEquals("Pixel Contrast", humanLintSourceLabel(DocumentLintSource.PixelContrast480x270))
         assertEquals("Card styling overused", humanInsightRuleTitle("CARDITIS"))
-        assertEquals("This element", humanSuppressScopeLabel(dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope.Element))
-        assertEquals("This slide", humanSuppressScopeLabel(dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope.Slide))
-        assertEquals("Whole deck", humanSuppressScopeLabel(dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope.Deck))
     }
 
     @Test

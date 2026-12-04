@@ -96,6 +96,7 @@ internal fun runReviewWaitMode(storyboardDirArg: String?, deckId: String, timeou
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
             takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
             timeoutMillis = timeoutMillis,
+            heartbeatFile = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME),
         )
     }
 }
@@ -115,6 +116,7 @@ internal fun runReviewResolveMode(
             resolution = resolution,
             status = status,
             takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
+            heartbeatFile = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME),
         )
     }
 }

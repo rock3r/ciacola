@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.Density
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.rememberAnimatic
@@ -211,6 +212,10 @@ internal fun <T> onComposeUiThread(block: () -> T): T {
 /**
  * Deterministic offscreen Compose Desktop test harness mounting a [DeckDocument] through
  * [rememberDocumentStoryboard], [rememberAnimatic], and [Easel].
+ *
+ * Backward steps animate by default ([BackwardNavigation.Animated]), like the video export, so
+ * render tests can check how transitions look when played in reverse. Live navigation steps back
+ * instantly; pass [BackwardNavigation.Instant] to test that.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 internal class DocumentStageHarness(
@@ -224,6 +229,7 @@ internal class DocumentStageHarness(
     purpose: RenderPurpose = RenderPurpose.Present,
     sceneMode: SceneMode = SceneMode.Preview,
     extraOverlayContent: (@Composable (Storyboard, Animatic) -> Unit)? = null,
+    backwardNavigation: BackwardNavigation = BackwardNavigation.Animated,
 ) : AutoCloseable {
     val store: DeckDocumentStore = DeckDocumentStore(
         initialDocument = initialDocument,
@@ -265,7 +271,7 @@ internal class DocumentStageHarness(
             _scope = rememberCoroutineScope()
             val sb = rememberDocumentStoryboard(session = session, config = _config)
             _storyboard = sb
-            val a = rememberAnimatic(initialIndex = initialIndex, storyboard = { sb })
+            val a = rememberAnimatic(initialIndex = initialIndex, backwardNavigation = backwardNavigation, storyboard = { sb })
             _animatic = a
             Box(Modifier.fillMaxSize()) {
                 Easel(a, mode = sceneMode)

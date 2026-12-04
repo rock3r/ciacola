@@ -54,6 +54,7 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
   - **Present on Display** menu / toolbar: route the audience stage to a secondary display
 - **Stage curtains (`B` or `.` / `W`):** toggle a solid blackout or whiteout screen over the audience stage. `Esc`, repeating the key, clicking the stage or advancing clears the curtain, and any other key without a modifier lifts it without moving on.
 - **Presenting with a clicker:** a presentation remote (a Logitech Spotlight or a generic clicker) works from whichever window has focus, the audience stage or Presenter View. Its start button sends **`F5`** or **`Shift+F5`**, which starts presenting from the current slide and, pressed again, stops. Next and previous send **`Page Down`** / **`Page Up`** (some clickers send the arrows, `Space`, `Enter` or `Backspace`), which step one build step at a time, across slide boundaries. Its blank-screen button sends **`B`** or **`.`**.
+- **Stepping back is instant:** going forward plays each build step and transition. Going back rests on the previous build step or slide at once, with no reverse animation, the way Keynote does. A back press while a step is still playing returns to where that step started.
 
 ---
 
@@ -74,10 +75,10 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ### Timeline & Issues Dock (`F9` / `F6` / `F8`) & Insights
 - **`Timeline Tracks` (`F9`):** the App Bar's **Tracks** button. It expands the bottom Timeline from its collapsed transport bar into the full track editor, and collapses it again (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused (docked, detached, or inside a loop), **`Space`** or **`K`** plays and pauses, **`J`** / **`L`** step to the previous / next build step, **`Home`** / **`End`** go to the start / end, **`=`** / **`-`** zoom and **`0`** fits the view, **`Delete`** / **`Backspace`** delete the selected animation or build step, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
-- **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, WCAG contrast across dark and light themes, and enabled Insights. Filter by **`All`**, **`Errors`**, **`Warnings`**, or **`Insights`**; toggle **`Suppressed`** to view or restore muted findings. Clicking a row jumps to the slide, Build Step, and element, while hovering/selecting a row reveals **`Fix`** (when available) and **`⋯`** (also via right-click) with **`Send to Review`** (click to queue directly with a slide screenshot, or `Alt`/`Option`-click to pre-fill the anchored composer) and **`Suppress…`** (saves element, slide, or whole-deck suppressions to `<deckId>.insights-ignores.json`; also restorable in Insights settings).
+- **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, WCAG contrast across dark and light themes, and enabled Insights. Filter by **`All`**, **`Errors`**, **`Warnings`**, or **`Insights`**. When some Insights are hidden, the **`Show Hidden (N)`** toggle in the toolbar lists them again as dimmed rows with an **`Unhide`** button. Clicking a row jumps to the slide, Build Step, and element, while hovering/selecting a row reveals **`Fix`** (when available) and **`⋯`** (also via right-click) with **`Send to Review`** (click to queue directly with a slide screenshot, or `Alt`/`Option`-click to pre-fill the anchored composer) and **`Hide`** (on Insights). `Hide` removes the finding from the list at once, with no dialog. Studio saves the hide rule for that element, or for the slide when the finding has no element, to `<deckId>.insights-ignores.json`. Rules written by earlier versions, including slide-wide and deck-wide ones, still load and hide the findings they match. `Unhide` removes every rule that hides that finding.
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
-- **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, suppressed rules, and logs under `CiacolaAppPaths.configDir/insights.json`.
-- **Visual critique (Hector → `Visual critique…`, at `All`):** renders each slide in the active theme and asks the configured vision model about focal point, reading order, back-row readability, slide-to-slide pacing and, when `<deckId>.brief.md` sits next to the deck, whether a slide is specific to this talk. The model is first checked against a bundled calibration deck, and the critique never sees the mechanical findings; visual findings that repeat an existing Issue on the same slide are dropped. Progress and **`Cancel`** show under the action, it pauses silently while presenting, and results appear in **`Issues` → `Insights`** with the usual **`Send to Review`** and **`Suppress…`** actions.
+- **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, and logs under `CiacolaAppPaths.configDir/insights.json`.
+- **Visual critique (Hector → `Visual critique…`, at `All`):** renders each slide in the active theme and asks the configured vision model about focal point, reading order, back-row readability, slide-to-slide pacing and, when `<deckId>.brief.md` sits next to the deck, whether a slide is specific to this talk. The model is first checked against a bundled calibration deck, and the critique never sees the mechanical findings; visual findings that repeat an existing Issue on the same slide are dropped. Progress and **`Cancel`** show under the action, it pauses silently while presenting, and results appear in **`Issues` → `Insights`** with the usual **`Send to Review`** and **`Hide`** actions.
 - **Style guide (Hector → `Style guide`, at `All`):** the visual critique also asks whether each slide breaks a rule in your personal style guide. The picker lists every bundled preset (Sebastiano's style guide is the default) and the guides you imported. **`Import style guide…`** takes a Markdown file shaped like `docs/SEB-STYLE-GUIDE.md` and picks it; **`Create style guide…`** copies a prompt for your coding agent, which builds a guide from your past talks with the `ciacola-distill-style` skill. The critique sends the guide's anti-pattern, principle and exception sections (up to about 6,000 characters). Deck-specific context wins: when the deck brief or a slide's speaker notes call a choice deliberate, such as a parody slide or a running gag, it is not flagged. Imported guides and the pick live under the app config folder's `style-guides/`, shared with the `:deck:styleGuides` command.
 - **Trend since last check:** every full-deck **`Check deck`** at `Structure` or `All` that finishes cleanly saves a small snapshot (per-slide content hashes and the open findings, not the slide text) under the app data folder's `insights-history/<deckId>/`, keeping the latest 30. From the second check on, the Insights popup shows a quiet line under **`Check deck`** such as `3 resolved · 1 new since last check`. Visual critique and playback performance findings are left out of the snapshots, and cancelled, paused or failed checks (including `All` checks without a usable model) record nothing.
 
@@ -99,6 +100,11 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 - Enter review inspect mode with **`F3`** or by holding **`Ctrl`**, then **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
 - In `Review` mode, press **`C`** or **`⌘M`** (`Ctrl+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
+- To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
+- A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
+- The status is real. While `:deck:reviewWait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `:deck:reviewResolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
+- Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
+- Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
 - Open the companion Review feed window with **`F4`** (its menu shortcut) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 
 ---
@@ -114,6 +120,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Undo | `⌘Z` | `Ctrl+Z` |
 | Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
+| Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
@@ -159,6 +166,9 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Interactive specimens | Give the keyboard to the focused specimen | `⏎` | `Enter` |
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
+| Timeline | Select every track on the slide | `⌘A` | `Ctrl+A` |
+| Timeline | Add or remove a track from the selection | `⌘-Click` | `Ctrl+Click` |
+| Timeline | Select a range of tracks | `⇧-Click` | `Shift+Click` |
 | Timeline | Play or pause | `Space` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
 | Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |
@@ -212,6 +222,12 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 # Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true / -Pciacola.insights=off|structure|all)
 ./gradlew :deck:lintDeck -Pciacola.deck=foundation
 
+# Check that transitions and loops fit the frame budget (FRAME_BUDGET_DROP insights).
+# The default backend is CPU raster. Use playbackBackend=gpu to measure on the real GPU
+# (Metal on macOS, Direct3D on Windows). The report names the backend in `playbackBackend`.
+# If no GPU context is available, the check uses raster and says why in `playbackBackendFallback`.
+./gradlew :deck:lintDeck -Pciacola.deck=foundation -Pciacola.playbackCheck=true -Pciacola.playbackBackend=gpu -Pciacola.json=true
+
 # Verify that rewritten slide copy preserves technical rules and caveats
 ./gradlew :deck:verifyRewrite -Pciacola.before=@before.txt -Pciacola.after=@after.txt -Pciacola.json=true
 
@@ -224,7 +240,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 
 # Export CFR H.264 MP4 headlessly
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/out.mp4
-# The same, played backward from the last beat (checks backward transitions)
+# The same, played backward from the last beat. Live navigation steps back instantly;
+# this export plays every transition in reverse, to check how backward transitions look
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
 
 # Canonicalize or verify tracked *.deck.json files

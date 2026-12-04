@@ -40,7 +40,8 @@ import org.jetbrains.jewel.ui.typography
  * `⋯` in [collapseRank] order (0 first). Presenter is the last to go; the inspector toggle goes before
  * Hector, Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway. Save state never
  * moves into `⋯`: a pinned slot (see `AppBarOverflowRow`'s `isPinned`) only loses its label, and an
- * unpinned save state simply leaves the bar.
+ * unpinned save state simply leaves the bar. The agent status is always pinned: whether anybody is
+ * listening must stay visible, so at worst it shrinks to its status dot.
  */
 internal enum class AppBarSlot(val collapseRank: Int) {
     SaveState(0),
@@ -50,6 +51,7 @@ internal enum class AppBarSlot(val collapseRank: Int) {
     Insert(5),
     Hector(6),
     Issues(8),
+    Agent(1),
     Timeline(7),
     Presenter(9),
     Inspector(4),
@@ -254,6 +256,8 @@ internal fun MenuScope.hiddenSlotItems(
         when (slot) {
             // Save state never moves into `⋯`: it stays on the bar as an icon, or leaves it when there is nothing to report.
             AppBarSlot.SaveState -> Unit
+            // Always pinned (see AppBarSlot): it never moves into `⋯`.
+            AppBarSlot.Agent -> Unit
             AppBarSlot.Undo -> item(slot, "Undo", enabled = model.canUndo, shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
             AppBarSlot.Redo -> item(slot, "Redo", enabled = model.canRedo, shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)
             AppBarSlot.Theme -> item(

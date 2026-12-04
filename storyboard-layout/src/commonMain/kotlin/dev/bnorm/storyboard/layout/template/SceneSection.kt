@@ -1,6 +1,6 @@
 package dev.bnorm.storyboard.layout.template
 
-import androidx.compose.material.Text
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable

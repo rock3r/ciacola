@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.studio
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +14,7 @@ import androidx.compose.ui.window.rememberWindowState
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.decks.loadClasspathDeckDocument
 import dev.sebastiano.ciacola.document.RenderSession
@@ -47,8 +47,6 @@ internal fun CiacolaVisualSmokeWindow(
         if (envTheme.equals("light", ignoreCase = true) && "light" in doc.themes) "light" else doc.defaultTheme
     }
     val hostTheme = remember(doc, themeName) { resolveDeckTheme(doc, themeName) }
-    val materialColors = remember(hostTheme) { hostTheme.toMaterialColors() }
-    val materialTypography = remember(hostTheme) { hostTheme.toMaterialTypography() }
     var smokeClockMs by remember(activeDeck.id) { mutableLongStateOf(0L) }
     LaunchedEffect(activeDeck.id, ambientLoopsPaused, effectiveReducedMotion) {
         if (ambientLoopsPaused || effectiveReducedMotion) return@LaunchedEffect
@@ -82,7 +80,7 @@ internal fun CiacolaVisualSmokeWindow(
             title = "Deck visual smoke",
             state = rememberWindowState(width = 960.dp, height = 540.dp),
         ) {
-            MaterialTheme(colors = materialColors, typography = materialTypography) {
+            DeckHostTheme(hostTheme) {
                 Easel(animatic)
                 LaunchedEffect(animatic, window) {
                     val directory = File(smokeDirectory).apply { mkdirs() }

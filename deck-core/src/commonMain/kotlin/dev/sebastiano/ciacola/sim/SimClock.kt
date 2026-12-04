@@ -24,6 +24,18 @@ sealed interface SimSegment {
     data class Leaving(val lastBeat: Int) : SimSegment
 }
 
+/**
+ * Where the Timeline playhead is on one slide, in slide milliseconds: [slideMs] is the playhead's
+ * time since the slide's first beat began (its entrance, if any). [segmentStartsMs] holds, per beat,
+ * when the step into it begins (its builds fire then), and [restEntriesMs] when its click hold
+ * begins. Beat 0 starts at 0.
+ */
+data class PlayheadSlideTiming(
+    val slideMs: Double,
+    val segmentStartsMs: List<Double>,
+    val restEntriesMs: List<Double>,
+)
+
 /** How a [SimClock] advances. */
 enum class SimClockMode {
     /** Show mode and export: rests run in real (or export) time and history is recorded. */
@@ -33,10 +45,17 @@ enum class SimClockMode {
     Paused,
 
     /**
-     * Stills, PDF, reduced motion and Timeline scrubbing: a pure function of the segment with
-     * canonical beat timings, no history.
+     * Stills, PDF and reduced motion: a pure function of the segment with canonical beat timings,
+     * no history. Rests show the state `stillMs` into the beat.
      */
     Canonical,
+
+    /**
+     * Timeline scrubbing and playback: the simulation runs on the Timeline's own time and beat
+     * timings ([PlayheadSlideTiming]), so every playhead position has its own deterministic frame,
+     * seeking (backward too) always lands on the same state, and beat boundaries do not jump.
+     */
+    Playhead,
 }
 
 /**
@@ -49,9 +68,11 @@ enum class SimClockMode {
  *   the audience saw when they first entered the earlier beat (the beat-entry state).
  * - Live jumps continue canonically: [beatMs] per beat after the last beat whose timing was
  *   recorded live.
- * - [SimClockMode.Canonical] (stills, scrubbing) ignores recorded timings altogether: beat `b`
- *   starts at `b * beatMs` and stills show the state [stillMs] into a beat, so a canonical frame is
- *   the same however long the presenter rested on earlier beats.
+ * - [SimClockMode.Canonical] (stills) ignores recorded timings altogether: beat `b` starts at
+ *   `b * beatMs` and stills show the state [stillMs] into a beat, so a canonical frame is the same
+ *   however long the presenter rested on earlier beats.
+ * - [SimClockMode.Playhead] (Timeline scrubbing) runs on the Timeline's own time and beat timings
+ *   ([PlayheadSlideTiming]), so every playhead position has one deterministic frame.
  *
  * Instances are mutable and meant to be retained per slide and node for one render session.
  */
@@ -91,9 +112,45 @@ class SimClock(
      * [nowMs], and returns the simulation time to show. A `null` [nowMs] means no fresh frame time
      * (for example the first draw after frame ticking resumes): no time elapses and the next fresh
      * frame time becomes the new anchor.
+     *
+     * [playheadTiming] is, in [SimClockMode.Playhead], where the Timeline playhead is on this
+     * slide and when each of its beats starts there. The simulation then runs on Timeline time, so
+     * adjacent playhead positions show adjacent simulation times across every beat boundary.
+     * Without it, the clock falls back to canonical timings, with rests at [stillMs].
      */
-    fun update(segment: SimSegment, t: Float, effMs: Float, nowMs: Double?, mode: SimClockMode): Double {
-        canonicalTimings = mode == SimClockMode.Canonical
+    fun update(
+        segment: SimSegment,
+        t: Float,
+        effMs: Float,
+        nowMs: Double?,
+        mode: SimClockMode,
+        playheadTiming: PlayheadSlideTiming? = null,
+    ): Double {
+        canonicalTimings = mode == SimClockMode.Canonical || (mode == SimClockMode.Playhead && playheadTiming == null)
+        if (mode == SimClockMode.Playhead) {
+            // Timings recorded live before the scrub no longer match the playhead's time. The
+            // Timeline's own timings (or, without them, the canonical ones) replace them, and Live
+            // time continues from the playhead's frame once the playhead rests.
+            segmentStarts.clear()
+            restEntries.clear()
+            if (playheadTiming != null) {
+                playheadTiming.segmentStartsMs.forEachIndexed { beat, ms -> segmentStarts[beat] = ms }
+                playheadTiming.restEntriesMs.forEachIndexed { beat, ms -> restEntries[beat] = ms }
+                simMs = when (segment) {
+                    SimSegment.AtStart, SimSegment.Arriving -> 0.0
+                    else -> playheadTiming.slideMs.coerceAtLeast(0.0)
+                }
+            } else {
+                simMs = canonicalTime(segment, t)
+            }
+            scheduledThroughBeat = canonicalScheduledThrough(segment)
+            lastSegment = segment
+            lastT = t
+            lastNowMs = null
+            forward = true
+            anchorMs = simMs - t
+            return simMs
+        }
         if (canonicalTimings) {
             simMs = canonicalTime(segment, t)
             scheduledThroughBeat = canonicalScheduledThrough(segment)

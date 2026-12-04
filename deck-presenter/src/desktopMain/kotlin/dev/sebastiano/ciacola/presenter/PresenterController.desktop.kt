@@ -561,11 +561,11 @@ class PresenterController(
         if (curtain != StageCurtain.None) {
             curtain = StageCurtain.None
         }
-        advanceJob?.cancel()
-        advanceJob = scope.launch {
-            animatic.advance(direction)
-            advanceJob = null
-        }
+        // Animatic.advance supersedes the running press itself. Cancelling the previous press's
+        // job here instead would drop that press if it had not started yet.
+        val job = scope.launch { animatic.advance(direction) }
+        advanceJob = job
+        job.invokeOnCompletion { if (advanceJob === job) advanceJob = null }
     }
 
     fun jumpToSlide(scope: CoroutineScope, oneBasedSlide: Int): Boolean {

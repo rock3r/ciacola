@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -22,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.SceneScope
 import kotlin.time.Duration
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 @Composable
 fun SceneScope<*>.StateTimer(
@@ -53,7 +53,7 @@ fun SceneScope<*>.StateTimer(
                     enter = fadeIn(tween(300)), exit = fadeOut(tween(300)) + scaleOut(tween(1_000)),
                     modifier = Modifier.align(Alignment.Center),
                 ) {
-                    Text(warning.toString(), color = Color.White, style = MaterialTheme.typography.h1)
+                    Text(warning.toString(), color = Color.White, style = ExampleTheme.typography.h1)
                 }
             }
         }

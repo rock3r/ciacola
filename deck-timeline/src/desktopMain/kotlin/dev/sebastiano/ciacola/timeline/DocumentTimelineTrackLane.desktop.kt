@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -58,6 +61,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -75,6 +79,7 @@ import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -103,14 +108,12 @@ internal fun DocumentTrackRowItem(
     surface: TimelineSurface,
     isExpandedText: Boolean,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
+    /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
+    orderedRowIds: () -> List<String> = { listOf(row.trackId) },
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
-    val isSelected = when (val sel = controller.selection) {
-        is DocumentTimelineSelection.Track -> sel.trackId == row.trackId
-        is DocumentTimelineSelection.Loop -> (ref as? DocumentTimelineTrackRef.LoopTrackBar)?.loopId == sel.loopId
-        else -> false
-    }
+    val isSelected = row.trackId in controller.selectedTrackIds
     DisposableEffect(controller, row.trackId) {
         onDispose { if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null }
     }
@@ -119,16 +122,15 @@ internal fun DocumentTrackRowItem(
     val accent = studioAccentColor()
     val isNodeHighlighted = !isSelected && controller.highlightedNodeId != null &&
         ref?.referencedNodeId() == controller.highlightedNodeId
-    val rawId = when (ref) {
-        is DocumentTimelineTrackRef.SlideBuildTrack -> "${ref.slideId}/${ref.nodeId} · animation ${ref.buildIndex}"
-        is DocumentTimelineTrackRef.SpecimenTrackBar -> "${ref.slideId}/${ref.nodeId} · ${ref.trackName}"
-        is DocumentTimelineTrackRef.TransitionTrackBar -> "${ref.fromSlideId} → ${ref.toSlideId} / ${ref.nodeId}"
-        is DocumentTimelineTrackRef.LoopTrackBar -> ref.loopId
-        null -> row.trackId
-    }
+    val latestOrderedRowIds by rememberUpdatedState(orderedRowIds)
+    // No Material ripple: the row shows hover, selection and keyboard focus itself, like a Jewel list.
+    val rowInteraction = remember(row.trackId) { MutableInteractionSource() }
+    val rowFocused by rowInteraction.collectIsFocusedAsState()
+    val isHovered = controller.hoveredTrackId == row.trackId
+    val focusRingColor = rememberAccessibleFocusRingColor()
 
     CiacolaContextMenuArea(
-        entries = { trackRowMenuEntries(controller, ref, rawId) },
+        entries = { trackRowMenuEntries(controller, ref) },
     ) {
     Row(
         modifier = Modifier
@@ -137,19 +139,25 @@ internal fun DocumentTrackRowItem(
             .background(
                 when {
                     isSelected -> accent.copy(alpha = 0.20f)
+                    isHovered -> timelineHoverTint()
                     isNodeHighlighted -> accent.copy(alpha = 0.08f)
                     else -> Color.Transparent
                 },
             )
+            .accessibleFocusRing(rowFocused, focusRingColor, cornerRadius = 0.dp, strokeWidth = 1.dp)
             .onPointerEvent(PointerEventType.Enter) { controller.hoveredTrackId = row.trackId }
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
             .trackRowSpaceBinding(controller)
+            .timelineRowMultiSelectClicks(controller, row.trackId) { latestOrderedRowIds() }
+            .semantics { selected = isSelected }
             .then(
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
                     // A loop row selects on click and opens its own timeline on double-click.
                     Modifier.combinedClickable(
+                        interactionSource = rowInteraction,
+                        indication = null,
                         onClick = {
                             controller.selectLoop(ref.loopId)
                             controller.onPointerSelection?.invoke()
@@ -157,7 +165,7 @@ internal fun DocumentTrackRowItem(
                         onDoubleClick = { controller.enterLoopSubComp(ref.loopId) },
                     )
                 } else {
-                    Modifier.clickable {
+                    Modifier.clickable(interactionSource = rowInteraction, indication = null) {
                         controller.selectTrack(row.trackId, row.blocks.firstOrNull()?.id)
                         controller.onPointerSelection?.invoke()
                     }
@@ -176,10 +184,15 @@ internal fun DocumentTrackRowItem(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (isExpandable) {
+                val expandInteraction = remember(row.trackId) { MutableInteractionSource() }
+                val expandHovered by expandInteraction.collectIsHoveredAsState()
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(3.dp))
-                        .clickable { controller.toggleExpandTextTrack(row.trackId) }
+                        .background(if (expandHovered) timelineHoverTint() else Color.Transparent)
+                        .clickable(interactionSource = expandInteraction, indication = null) {
+                            controller.toggleExpandTextTrack(row.trackId)
+                        }
                         .padding(horizontal = 3.dp, vertical = 1.dp)
                         .testTag("ciacola-doc-track-expand-${row.trackId}"),
                 ) {
@@ -190,7 +203,7 @@ internal fun DocumentTrackRowItem(
                     )
                 }
             }
-            Tooltip(tooltip = { Text("${row.label}\n$rawId") }, modifier = Modifier.weight(1f)) {
+            Tooltip(tooltip = { Text(row.label) }, modifier = Modifier.weight(1f)) {
                 Text(
                     text = row.label,
                     style = studioLabelStyle(),
@@ -280,6 +293,8 @@ internal fun DocumentTrackRowItem(
                     try {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            // ⌘/Ctrl- and Shift-clicks change the row selection instead of dragging.
+                            if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
                             val b = latestBlock ?: return@awaitEachGesture
                             val r = latestRow
                             val rf = latestRef ?: return@awaitEachGesture
@@ -632,7 +647,7 @@ internal fun InlineExpandedTextTrackSubRows(
                                     latestOnDragCursorChange(PointerIcon.Hand)
                                     controller.selectedFragmentAddress = s.address
                                     gestureOpen = true
-                                    controller.beginGesture("Drag fragment ${s.address}")
+                                    controller.beginGesture("Drag text fragment")
 
                                     fun applyAt(pointerX: Float) {
                                         val targetLeftPx = pointerX - grabOffsetFromLeftPx

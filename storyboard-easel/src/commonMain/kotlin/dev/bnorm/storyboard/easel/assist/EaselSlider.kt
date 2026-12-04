@@ -4,10 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,11 +12,17 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.LocalEaselColors
+import dev.bnorm.storyboard.easel.internal.EaselIcon
+import dev.bnorm.storyboard.easel.internal.EaselIconButton
+import dev.bnorm.storyboard.easel.internal.EaselIcons
+import dev.bnorm.storyboard.easel.internal.EaselRangeSlider
+import dev.bnorm.storyboard.easel.internal.EaselSlider
+import dev.bnorm.storyboard.easel.internal.EaselSliderColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterialApi::class)
 @Composable
 internal fun EaselSlider(animatic: Animatic, modifier: Modifier = Modifier) {
     val coroutineScope = rememberCoroutineScope()
@@ -32,7 +34,7 @@ internal fun EaselSlider(animatic: Animatic, modifier: Modifier = Modifier) {
     var range by remember { mutableStateOf(0f..1f) }
 
     Row(modifier, verticalAlignment = Alignment.Bottom) {
-        IconButton(
+        EaselIconButton(
             onClick = {
                 val start = (storyProgress - 2f).coerceAtLeast(0f)
                 val end = (storyProgress + 2f).coerceAtMost(storyDistance)
@@ -42,36 +44,33 @@ internal fun EaselSlider(animatic: Animatic, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .padding(end = 16.dp)
                 .pointerHoverIcon(PointerIcon.Hand)
-                .background(MaterialTheme.colors.primary, shape = CircleShape)
+                .background(LocalEaselColors.current.primary, shape = CircleShape)
         ) {
-            Icon(
+            EaselIcon(
                 // TODO could be cool to make this an animated vector
-                if (sceneSlider) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                tint = MaterialTheme.colors.onPrimary,
+                if (sceneSlider) EaselIcons.KeyboardArrowUp else EaselIcons.KeyboardArrowDown,
+                tint = LocalEaselColors.current.onPrimary,
                 contentDescription = "",
                 modifier = Modifier.size(32.dp)
             )
         }
 
         Column {
-            RangeSlider(
+            EaselRangeSlider(
                 value = if (!sceneSlider) 0f..storyProgress else range,
                 valueRange = 0f..storyDistance,
                 onValueChange = { range = it.start..it.endInclusive },
                 enabled = sceneSlider,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.Red,
-                    disabledThumbColor = Color.Transparent,
-                    activeTrackColor = Color.Red,
-                    disabledActiveTrackColor = Color.Green,
-                    inactiveTrackColor = Color.DarkGray,
-                    disabledInactiveTrackColor = Color.DarkGray,
-                ),
+                colors = if (sceneSlider) {
+                    EaselSliderColors(thumb = Color.Red, activeTrack = Color.Red, inactiveTrack = Color.DarkGray)
+                } else {
+                    EaselSliderColors(thumb = Color.Transparent, activeTrack = Color.Green, inactiveTrack = Color.DarkGray)
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
 
             AnimatedVisibility(visible = sceneSlider) {
-                Slider(
+                EaselSlider(
                     value = storyProgress,
                     valueRange = range.start.roundToInt().toFloat()..range.endInclusive.roundToInt().toFloat(),
                     onValueChange = {
@@ -81,10 +80,10 @@ internal fun EaselSlider(animatic: Animatic, modifier: Modifier = Modifier) {
                             job = null
                         }
                     },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.Green,
-                        activeTrackColor = Color.Green,
-                        inactiveTrackColor = Color.DarkGray,
+                    colors = EaselSliderColors(
+                        thumb = Color.Green,
+                        activeTrack = Color.Green,
+                        inactiveTrack = Color.DarkGray,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )

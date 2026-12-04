@@ -1,6 +1,5 @@
 package dev.bnorm.storyboard.easel.overview
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
@@ -14,13 +13,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bnorm.storyboard.easel.LocalEaselColors
 
 /**
  * Host-application chrome style for the Overview (background, text, accent, and UI typeface), so the
  * Overview matches the surrounding tool instead of borrowing the deck's own presentation theme.
  *
  * Hosts provide it through [LocalOverviewChromeStyle]; without one, a neutral dark or light palette
- * is derived from [MaterialTheme.colors].
+ * is derived from [LocalEaselColors].
  */
 @Immutable
 data class OverviewChromeStyle(
@@ -78,7 +78,7 @@ val LocalOverviewChromeStyle = compositionLocalOf<OverviewChromeStyle?> { null }
 @Composable
 internal fun currentOverviewChromeStyle(): OverviewChromeStyle =
     LocalOverviewChromeStyle.current
-        ?: if (MaterialTheme.colors.isLight) OverviewChromeStyle.NeutralLight else OverviewChromeStyle.NeutralDark
+        ?: if (LocalEaselColors.current.isLight) OverviewChromeStyle.NeutralLight else OverviewChromeStyle.NeutralDark
 
 /** `1 build` / `2 builds`, spelled out (never `2b`). */
 fun formatOverviewBuildCount(count: Int): String = if (count == 1) "1 build" else "$count builds"

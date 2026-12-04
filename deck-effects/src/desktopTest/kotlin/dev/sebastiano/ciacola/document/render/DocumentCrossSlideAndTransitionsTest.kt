@@ -21,6 +21,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.ScenePreview
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.authoring.SlideLayers
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -521,7 +522,8 @@ class DocumentCrossSlideAndTransitionsTest {
         var legacyScope: kotlinx.coroutines.CoroutineScope? = null
         val legacyScene = ImageComposeScene(120, 80, Density(1f), coroutineContext = Dispatchers.Unconfined) {
             legacyScope = androidx.compose.runtime.rememberCoroutineScope()
-            val a = rememberAnimatic(initialIndex = Storyboard.Index(1, 0), storyboard = { legacyStoryboard })
+            // Reverse playback (the backward video export); live navigation steps back instantly.
+            val a = rememberAnimatic(initialIndex = Storyboard.Index(1, 0), backwardNavigation = BackwardNavigation.Animated, storyboard = { legacyStoryboard })
             legacyAnim = a
             Easel(a, mode = SceneMode.Preview)
         }

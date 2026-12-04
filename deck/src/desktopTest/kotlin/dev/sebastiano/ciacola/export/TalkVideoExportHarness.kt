@@ -1,11 +1,11 @@
 package dev.sebastiano.ciacola.export
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.ui.unit.IntSize
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.export.BeatExportSpan
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -312,7 +312,7 @@ object TalkVideoExportHarness {
 
     /**
      * Builds the offscreen [Storyboard] wrapped in `DeckTextRendererProvider`, `CiacolaJewelTheme`,
-     * and `MaterialTheme` so headless `ImageComposeScene` renders identically to `Main.kt`.
+     * and `DeckHostTheme` so headless `ImageComposeScene` renders identically to `Main.kt`.
      */
     fun buildHeadlessVideoStoryboard(
         entry: DeckEntry,
@@ -320,17 +320,12 @@ object TalkVideoExportHarness {
     ): Storyboard {
         val themeName = document.defaultTheme
         val hostTheme = resolveDeckTheme(document, themeName)
-        val materialColors = hostTheme.toMaterialColors()
-        val materialTypography = hostTheme.toMaterialTypography()
         val isDark = !hostTheme.isLight
 
         val exportStageDecorator = ContentDecorator { inner ->
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CiacolaJewelTheme(isDark = isDark) {
-                    MaterialTheme(
-                        colors = materialColors,
-                        typography = materialTypography,
-                    ) {
+                    DeckHostTheme(hostTheme) {
                         inner()
                     }
                 }

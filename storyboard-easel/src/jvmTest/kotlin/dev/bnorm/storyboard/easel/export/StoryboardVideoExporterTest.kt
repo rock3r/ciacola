@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.Text
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -464,6 +464,37 @@ class StoryboardVideoExporterTest {
                 "Emitted frame counter must increment strictly 0..N-1 with zero gaps from settle frames",
             )
             assertTrue(decodedFps.all { it == fps }, "Every emitted frame must observe LocalExportFps == $fps")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun backwardExportStillAnimatesTheReverseSegment() = runTest {
+        // Live navigation steps back instantly; the export must keep rendering the reverse play.
+        val dir = Files.createTempDirectory("video-export-backward-animated")
+        try {
+            fun transitionFrames(backward: Boolean): Int {
+                val spans = mutableListOf<BeatExportSpan>()
+                val exporter = StoryboardVideoExporter(
+                    fps = 60,
+                    ffmpegChecker = { true },
+                    sinkFactory = { _, _, _, _ -> RecordingVideoSink() },
+                    holdDurationForState = { Duration.ZERO },
+                    onBeatSpan = { spans += it },
+                    backward = backward,
+                )
+                kotlinx.coroutines.runBlocking { exporter.exportAsMp4(animatedDeck, dir.resolve("$backward.mp4")) }
+                assertNull(exporter.status)
+                val arrival = spans.last()
+                return arrival.holdStartFrame - arrival.transitionStartFrame
+            }
+
+            val forward = transitionFrames(backward = false)
+            val backward = transitionFrames(backward = true)
+            // 250 ms at 60 fps is 15 frames.
+            assertTrue(forward >= 12, "forward segment rendered $forward frames")
+            assertTrue(backward >= 12, "backward segment rendered $backward frames, expected an animated reverse")
         } finally {
             dir.deleteRecursively()
         }

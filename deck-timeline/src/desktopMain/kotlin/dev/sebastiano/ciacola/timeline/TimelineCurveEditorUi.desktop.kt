@@ -157,22 +157,6 @@ internal fun resolveBezierCoordinates(curve: Curve): Curve.Bezier = when (curve)
     is Curve.Spring -> Curve.Bezier(0.42, 0.0, 0.58, 1.0)
 }
 
-internal fun formatDocumentCurveAsKotlin(curve: Curve): String = when (curve) {
-    is Curve.Spring -> {
-        val damping = "%.2f".format(Locale.US, curve.damping.coerceIn(CurveEvaluator.SPRING_MIN_DAMPING, CurveEvaluator.SPRING_MAX_DAMPING))
-        val stiffness = curve.stiffness.coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS).roundToInt()
-        "spring(dampingRatio = ${damping}f, stiffness = ${stiffness}f)"
-    }
-    else -> {
-        val bez = resolveBezierCoordinates(curve)
-        val x1 = "%.2f".format(Locale.US, bez.x1.coerceIn(0.0, 1.0))
-        val y1 = "%.2f".format(Locale.US, bez.y1.coerceIn(-0.6, 1.6))
-        val x2 = "%.2f".format(Locale.US, bez.x2.coerceIn(0.0, 1.0))
-        val y2 = "%.2f".format(Locale.US, bez.y2.coerceIn(-0.6, 1.6))
-        "CubicBezierEasing(${x1}f, ${y1}f, ${x2}f, ${y2}f)"
-    }
-}
-
 private fun displayNameForDocumentCurve(curve: Curve): String = TimelineDisplayNames.curveName(curve)
 
 /**
@@ -188,14 +172,10 @@ fun DocumentTimelineCurveEditor(
     onCommitGesture: () -> Unit,
     onCancelGesture: () -> Unit,
     onCurveChanged: (curve: Curve, inGesture: Boolean) -> Unit,
-    clipboardWriter: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val globalColors = JewelTheme.globalColors
     val focusRingColor = rememberAccessibleFocusRingColor()
-    val scope = rememberCoroutineScope()
-    var copiedFlash by remember(targetKey) { mutableStateOf(false) }
-    var flashJob by remember { mutableStateOf<Job?>(null) }
 
     Column(
         modifier = modifier
@@ -203,55 +183,13 @@ fun DocumentTimelineCurveEditor(
             .testTag("ciacola-curve-editor"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Shape",
-                style = studioLabelStyle(),
-                color = globalColors.text.normal,
-                // In the label column, like the rows below it.
-                modifier = Modifier.weight(1f).padding(start = InspectorRowDefaults.LabelInset),
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (copiedFlash) {
-                    Text(
-                        text = "Copied!",
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.info,
-                        modifier = Modifier.testTag("ciacola-inspector-copy-curve-feedback"),
-                    )
-                }
-                Tooltip(tooltip = { Text(if (copiedFlash) "Copied!" else "Copy Curve Kotlin") }) {
-                    IconButton(
-                        onClick = {
-                            clipboardWriter(formatDocumentCurveAsKotlin(curve))
-                            copiedFlash = true
-                            flashJob?.cancel()
-                            flashJob = scope.launch {
-                                delay(1_800L)
-                                copiedFlash = false
-                            }
-                        },
-                        modifier = Modifier
-                            .size(22.dp)
-                            .studioActivatableFocus(focusRingColor)
-                            .testTag("ciacola-inspector-copy-curve"),
-                    ) {
-                        Icon(
-                            key = AllIconsKeys.Actions.Copy,
-                            contentDescription = "Copy Curve Kotlin",
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
-            }
-        }
+        Text(
+            text = "Shape",
+            style = studioLabelStyle(),
+            color = globalColors.text.normal,
+            // In the label column, like the rows below it.
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
+        )
 
         val quickIds = remember { listOf("easeInOut", "linear", "keynote.pop", "spring") }
         val quickPresets = quickIds.map { id -> DOCUMENT_CURVE_PRESETS.first { it.id == id } }

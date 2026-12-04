@@ -6,11 +6,8 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.material.Colors
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Typography
-import androidx.compose.material.darkColors
-import androidx.compose.material.lightColors
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -26,6 +23,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bnorm.storyboard.easel.EaselColors
+import dev.bnorm.storyboard.easel.LocalEaselColors
+import dev.bnorm.storyboard.text.ProvideTextStyle
 import dev.bnorm.storyboard.text.highlight.CodeStyle
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.syntax.SyntaxTokenKind
@@ -395,41 +395,28 @@ data class DeckTheme(
     val styles: DeckStyles = DeckStyles(),
     val motion: DeckMotion = DeckMotion(),
 ) {
-    fun toMaterialColors(): Colors = if (isLight) {
-        lightColors(
-            primary = colors.accent,
-            secondary = colors.secondary,
-            background = colors.background,
-            surface = colors.surface,
-            onPrimary = colors.onAccent,
-            onSecondary = Color(0xFF101318),
-            onBackground = colors.foreground,
-            onSurface = colors.foreground,
-            error = colors.danger,
-        )
-    } else {
-        darkColors(
-            primary = colors.accent,
-            secondary = colors.secondary,
-            background = colors.background,
-            surface = colors.surface,
-            onPrimary = colors.onAccent,
-            onSecondary = colors.background,
-            onBackground = colors.foreground,
-            onSurface = colors.foreground,
-            error = colors.danger,
-        )
-    }
-
-    fun toMaterialTypography(): Typography = Typography(
-        defaultFontFamily = typography.bodyFontFamily,
-        h1 = typography.title,
-        h2 = typography.heading,
-        h3 = typography.subheading,
-        body1 = typography.body,
-        body2 = typography.callout,
-        caption = typography.eyebrow,
+    /** Colours for the Storyboard Easel chrome (overview, overlays, popups) in this theme. */
+    fun toEaselColors(): EaselColors = EaselColors(
+        primary = colors.accent,
+        onPrimary = colors.onAccent,
+        background = colors.background,
+        onBackground = colors.foreground,
+        surface = colors.surface,
+        onSurface = colors.foreground,
+        error = colors.danger,
+        isLight = isLight,
     )
+
+    /**
+     * The default style of slide text that sets no style of its own: the body style, with the body
+     * font family when the body style has none.
+     */
+    fun defaultContentTextStyle(): TextStyle =
+        if (typography.body.fontFamily != null) typography.body else typography.body.copy(fontFamily = typography.bodyFontFamily)
+
+    /** Text selection colours derived from the accent colour. */
+    fun toTextSelectionColors(): TextSelectionColors =
+        TextSelectionColors(handleColor = colors.accent, backgroundColor = colors.accent.copy(alpha = 0.4f))
 }
 
 object DeckThemes {
@@ -714,17 +701,33 @@ fun DeckThemeProvider(
     theme: DeckTheme,
     content: @Composable () -> Unit,
 ) {
-    val materialColors = remember(theme) { theme.toMaterialColors() }
-    val materialTypography = remember(theme) { theme.toMaterialTypography() }
     CompositionLocalProvider(
         LocalDeckTheme provides theme,
         LocalEffectiveBackgroundColor provides theme.colors.background,
     ) {
-        MaterialTheme(
-            colors = materialColors,
-            typography = materialTypography,
-            content = content,
-        )
+        DeckHostTheme(theme, content)
+    }
+}
+
+/**
+ * Provides the defaults that [theme] gives to the stage and to the Storyboard chrome: the default
+ * text style for slide text, the Easel chrome colours, and the text selection colours.
+ *
+ * It does not change [LocalDeckTheme]; use [DeckThemeProvider] for that.
+ */
+@Composable
+fun DeckHostTheme(
+    theme: DeckTheme,
+    content: @Composable () -> Unit,
+) {
+    val easelColors = remember(theme) { theme.toEaselColors() }
+    val selectionColors = remember(theme) { theme.toTextSelectionColors() }
+    val textStyle = remember(theme) { theme.defaultContentTextStyle() }
+    CompositionLocalProvider(
+        LocalEaselColors provides easelColors,
+        LocalTextSelectionColors provides selectionColors,
+    ) {
+        ProvideTextStyle(textStyle, content)
     }
 }
 

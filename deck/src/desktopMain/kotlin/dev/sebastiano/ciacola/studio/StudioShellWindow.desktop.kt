@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.copyAgentSetupPrompt
+import dev.sebastiano.ciacola.review.rememberReviewAgentSnapshot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -351,6 +354,8 @@ fun StudioAppBarHost(
     onTogglePresenter: () -> Unit,
     commands: StudioMenuActions,
     insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+    reviewStore: ReviewCommentStore? = null,
+    onOpenReviewPanel: (() -> Unit)? = null,
     deckSwitcher: @Composable () -> Unit,
 ) {
     StudioAppBarHost(
@@ -367,6 +372,8 @@ fun StudioAppBarHost(
         onToggleAmbientLoopsPaused = commands.onToggleAmbientLoopsPaused,
         onOpenQuickJump = commands.onOpenQuickJump,
         insightsScope = insightsScope,
+        reviewStore = reviewStore,
+        onOpenReviewPanel = onOpenReviewPanel,
         deckSwitcher = deckSwitcher,
     )
 }
@@ -387,9 +394,13 @@ fun StudioAppBarHost(
     onToggleAmbientLoopsPaused: (() -> Unit)? = null,
     onOpenQuickJump: (() -> Unit)? = null,
     insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+    reviewStore: ReviewCommentStore? = null,
+    onOpenReviewPanel: (() -> Unit)? = null,
     deckSwitcher: @Composable () -> Unit,
 ) {
     val store = workspace.store
+    // Polled only while the App Bar is composed, so presenting reads nothing.
+    val agent = reviewStore?.let { rememberReviewAgentSnapshot(it) }
     val insights = workspace.insightsController
     val hasActiveGesture = workspace.timelineController.hasActiveGesture ||
         workspace.elementController.hasActiveTransaction ||
@@ -430,6 +441,7 @@ fun StudioAppBarHost(
         styleGuidePicker = insights?.takeIf { it.level == InsightsLevel.All }
             ?.styleGuides
             ?.let(StyleGuidePickerModel::from),
+        agent = agent,
     )
     val actions = remember(
         workspace,
@@ -440,6 +452,8 @@ fun StudioAppBarHost(
         onExportVideo,
         onToggleReducedMotion,
         onToggleAmbientLoopsPaused,
+        reviewStore,
+        onOpenReviewPanel,
     ) {
         StudioAppBarActions(
             onSelectMode = { workspace.switchMode(it) },
@@ -508,6 +522,11 @@ fun StudioAppBarHost(
             styleGuideActions = insights?.let { styleGuidePickerActions(it.styleGuides) },
             onInsertElement = { workspace.insertElement(it) },
             onInsertSlide = { workspace.insertSlide() },
+            agentActions = AgentStatusActions(
+                onAskAgent = { workspace.askAgentAbout() },
+                onCopySetupPrompt = reviewStore?.let { review -> { review.copyAgentSetupPrompt() } },
+                onOpenReviewPanel = onOpenReviewPanel,
+            ),
         )
     }
     StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher)

@@ -3,6 +3,8 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +61,14 @@ internal fun studioTitleStyle(): TextStyle =
 internal fun studioAccentColor(): Color = JewelTheme.globalColors.outlines.focused
 
 /**
+ * Hover tint for the timeline's hand-drawn clickable surfaces (rows, chips, ticks). They click with
+ * `indication = null`, never Compose's default Material ripple, and show this tint on hover instead,
+ * like Jewel's list items.
+ */
+@Composable
+internal fun timelineHoverTint(): Color = studioAccentColor().copy(alpha = 0.10f)
+
+/**
  * Selection chip/segment: tinted fill + 1dp accent border when selected (never a solid primary
  * button fill), 1dp neutral border otherwise. 24dp tall, 4dp radius.
  */
@@ -76,13 +86,21 @@ internal fun CompactToggleChip(
     val isEnabled = enabled && (!editsDeck || LocalInspectorEnabled.current)
     val colors = JewelTheme.globalColors
     val accent = studioAccentColor()
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Box(
         modifier = modifier
             .height(STUDIO_CONTROL_HEIGHT)
             .clip(STUDIO_CONTROL_SHAPE)
-            .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+            .background(
+                when {
+                    selected -> accent.copy(alpha = 0.16f)
+                    hovered && isEnabled -> timelineHoverTint()
+                    else -> Color.Transparent
+                },
+            )
             .border(1.dp, if (selected) accent else colors.borders.normal, STUDIO_CONTROL_SHAPE)
-            .clickable(enabled = isEnabled, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = isEnabled, onClick = onClick)
             .padding(horizontal = 8.dp)
             .semantics { contentDescription = if (selected) "$label (selected)" else label }
             .testTag(tag),

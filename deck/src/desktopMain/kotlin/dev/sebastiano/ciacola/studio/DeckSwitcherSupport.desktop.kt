@@ -377,16 +377,13 @@ fun Modifier.storyNavigationBindings(
 ): Modifier = composed {
     val scope = rememberCoroutineScope()
     val overviewOpen = LocalOverviewOpen.current
-    val navJob = remember { arrayOfNulls<Job>(1) }
 
     fun dispatchAdvance(direction: AdvanceDirection) {
         onBeforeNavigate()
         val targetAnimatic = animaticProvider()
-        navJob[0]?.cancel()
-        navJob[0] = scope.launch {
-            targetAnimatic.advance(direction)
-            navJob[0] = null
-        }
+        // Animatic.advance supersedes the running press itself. Cancelling the previous press's
+        // job here instead would drop that press if it had not started yet.
+        scope.launch { targetAnimatic.advance(direction) }
     }
 
     val kb = keyboardController

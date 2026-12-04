@@ -62,7 +62,7 @@ Neither source describes reversing the order within a chart build, so `reverse` 
   PowerPoint's pieces set to start on click: the build's `beat` brings the axes and the first piece,
   the next beat the second piece, and so on. The slide needs a beat for every piece; lint
   `BUILD_PER_BEAT_BEATS` names how many are missing, and pieces without a beat arrive on the slide's
-  last one. Stepping back reverses one piece at a time, and stills, PDF, jumps and video export show
+  last one. Stepping back removes one piece at a time, at once and without animation, and stills, PDF, jumps and video export show
   exactly the pieces delivered by that beat.
 - **What each piece does.** A piece arrives as the chart itself moves: bars rise from the baseline,
   pie wedges open, lines and areas grow up from the axis, and the axes fade in. `dissolve` fades the

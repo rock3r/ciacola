@@ -36,6 +36,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -266,11 +267,10 @@ class SyncBannerThemeTest {
                         // 1. Conflict (Unwritten)
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_KEEP_MINE).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_TAKE_THEIRS).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).assertExists()
-                        onNodeWithText("Keep Studio Version", useUnmergedTree = true).assertExists()
-                        onNodeWithText("Reload from Disk", useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.CONFLICT_UNWRITTEN_TEXT, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.RELOAD_FROM_DISK, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.OPEN_RECOVERY, useUnmergedTree = true).assertExists()
                         val conflictUnwrittenImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-conflict-unwritten-$themeLabel-${widthDp}dp", conflictUnwrittenImg)
                         assertThemeLuminance(
@@ -310,9 +310,8 @@ class SyncBannerThemeTest {
                         )
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
-                        onNodeWithText("Load External Version", useUnmergedTree = true).assertExists()
-                        onNodeWithText("/decks/talk/.sync/quarantine/external.deck.json", substring = true, useUnmergedTree = true)
-                            .assertExists()
+                        onNodeWithText(SyncBannerLabels.LOAD_EXTERNAL_VERSION, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.CONFLICT_OVERWROTE_TEXT, useUnmergedTree = true).assertExists()
                         onNodeWithText("displaced", substring = true, ignoreCase = true, useUnmergedTree = true)
                             .assertDoesNotExist()
                         onNodeWithText("flush", substring = true, ignoreCase = true, useUnmergedTree = true)
@@ -331,7 +330,7 @@ class SyncBannerThemeTest {
                         )
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_RETRY_WRITE).assertExists()
+                        onNodeWithText(SyncBannerLabels.RETRY, useUnmergedTree = true).assertExists()
                         val writeFailedBeforeImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-write-failed-before-$themeLabel-${widthDp}dp", writeFailedBeforeImg)
                         assertThemeLuminance(
@@ -349,7 +348,7 @@ class SyncBannerThemeTest {
                         )
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_RETRY_WRITE).assertExists()
+                        onNodeWithText(SyncBannerLabels.RETRY, useUnmergedTree = true).assertExists()
                         onNodeWithText("displaced", substring = true, ignoreCase = true, useUnmergedTree = true)
                             .assertDoesNotExist()
                         val writeFailedAfterImg = onNodeWithTag(captureRootTag).captureToImage()
@@ -366,7 +365,8 @@ class SyncBannerThemeTest {
                         )
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).assertExists()
+                        onNodeWithText(SyncBannerLabels.READ_ONLY_TEXT, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.OPEN_RECOVERY, useUnmergedTree = true).assertExists()
                         val readOnlyImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-read-only-$themeLabel-${widthDp}dp", readOnlyImg)
                         assertThemeLuminance(
@@ -384,16 +384,13 @@ class SyncBannerThemeTest {
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
                         onNodeWithTag(InvalidJsonBannerTestTags.BANNER).assertExists()
-                        onNodeWithText("Deck file has invalid JSON", useUnmergedTree = true).assertExists()
-                        onNodeWithText("Showing the last valid version; saving is paused.", useUnmergedTree = true)
-                            .assertExists()
-                        onNodeWithText(displayDeckPath, substring = true, useUnmergedTree = true).assertExists()
-                        onNodeWithTag(InvalidJsonBannerTestTags.LOCATION, useUnmergedTree = true)
-                            .assertTextContains("Line 18, column 9")
+                        onNodeWithText(INVALID_JSON_BANNER_TEXT, useUnmergedTree = true).assertExists()
+                        onNodeWithText(InvalidJsonBannerLabels.RELOAD, useUnmergedTree = true).assertExists()
+                        onNodeWithText(InvalidJsonBannerLabels.DETAILS, useUnmergedTree = true).assertExists()
+                        // Raw parser output and file paths stay out of the banner.
+                        onNodeWithText(displayDeckPath, substring = true, useUnmergedTree = true).assertDoesNotExist()
+                        onNodeWithText("Expected ',' or '}'", substring = true, useUnmergedTree = true).assertDoesNotExist()
                         onNodeWithText("Retry failed: file still malformed", useUnmergedTree = true).assertExists()
-                        onNodeWithTag(InvalidJsonBannerTestTags.BTN_COPY_FOR_AGENT, useUnmergedTree = true).assertExists()
-                        onNodeWithTag(InvalidJsonBannerTestTags.BTN_RETRY, useUnmergedTree = true).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_OVERWRITE_INVALID, useUnmergedTree = true).assertExists()
                         val externalInvalidImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-external-invalid-$themeLabel-${widthDp}dp", externalInvalidImg)
                         assertThemeLuminance(
@@ -452,8 +449,9 @@ class SyncBannerThemeTest {
                         // 1. External reload notice (with error statusMessage visible inside it!)
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_EXTERNAL_RELOAD_KEEP_STUDIO).assertExists()
-                        onNodeWithTag(SyncUiTestTags.BTN_EXTERNAL_RELOAD_DISMISS).assertExists()
+                        onNodeWithText(SyncBannerLabels.EXTERNAL_RELOAD_TEXT, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
+                        onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).assertExists()
                         val reloadImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-external-reload-$themeLabel-${widthDp}dp", reloadImg)
                         assertThemeLuminance("ExternalReload $themeLabel ${widthDp}dp", isDark, meanRegionLuminance(reloadImg))
@@ -470,7 +468,7 @@ class SyncBannerThemeTest {
                         maybeSaveScreenshot("banner-external-reload-error-$themeLabel-${widthDp}dp", reloadErrImg)
 
                         // 2. Dismiss reload notice -> error statusMessage renders in InlineErrorBanner (NOT InlineSuccessBanner)
-                        onNodeWithTag(SyncUiTestTags.BTN_EXTERNAL_RELOAD_DISMISS).performClick()
+                        onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).performClick()
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
                         onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertExists()
@@ -853,11 +851,11 @@ class SyncBannerThemeTest {
 
                 waitForIdle()
                 // Focus the background "Open Recovery Copy…" button and open the modal.
-                onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).requestFocus()
+                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).requestFocus()
                 waitForIdle()
-                onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).assertIsFocused()
+                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).assertIsFocused()
 
-                onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).performClick()
+                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).performClick()
                 // The picker opens once the recovery copies are listed on the sync's IO dispatcher, which
                 // waitForIdle() does not wait for (#288).
                 waitUntil(timeoutMillis = 10_000) { controller.recoveryPickerOpen }
@@ -895,8 +893,8 @@ class SyncBannerThemeTest {
                     "Expected 1 focused node after Shift+Tab, got: $focusedAfterShiftTab",
                 )
                 onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).assertIsNotFocused()
-                onNodeWithTag(SyncUiTestTags.BTN_KEEP_MINE).assertIsNotFocused()
-                onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).assertIsNotFocused()
+                onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION).assertIsNotFocused()
+                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).assertIsNotFocused()
                 onNodeWithText(lastLabel).assertIsDisplayed()
                 onNodeWithTag(SyncUiTestTags.recoveryEntryOpen(lastIdx)).assertIsFocused()
                 onAllNodes(isFocused()).assertCountEquals(1)
@@ -925,7 +923,7 @@ class SyncBannerThemeTest {
                 onNode(hasTestTag(SyncUiTestTags.CLOSE_GUARD_DIALOG) and hasAnyDescendant(isFocused()))
                     .assertExists()
                 assertFalse(
-                    onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).fetchSemanticsNode()
+                    onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).fetchSemanticsNode()
                         .config.getOrNull(SemanticsProperties.Focused) == true,
                 )
                 assertFalse(
@@ -960,7 +958,7 @@ class SyncBannerThemeTest {
                 waitForIdle()
                 assertFalse(controller.recoveryPickerOpen)
                 onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).assertDoesNotExist()
-                onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).assertIsFocused()
+                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).assertIsFocused()
             } finally {
                 sync.close()
                 tempDir.toFile().deleteRecursively()

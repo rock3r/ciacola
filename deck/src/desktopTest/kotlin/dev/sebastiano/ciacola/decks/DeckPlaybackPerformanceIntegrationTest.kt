@@ -199,6 +199,66 @@ class DeckPlaybackPerformanceIntegrationTest {
     }
 
     @Test
+    fun cliPlaybackCheckReportsBackendAndMeasuresOnGpuWhenAvailable() {
+        // Probe the host GPU first, so the test knows which backend the CLI should report.
+        val gpuLabel = runCatching { OffscreenGpuContext.forHost().use { it.apiLabel } }.getOrNull()
+        val tmpDir = Files.createTempDirectory("playback-cli-gpu-test")
+        try {
+            val deckFile = tmpDir.resolve("perf-gpu.deck.json")
+            deckFile.writeText(sampleDeckJson("perf-gpu"), StandardCharsets.UTF_8)
+            fun lint(vararg extra: String) = captureStdout {
+                DeckAgentCli.runCli(
+                    arrayOf(
+                        "--lint",
+                        "--deck=${deckFile.toAbsolutePath()}",
+                        "--playback-check",
+                        "--frame-budget-ms=0.01",
+                        "--insights=structure",
+                        "--json",
+                        *extra,
+                    ),
+                )
+            }
+
+            val (_, outRaster) = lint()
+            assertEquals("raster", json.parseToJsonElement(outRaster).jsonObject["playbackBackend"]?.jsonPrimitive?.content)
+
+            val (_, outGpu) = lint("--playback-backend=gpu")
+            val report = json.parseToJsonElement(outGpu).jsonObject
+            val backend = report["playbackBackend"]?.jsonPrimitive?.content
+            if (gpuLabel == null) {
+                assertEquals("raster", backend, "No GPU context: the check must fall back to raster: $outGpu")
+                assertTrue(report["playbackBackendFallback"]?.jsonPrimitive?.content.orEmpty().isNotBlank())
+                return
+            }
+            assertEquals("gpu ($gpuLabel)", backend, outGpu)
+            val playbackIssues = report["issues"]!!.jsonArray
+                .filter { it.jsonObject["code"]?.jsonPrimitive?.content == PlaybackInsightRules.FRAME_BUDGET_DROP }
+            assertTrue(playbackIssues.isNotEmpty(), "GPU frames must be measured against the budget: $outGpu")
+            assertTrue(playbackIssues.all { it.jsonObject["slideId"]?.jsonPrimitive?.content != "s1" })
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun gpuPlaybackRendererFallsBackToRasterWhenNoContext() {
+        val selection = createPlaybackFrameRenderer(
+            requested = PlaybackBackend.Gpu,
+            widthPx = 64,
+            heightPx = 64,
+            density = androidx.compose.ui.unit.Density(1f),
+            gpuContextFactory = { error("no GPU here") },
+        ) {}
+        selection.renderer.use { renderer ->
+            renderer.renderFrame(0L)
+            assertEquals("raster", renderer.label)
+        }
+        assertTrue(selection.fallbackReason.orEmpty().contains("no GPU here"), selection.fallbackReason.toString())
+        assertEquals(PlaybackBackend.Gpu, PlaybackBackend.parse(" GPU "))
+    }
+
+    @Test
     fun studioPresentModeRecordsSilentlyAndPublishesOnlyOnExit() = runComposeUiTest {
         val doc = DeckDocument(
             id = "present-perf-doc",

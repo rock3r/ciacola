@@ -3,9 +3,7 @@ package dev.bnorm.storyboard.easel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.darkColors
-import androidx.compose.material.lightColors
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -89,11 +87,11 @@ class WindowSizingAndOverlayTest {
             runComposeUiTest {
                 setContent {
                     val colors = if (isLight) {
-                        lightColors(surface = Color(0xFFF8F8F8), onSurface = Color(0xFF242124))
+                        EaselColors.light(surface = Color(0xFFF8F8F8), onSurface = Color(0xFF242124))
                     } else {
-                        darkColors(surface = Color(0xFF171B24), onSurface = Color(0xFFF4F1EA))
+                        EaselColors.dark(surface = Color(0xFF171B24), onSurface = Color(0xFFF4F1EA))
                     }
-                    MaterialTheme(colors = colors) {
+                    CompositionLocalProvider(LocalEaselColors provides colors) {
                         val animatic = rememberAnimatic(storyboard = { sb })
                         Box(Modifier.size(640.dp, 360.dp)) {
                             EaselOverlay(

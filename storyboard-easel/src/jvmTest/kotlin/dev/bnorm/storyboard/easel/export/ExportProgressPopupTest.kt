@@ -1,8 +1,8 @@
 package dev.bnorm.storyboard.easel.export
 
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.darkColors
-import androidx.compose.material.lightColors
+import dev.bnorm.storyboard.easel.EaselColors
+import dev.bnorm.storyboard.easel.LocalEaselColors
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,7 +29,7 @@ class ExportProgressPopupTest {
     fun exportingPopupShowsProgressSemanticsAndCancelButtonInvokesOnCancel() = runComposeUiTest {
         var cancelClicks = 0
         setContent {
-            MaterialTheme(colors = darkColors()) {
+            CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
                 ExportProgressPopup(
                     status = ExportStatus.Exporting(0.5f, "Rendering MP4 (120 / 240 frames)\u2026"),
                     onCancel = { cancelClicks++ },
@@ -61,7 +61,7 @@ class ExportProgressPopupTest {
     fun escapeKeyCancelsRunningExportPopup() = runComposeUiTest {
         var cancelClicks = 0
         setContent {
-            MaterialTheme(colors = lightColors()) {
+            CompositionLocalProvider(LocalEaselColors provides EaselColors.light()) {
                 ExportProgressPopup(
                     status = ExportStatus.Exporting(0.25f, "Generating PDF (2 / 8)\u2026"),
                     onCancel = { cancelClicks++ },
@@ -85,7 +85,7 @@ class ExportProgressPopupTest {
             ExportStatus.Failed(FFMPEG_MISSING_MESSAGE)
         )
         setContent {
-            MaterialTheme(colors = lightColors()) {
+            CompositionLocalProvider(LocalEaselColors provides EaselColors.light()) {
                 activeStatus?.let { status ->
                     ExportProgressPopup(
                         status = status,
