@@ -354,9 +354,23 @@ internal fun DocumentMagicMoveOverlayLayer(
                         for (id in colliding) {
                             val exitIdx = entries.indexOfFirst { it is RootOverlayEntry.Exiting && it.node.id == id }
                             val enterIdx = entries.indexOfFirst { it is RootOverlayEntry.Entering && it.node.id == id }
+                            val exitNode = (entries[exitIdx] as RootOverlayEntry.Exiting).node
+                            val nodeBounds = overlayRootStageBounds(exitNode)
                             collidingModes[id] = collidingCrossfadeMode(
-                                exitNode = (entries[exitIdx] as RootOverlayEntry.Exiting).node,
+                                exitNode = exitNode,
                                 enterNode = (entries[enterIdx] as RootOverlayEntry.Entering).node,
+                                sameStacking = !overlappingEntryBetween(entries, exitIdx, enterIdx) {
+                                    when (it) {
+                                        // A moving node sweeps the box between its two endpoints.
+                                        is RootOverlayEntry.Matched -> {
+                                            val from = overlayRootStageBounds(it.pair.fromNode)
+                                            val to = overlayRootStageBounds(it.pair.toNode)
+                                            overlayBoundsOverlap(nodeBounds, if (from != null && to != null) overlayBoundsUnion(from, to) else null)
+                                        }
+                                        is RootOverlayEntry.Exiting -> overlayBoundsOverlap(nodeBounds, overlayRootStageBounds(it.node))
+                                        is RootOverlayEntry.Entering -> overlayBoundsOverlap(nodeBounds, overlayRootStageBounds(it.node))
+                                    }
+                                },
                                 outgoingBelowIncoming = exitIdx < enterIdx,
                                 isOpaqueFill = { fill ->
                                     fill is Fill.Solid && (colorResolverB.resolveOrNull(fill.color)?.alpha ?: 0f) >= 0.999f

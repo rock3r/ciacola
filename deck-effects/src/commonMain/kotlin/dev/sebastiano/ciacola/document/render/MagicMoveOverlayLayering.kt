@@ -25,6 +25,10 @@ internal fun overlayRootStageBounds(node: NodeSpec): Rect? {
     return Rect((x + ox).toFloat(), (y + oy).toFloat(), (x + ox + w).toFloat(), (y + oy + h).toFloat())
 }
 
+/** The smallest box holding both [a] and [b]. */
+internal fun overlayBoundsUnion(a: Rect, b: Rect): Rect =
+    Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+
 /** Strict overlap of two bounds; unknown bounds (`null`) count as overlapping. */
 internal fun overlayBoundsOverlap(a: Rect?, b: Rect?): Boolean {
     if (a == null || b == null) return true
@@ -99,6 +103,9 @@ internal enum class CollidingCrossfade {
  * [outgoingBelowIncoming] must be true for [CollidingCrossfade.HoldOutgoing].
  * [sameColorContext] tells whether both slides resolve colours the same way (same palette and
  * effective background); identical specs only look the same when it is true.
+ * [sameStacking] tells whether the incoming copy sits on the same side of every overlapping
+ * overlay entry as the outgoing copy (see [overlappingEntryBetween]); hiding the outgoing copy
+ * would otherwise flip the visible stacking at once.
  */
 internal fun collidingCrossfadeMode(
     exitNode: NodeSpec,
@@ -106,10 +113,10 @@ internal fun collidingCrossfadeMode(
     outgoingBelowIncoming: Boolean,
     isOpaqueFill: (Fill) -> Boolean,
     sameColorContext: Boolean = true,
+    sameStacking: Boolean = true,
 ): CollidingCrossfade {
-    if (sameColorContext && exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())) {
-        return CollidingCrossfade.Unchanged
-    }
+    val identical = exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())
+    if (identical && sameColorContext && sameStacking) return CollidingCrossfade.Unchanged
     if (!outgoingBelowIncoming || enterNode.opacity < 1.0) return CollidingCrossfade.Dissolve
     val exitBounds = overlayRootStageBounds(exitNode) ?: return CollidingCrossfade.Dissolve
     val enterBounds = overlayRootStageBounds(enterNode) ?: return CollidingCrossfade.Dissolve
@@ -128,31 +135,37 @@ internal fun collidingCrossfadeMode(
     return CollidingCrossfade.HoldOutgoing
 }
 
-/** Authored surface corner radius; `null` means the theme default (code cards) or no surface. */
-private fun surfaceCornerRadius(node: NodeSpec): Double? {
-    val surface = when (node.kind) {
-        NodeKind.Code -> node.code?.surface ?: return null
-        NodeKind.Text -> node.text?.surface
-        NodeKind.Stack -> node.stack?.surface
-        NodeKind.Row -> node.row?.surface
-        NodeKind.Column -> node.column?.surface
-        else -> null
+/**
+ * True when an entry strictly between [indexA] and [indexB] in [entries] overlaps the node
+ * ([overlapsNode]): the two copies of the node would then sit on opposite sides of it.
+ */
+internal fun <E> overlappingEntryBetween(entries: List<E>, indexA: Int, indexB: Int, overlapsNode: (E) -> Boolean): Boolean {
+    val lo = minOf(indexA, indexB)
+    val hi = maxOf(indexA, indexB)
+    for (i in lo + 1 until hi) {
+        if (overlapsNode(entries[i])) return true
     }
-    return surface?.let { it.cornerRadius ?: 0.0 }
+    return false
 }
 
-private fun hasOpaqueSurface(node: NodeSpec, isOpaqueFill: (Fill) -> Boolean): Boolean {
-    fun opaque(surface: SurfaceSpec?): Boolean = surface?.fill?.let(isOpaqueFill) == true
-    return when (node.kind) {
-        // A code node without a surface draws the theme's opaque code card.
-        NodeKind.Code -> node.code?.surface?.let { opaque(it) } ?: true
-        NodeKind.Text -> opaque(node.text?.surface)
-        NodeKind.Stack -> opaque(node.stack?.surface)
-        NodeKind.Row -> opaque(node.row?.surface)
-        NodeKind.Column -> opaque(node.column?.surface)
-        else -> false
-    }
+/**
+ * The surface of a container node. Only containers qualify for [CollidingCrossfade.HoldOutgoing]:
+ * they paint their surface over their whole fixed frame. A code card or a text surface can measure
+ * smaller than its authored frame, so the frame does not prove that the incoming copy covers the
+ * outgoing one.
+ */
+private fun containerSurface(node: NodeSpec): SurfaceSpec? = when (node.kind) {
+    NodeKind.Stack -> node.stack?.surface
+    NodeKind.Row -> node.row?.surface
+    NodeKind.Column -> node.column?.surface
+    else -> null
 }
+
+/** Authored container surface corner radius; `null` when the node has no container surface. */
+private fun surfaceCornerRadius(node: NodeSpec): Double? = containerSurface(node)?.let { it.cornerRadius ?: 0.0 }
+
+private fun hasOpaqueSurface(node: NodeSpec, isOpaqueFill: (Fill) -> Boolean): Boolean =
+    containerSurface(node)?.fill?.let(isOpaqueFill) == true
 
 /**
  * Track alphas `(outgoing, incoming)` for a colliding pair, from the plain fades
