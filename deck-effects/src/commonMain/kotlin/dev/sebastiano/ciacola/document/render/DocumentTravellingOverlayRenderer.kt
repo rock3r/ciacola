@@ -265,7 +265,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                 if (currentOwner == CrossSlideOwner.Overlay) {
                     val overlayCurve = transitionSpec.curve ?: Curve.EaseInOut
 
-                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache, colorResolverB) {
+                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache, colorResolverB, solidBgA, solidBgB) {
                         val presentFrom = fromSlide.nodes
                             .filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
                             .map { it to renderCache.resolveNodeAtBeat(fromSlide.id, it, fromLastBeat) }
@@ -361,6 +361,8 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 isOpaqueFill = { fill ->
                                     fill is Fill.Solid && (colorResolverB.resolveOrNull(fill.color)?.alpha ?: 0f) >= 0.999f
                                 },
+                                // Both copies share the theme; the palette and background can differ per slide.
+                                sameColorContext = fromSlide.palette == toSlide.palette && solidBgA == solidBgB,
                             )
                         }
                         RootOverlaySkeleton(

@@ -80,15 +80,61 @@ class MagicMoveOverlayLayeringTest {
         value: String = "val x = 1",
         frame: FrameSpec = FrameSpec(128.0, 200.0, 800.0, 480.0),
         fill: String? = "codeBackground",
+        cornerRadius: Double? = 24.0,
         builds: List<Build> = emptyList(),
     ) = NodeSpec(
         id = "panel",
         frame = frame,
-        code = CodePayload(value = value, surface = SurfaceSpec(fill = fill?.let { Fill.Solid(it) })),
+        code = CodePayload(
+            value = value,
+            surface = SurfaceSpec(fill = fill?.let { Fill.Solid(it) }, cornerRadius = cornerRadius),
+        ),
         builds = builds,
     )
 
     private val opaque: (Fill) -> Boolean = { it is Fill.Solid && it.color == "codeBackground" }
+
+    @Test
+    fun `overlapping exiting nodes keep their source stacking`() {
+        // Only exitB overlaps the incoming node, but exitB also overlaps exitA, so it may not drop below it.
+        val order = layer(
+            Entry("in:panel", OverlayLayerRole.Entering, rect(0f, 0f, 100f, 100f)),
+            Entry("anchor", OverlayLayerRole.Matched, rect(500f, 500f, 10f, 10f)),
+            Entry("out:a", OverlayLayerRole.Exiting, rect(200f, 0f, 100f, 100f)),
+            Entry("out:b", OverlayLayerRole.Exiting, rect(50f, 0f, 200f, 100f)),
+        )
+        assertEquals(listOf("in:panel", "anchor", "out:a", "out:b"), order)
+    }
+
+    @Test
+    fun `identical specs crossfade when the slides resolve colours differently`() {
+        val mode = collidingCrossfadeMode(codePanel(), codePanel(), true, opaque, sameColorContext = false)
+        assertEquals(CollidingCrossfade.HoldOutgoing, mode)
+    }
+
+    @Test
+    fun `a larger incoming corner radius does not hold the outgoing copy`() {
+        val changed = codePanel(value = "val y = 2", cornerRadius = 48.0)
+        assertEquals(
+            CollidingCrossfade.Dissolve,
+            collidingCrossfadeMode(codePanel(cornerRadius = 24.0), changed, true, opaque),
+        )
+        assertEquals(
+            CollidingCrossfade.HoldOutgoing,
+            collidingCrossfadeMode(codePanel(cornerRadius = 48.0), codePanel(value = "val y = 2", cornerRadius = 24.0), true, opaque),
+            "a smaller incoming radius still covers the outgoing corners",
+        )
+        assertEquals(
+            CollidingCrossfade.HoldOutgoing,
+            collidingCrossfadeMode(
+                codePanel(cornerRadius = 24.0),
+                changed.copy(frame = FrameSpec(80.0, 150.0, 900.0, 580.0)),
+                true,
+                opaque,
+            ),
+            "an incoming panel inset past the radius difference covers the outgoing corners",
+        )
+    }
 
     @Test
     fun `a symmetric crossfade of an opaque panel lets the background show through`() {

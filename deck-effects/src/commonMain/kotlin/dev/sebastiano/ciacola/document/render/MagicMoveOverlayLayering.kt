@@ -61,7 +61,9 @@ internal fun <E> lowerExitsBelowOverlappingEntrances(
         if (target < 0) continue
         for (i in target until idx) {
             val other = out[i]
-            if (roleOf(other) == OverlayLayerRole.Matched && overlayBoundsOverlap(exitBounds, boundsOf(other))) {
+            // Matched nodes and other exiting nodes it overlaps keep their source stacking.
+            val isBarrier = roleOf(other) == OverlayLayerRole.Matched || roleOf(other) == OverlayLayerRole.Exiting
+            if (isBarrier && overlayBoundsOverlap(exitBounds, boundsOf(other))) {
                 target = i + 1
             }
         }
@@ -95,21 +97,48 @@ internal enum class CollidingCrossfade {
  * Picks the [CollidingCrossfade] for an outgoing/incoming pair of the same unmatched node.
  * [isOpaqueFill] tells whether a surface fill paints fully opaque pixels.
  * [outgoingBelowIncoming] must be true for [CollidingCrossfade.HoldOutgoing].
+ * [sameColorContext] tells whether both slides resolve colours the same way (same palette and
+ * effective background); identical specs only look the same when it is true.
  */
 internal fun collidingCrossfadeMode(
     exitNode: NodeSpec,
     enterNode: NodeSpec,
     outgoingBelowIncoming: Boolean,
     isOpaqueFill: (Fill) -> Boolean,
+    sameColorContext: Boolean = true,
 ): CollidingCrossfade {
-    if (exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())) return CollidingCrossfade.Unchanged
+    if (sameColorContext && exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())) {
+        return CollidingCrossfade.Unchanged
+    }
     if (!outgoingBelowIncoming || enterNode.opacity < 1.0) return CollidingCrossfade.Dissolve
     val exitBounds = overlayRootStageBounds(exitNode) ?: return CollidingCrossfade.Dissolve
     val enterBounds = overlayRootStageBounds(enterNode) ?: return CollidingCrossfade.Dissolve
-    val covers = enterBounds.left <= exitBounds.left && enterBounds.top <= exitBounds.top &&
-        enterBounds.right >= exitBounds.right && enterBounds.bottom >= exitBounds.bottom
+    // A larger incoming corner radius leaves the outgoing corners exposed, so the incoming
+    // surface must reach past them by the radius difference.
+    val exitRadius = surfaceCornerRadius(exitNode)
+    val enterRadius = surfaceCornerRadius(enterNode)
+    val inset = when {
+        exitRadius == enterRadius -> 0f
+        exitRadius == null || enterRadius == null -> return CollidingCrossfade.Dissolve
+        else -> (enterRadius - exitRadius).coerceAtLeast(0.0).toFloat()
+    }
+    val covers = enterBounds.left + inset <= exitBounds.left && enterBounds.top + inset <= exitBounds.top &&
+        enterBounds.right - inset >= exitBounds.right && enterBounds.bottom - inset >= exitBounds.bottom
     if (!covers || !hasOpaqueSurface(enterNode, isOpaqueFill)) return CollidingCrossfade.Dissolve
     return CollidingCrossfade.HoldOutgoing
+}
+
+/** Authored surface corner radius; `null` means the theme default (code cards) or no surface. */
+private fun surfaceCornerRadius(node: NodeSpec): Double? {
+    val surface = when (node.kind) {
+        NodeKind.Code -> node.code?.surface ?: return null
+        NodeKind.Text -> node.text?.surface
+        NodeKind.Stack -> node.stack?.surface
+        NodeKind.Row -> node.row?.surface
+        NodeKind.Column -> node.column?.surface
+        else -> null
+    }
+    return surface?.let { it.cornerRadius ?: 0.0 }
 }
 
 private fun hasOpaqueSurface(node: NodeSpec, isOpaqueFill: (Fill) -> Boolean): Boolean {
