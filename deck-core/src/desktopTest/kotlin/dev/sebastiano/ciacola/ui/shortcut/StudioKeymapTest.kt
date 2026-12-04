@@ -82,6 +82,8 @@ class StudioKeymapTest {
         // keys in Studio (edit text, play or pause, nudge, delete): each window enables only one.
         // The focused timeline also binds Space (play or pause), Up / Down (select a track) and Delete /
         // Backspace (delete a build): the timeline panel's binding is the nearer one, so it wins there.
+        // The focused inspector divider also binds Left / Right (move it): its binding is the nearer one
+        // while it has focus, and it is off while presenting, so the arrows always step slides there.
         fun shared(keymap: StudioKeymap): Map<JewelKeySequence, Set<JewelActionId>> {
             val enterShared = setOf(StudioActions.ClickerStart.id, StudioActions.SaveEdit.id)
             fun nudge(direction: StageNudge.Direction) = StudioActions.Nudges
@@ -95,10 +97,12 @@ class StudioKeymapTest {
                 plain(Key.Delete) to setOf(StudioActions.DeleteElements.id, StudioActions.TimelineDelete.id),
                 plain(Key.Backspace) to
                     setOf(StudioActions.GoBack.id, StudioActions.DeleteElements.id, StudioActions.TimelineDelete.id),
-                plain(Key.DirectionRight) to setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Right)),
+                plain(Key.DirectionRight) to
+                    setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Right), StudioActions.InspectorSplitterRight.id),
                 plain(Key.DirectionDown) to
                     setOf(StudioActions.Advance.id, nudge(StageNudge.Direction.Down), StudioActions.TimelineNextTrack.id),
-                plain(Key.DirectionLeft) to setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Left)),
+                plain(Key.DirectionLeft) to
+                    setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Left), StudioActions.InspectorSplitterLeft.id),
                 plain(Key.DirectionUp) to
                     setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Up), StudioActions.TimelinePreviousTrack.id),
             ) + listOf(Key.Enter, Key.NumPadEnter).associate { key ->

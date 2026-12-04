@@ -40,6 +40,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,22 +124,44 @@ fun StudioUnifiedInspectorPane(
     }
 }
 
+/** How far one arrow key moves the focused inspector divider. */
+internal const val INSPECTOR_SPLITTER_KEY_STEP_DP = 16f
+
+/**
+ * The divider between the stage and the inspector: drag it, double-click it to reset, or focus it and
+ * move it with the arrow keys (#200).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
+internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
     val density = LocalDensity.current
     val globalColors = JewelTheme.globalColors
     val splitterHover = remember { MutableInteractionSource() }
     val isSplitterHovered by splitterHover.collectIsHoveredAsState()
-    val splitterColor = if (isSplitterHovered) globalColors.outlines.focused else globalColors.borders.normal
+    val isSplitterFocused by splitterHover.collectIsFocusedAsState()
+    val splitterColor = if (isSplitterHovered || isSplitterFocused) globalColors.outlines.focused else globalColors.borders.normal
+    fun stepBy(deltaDp: Float) {
+        val next = (workspace.inspectorWidthDp + deltaDp).coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
+        if (next == workspace.inspectorWidthDp) return
+        workspace.inspectorWidthDp = next
+        workspace.onInspectorWidthPersisted?.invoke(next)
+    }
 
-    Tooltip(tooltip = { Text("Drag to resize the inspector (double-click to reset)") }) {
+    Tooltip(tooltip = { Text("Drag to resize the inspector (double-click to reset, or focus it and use ← →)") }) {
         Box(
             modifier = Modifier
                 .width(5.dp)
                 .fillMaxHeight()
                 .background(splitterColor)
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
+                // Above the clickable, whose focus target is the one the splitter takes focus on.
+                // Only while authoring: in any presenting state the arrows always step slides.
+                .shortcut(StudioActions.InspectorSplitterLeft, enabled = !workspace.isAudiencePresenting) {
+                    stepBy(INSPECTOR_SPLITTER_KEY_STEP_DP)
+                }
+                .shortcut(StudioActions.InspectorSplitterRight, enabled = !workspace.isAudiencePresenting) {
+                    stepBy(-INSPECTOR_SPLITTER_KEY_STEP_DP)
+                }
                 .combinedClickable(
                     interactionSource = splitterHover,
                     indication = null,
@@ -154,6 +181,10 @@ private fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
                         workspace.inspectorWidthDp = (workspace.inspectorWidthDp - deltaDp)
                             .coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
                     }
+                }
+                .semantics {
+                    contentDescription = "Inspector width"
+                    stateDescription = "${workspace.inspectorWidthDp.roundToInt()} dp"
                 }
                 .testTag("ciacola-studio-inspector-splitter"),
         )
