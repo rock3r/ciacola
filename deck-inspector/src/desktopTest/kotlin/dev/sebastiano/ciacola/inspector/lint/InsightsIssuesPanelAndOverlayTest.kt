@@ -15,10 +15,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,7 +33,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.IntSize
@@ -48,6 +55,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.file.Files
 import kotlin.io.path.ExperimentalPathApi
@@ -124,7 +132,7 @@ class InsightsIssuesPanelAndOverlayTest {
     )
 
     @Test
-    fun insightsFilterNeutralRowsSuppressPopupAndSuppressedRestoreRoundTrip() = runComposeUiTest {
+    fun insightsFilterHideShowHiddenAndUnhideRoundTrip() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("insights-ux-panel-")
         try {
             val ignoreFile = tempDir.resolve("insights-ux-doc.insights-ignores.json")
@@ -160,10 +168,12 @@ class InsightsIssuesPanelAndOverlayTest {
             runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
             waitForIdle()
 
-            val insight = controller.issues.first { it.severity == LintSeverity.Insight }
+            val insight = controller.issues.first { it.severity == LintSeverity.Insight && it.nodeId == "emoji-title" }
             assertEquals("Emoji used as an icon", humanInsightRuleTitle(insight.code))
             assertTrue(controller.errorCount >= 1)
             assertTrue(controller.insightCount >= 1)
+            // Nothing is hidden yet, so the toolbar offers no Show Hidden toggle.
+            onAllNodesWithTag("ciacola-doc-lint-show-hidden", useUnmergedTree = true).assertCountEquals(0)
 
             // Switch to Insights N filter: shows Insights rows and filters out Errors/Warnings.
             onNodeWithTag("ciacola-doc-lint-filter-insightsonly", useUnmergedTree = true)
@@ -184,7 +194,7 @@ class InsightsIssuesPanelAndOverlayTest {
             onAllNodesWithTag("ciacola-doc-lint-theme-${insight.id}", useUnmergedTree = true)
                 .assertCountEquals(0)
 
-            // Hover reveals compact ellipsis menu (`⋯`), opening `Send to Review` + `Suppress…`.
+            // Hover reveals compact ellipsis menu (`⋯`), opening `Send to Review` + `Hide`.
             onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true)
                 .performMouseInput { moveTo(center) }
             waitForIdle()
@@ -200,60 +210,62 @@ class InsightsIssuesPanelAndOverlayTest {
             waitForIdle()
             assertEquals(listOf(insight.id to false), reviewCalls)
 
-            // Reopen `⋯` -> open `Suppress…` popup, pick `This slide`, add optional note, and save.
+            // Reopen `⋯` -> `Hide`: the row leaves the list at once, with no dialog.
             onNodeWithTag("ciacola-doc-lint-more-${insight.id}", useUnmergedTree = true).performClick()
             waitForIdle()
-            onNodeWithTag("ciacola-doc-lint-action-suppress-${insight.id}", useUnmergedTree = true)
+            onNodeWithTag("ciacola-doc-lint-action-hide-${insight.id}", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .performClick()
             waitForIdle()
 
-            onNodeWithTag("ciacola-suppress-popup", useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithTag("ciacola-suppress-scope-dropdown", useUnmergedTree = true).performClick()
-            waitForIdle()
-            onNodeWithTag("ciacola-suppress-scope-slide", useUnmergedTree = true).performClick()
-            waitForIdle()
-            onNodeWithTag("ciacola-suppress-note-input", useUnmergedTree = true)
-                .performTextInput("Intentional section icon")
-            waitForIdle()
-            onNodeWithTag("ciacola-suppress-confirm", useUnmergedTree = true).performClick()
-            waitForIdle()
-
-            // Insight is removed live and persisted to `<deckId>.insights-ignores.json`.
-            assertEquals(0, controller.insightCount)
+            onAllNodesWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true).assertCountEquals(0)
+            assertTrue(controller.issues.none { it.id == insight.id })
+            assertTrue(controller.hiddenIssues.any { it.id == insight.id })
+            // Persisted to `<deckId>.insights-ignores.json`, scoped to the element.
             val savedDoc = ignoreStore.load()
             assertEquals(1, savedDoc.ignores.size)
-            assertEquals(InsightsIgnoreScope.Slide, savedDoc.ignores.single().scope)
+            assertEquals(InsightsIgnoreScope.Element, savedDoc.ignores.single().scope)
             assertEquals("s1", savedDoc.ignores.single().slideId)
-            assertEquals("Intentional section icon", savedDoc.ignores.single().note)
+            assertEquals("emoji-title", savedDoc.ignores.single().nodeId)
 
-            // Filter shows clean suppressed empty state + `Suppressed 1` toggle pill.
-            onNodeWithTag("ciacola-doc-lint-empty-title", useUnmergedTree = true)
-                .assertTextContains("No insights")
-            onNodeWithTag("ciacola-doc-lint-suppressed-toggle", useUnmergedTree = true)
+            // `Show Hidden (1)` reveals the finding as a dimmed row with an always-visible `Unhide`.
+            onNodeWithTag("ciacola-doc-lint-show-hidden", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(hasAnyDescendant(hasContentDescription("Show Hidden (1)")))
+                .performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Hidden"))
+            onNodeWithTag("ciacola-doc-lint-unhide-${insight.id}", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .performClick()
             waitForIdle()
 
-            val entryKey = stableSuppressedEntryKey(savedDoc.ignores.single())
-            onNodeWithTag("ciacola-suppressed-row-$entryKey", useUnmergedTree = true)
+            // Unhide restores the row in place and clears the persisted rule.
+            assertTrue(ignoreStore.load().ignores.isEmpty())
+            assertTrue(controller.issues.any { it.id == insight.id })
+            assertTrue(controller.hiddenIssues.isEmpty())
+            onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true)
                 .assertIsDisplayed()
-                .performMouseInput { moveTo(center) }
-            waitForIdle()
-            onNodeWithTag("ciacola-suppressed-restore-$entryKey", useUnmergedTree = true)
-                .assertIsDisplayed()
-                .performClick()
-            waitUntil(timeoutMillis = 5_000) {
-                ignoreStore.load().ignores.isEmpty() && controller.insightCount >= 1
-            }
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            onAllNodesWithTag("ciacola-doc-lint-unhide-${insight.id}", useUnmergedTree = true).assertCountEquals(0)
 
-            // Switch back from Suppressed and verify clicking row navigates to slide/element.
-            onNodeWithTag("ciacola-doc-lint-filter-insightsonly", useUnmergedTree = true).performClick()
+            // Hide again while hidden findings are shown: the row stays, dimmed, and Unhide works from the keyboard.
+            assertTrue(controller.hideInsight(insight) is InsightsIgnoreUpdateResult.Updated)
             waitForIdle()
-            val restoredInsight = controller.issues.first { it.severity == LintSeverity.Insight }
-            onNodeWithTag("ciacola-doc-lint-issue-${restoredInsight.id}", useUnmergedTree = true).performClick()
+            onNodeWithTag("ciacola-doc-lint-unhide-${insight.id}", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .requestFocus()
+                .performKeyInput { pressKey(Key.Enter) }
             waitForIdle()
-            assertTrue(restoredInsight.id in jumped)
+            assertTrue(ignoreStore.load().ignores.isEmpty())
+            assertTrue(controller.issues.any { it.id == insight.id })
+
+            // Clicking the restored row navigates to the slide/element.
+            onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true).performClick()
+            waitForIdle()
+            assertTrue(insight.id in jumped)
         } finally {
             controllerCloseSilently()
             tempDir.deleteRecursively()
@@ -261,7 +273,7 @@ class InsightsIssuesPanelAndOverlayTest {
     }
 
     @Test
-    fun stageOverlayRendersNeutralInsightTagAndEscDismissesSuppressPopup() = runComposeUiTest {
+    fun stageOverlayRendersNeutralInsightTagAndContextMenuHideRemovesIt() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("insights-overlay-")
         try {
             val ignoreStore = InsightsIgnoreStore(tempDir.resolve("insights-ux-doc.insights-ignores.json"))
@@ -312,26 +324,38 @@ class InsightsIssuesPanelAndOverlayTest {
             assertEquals(insight.id, selectedFromOverlay)
             assertEquals(insight.id, controller.selectedIssueId)
 
-            // Open Suppress via right-click context menu on the selected row, then press Esc.
+            // Right-click the selected row -> `Hide`: no dialog; the row and its stage tag disappear.
             onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true)
                 .performMouseInput { rightClick(center) }
             waitForIdle()
-            onNodeWithText("Suppress…", useUnmergedTree = true).assertIsDisplayed().performClick()
+            onNodeWithText("Hide", useUnmergedTree = true).assertIsDisplayed().performClick()
             waitForIdle()
-            onNodeWithTag("ciacola-suppress-popup", useUnmergedTree = true).assertIsDisplayed()
-
-            onNodeWithTag("ciacola-suppress-note-input", useUnmergedTree = true)
-                .performKeyInput { pressKey(Key.Escape) }
-            waitForIdle()
-            onAllNodesWithTag("ciacola-suppress-popup", useUnmergedTree = true).assertCountEquals(0)
+            onAllNodesWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true).assertCountEquals(0)
+            onAllNodesWithTag("ciacola-lint-stage-tag-${insight.id}", useUnmergedTree = true).assertCountEquals(0)
+            assertEquals(null, controller.selectedIssueId)
             assertEquals(1, stageRestoredFocusCount)
+
+            // With hidden findings shown, the same context menu offers `Unhide`.
+            onNodeWithTag("ciacola-doc-lint-show-hidden", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true)
+                .performMouseInput { rightClick(center) }
+            waitForIdle()
+            // The row's own `Unhide` button is also on screen; pick the context menu item.
+            onAllNodesWithText("Unhide", useUnmergedTree = true)
+                .filterToOne(!hasAnyAncestor(hasTestTag("ciacola-doc-lint-unhide-${insight.id}")))
+                .assertIsDisplayed()
+                .performClick()
+            waitForIdle()
+            assertTrue(ignoreStore.load().ignores.isEmpty())
+            onNodeWithTag("ciacola-lint-stage-tag-${insight.id}", useUnmergedTree = true).assertIsDisplayed()
         } finally {
             tempDir.deleteRecursively()
         }
     }
 
     @Test
-    fun readOnlyIgnoreStoreDisablesSuppressAndShowsClearExplanation() = runComposeUiTest {
+    fun readOnlyIgnoreStoreKeepsRowAndExplainsWhyHideFailed() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("insights-readonly-")
         try {
             val readOnlyDir = tempDir.resolve("readonly")
@@ -360,17 +384,71 @@ class InsightsIssuesPanelAndOverlayTest {
             waitForIdle()
             onNodeWithTag("ciacola-doc-lint-more-${insight.id}", useUnmergedTree = true).performClick()
             waitForIdle()
-            onNodeWithTag("ciacola-doc-lint-action-suppress-${insight.id}", useUnmergedTree = true).performClick()
+            onNodeWithTag("ciacola-doc-lint-action-hide-${insight.id}", useUnmergedTree = true).performClick()
             waitForIdle()
 
-            onNodeWithTag("ciacola-suppress-popup", useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithTag("ciacola-suppress-confirm", useUnmergedTree = true).assertIsNotEnabled()
-            onNodeWithTag("ciacola-suppress-error", useUnmergedTree = true)
+            onNodeWithTag("ciacola-doc-lint-hide-error", useUnmergedTree = true)
                 .assertTextContains("read-only", substring = true, ignoreCase = true)
-            onNodeWithTag("ciacola-suppress-cancel", useUnmergedTree = true).assertIsEnabled().performClick()
-            waitForIdle()
+            onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true).assertIsDisplayed()
+            assertTrue(controller.hiddenIssues.isEmpty())
         } finally {
             tempDir.resolve("readonly").toFile().setWritable(true)
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun legacySuppressionsLoadAsHiddenFindings() = runComposeUiTest {
+        val tempDir = Files.createTempDirectory("insights-legacy-")
+        try {
+            // A sidecar written before suppressions became hidden findings: same format, still loads.
+            val ignoreFile = tempDir.resolve("insights-ux-doc.insights-ignores.json")
+            Files.writeString(
+                ignoreFile,
+                """
+                {
+                  "format": 1,
+                  "ignores": [
+                    { "rule": "EMOJI_AS_ICON", "scope": "slide", "slideId": "s1", "note": "Intentional section icon" }
+                  ]
+                }
+                """.trimIndent(),
+            )
+            val ignoreStore = InsightsIgnoreStore(sidecarFile = ignoreFile)
+            val store = DeckDocumentStore(insightsDoc(), initialLoad = DeckLoadState.Loaded)
+            val controller = DocumentDeckLintController(store = store, deckDir = tempDir, ignoreStore = ignoreStore)
+
+            setKeymapContent {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(1100.dp, 340.dp)) {
+                        DocumentDeckLintPanel(
+                            controller = controller,
+                            currentSlideIndex = 0,
+                            autoAuditCurrentSlide = false,
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+            waitForIdle()
+
+            val hidden = controller.hiddenIssues.single { it.code == StructuralInsightRules.EMOJI_AS_ICON }
+            assertEquals("s1", hidden.slideId)
+            assertTrue(controller.issues.none { it.code == StructuralInsightRules.EMOJI_AS_ICON })
+            onAllNodesWithTag("ciacola-doc-lint-issue-${hidden.id}", useUnmergedTree = true).assertCountEquals(0)
+
+            onNodeWithTag("ciacola-doc-lint-show-hidden", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-doc-lint-issue-${hidden.id}", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Hidden"))
+            onNodeWithTag("ciacola-doc-lint-unhide-${hidden.id}", useUnmergedTree = true).performClick()
+            waitForIdle()
+            // Unhiding removes the slide-scoped rule, so the finding returns to the list.
+            assertTrue(ignoreStore.load().ignores.isEmpty())
+            assertTrue(controller.issues.any { it.id == hidden.id })
+        } finally {
             tempDir.deleteRecursively()
         }
     }

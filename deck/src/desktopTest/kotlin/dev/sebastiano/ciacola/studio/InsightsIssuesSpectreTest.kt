@@ -12,7 +12,6 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.lint.LintSeverity
 import dev.sebastiano.ciacola.inspector.lint.LintSeverityFilter
 import dev.sebastiano.ciacola.inspector.lint.plainLintSentence
-import dev.sebastiano.ciacola.inspector.lint.stableSuppressedEntryKey
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
@@ -27,7 +26,7 @@ import org.junit.Rule
 
 /**
  * End-to-end Spectre test verifying Insights inside the Issues dock (`F8`), stage `I1` overlay
- * tags, click `Send to Review`, and `Suppress…` -> `Suppressed` -> `Restore` round-trip.
+ * tags, click `Send to Review`, and the `Hide` -> `Show Hidden` -> `Unhide` round-trip.
  */
 class InsightsIssuesSpectreTest {
 
@@ -35,7 +34,7 @@ class InsightsIssuesSpectreTest {
     val qa = QaStudioRule()
 
     @Test
-    fun insightsFilterOverlaySendToReviewAndSuppressRestoreEndToEnd(): Unit =
+    fun insightsFilterOverlaySendToReviewAndHideUnhideEndToEnd(): Unit =
         runSpectreTest(timeout = 90.seconds) {
             val studio = qa.launchStudio(
                 preset = DeckThemePreset.StageDark,
@@ -116,41 +115,33 @@ class InsightsIssuesSpectreTest {
                     }
                 }
 
-                // Reopen ⋯ menu -> Suppress… -> save -> verify Suppressed -> Restore.
+                // Reopen ⋯ menu -> Hide: the row leaves at once, with no dialog.
                 automator.moveTo(row)
                 settle()
                 val moreBtn2 = checkNotNull(automator.findOneByTestTag("ciacola-doc-lint-more-${insight.id}"))
                 automator.click(moreBtn2)
-                automator.waitUntil(description = "More actions popup renders Suppress…", timeout = 8.seconds) {
-                    automator.findByText("Suppress…", exact = true).isNotEmpty()
+                automator.waitUntil(description = "More actions popup renders Hide", timeout = 8.seconds) {
+                    automator.findByText("Hide", exact = true).isNotEmpty()
                 }
-                val suppressItem = automator.findByText("Suppress…", exact = true).first()
-                awtClick(suppressItem.centerOnScreen)
-                automator.waitUntil(description = "Suppress popup opens", timeout = 8.seconds) {
-                    automator.findOneByTestTag("ciacola-suppress-confirm") != null
-                }
-
-                val confirmBtn = checkNotNull(automator.findOneByTestTag("ciacola-suppress-confirm"))
-                awtClick(confirmBtn.centerOnScreen)
-                automator.waitUntil(description = "Insight suppressed", timeout = 8.seconds) {
+                val hideItem = automator.findByText("Hide", exact = true).first()
+                awtClick(hideItem.centerOnScreen)
+                automator.waitUntil(description = "Insight hidden", timeout = 8.seconds) {
                     lintController.issues.none { it.id == insight.id }
                 }
+                assertTrue(
+                    lintController.effectiveIgnoreStore()!!.load().ignores.any {
+                        it.scope == InsightsIgnoreScope.Element && it.nodeId == "spectre-emoji-headline"
+                    },
+                )
 
-                val suppressedToggle = checkNotNull(automator.findOneByTestTag("ciacola-doc-lint-suppressed-toggle"))
-                automator.click(suppressedToggle)
+                // Show Hidden -> the dimmed row offers Unhide.
+                val showHidden = checkNotNull(automator.findOneByTestTag("ciacola-doc-lint-show-hidden"))
+                automator.click(showHidden)
                 settle()
+                val unhideBtn = checkNotNull(automator.findOneByTestTag("ciacola-doc-lint-unhide-${insight.id}"))
+                automator.click(unhideBtn)
 
-                val savedEntry = lintController.effectiveIgnoreStore()!!.load().ignores.first {
-                    it.scope == InsightsIgnoreScope.Element && it.nodeId == "spectre-emoji-headline"
-                }
-                val key = stableSuppressedEntryKey(savedEntry)
-                val suppressedRow = checkNotNull(automator.findOneByTestTag("ciacola-suppressed-row-$key"))
-                automator.moveTo(suppressedRow)
-                settle()
-                val restoreBtn = checkNotNull(automator.findOneByTestTag("ciacola-suppressed-restore-$key"))
-                automator.click(restoreBtn)
-
-                automator.waitUntil(description = "Insight restored", timeout = 15.seconds) {
+                automator.waitUntil(description = "Insight unhidden", timeout = 15.seconds) {
                     lintController.effectiveIgnoreStore()!!.load().ignores.none { it.nodeId == "spectre-emoji-headline" } &&
                         lintController.issues.any { it.nodeId == "spectre-emoji-headline" }
                 }

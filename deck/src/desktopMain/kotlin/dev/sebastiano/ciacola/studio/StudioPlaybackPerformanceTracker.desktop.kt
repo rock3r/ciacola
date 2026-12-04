@@ -299,7 +299,8 @@ fun rememberStudioPlaybackPerformanceTracker(
     tracker.currentDocument = document
     tracker.currentSpecimens = specimens
     tracker.currentThemeName = themeName
-    tracker.currentIgnoreStore = lintController.ignoreStore
+    // No hide rules here: the lint controller keeps hidden findings so Show Hidden can list them.
+    tracker.currentIgnoreStore = null
     tracker.currentInsightsEnabled = insightsEnabled
 
     LaunchedEffect(deckId, sessionActive, insightsEnabled) {

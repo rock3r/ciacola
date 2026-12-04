@@ -549,7 +549,8 @@ class StudioInsightsController(
                         themeName = activeThemeName,
                         config = activeConfig,
                         evaluator = evaluator,
-                        ignoreStore = lintController.ignoreStore,
+                        // The lint controller hides matching findings itself and keeps them for Show Hidden.
+                        ignoreStore = null,
                     )
                     val updatedCacheCount = runCatching { evaluator.verdictCache.entryCount() }
                         .getOrDefault(cacheEntryCount)
@@ -569,7 +570,7 @@ class StudioInsightsController(
                         lintController.replaceCopyInsights(collected)
                     } else {
                         val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
-                        val existingOther = lintController.issues.filter {
+                        val existingOther = lintController.allIssues.filter {
                             it.severity == LintSeverity.Insight &&
                                 it.source == DocumentLintSource.CopyInsight &&
                                 it.slideId != targetSlideId
@@ -589,7 +590,7 @@ class StudioInsightsController(
                         lintController.replaceCopyInsights(emptyList())
                     } else {
                         val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
-                        val existingOther = lintController.issues.filter {
+                        val existingOther = lintController.allIssues.filter {
                             it.severity == LintSeverity.Insight &&
                                 it.source == DocumentLintSource.CopyInsight &&
                                 it.slideId != targetSlideId
