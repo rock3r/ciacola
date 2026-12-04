@@ -445,8 +445,16 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.TimelinePlayPause, stroke(Key.K)),
                 define(StudioActions.TimelinePreviousStep, stroke(Key.J)),
                 define(StudioActions.TimelineNextStep, stroke(Key.L)),
-                define(StudioActions.TimelineGoToStart, stroke(Key.MoveHome)),
-                define(StudioActions.TimelineGoToEnd, stroke(Key.MoveEnd)),
+                // ⌘← / ⌘→ are the macOS "start / end" chords, and the only ones on keyboards
+                // without Home and End (or where a remapping tool turns Fn+arrows into them).
+                define(
+                    StudioActions.TimelineGoToStart,
+                    *listOfNotNull(stroke(Key.MoveHome), stroke(Key.DirectionLeft, primary = true).takeIf { isMac }).toTypedArray(),
+                ),
+                define(
+                    StudioActions.TimelineGoToEnd,
+                    *listOfNotNull(stroke(Key.MoveEnd), stroke(Key.DirectionRight, primary = true).takeIf { isMac }).toTypedArray(),
+                ),
                 // `+` is Shift+`=` on many layouts.
                 define(
                     StudioActions.TimelineZoomIn,

@@ -184,4 +184,17 @@ class StudioKeymapTest {
         assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "a later key press runs")
         assertEquals(6, runs)
     }
+    @Test
+    fun cmdArrowsGoToTheTimelineStartAndEndOnMacOnly() {
+        val cmdLeft = JewelKeySequence(JewelKeyStroke(Key.DirectionLeft, meta = true))
+        val cmdRight = JewelKeySequence(JewelKeyStroke(Key.DirectionRight, meta = true))
+        assertEquals(listOf(StudioActions.TimelineGoToStart.id), mac.keymap.actionIdsFor(cmdLeft))
+        assertEquals(listOf(StudioActions.TimelineGoToEnd.id), mac.keymap.actionIdsFor(cmdRight))
+        for (keymap in listOf(linux, mac)) {
+            val home = JewelKeySequence(JewelKeyStroke(Key.MoveHome))
+            assertEquals(listOf(StudioActions.TimelineGoToStart.id), keymap.keymap.actionIdsFor(home))
+        }
+        val ctrlLeft = JewelKeySequence(JewelKeyStroke(Key.DirectionLeft, ctrl = true))
+        assertTrue(linux.keymap.actionIdsFor(ctrlLeft).isEmpty(), "Ctrl+← stays word-left on Linux and Windows")
+    }
 }
