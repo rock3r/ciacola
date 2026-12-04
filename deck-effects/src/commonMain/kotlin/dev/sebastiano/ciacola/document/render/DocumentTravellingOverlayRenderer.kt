@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
@@ -49,6 +50,8 @@ private class RootOverlaySkeleton(
     val collidingUnmatchedIds: Set<String>,
     val exitingBaseOpacityById: Map<String, Float>,
     val enteringBaseOpacityById: Map<String, Float>,
+    /** Blend of the two copies of each colliding id; absent ids use [CollidingCrossfade.Dissolve]. */
+    val collidingModeById: Map<String, CollidingCrossfade> = emptyMap(),
 )
 
 internal fun containsUnsizedZeroSpecimen(
@@ -262,7 +265,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                 if (currentOwner == CrossSlideOwner.Overlay) {
                     val overlayCurve = transitionSpec.curve ?: Curve.EaseInOut
 
-                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache) {
+                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache, colorResolverB) {
                         val presentFrom = fromSlide.nodes
                             .filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
                             .map { it to renderCache.resolveNodeAtBeat(fromSlide.id, it, fromLastBeat) }
@@ -313,6 +316,26 @@ internal fun DocumentMagicMoveOverlayLayer(
                         for (pair in unanchoredPairs) {
                             entries += RootOverlayEntry.Matched(pair)
                         }
+                        // Fading outgoing nodes draw below the incoming nodes they overlap.
+                        val layered = lowerExitsBelowOverlappingEntrances(
+                            entries = entries,
+                            roleOf = {
+                                when (it) {
+                                    is RootOverlayEntry.Matched -> OverlayLayerRole.Matched
+                                    is RootOverlayEntry.Exiting -> OverlayLayerRole.Exiting
+                                    is RootOverlayEntry.Entering -> OverlayLayerRole.Entering
+                                }
+                            },
+                            boundsOf = {
+                                when (it) {
+                                    is RootOverlayEntry.Matched -> overlayRootStageBounds(it.pair.fromNode)
+                                    is RootOverlayEntry.Exiting -> overlayRootStageBounds(it.node)
+                                    is RootOverlayEntry.Entering -> overlayRootStageBounds(it.node)
+                                }
+                            },
+                        )
+                        entries.clear()
+                        entries.addAll(layered)
 
                         val exitingOpacityById = HashMap<String, Float>()
                         val enteringOpacityById = HashMap<String, Float>()
@@ -327,11 +350,25 @@ internal fun DocumentMagicMoveOverlayLayer(
                         for (id in exitingOpacityById.keys) {
                             if (id in enteringOpacityById) colliding += id
                         }
+                        val collidingModes = HashMap<String, CollidingCrossfade>()
+                        for (id in colliding) {
+                            val exitIdx = entries.indexOfFirst { it is RootOverlayEntry.Exiting && it.node.id == id }
+                            val enterIdx = entries.indexOfFirst { it is RootOverlayEntry.Entering && it.node.id == id }
+                            collidingModes[id] = collidingCrossfadeMode(
+                                exitNode = (entries[exitIdx] as RootOverlayEntry.Exiting).node,
+                                enterNode = (entries[enterIdx] as RootOverlayEntry.Entering).node,
+                                outgoingBelowIncoming = exitIdx < enterIdx,
+                                isOpaqueFill = { fill ->
+                                    fill is Fill.Solid && (colorResolverB.resolveOrNull(fill.color)?.alpha ?: 0f) >= 0.999f
+                                },
+                            )
+                        }
                         RootOverlaySkeleton(
                             entries = entries,
                             collidingUnmatchedIds = colliding,
                             exitingBaseOpacityById = exitingOpacityById,
                             enteringBaseOpacityById = enteringOpacityById,
+                            collidingModeById = collidingModes,
                         )
                     }
 
@@ -386,21 +423,29 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 val exitTrack = exitTracksById[nodeId]
                                 val enterTrack = enterTracksById[nodeId]
                                 val isColliding = nodeId in skeleton.collidingUnmatchedIds
+                                val collidingMode = skeleton.collidingModeById[nodeId] ?: CollidingCrossfade.Dissolve
                                 val exitAlphaProvider: () -> Float = remember(
-                                    nodeId, exitTrack, overlayCurve, clockProvider, unmatchedEffectsCache,
+                                    nodeId, exitTrack, enterTrack, overlayCurve, clockProvider, unmatchedEffectsCache, collidingMode,
                                 ) {
                                     {
                                         val clk = clockProvider()
-                                        val exitLayer = unmatchedEffectsCache.evaluate(clk.t).exits[nodeId]
+                                        val effects = unmatchedEffectsCache.evaluate(clk.t)
+                                        val exitLayer = effects.exits[nodeId]
                                         if (exitLayer != null) {
                                             exitLayer.alpha
                                         } else {
+                                            val defaultP = CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
                                             val trackAlpha = if (exitTrack != null) {
                                                 1f - exitTrack.progressAt(clk.t).coerceIn(0f, 1f)
                                             } else {
-                                                1f - CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
+                                                1f - defaultP
+                                            }.coerceIn(0f, 1f)
+                                            if (collidingMode == CollidingCrossfade.Dissolve || effects.enters[nodeId] != null) {
+                                                trackAlpha
+                                            } else {
+                                                val enterFade = (enterTrack?.progressAt(clk.t) ?: defaultP).coerceIn(0f, 1f)
+                                                collidingLayerAlphas(collidingMode, trackAlpha, enterFade).first
                                             }
-                                            trackAlpha.coerceIn(0f, 1f)
                                         }
                                     }
                                 }
@@ -452,12 +497,14 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 val exitTrack = exitTracksById[nodeId]
                                 val enterTrack = enterTracksById[nodeId]
                                 val isColliding = nodeId in skeleton.collidingUnmatchedIds
+                                val collidingMode = skeleton.collidingModeById[nodeId] ?: CollidingCrossfade.Dissolve
                                 val enterAlphaProvider: () -> Float = remember(
-                                    nodeId, enterTrack, overlayCurve, clockProvider, unmatchedEffectsCache,
+                                    nodeId, enterTrack, overlayCurve, clockProvider, unmatchedEffectsCache, collidingMode,
                                 ) {
                                     {
                                         val clk = clockProvider()
-                                        val enterLayer = unmatchedEffectsCache.evaluate(clk.t).enters[nodeId]
+                                        val effects = unmatchedEffectsCache.evaluate(clk.t)
+                                        val enterLayer = effects.enters[nodeId]
                                         if (enterLayer != null) {
                                             enterLayer.alpha
                                         } else {
@@ -465,8 +512,12 @@ internal fun DocumentMagicMoveOverlayLayer(
                                                 enterTrack.progressAt(clk.t).coerceIn(0f, 1f)
                                             } else {
                                                 CurveEvaluator.evaluateFraction(overlayCurve, clk.progress()).coerceIn(0f, 1f)
+                                            }.coerceIn(0f, 1f)
+                                            if (collidingMode == CollidingCrossfade.Dissolve || effects.exits[nodeId] != null) {
+                                                trackAlpha
+                                            } else {
+                                                collidingLayerAlphas(collidingMode, 1f - trackAlpha, trackAlpha).second
                                             }
-                                            trackAlpha.coerceIn(0f, 1f)
                                         }
                                     }
                                 }
