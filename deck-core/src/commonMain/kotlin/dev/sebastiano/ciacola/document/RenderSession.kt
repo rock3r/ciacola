@@ -17,6 +17,7 @@ import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.inspector.stageInteractive
+import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
 import dev.sebastiano.ciacola.theme.DeckTheme
 import dev.sebastiano.ciacola.theme.SlidePalette
 import kotlin.math.PI
@@ -44,6 +45,8 @@ class RenderSession private constructor(
     private val masterPlayheadMillis: () -> Long?,
     private val subCompositionScrubMillis: () -> Long?,
     private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
+    private val playheadResting: () -> Boolean = { false },
+    private val playheadSlideTimingProvider: (slideId: String) -> PlayheadSlideTiming? = { null },
 ) {
     /**
      * True while the Timeline (or Studio) drives this session's time instead of the free-running
@@ -51,6 +54,22 @@ class RenderSession private constructor(
      */
     val isPlayheadControlled: Boolean
         get() = masterPlayheadMillis() != null
+
+    /**
+     * True while the playhead drives this session and moves: Timeline scrubbing, a gesture, or
+     * Timeline playback. Simulations then show the deterministic frame for the playhead. While a
+     * controlled playhead rests (Studio Edit with nothing moving), they run live as in show mode.
+     */
+    val isPlayheadSeeking: Boolean
+        get() = isPlayheadControlled && !playheadResting()
+
+    /**
+     * Where the controlled playhead is on [slideId] and when that slide's beats start on the
+     * Timeline, or `null` when the playhead does not drive this session or the slide's timing is
+     * unknown.
+     */
+    fun playheadSlideTiming(slideId: String): PlayheadSlideTiming? =
+        if (isPlayheadControlled) playheadSlideTimingProvider(slideId) else null
 
     /**
      * Current document rendered by this session (live for [RenderPurpose.Present], frozen
@@ -519,6 +538,8 @@ class RenderSession private constructor(
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+            playheadResting: () -> Boolean = { false },
+            playheadSlideTiming: (slideId: String) -> PlayheadSlideTiming? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = { store.document },
@@ -526,6 +547,8 @@ class RenderSession private constructor(
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
             loopActivationOriginMillis = loopActivationOriginMillis,
+            playheadResting = playheadResting,
+            playheadSlideTimingProvider = playheadSlideTiming,
         )
 
         /** Creates a live presentation session backed by an arbitrary [documentProvider]. */
@@ -535,6 +558,8 @@ class RenderSession private constructor(
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+            playheadResting: () -> Boolean = { false },
+            playheadSlideTiming: (slideId: String) -> PlayheadSlideTiming? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = documentProvider,
@@ -542,6 +567,8 @@ class RenderSession private constructor(
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
             loopActivationOriginMillis = loopActivationOriginMillis,
+            playheadResting = playheadResting,
+            playheadSlideTimingProvider = playheadSlideTiming,
         )
 
         /** Creates an isolated still-frame session (Overview, lint, PDF) with a frozen document snapshot. */

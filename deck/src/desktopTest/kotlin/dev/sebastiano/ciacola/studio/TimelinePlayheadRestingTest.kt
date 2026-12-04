@@ -1,0 +1,106 @@
+package dev.sebastiano.ciacola.studio
+
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StageSize
+import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * In Studio the Timeline playhead drives the stage. Simulations run live while it rests and show
+ * the playhead's own deterministic frame while it moves.
+ */
+class TimelinePlayheadRestingTest {
+
+    private val doc = DeckDocument(
+        id = "playhead-resting",
+        stage = StageSize(width = 640, height = 360),
+        slides = listOf(
+            SlideSpec(id = "a", beats = listOf(BeatSpec(), BeatSpec())),
+            SlideSpec(id = "b"),
+        ),
+    )
+
+    private fun controller() = DocumentTimelineController(store = createLoadedTestDeckStore(doc))
+
+    @Test
+    fun `the playhead rests only in studio and while nothing moves it`() {
+        val c = controller()
+        assertTrue(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c))
+        assertFalse(isTimelinePlayheadResting(isStudioOpen = false, timelineController = c))
+        c.isPlaying = true
+        assertFalse(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c), "playing")
+        c.isPlaying = false
+        c.isScrubbingRuler = true
+        assertFalse(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c), "scrubbing")
+        c.isScrubbingRuler = false
+        c.isSweepingTimeline = true
+        assertFalse(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c), "sweeping")
+        c.isSweepingTimeline = false
+        assertTrue(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c))
+    }
+
+    @Test
+    fun `an explicit seek moves the playhead until the stage has applied it`() {
+        val c = controller()
+        // Home, End and header clicks call seekToMs; the stage sync marks the seek in flight.
+        c.onPlayheadChanged = { c.isTimelineSeekInFlight = true }
+        c.seekToMs(0)
+        assertFalse(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c), "seek in flight")
+        c.isTimelineSeekInFlight = false
+        assertTrue(isTimelinePlayheadResting(isStudioOpen = true, timelineController = c))
+    }
+
+    @Test
+    fun `a session seeks only while a controlled playhead moves`() {
+        var playhead: Long? = 0L
+        var resting = true
+        val timing = PlayheadSlideTiming(slideMs = 250.0, segmentStartsMs = listOf(0.0), restEntriesMs = listOf(0.0))
+        val session = RenderSession.forPresent(
+            store = createLoadedTestDeckStore(doc),
+            masterPlayheadMillis = { playhead },
+            playheadResting = { resting },
+            playheadSlideTiming = { slideId -> if (slideId == "a") timing else null },
+        )
+        assertTrue(session.isPlayheadControlled)
+        assertFalse(session.isPlayheadSeeking, "a resting playhead runs simulations live")
+        resting = false
+        assertTrue(session.isPlayheadSeeking)
+        assertEquals(timing, session.playheadSlideTiming("a"))
+        assertNull(session.playheadSlideTiming("b"))
+        // Show mode: no controlled playhead, no seeking and no playhead time.
+        playhead = null
+        assertFalse(session.isPlayheadSeeking)
+        assertNull(session.playheadSlideTiming("a"))
+    }
+
+    @Test
+    fun `slide timing follows the timeline from the slide's first beat`() {
+        val timeline = controller().snapshot
+        val spans = timeline.snapshot.stateSpans
+        val holdsA = spans.filter { it.isHold && it.sceneIndex == 0 }
+        assertEquals(2, holdsA.size, "one hold per beat of slide a: $spans")
+        val origin = timeline.beatHeader("a", 0)!!.startMs
+        val step = spans.firstOrNull { !it.isHold && it.sceneIndex == 0 && it.frameIndex == 0 }
+
+        val atHold1 = timeline.playheadSlideTiming("a", holdsA[1].startMs + 300)!!
+        assertEquals((holdsA[1].startMs + 300 - origin).toDouble(), atHold1.slideMs)
+        assertEquals(listOf((holdsA[0].startMs - origin).toDouble(), (holdsA[1].startMs - origin).toDouble()), atHold1.restEntriesMs)
+        // Beat 1's builds fire where the step into it starts (or, with no step, where its hold starts).
+        val beat1Start = (step?.startMs ?: holdsA[1].startMs) - origin
+        assertEquals(listOf(0.0, beat1Start.toDouble()), atHold1.segmentStartsMs)
+
+        // Slide b's time counts from its own first beat.
+        val originB = timeline.beatHeader("b", 0)!!.startMs
+        assertEquals(0.0, timeline.playheadSlideTiming("b", originB)!!.slideMs)
+        assertNull(timeline.playheadSlideTiming("missing", 0))
+    }
+}
