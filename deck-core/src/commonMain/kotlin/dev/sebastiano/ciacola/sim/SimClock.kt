@@ -33,10 +33,17 @@ enum class SimClockMode {
     Paused,
 
     /**
-     * Stills, PDF, reduced motion and Timeline scrubbing: a pure function of the segment with
-     * canonical beat timings, no history.
+     * Stills, PDF and reduced motion: a pure function of the segment with canonical beat timings,
+     * no history. Rests show the state `stillMs` into the beat.
      */
     Canonical,
+
+    /**
+     * Timeline scrubbing and playback: like [Canonical], but a rest shows the state at the
+     * playhead's time into the beat, so every playhead position has its own deterministic frame
+     * and seeking (backward too) always lands on the same state.
+     */
+    Playhead,
 }
 
 /**
@@ -49,9 +56,11 @@ enum class SimClockMode {
  *   the audience saw when they first entered the earlier beat (the beat-entry state).
  * - Live jumps continue canonically: [beatMs] per beat after the last beat whose timing was
  *   recorded live.
- * - [SimClockMode.Canonical] (stills, scrubbing) ignores recorded timings altogether: beat `b`
- *   starts at `b * beatMs` and stills show the state [stillMs] into a beat, so a canonical frame is
- *   the same however long the presenter rested on earlier beats.
+ * - [SimClockMode.Canonical] (stills) ignores recorded timings altogether: beat `b` starts at
+ *   `b * beatMs` and stills show the state [stillMs] into a beat, so a canonical frame is the same
+ *   however long the presenter rested on earlier beats.
+ * - [SimClockMode.Playhead] (Timeline scrubbing) uses the same canonical beat timings, but a rest
+ *   shows the state the playhead's time into the beat.
  *
  * Instances are mutable and meant to be retained per slide and node for one render session.
  */
@@ -91,9 +100,31 @@ class SimClock(
      * [nowMs], and returns the simulation time to show. A `null` [nowMs] means no fresh frame time
      * (for example the first draw after frame ticking resumes): no time elapses and the next fresh
      * frame time becomes the new anchor.
+     *
+     * [playheadHoldMs] is, in [SimClockMode.Playhead], how long the playhead has been past the start
+     * of the beat it rests on (or, while a cross-slide transition takes the slide out, of its last
+     * beat); `null` falls back to [stillMs].
      */
-    fun update(segment: SimSegment, t: Float, effMs: Float, nowMs: Double?, mode: SimClockMode): Double {
-        canonicalTimings = mode == SimClockMode.Canonical
+    fun update(
+        segment: SimSegment,
+        t: Float,
+        effMs: Float,
+        nowMs: Double?,
+        mode: SimClockMode,
+        playheadHoldMs: Double? = null,
+    ): Double {
+        canonicalTimings = mode == SimClockMode.Canonical || mode == SimClockMode.Playhead
+        if (mode == SimClockMode.Playhead) {
+            simMs = playheadTime(segment, t, playheadHoldMs)
+            scheduledThroughBeat = canonicalScheduledThrough(segment)
+            // Live time continues from the playhead's frame once the playhead rests.
+            lastSegment = segment
+            lastT = t
+            lastNowMs = null
+            forward = true
+            anchorMs = simMs - t
+            return simMs
+        }
         if (canonicalTimings) {
             simMs = canonicalTime(segment, t)
             scheduledThroughBeat = canonicalScheduledThrough(segment)
@@ -294,6 +325,12 @@ class SimClock(
         SimSegment.Entrance -> t.toDouble()
         is SimSegment.Beat -> segmentStartMs(segment.fromBeat + 1) + t
         is SimSegment.Leaving -> restEntryMs(segment.lastBeat) + stillMs
+    }
+
+    private fun playheadTime(segment: SimSegment, t: Float, holdMs: Double?): Double = when (segment) {
+        is SimSegment.Rest -> restEntryMs(segment.beat) + (holdMs?.coerceAtLeast(0.0) ?: stillMs)
+        is SimSegment.Leaving -> restEntryMs(segment.lastBeat) + (holdMs?.coerceAtLeast(0.0) ?: (stillMs + t))
+        else -> canonicalTime(segment, t)
     }
 
     private fun canonicalScheduledThrough(segment: SimSegment): Int = when (segment) {

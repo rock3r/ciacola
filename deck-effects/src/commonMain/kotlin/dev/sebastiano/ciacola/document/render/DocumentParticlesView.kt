@@ -123,9 +123,9 @@ private val UnboundedLayer = Rect(-1e6f, -1e6f, 1e6f, 1e6f)
 internal fun particleRuntimeKey(slideId: String, nodeId: String): String = "particles:$slideId/$nodeId"
 
 /**
- * Renders a `particles` node. Simulation time follows [SimClock]: live in show mode and export
- * (export uses the emitted frame clock), canonical in stills, PDF and under reduced motion. The
- * presenter's mirror of the stage shows the stage's own simulation.
+ * Renders a `particles` node. Simulation time follows [SimClock] in the mode
+ * [particlesClockMode] picks (export uses the emitted frame clock). The presenter's mirror of the
+ * stage shows the stage's own simulation.
  */
 @Composable
 internal fun DocumentParticlesPayloadView(
@@ -192,15 +192,13 @@ private fun ParticlesCanvas(
     val cache = remember { ParticleDrawCache() }
     DisposableEffect(cache) { onDispose { cache.dispose() } }
 
-    val mode = when {
-        ctx.reducedMotion -> SimClockMode.Canonical
-        session.purpose == RenderPurpose.Still -> SimClockMode.Canonical
-        !ctx.isAnimatedMount || ctx.isGhostSubtree -> SimClockMode.Canonical
-        // Timeline scrubbing shows the deterministic frame for the playhead.
-        session.purpose == RenderPurpose.Present && session.isPlayheadControlled -> SimClockMode.Canonical
-        LocalAmbientLoopsPaused.current && session.purpose == RenderPurpose.Present -> SimClockMode.Paused
-        else -> SimClockMode.Live
-    }
+    val mode = particlesClockMode(
+        purpose = session.purpose,
+        reducedMotion = ctx.reducedMotion,
+        animatedMount = ctx.isAnimatedMount && !ctx.isGhostSubtree,
+        playheadSeeking = session.isPlayheadSeeking,
+        ambientLoopsPaused = LocalAmbientLoopsPaused.current,
+    )
     // Frame time: export frames in video, the frame clock in show mode.
     val exportFrame = if (session.purpose == RenderPurpose.Video) LocalExportEmittedFrameIndex.current else null
     val exportFps = if (session.purpose == RenderPurpose.Video) LocalExportFps.current else null
@@ -238,7 +236,9 @@ private fun ParticlesCanvas(
                 frameTick == 0L -> null
                 else -> frameTick / 1_000_000.0
             }
-            val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode)
+            // Read in the draw scope, so scrubbing within a beat's hold redraws.
+            val holdMs = if (mode == SimClockMode.Playhead) session.playheadHoldMillis()?.toDouble() else null
+            val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode, holdMs)
             runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
             runtime to runtime.simulation.stateAtMs(simMs)
         }
@@ -259,6 +259,29 @@ private fun ParticlesCanvas(
         drawParticleBatch(state, look, scale, cache, ctx.fontResolverHandle)
         if (faded) drawContext.canvas.restore()
     }
+}
+
+/**
+ * How a particles system's clock runs:
+ * - canonical (the beat's `stillMs`) in stills, PDF, under reduced motion and outside an animated
+ *   mount;
+ * - at the playhead's time while the Timeline playhead moves (scrubbing, a gesture, playback);
+ * - paused with ambient loops paused;
+ * - otherwise live, in show mode and in Studio while the playhead rests.
+ */
+internal fun particlesClockMode(
+    purpose: RenderPurpose,
+    reducedMotion: Boolean,
+    animatedMount: Boolean,
+    playheadSeeking: Boolean,
+    ambientLoopsPaused: Boolean,
+): SimClockMode = when {
+    reducedMotion -> SimClockMode.Canonical
+    purpose == RenderPurpose.Still -> SimClockMode.Canonical
+    !animatedMount -> SimClockMode.Canonical
+    purpose == RenderPurpose.Present && playheadSeeking -> SimClockMode.Playhead
+    purpose == RenderPurpose.Present && ambientLoopsPaused -> SimClockMode.Paused
+    else -> SimClockMode.Live
 }
 
 private fun obtainRuntime(

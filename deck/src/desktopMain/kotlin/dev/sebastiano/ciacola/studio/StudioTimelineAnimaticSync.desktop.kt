@@ -637,6 +637,21 @@ internal fun isLiveLoopPreviewActive(
         timelineController.activeSubCompLoopId == null
 
 /**
+ * Whether the Studio Timeline playhead drives the stage but nothing moves it: no ruler scrub, sweep,
+ * gesture, playback or loop sub-timeline. Simulations then run live, as in show mode.
+ */
+internal fun isTimelinePlayheadResting(
+    isStudioOpen: Boolean,
+    timelineController: DocumentTimelineController,
+): Boolean =
+    isStudioOpen &&
+        !timelineController.isPlaying &&
+        !timelineController.isScrubbingRuler &&
+        !timelineController.isSweepingTimeline &&
+        !timelineController.hasActiveGesture &&
+        timelineController.activeSubCompLoopId == null
+
+/**
  * Returns the master-timeline activation origin for [loopId] at [rawMs] when driven by the Studio
  * timeline playhead (preserving continuity for merged shared-loop bars across adjacent slides), or
  * `null` when live free-clock loop playback is active.

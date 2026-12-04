@@ -63,6 +63,7 @@ import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
+import dev.sebastiano.ciacola.studio.isTimelinePlayheadResting
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
@@ -197,6 +198,10 @@ internal fun rememberMainRenderPipelines(
         subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
         loopActivationOriginMillis = { loopId, rawMs ->
             timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
+        },
+        playheadResting = { isTimelinePlayheadResting(studioWorkspace.isStudioOpen, timelineController) },
+        playheadHoldMillis = {
+            timelineController.snapshot.snapshot.holdElapsedMs(timelineController.playheadMs)?.toLong()
         },
     )
     val liveSession = remember(store, activeDeck.id) { newPresentSession() }

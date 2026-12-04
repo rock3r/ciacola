@@ -44,6 +44,8 @@ class RenderSession private constructor(
     private val masterPlayheadMillis: () -> Long?,
     private val subCompositionScrubMillis: () -> Long?,
     private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
+    private val playheadResting: () -> Boolean = { false },
+    private val playheadHoldMillisProvider: () -> Long? = { null },
 ) {
     /**
      * True while the Timeline (or Studio) drives this session's time instead of the free-running
@@ -51,6 +53,20 @@ class RenderSession private constructor(
      */
     val isPlayheadControlled: Boolean
         get() = masterPlayheadMillis() != null
+
+    /**
+     * True while the playhead drives this session and moves: Timeline scrubbing, a gesture, or
+     * Timeline playback. Simulations then show the deterministic frame for the playhead. While a
+     * controlled playhead rests (Studio Edit with nothing moving), they run live as in show mode.
+     */
+    val isPlayheadSeeking: Boolean
+        get() = isPlayheadControlled && !playheadResting()
+
+    /**
+     * How long the controlled playhead has been past the start of the latest beat hold at or
+     * before it, or `null` when the playhead does not drive this session or the time is unknown.
+     */
+    fun playheadHoldMillis(): Long? = if (isPlayheadControlled) playheadHoldMillisProvider() else null
 
     /**
      * Current document rendered by this session (live for [RenderPurpose.Present], frozen
@@ -519,6 +535,8 @@ class RenderSession private constructor(
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+            playheadResting: () -> Boolean = { false },
+            playheadHoldMillis: () -> Long? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = { store.document },
@@ -526,6 +544,8 @@ class RenderSession private constructor(
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
             loopActivationOriginMillis = loopActivationOriginMillis,
+            playheadResting = playheadResting,
+            playheadHoldMillisProvider = playheadHoldMillis,
         )
 
         /** Creates a live presentation session backed by an arbitrary [documentProvider]. */
@@ -535,6 +555,8 @@ class RenderSession private constructor(
             masterPlayheadMillis: () -> Long? = { null },
             subCompositionScrubMillis: () -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+            playheadResting: () -> Boolean = { false },
+            playheadHoldMillis: () -> Long? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = documentProvider,
@@ -542,6 +564,8 @@ class RenderSession private constructor(
             masterPlayheadMillis = masterPlayheadMillis,
             subCompositionScrubMillis = subCompositionScrubMillis,
             loopActivationOriginMillis = loopActivationOriginMillis,
+            playheadResting = playheadResting,
+            playheadHoldMillisProvider = playheadHoldMillis,
         )
 
         /** Creates an isolated still-frame session (Overview, lint, PDF) with a frozen document snapshot. */
