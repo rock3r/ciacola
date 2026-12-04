@@ -86,6 +86,8 @@ internal class MagicMoveUnmatchedEffects(
  * entering unmatched root both use: `(exiting owns, entering owns)`, exactly one of them true.
  * Both sides' visibility is resolved the same way, from the named effect when there is one and
  * from the fade otherwise, and the more visible side wins (the entering one on a tie).
+ * Without a named effect on either side, the fades go through [collidingLayerAlphas] for [mode],
+ * the same override the overlay draws with, so the visible copy owns the hooks.
  */
 internal fun MagicMoveUnmatchedEffects.collidingHookOwners(
     id: String,
@@ -93,9 +95,17 @@ internal fun MagicMoveUnmatchedEffects.collidingHookOwners(
     enterFadeAlpha: Float,
     exitOpacity: Float,
     enterOpacity: Float,
+    mode: CollidingCrossfade = CollidingCrossfade.Dissolve,
 ): Pair<Boolean, Boolean> {
-    val exit = (exits[id]?.alpha ?: exitFadeAlpha).coerceIn(0f, 1f) * exitOpacity
-    val enter = (enters[id]?.alpha ?: enterFadeAlpha).coerceIn(0f, 1f) * enterOpacity
+    val exitLayer = exits[id]
+    val enterLayer = enters[id]
+    val (exitFade, enterFade) = if (exitLayer == null && enterLayer == null) {
+        collidingLayerAlphas(mode, exitFadeAlpha, enterFadeAlpha)
+    } else {
+        exitFadeAlpha to enterFadeAlpha
+    }
+    val exit = (exitLayer?.alpha ?: exitFade).coerceIn(0f, 1f) * exitOpacity
+    val enter = (enterLayer?.alpha ?: enterFade).coerceIn(0f, 1f) * enterOpacity
     val exitingOwns = exit > enter
     return exitingOwns to !exitingOwns
 }

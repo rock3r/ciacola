@@ -604,13 +604,13 @@ private fun Transition<Int>.DocWarpStateHost(
     }
 }
 
-private data class CodeStateTimeline(
+internal data class CodeStateTimeline(
     val states: List<String>,
     val highlightsByState: List<Set<Int>>,
     val beatToStateIndex: IntArray,
 )
 
-private fun buildCodeStateTimeline(rawNode: NodeSpec, beatCount: Int): CodeStateTimeline {
+internal fun buildCodeStateTimeline(rawNode: NodeSpec, beatCount: Int): CodeStateTimeline {
     val states = ArrayList<String>(beatCount)
     val highlights = ArrayList<Set<Int>>(beatCount)
     val beatToIdx = IntArray(beatCount)
