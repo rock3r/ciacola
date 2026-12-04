@@ -11,9 +11,6 @@ kotlin {
             api(project(":deck-core"))
             api(project(":storyboard"))
             api(project(":storyboard-easel"))
-            implementation(compose.material)
-            // Temporary: the Material helpers that used to live in deck-core.
-            implementation(project(":deck-review-material-bridge"))
         }
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
