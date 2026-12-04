@@ -3,7 +3,6 @@ import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -13,6 +12,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.example.shared.ExampleTheme
 
 @Composable
 fun <T : Comparable<T>> Transition<T>.RevealAfter(
@@ -39,7 +39,7 @@ fun <T : Comparable<T>> Transition<T>.RevealAfter(
 fun <T> Modifier.highlight(state: Transition<T>, predicate: (T) -> Boolean): Modifier {
     if (!isTeleprompter) return Modifier
 
-    val color = state.animateColor { if (predicate(it)) MaterialTheme.colors.primary else Color.Transparent }
+    val color = state.animateColor { if (predicate(it)) ExampleTheme.colors.primary else Color.Transparent }
     return drawWithContent {
         drawContent()
 

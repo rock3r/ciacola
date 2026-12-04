@@ -26,13 +26,15 @@ kotlin {
                 implementation(project(":storyboard-layout"))
                 implementation(project(":storyboard-text"))
 
-                implementation(compose.material)
                 implementation(compose.components.resources)
             }
         }
         jvmMain {
             dependencies {
-                implementation(compose.desktop.currentOs)
+                implementation(compose.desktop.currentOs) {
+                    // The Compose Desktop bundle pulls in Material; Ciacola does not use it.
+                    exclude(group = "org.jetbrains.compose.material")
+                }
             }
         }
     }

@@ -11,12 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.ButtonDefaults
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -43,6 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import dev.bnorm.storyboard.easel.LocalEaselColors
+import dev.bnorm.storyboard.easel.internal.EaselLinearProgress
+import dev.bnorm.storyboard.easel.internal.EaselSurface
+import dev.bnorm.storyboard.easel.internal.EaselTextButton
+import dev.bnorm.storyboard.text.Text
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -81,13 +80,13 @@ fun ExportProgressPopup(
             runCatching { focusRequester.requestFocus() }
         }
 
-        val surfaceColor = MaterialTheme.colors.surface
-        val onSurfaceColor = MaterialTheme.colors.onSurface
+        val surfaceColor = LocalEaselColors.current.surface
+        val onSurfaceColor = LocalEaselColors.current.onSurface
         val accentColor = borderColor(status)
         val clampedProgress = status.progress.coerceIn(0f, 1f)
         val percent = (clampedProgress * 100f).roundToInt()
 
-        Surface(
+        EaselSurface(
             color = surfaceColor,
             contentColor = onSurfaceColor,
             elevation = 8.dp,
@@ -142,9 +141,9 @@ fun ExportProgressPopup(
 
                 when (status) {
                     is ExportStatus.Exporting -> {
-                        LinearProgressIndicator(
+                        EaselLinearProgress(
                             progress = clampedProgress,
-                            color = MaterialTheme.colors.primary,
+                            color = LocalEaselColors.current.primary,
                             backgroundColor = onSurfaceColor.copy(alpha = 0.16f),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -161,11 +160,9 @@ fun ExportProgressPopup(
                             TooltipArea(
                                 tooltip = { ExportTooltip("Cancel export (Esc)") },
                             ) {
-                                TextButton(
+                                EaselTextButton(
                                     onClick = onCancel,
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colors.primary,
-                                    ),
+                                    contentColor = LocalEaselColors.current.primary,
                                     modifier = Modifier
                                         .testTag("export-cancel-button")
                                         .semantics { contentDescription = "Cancel export" },
@@ -184,11 +181,9 @@ fun ExportProgressPopup(
                             TooltipArea(
                                 tooltip = { ExportTooltip("Dismiss error (Esc)") },
                             ) {
-                                TextButton(
+                                EaselTextButton(
                                     onClick = onDismiss,
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colors.error,
-                                    ),
+                                    contentColor = LocalEaselColors.current.error,
                                     modifier = Modifier
                                         .testTag("export-dismiss-button")
                                         .semantics { contentDescription = "Dismiss export error" },
@@ -206,20 +201,20 @@ fun ExportProgressPopup(
 
 @Composable
 private fun ExportTooltip(text: String) {
-    Surface(
-        color = MaterialTheme.colors.surface,
-        contentColor = MaterialTheme.colors.onSurface,
+    EaselSurface(
+        color = LocalEaselColors.current.surface,
+        contentColor = LocalEaselColors.current.onSurface,
         elevation = 4.dp,
         shape = RoundedCornerShape(6.dp),
         modifier = Modifier.border(
             width = 1.dp,
-            color = MaterialTheme.colors.onSurface.copy(alpha = 0.24f),
+            color = LocalEaselColors.current.onSurface.copy(alpha = 0.24f),
             shape = RoundedCornerShape(6.dp),
         ),
     ) {
         Text(
             text = text,
-            color = MaterialTheme.colors.onSurface,
+            color = LocalEaselColors.current.onSurface,
             fontSize = 12.sp,
             lineHeight = 16.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -229,6 +224,6 @@ private fun ExportTooltip(text: String) {
 
 @Composable
 private fun borderColor(status: ExportStatus) = when (status) {
-    is ExportStatus.Exporting -> MaterialTheme.colors.primary
-    is ExportStatus.Failed -> MaterialTheme.colors.error
+    is ExportStatus.Exporting -> LocalEaselColors.current.primary
+    is ExportStatus.Failed -> LocalEaselColors.current.error
 }

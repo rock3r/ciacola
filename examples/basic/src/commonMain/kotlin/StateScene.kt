@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Frame
@@ -16,6 +13,9 @@ import dev.bnorm.storyboard.easel.assist.SceneCaption
 import dev.bnorm.storyboard.layout.template.Body
 import dev.bnorm.storyboard.layout.template.Header
 import dev.bnorm.storyboard.toValue
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 class StateSceneState(
     val index: Int,
@@ -58,7 +58,7 @@ fun StoryboardBuilder.StateScene() = scene(
     val index = currentState.index
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Header { Text(currentState.title) }
-        Divider(color = MaterialTheme.colors.primary)
+        ExampleDivider(color = ExampleTheme.colors.primary)
         Body {
             transition.AnimatedVisibility(
                 visible = { it != Frame.End },

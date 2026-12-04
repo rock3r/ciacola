@@ -1,6 +1,6 @@
 package dev.bnorm.storyboard.easel
 
-import androidx.compose.material.Text
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent

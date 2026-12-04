@@ -1,11 +1,11 @@
- import androidx.compose.material.MaterialTheme
-import androidx.compose.material.darkColors
 import androidx.compose.ui.window.application
 import dev.bnorm.storyboard.easel.DesktopEasel
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.example.shared.exampleDarkColors
 
 fun main() {
     application {
-        MaterialTheme(colors = darkColors()) {
+        ExampleTheme(colors = exampleDarkColors()) {
             DesktopEasel { createStoryboard() }
         }
     }

@@ -29,7 +29,7 @@ import org.jetbrains.jewel.ui.component.styling.ButtonStyle
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.theme.defaultButtonStyle
-import androidx.compose.material.LocalContentColor as MaterialLocalContentColor
+import dev.bnorm.storyboard.text.LocalContentColor as StoryboardLocalContentColor
 
 private const val PRIMARY_BUTTON_MIN_CONTRAST = 4.5f
 private val PrimaryButtonFallbackBlue = Color(0xFF1D4ED8)
@@ -156,7 +156,7 @@ fun CiacolaPrimaryButton(
         val activeContentColor = JewelLocalContentColor.current
         CompositionLocalProvider(
             JewelLocalContentColor provides activeContentColor,
-            MaterialLocalContentColor provides activeContentColor,
+            StoryboardLocalContentColor provides activeContentColor,
             JewelLocalTextStyle provides sanitizedTextStyle,
         ) {
             content()

@@ -5,9 +5,6 @@ package dev.sebastiano.ciacola
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.Colors
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +26,8 @@ import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
 import dev.bnorm.storyboard.plus
+import dev.sebastiano.ciacola.theme.DeckTheme
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -389,8 +388,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     stageInspectionRegistry: StageInspectionRegistry,
     stageInteractiveRegistry: StageInteractiveRegistry,
     overviewProviders: OverviewSlideProviders,
-    materialColors: Colors,
-    materialTypography: Typography,
+    hostTheme: DeckTheme,
     onRegisterExportActions: (DesktopExportActions) -> Unit,
 ) {
     CompositionLocalProvider(
@@ -405,10 +403,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {
             CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
-                MaterialTheme(
-                    colors = materialColors,
-                    typography = materialTypography,
-                ) {
+                DeckHostTheme(hostTheme) {
                     val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
                     DesktopEasel(
                         animatic = animatic,

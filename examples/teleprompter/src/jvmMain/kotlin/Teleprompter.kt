@@ -1,14 +1,14 @@
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.lightColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.easel.*
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.example.shared.exampleLightColors
 
 val isTeleprompter: Boolean
     @Composable
@@ -33,7 +33,7 @@ fun TeleprompterOverlay(
 
         if (isTeleprompter) {
             Box(Modifier.matchParentSize()) {
-                MaterialTheme(colors = lightColors()) {
+                ExampleTheme(colors = exampleLightColors()) {
                     overlay()
                 }
             }

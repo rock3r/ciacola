@@ -3,8 +3,8 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.Checkbox
-import androidx.compose.material.Text
+import org.jetbrains.jewel.ui.component.Checkbox
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

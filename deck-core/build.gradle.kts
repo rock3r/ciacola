@@ -11,12 +11,14 @@ kotlin {
             api(project(":storyboard"))
             api(project(":storyboard-easel"))
             api(project(":storyboard-text"))
-            api(compose.material)
             api(compose.components.resources)
             api(libs.kotlinx.serialization.json)
         }
         getByName("desktopMain").dependencies {
-            api(compose.desktop.currentOs)
+            api(compose.desktop.currentOs) {
+                // The Compose Desktop bundle pulls in Material; Ciacola does not use it.
+                exclude(group = "org.jetbrains.compose.material")
+            }
             api(libs.jewel.int.ui.standalone)
             api(libs.intellij.icons)
             implementation(libs.ktor.client)

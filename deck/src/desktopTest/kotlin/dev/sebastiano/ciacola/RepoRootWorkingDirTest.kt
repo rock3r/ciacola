@@ -1,6 +1,6 @@
 package dev.sebastiano.ciacola
 
-import androidx.compose.material.Text
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.bnorm.storyboard.Storyboard

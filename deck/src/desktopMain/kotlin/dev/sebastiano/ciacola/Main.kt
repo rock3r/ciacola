@@ -279,8 +279,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val hostTheme = remember(currentDoc, resolvedThemeName) {
         resolveDeckTheme(currentDoc, resolvedThemeName)
     }
-    val materialColors = remember(hostTheme) { hostTheme.toMaterialColors() }
-    val materialTypography = remember(hostTheme) { hostTheme.toMaterialTypography() }
 
     val elementController = remember(store, activeDeck.id) {
         DocumentElementInspectorController(
@@ -925,8 +923,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         stageInspectionRegistry = stageInspectionRegistry,
         stageInteractiveRegistry = stageInteractiveRegistry,
         overviewProviders = renderPipelines.overviewProviders,
-        materialColors = materialColors,
-        materialTypography = materialTypography,
+        hostTheme = hostTheme,
         onRegisterExportActions = { exportActionsHolder = it },
     )
 }

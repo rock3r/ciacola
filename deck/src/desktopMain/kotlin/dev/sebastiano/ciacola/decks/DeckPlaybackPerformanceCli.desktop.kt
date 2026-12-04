@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.decks
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshots.Snapshot
@@ -13,6 +12,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -144,8 +144,6 @@ internal object DeckPlaybackPerformanceCli {
         )
 
         val hostTheme = resolveDeckTheme(preparedDoc, themeName)
-        val materialColors = hostTheme.toMaterialColors()
-        val materialTypography = hostTheme.toMaterialTypography()
         val isDark = !hostTheme.isLight
         var structuralClock: dev.sebastiano.ciacola.document.DeckClock? = null
         var clockProvider: (() -> dev.sebastiano.ciacola.document.DeckClock?)? = null
@@ -159,10 +157,7 @@ internal object DeckPlaybackPerformanceCli {
             }
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CiacolaJewelTheme(isDark = isDark) {
-                    MaterialTheme(
-                        colors = materialColors,
-                        typography = materialTypography,
-                    ) {
+                    DeckHostTheme(hostTheme) {
                         inner()
                     }
                 }

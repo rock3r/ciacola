@@ -23,8 +23,6 @@ kotlin {
             implementation(project(":storyboard-layout"))
             implementation(project(":storyboard-text"))
             implementation(project(":storyboard-warp"))
-            implementation(compose.material)
-            implementation(libs.compose.materialIcons)
             implementation(libs.compose.hotReload.runtimeApi)
             implementation(libs.kotlinx.serialization.json)
         }

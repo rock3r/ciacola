@@ -1,10 +1,6 @@
 import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.animation.core.createChildTransition
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.Button
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,13 +16,17 @@ import dev.bnorm.storyboard.layout.template.RevealEach
 import dev.bnorm.storyboard.layout.template.Body
 import dev.bnorm.storyboard.layout.template.Header
 import dev.bnorm.storyboard.toValue
+import dev.bnorm.storyboard.example.shared.ExampleButton
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 @OptIn(ExperimentalTransitionApi::class)
 fun StoryboardBuilder.ButtonScene() {
     scene(frameCount = 6) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header { Text("Buttons") }
-            Divider(color = MaterialTheme.colors.primary, thickness = 4.dp)
+            ExampleDivider(color = ExampleTheme.colors.primary, thickness = 4.dp)
             Body {
                 Column(
                     Modifier.padding(vertical = 16.dp, horizontal = 16.dp),
@@ -50,18 +50,18 @@ fun StoryboardBuilder.ButtonScene() {
 private fun IncreaseDecreaseCounter() {
     var count by rememberSaveable { mutableIntStateOf(0) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = { count-- }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+        ExampleButton(onClick = { count-- }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
             Text("-")
         }
         Spacer(Modifier.size(16.dp))
         Box(modifier = Modifier.widthIn(min = 100.dp), contentAlignment = Alignment.Center) {
             Text(
                 "$count",
-                fontSize = MaterialTheme.typography.h3.fontSize,
+                fontSize = ExampleTheme.typography.h3.fontSize,
             )
         }
         Spacer(Modifier.size(16.dp))
-        Button(onClick = { count++ }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+        ExampleButton(onClick = { count++ }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
             Text("+")
         }
     }

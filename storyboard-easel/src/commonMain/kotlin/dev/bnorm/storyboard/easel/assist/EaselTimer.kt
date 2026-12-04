@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +25,12 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bnorm.storyboard.easel.LocalEaselColors
+import dev.bnorm.storyboard.easel.internal.EaselIcon
+import dev.bnorm.storyboard.easel.internal.EaselIconButton
+import dev.bnorm.storyboard.easel.internal.EaselIcons
 import dev.bnorm.storyboard.easel.sharedElement
+import dev.bnorm.storyboard.text.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.transformLatest
@@ -170,15 +169,15 @@ private fun PlayPause(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    IconButton(
+    EaselIconButton(
         onClick = onClick,
         modifier = modifier
             .pointerHoverIcon(PointerIcon.Hand)
-            .background(MaterialTheme.colors.primary, shape = CircleShape)
+            .background(LocalEaselColors.current.primary, shape = CircleShape)
     ) {
-        Icon(
+        EaselIcon(
             PlayPauseIcon(pause),
-            tint = MaterialTheme.colors.onPrimary,
+            tint = LocalEaselColors.current.onPrimary,
             contentDescription = "",
             modifier = Modifier.size(32.dp)
         )
@@ -190,15 +189,15 @@ private fun Reset(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    IconButton(
+    EaselIconButton(
         onClick = onClick,
         modifier = modifier
             .pointerHoverIcon(PointerIcon.Hand)
-            .background(MaterialTheme.colors.primary, shape = CircleShape)
+            .background(LocalEaselColors.current.primary, shape = CircleShape)
     ) {
-        Icon(
-            Icons.Filled.Refresh,
-            tint = MaterialTheme.colors.onPrimary,
+        EaselIcon(
+            EaselIcons.Refresh,
+            tint = LocalEaselColors.current.onPrimary,
             contentDescription = "",
             modifier = Modifier.size(32.dp).scale(scaleX = -1f, scaleY = 1f)
         )

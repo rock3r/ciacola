@@ -4,10 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.ProvideTextStyle
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +29,10 @@ import dev.bnorm.storyboard.layout.decorated.DecorationLayout
 import dev.bnorm.storyboard.layout.tree.HorizontalTree
 import dev.bnorm.storyboard.toValue
 import kotlin.math.floor
+import dev.bnorm.storyboard.example.shared.ExampleSurface
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.ProvideTextStyle
+import dev.bnorm.storyboard.text.Text
 
 fun StoryboardBuilder.ConnectedTree() {
     val root = Node(
@@ -74,7 +74,7 @@ fun StoryboardBuilder.ConnectedTree() {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().padding(16.dp)
         ) {
-            Text("Connected Tree", style = MaterialTheme.typography.h3)
+            Text("Connected Tree", style = ExampleTheme.typography.h3)
             Box(
                 Modifier
                     .padding(bottom = 32.dp)
@@ -87,7 +87,7 @@ fun StoryboardBuilder.ConnectedTree() {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    ProvideTextStyle(MaterialTheme.typography.h5) {
+                    ProvideTextStyle(ExampleTheme.typography.h5) {
                         val mono = SpanStyle(fontFamily = JetBrainsMono)
                         fun AnnotatedString.Builder.appendMono(text: String): Unit = withStyle(mono) { append(text) }
 
@@ -105,7 +105,7 @@ fun StoryboardBuilder.ConnectedTree() {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(start = 32.dp)
                         ) {
-                            ProvideTextStyle(MaterialTheme.typography.h6) {
+                            ProvideTextStyle(ExampleTheme.typography.h6) {
                                 Bullet(buildAnnotatedString {
                                     append("Can connect ")
                                     appendMono("Composable")
@@ -132,7 +132,7 @@ fun StoryboardBuilder.ConnectedTree() {
                         }
                     }
                 }
-                Surface(
+                ExampleSurface(
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(2.dp, Color.Black),
                     color = Color.LightGray,
@@ -230,7 +230,7 @@ private fun NodeTree(
                 horizontalArrangement = Arrangement.spacedBy(32.dp),
             ) {
                 key(it.index) {
-                    Surface(
+                    ExampleSurface(
                         border = BorderStroke(2.dp, Color.Black),
                         shape = RoundedCornerShape(8.dp),
                         elevation = 8.dp,

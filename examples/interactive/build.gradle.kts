@@ -29,7 +29,6 @@ kotlin {
 
                 implementation(project(":examples:shared"))
 
-                implementation(compose.material)
                 implementation(compose.components.resources)
 
                 implementation(libs.ktor.client)
@@ -39,7 +38,10 @@ kotlin {
         }
         jvmMain {
             dependencies {
-                implementation(compose.desktop.currentOs)
+                implementation(compose.desktop.currentOs) {
+                    // The Compose Desktop bundle pulls in Material; Ciacola does not use it.
+                    exclude(group = "org.jetbrains.compose.material")
+                }
                 implementation(libs.ktor.client.engine.okhttp)
             }
         }

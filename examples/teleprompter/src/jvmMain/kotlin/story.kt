@@ -1,10 +1,9 @@
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Typography
-import androidx.compose.material.darkColors
 import androidx.compose.ui.graphics.Color
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.example.shared.ExampleSurface
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.example.shared.exampleDarkColors
 
 fun createStoryboard(): Storyboard {
     return Storyboard.build(
@@ -17,7 +16,7 @@ fun createStoryboard(): Storyboard {
     }
 }
 
-private val colors = darkColors(
+private val colors = exampleDarkColors(
     background = Color.Black,
     surface = Color(0xFF1E1F22),
     onBackground = Color(0xFFBCBEC4),
@@ -26,11 +25,9 @@ private val colors = darkColors(
     secondary = Color(0xFFFDB60D),
 )
 
-private val typography = Typography()
-
 private val theme = ContentDecorator { content ->
-    MaterialTheme(colors, typography) {
-        Surface {
+    ExampleTheme(colors) {
+        ExampleSurface {
             content()
         }
     }

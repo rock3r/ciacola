@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.studio
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -13,6 +12,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckTextRendererProvider
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -227,16 +227,11 @@ internal fun renderIssueStageBitmapInProcess(
     val renderWidthPx = captureSize.width
     val renderHeightPx = captureSize.height
     val hostTheme = resolveDeckTheme(document, themeName)
-    val materialColors = hostTheme.toMaterialColors()
-    val materialTypography = hostTheme.toMaterialTypography()
     val isDark = !hostTheme.isLight
     val stageDecorator = ContentDecorator { inner ->
         DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
             CiacolaJewelTheme(isDark = isDark) {
-                MaterialTheme(
-                    colors = materialColors,
-                    typography = materialTypography,
-                ) {
+                DeckHostTheme(hostTheme) {
                     inner()
                 }
             }

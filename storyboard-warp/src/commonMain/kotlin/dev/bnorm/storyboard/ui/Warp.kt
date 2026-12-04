@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.*
 import dev.bnorm.storyboard.layout.template.Body
 import dev.bnorm.storyboard.layout.template.Header
+import dev.bnorm.storyboard.layout.template.LocalTemplateStyle
 import dev.bnorm.storyboard.layout.template.SceneEnter
 import dev.bnorm.storyboard.layout.template.SceneExit
 
@@ -53,7 +56,7 @@ fun dev.bnorm.storyboard.StoryboardBuilder.warp(
         val vScrollState = rememberScrollState()
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header { header() }
-            Divider(color = MaterialTheme.colors.primary)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(LocalTemplateStyle.current.accent))
             Body(modifier = Modifier.verticalScroll(vScrollState).horizontalScroll(hScrollState)) {
                 SharedTransitionLayout(modifier = modifier) {
                     transition.AnimatedContent(
