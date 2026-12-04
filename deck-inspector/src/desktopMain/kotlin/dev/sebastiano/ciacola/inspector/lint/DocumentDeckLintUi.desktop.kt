@@ -69,7 +69,6 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.inspectorAccent
@@ -90,6 +89,7 @@ import org.jetbrains.jewel.ui.component.ToggleableChip
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.ui.component.DefaultButton
 
 /** Human-readable severity filter label (never raw enum names like `ErrorsOnly`). */
 fun humanLintFilterLabel(
@@ -477,13 +477,14 @@ private fun LintToolbar(
         }
         // Fixed order, always mounted: `Check deck` (primary) then `Check slide` (secondary), so
         // neither button moves under the pointer after the first check.
-        CiacolaPrimaryButton(
-            text = deckLabel,
+        DefaultButton(
             onClick = onCheckDeck,
-            enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || isCheckingCopyInsights,
             modifier = Modifier.testTag("ciacola-doc-lint-audit-all"),
+            enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || isCheckingCopyInsights,
             textStyle = inspectorBodyStyle(),
-        )
+        ) {
+            Text(deckLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         OutlinedButton(
             onClick = onCheckSlide,
             enabled = !controller.isAuditing && !controller.isPaused,

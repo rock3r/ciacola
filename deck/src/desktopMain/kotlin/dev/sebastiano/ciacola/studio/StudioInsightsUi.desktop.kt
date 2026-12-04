@@ -72,7 +72,6 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus

@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
@@ -64,7 +63,6 @@ import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.rememberCiacolaPrimaryButtonStyle
 import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor as JewelLocalContentColor
@@ -80,6 +78,7 @@ import org.jetbrains.jewel.ui.component.styling.ButtonStyle
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
+import org.jetbrains.jewel.ui.theme.defaultButtonStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
 import org.jetbrains.jewel.ui.typography
 
@@ -149,7 +148,7 @@ internal fun DesignTooltipIconButton(
 }
 
 /**
- * Compact toggle pill backed by [CiacolaPrimaryButton] / [OutlinedButton] with radio semantics and [Tooltip].
+ * Compact toggle pill backed by Jewel [DefaultButton] / [OutlinedButton] with radio semantics and [Tooltip].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -175,11 +174,11 @@ internal fun DesignTogglePill(
     Tooltip(tooltip = { Text(tooltip) }) {
         if (compact) {
             if (selected) {
-                val primaryResolved = rememberCiacolaPrimaryButtonStyle()
-                val compactPrimaryStyle = remember(primaryResolved) {
-                    val m = primaryResolved.style.metrics
+                val baseDefault = JewelTheme.defaultButtonStyle
+                val compactPrimaryStyle = remember(baseDefault) {
+                    val m = baseDefault.metrics
                     ButtonStyle(
-                        colors = primaryResolved.style.colors,
+                        colors = baseDefault.colors,
                         metrics = ButtonMetrics(
                             cornerSize = m.cornerSize,
                             padding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
@@ -187,7 +186,7 @@ internal fun DesignTogglePill(
                             borderWidth = m.borderWidth,
                             focusOutlineExpand = m.focusOutlineExpand,
                         ),
-                        focusOutlineAlignment = primaryResolved.style.focusOutlineAlignment,
+                        focusOutlineAlignment = baseDefault.focusOutlineAlignment,
                     )
                 }
                 DefaultButton(
@@ -239,12 +238,13 @@ internal fun DesignTogglePill(
                 }
             }
         } else if (selected) {
-            CiacolaPrimaryButton(
-                text = label,
+            DefaultButton(
                 onClick = onClick,
-                textStyle = smallTextStyle,
                 modifier = pillModifier,
-            )
+                textStyle = smallTextStyle,
+            ) {
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         } else {
             OutlinedButton(onClick = onClick, modifier = pillModifier) {
                 Text(label, style = smallTextStyle, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)

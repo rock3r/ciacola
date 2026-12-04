@@ -455,6 +455,8 @@ val ciacolaStaticCheck = tasks.register("ciacolaStaticCheck") {
         val maxMainFileLines = 1_100
         val globalScopeRegex = Regex("""\bGlobalScope\b""")
         val rawThreadRegex = Regex("""(?:java\.lang\.)?\bThread\s*\(""")
+        // Jewel buttons keep their theme colours: recolouring them forks the component (#218).
+        val buttonColorsRegex = Regex("""\bButtonColors\s*\(""")
 
         for (moduleName in allowedDeckDeps.keys) {
             for (sourceSet in listOf("commonMain", "desktopMain")) {
@@ -474,6 +476,9 @@ val ciacolaStaticCheck = tasks.register("ciacolaStaticCheck") {
                         }
                         if (rawThreadRegex.containsMatchIn(content)) {
                             violations += "Unstructured concurrency (raw Thread(...)) in $rel"
+                        }
+                        if (buttonColorsRegex.containsMatchIn(content)) {
+                            violations += "Recoloured Jewel button (ButtonColors(...)) in $rel: use the theme's button styles"
                         }
                         forbiddenSymbolsByModule[moduleName]?.forEach { pattern ->
                             if (pattern.containsMatchIn(content)) {

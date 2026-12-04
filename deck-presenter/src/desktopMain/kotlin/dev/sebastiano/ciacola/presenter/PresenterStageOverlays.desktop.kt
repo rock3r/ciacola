@@ -58,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -77,6 +76,7 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.ui.component.DefaultButton
 
 @Immutable
 data class PresenterStatusPalette(
@@ -178,12 +178,13 @@ internal fun PreShowReadinessBanner(
 
         if (readiness.hasClosableAuthoringTools) {
             Tooltip(tooltip = { Text("Close all open Studio, Design System, Linter, and Inspect panels") }) {
-                CiacolaPrimaryButton(
-                    text = "Close Tools",
+                DefaultButton(
                     onClick = onEnterCleanShowMode,
-                    textStyle = JewelTheme.typography.small,
                     modifier = Modifier.testTag("ciacola-presenter-clean-show-button"),
-                )
+                    textStyle = JewelTheme.typography.small,
+                ) {
+                    Text("Close Tools", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -512,11 +513,12 @@ internal fun QuickSlideJumpOverlay(
                     Text("Cancel")
                 }
                 Spacer(Modifier.width(8.dp))
-                CiacolaPrimaryButton(
-                    text = "Jump",
+                DefaultButton(
                     onClick = ::submitJump,
                     modifier = Modifier.testTag("ciacola-presenter-jump-confirm"),
-                )
+                ) {
+                    Text("Jump", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

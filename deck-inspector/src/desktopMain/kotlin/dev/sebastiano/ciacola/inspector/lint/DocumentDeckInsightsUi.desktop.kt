@@ -75,7 +75,6 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreEntry
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import dev.sebastiano.ciacola.inspector.insights.SlideInsightCheckIds
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.inspectorAccent
@@ -98,6 +97,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
+import org.jetbrains.jewel.ui.component.DefaultButton
 
 private val SUPPRESS_POPUP_WIDTH_DP = 328.dp
 
@@ -416,9 +416,7 @@ fun SuppressInsightPopup(
                         ) {
                             Text("Cancel", style = JewelTheme.typography.regular)
                         }
-                        CiacolaPrimaryButton(
-                            text = "Suppress",
-                            enabled = !isReadOnly,
+                        DefaultButton(
                             onClick = {
                                 onSuppress(
                                     selectedScope,
@@ -426,7 +424,10 @@ fun SuppressInsightPopup(
                                 )
                             },
                             modifier = Modifier.testTag("ciacola-suppress-confirm"),
-                        )
+                            enabled = !isReadOnly,
+                        ) {
+                            Text("Suppress", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
