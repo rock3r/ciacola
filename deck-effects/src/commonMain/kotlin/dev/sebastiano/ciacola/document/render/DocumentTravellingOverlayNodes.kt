@@ -523,7 +523,9 @@ internal fun buildTravellingSpecimenTrackProgress(
         val fromVal = if (fromLastBeat >= fromBeat) 1f else 0f
         // At slide B's Start (before Entrance(B)), beat-0 and later tracks are at 0f.
         val toVal = if (toBeat < 0) 1f else 0f
-        fromVal + (toVal - fromVal) * p
+        // Hold slide A's settled state for the whole move and switch only when it lands: tweening
+        // fromVal -> toVal would play the specimen's one-shot animation backwards mid-move.
+        if (p >= 1f) toVal else fromVal
     }
 }
 

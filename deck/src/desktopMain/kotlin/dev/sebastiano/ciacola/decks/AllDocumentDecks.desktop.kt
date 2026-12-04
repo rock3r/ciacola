@@ -25,12 +25,13 @@ internal data class DocumentDeckSpecimenBuilders(
     val shadersQuickie2025: () -> DeckSpecimenRegistry = ::buildShadersQuickieSpecimens,
     val jewelTalk2024: () -> DeckSpecimenRegistry = ::buildJewelTalkSpecimens,
     val notJustPlainText2024: () -> DeckSpecimenRegistry = ::buildNotJustPlainTextSpecimens,
+    val smoothEntrance: () -> DeckSpecimenRegistry = ::buildSmoothEntranceSpecimens,
     val typography: () -> DeckSpecimenRegistry = ::buildTypographySpecimens,
     val jewelAndNjpt: () -> List<JewelSpecimenDescriptor> = ::buildAllJewelAndNjptSpecimens,
 )
 
 /**
- * Complete catalog of all four document-driven decks shipped in Ciacola, ready for `DeckCatalog`
+ * Complete catalog of all five document-driven decks shipped in Ciacola, ready for `DeckCatalog`
  * and `Main.kt` integration.
  *
  * Specimen registries are cached per generation so calls between hot reloads remain O(1) and
@@ -44,6 +45,7 @@ object AllDocumentDecks {
         val shadersQuickie2025: DocumentDeckRegistration,
         val jewelTalk2024: DocumentDeckRegistration,
         val notJustPlainText2024: DocumentDeckRegistration,
+        val smoothEntrance: DocumentDeckRegistration,
         val typographySpecimens: DeckSpecimenRegistry,
         val allJewelAndNjptSpecimens: List<JewelSpecimenDescriptor>,
         val entries: List<DocumentDeckRegistration>,
@@ -65,6 +67,7 @@ object AllDocumentDecks {
         val shadersReg = currentBuilders.shadersQuickie2025()
         val jewelReg = currentBuilders.jewelTalk2024()
         val njptReg = currentBuilders.notJustPlainText2024()
+        val smoothReg = currentBuilders.smoothEntrance()
         val typographyReg = currentBuilders.typography()
         val jewelAndNjptList = currentBuilders.jewelAndNjpt()
 
@@ -92,14 +95,21 @@ object AllDocumentDecks {
             resourcePath = "decks/not-just-plain-text-2024.deck.json",
             specimens = njptReg,
         )
-        val entries = listOf(foundation, shadersQuickie2025, jewelTalk2024, notJustPlainText2024)
-        val allSpecimens = foundationReg + shadersReg + jewelReg + njptReg + typographyReg
+        val smoothEntrance = DocumentDeckRegistration(
+            id = "smooth-entrance",
+            title = "Smooth Entrance: A New Text Rabbit Hole",
+            resourcePath = "decks/smooth-entrance.deck.json",
+            specimens = smoothReg,
+        )
+        val entries = listOf(foundation, shadersQuickie2025, jewelTalk2024, notJustPlainText2024, smoothEntrance)
+        val allSpecimens = foundationReg + shadersReg + jewelReg + njptReg + smoothReg + typographyReg
         return Snapshot(
             epoch = epoch,
             foundation = foundation,
             shadersQuickie2025 = shadersQuickie2025,
             jewelTalk2024 = jewelTalk2024,
             notJustPlainText2024 = notJustPlainText2024,
+            smoothEntrance = smoothEntrance,
             typographySpecimens = typographyReg,
             allJewelAndNjptSpecimens = jewelAndNjptList,
             entries = entries,
@@ -124,6 +134,9 @@ object AllDocumentDecks {
     val notJustPlainText2024: DocumentDeckRegistration
         get() = cachedSnapshot.notJustPlainText2024
 
+    val smoothEntrance: DocumentDeckRegistration
+        get() = cachedSnapshot.smoothEntrance
+
     val entries: List<DocumentDeckRegistration>
         get() = cachedSnapshot.entries
 
@@ -132,7 +145,7 @@ object AllDocumentDecks {
 
     fun byId(id: String): DocumentDeckRegistration? = cachedSnapshot.byId[id]
 
-    /** Combined registry of every specimen across all four decks, plus the typography specimens. */
+    /** Combined registry of every specimen across all five decks, plus the typography specimens. */
     val allSpecimens: DeckSpecimenRegistry
         get() = cachedSnapshot.allSpecimens
 

@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -430,17 +431,29 @@ internal object DocumentDeckLintLayout {
      */
     fun estimateCodeNaturalSize(node: NodeSpec, themeSpec: DeckThemeSpec): Pair<Double, Double> {
         val code = node.code ?: return 0.0 to 0.0
-        val style = DocumentThemeResolver.resolveTypographyRole("code", themeSpec)
+        val pad = codePadding(code)
+        val (textW, textH) = estimateCodeTextSize(node, themeSpec)
+        return (textW + pad.left + pad.right) to (textH + pad.top + pad.bottom)
+    }
+
+    /** The card padding the code renderer applies around the text. */
+    fun codePadding(code: CodePayload): PaddingSpec = code.surface?.padding ?: PaddingSpec(24.0)
+
+    /**
+     * Size of the code text alone. Uses the type role the renderer picks for the fit (`codeCompact`
+     * for `"compact"`), and the 0.6 em advance shared by the monospace code fonts.
+     */
+    fun estimateCodeTextSize(node: NodeSpec, themeSpec: DeckThemeSpec): Pair<Double, Double> {
+        val code = node.code ?: return 0.0 to 0.0
+        val role = if (code.fit == "compact") "codeCompact" else "code"
+        val style = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
         val lines = code.value.split('\n')
         val maxCols = lines.maxOfOrNull { it.length } ?: 0
-        val pad = code.surface?.padding ?: PaddingSpec(24.0)
-        // Monospace average advance ~0.62 * fontSize; lineHeight ~1.35 * fontSize.
-        val charAdvance = style.size * 0.62
-        val lineHeight = max(style.lineHeight, style.size * 1.3)
-        val naturalW = maxCols * charAdvance + pad.left + pad.right + 16.0
-        val naturalH = lines.size.coerceAtLeast(1) * lineHeight + pad.top + pad.bottom + 16.0
-        return naturalW to naturalH
+        val lineHeight = max(style.lineHeight, style.size)
+        return (maxCols * style.size * MONO_ADVANCE_EM) to (lines.size.coerceAtLeast(1) * lineHeight)
     }
+
+    private const val MONO_ADVANCE_EM = 0.6
 
     /**
      * Computes a SHA-256 hash of [slide]'s **fully resolved node styles** under [themeName].

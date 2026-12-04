@@ -20,7 +20,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-class AllFourDocumentDecksValidationTest {
+class AllDocumentDecksValidationTest {
 
     private data class DeckExpectation(
         val registration: DocumentDeckRegistration,
@@ -54,10 +54,17 @@ class AllFourDocumentDecksValidationTest {
             expectedSpecimenCountInRegistry = 2,
             expectedUsedSpecimenCount = 2,
         ),
+        DeckExpectation(
+            registration = AllDocumentDecks.smoothEntrance,
+            expectedSlideCount = 76,
+            expectedSpecimenCountInRegistry = 42,
+            // pipelineRippleStack, fourPassExploded and clipTailDemo stay registered but unused after the restyle
+            expectedUsedSpecimenCount = 39,
+        ),
     )
 
     @Test
-    fun `all four decks decode cleanly with zero errors, zero placeholders, and all assets present`() {
+    fun `all five decks decode cleanly with zero errors, zero placeholders, and all assets present`() {
         val allFailures = mutableListOf<String>()
         val summary = StringBuilder()
         for (exp in expectations) {
@@ -122,15 +129,18 @@ class AllFourDocumentDecksValidationTest {
 
             // Verify loopPeriodsMs matches every animated specimen's declared loop("time") period bidirectionally
             val expectedLoopPeriods = linkedMapOf<String, Long>()
-            for (ref in specimenRefsUsed) {
-                val decl = reg.specimens.find(ref)
-                if (decl == null) {
-                    allFailures += "${reg.id}: specimen '$ref' missing from registry"
-                    continue
-                }
-                val timeLoop = decl.loop("time")
-                if (timeLoop != null) {
-                    expectedLoopPeriods["$ref/time"] = timeLoop.periodMs
+            for (slide in doc.slides) {
+                for (node in flattenNodes(slide.nodes)) {
+                    val ref = node.specimen?.ref ?: continue
+                    val decl = reg.specimens.find(ref)
+                    if (decl == null) {
+                        allFailures += "${reg.id}: specimen '$ref' missing from registry"
+                        continue
+                    }
+                    val timeLoop = decl.loop("time")
+                    if (timeLoop != null) {
+                        expectedLoopPeriods[timeLoop.loopId(ref, slide.id, node.id)] = timeLoop.periodMs
+                    }
                 }
             }
             if (doc.loopPeriodsMs != expectedLoopPeriods) {
@@ -152,7 +162,7 @@ class AllFourDocumentDecksValidationTest {
     }
 
     @Test
-    fun `all four checked-in deck json files are byte-identical after CanonicalJson round-trip`() {
+    fun `all five checked-in deck json files are byte-identical after CanonicalJson round-trip`() {
         for (exp in expectations) {
             val reg = exp.registration
             val rawText = loadResourceText(reg.resourcePath)
@@ -174,7 +184,7 @@ class AllFourDocumentDecksValidationTest {
     }
 
     @Test
-    fun `all beat segments and cross-slide transitions plan cleanly across all 264 slides`() {
+    fun `all beat segments and cross-slide transitions plan cleanly across all built-in slides`() {
         var totalSlides = 0
         var totalBeatSegments = 0
         var totalTransitions = 0
@@ -238,9 +248,9 @@ class AllFourDocumentDecksValidationTest {
             }
         }
 
-        assertEquals(264, totalSlides)
-        assertTrue(totalBeatSegments >= 264)
-        assertTrue(totalTransitions >= 260)
+        assertEquals(340, totalSlides)
+        assertTrue(totalBeatSegments >= 340)
+        assertTrue(totalTransitions >= 324)
     }
 
     @Test
@@ -288,8 +298,8 @@ class AllFourDocumentDecksValidationTest {
                 "${exp.registration.id}: unexpected specimen registry size",
             )
         }
-        // Four deck registries plus the shared typography specimens.
-        assertEquals(39, AllDocumentDecks.allSpecimens.all.size)
+        // Five deck registries plus the shared typography specimens.
+        assertEquals(81, AllDocumentDecks.allSpecimens.all.size)
         assertTrue(TypographySpecimenIds.AXIS_BREATH in AllDocumentDecks.allSpecimens)
         assertEquals(ShadersSpecimenIds.allIds.toSet(), shadersQuickieSpecimens.ids)
 

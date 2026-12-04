@@ -17,7 +17,7 @@ import dev.sebastiano.ciacola.document.GradientType
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.deckSpecimens
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -25,9 +25,11 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.deckSpecimens
 import java.awt.GraphicsEnvironment
 import java.nio.file.Files
 import kotlin.test.Test
@@ -108,6 +110,18 @@ class DocumentDeckLintScaleBenchmarkTest {
                                 value = "fun veryLongFunctionNameThatClearlyExceedsBoxWidth() {\n    println(1)\n    println(2)\n    println(3)\n}",
                             ),
                         ),
+                        // A one-line compact card sized snugly by hand: the text fits with only a
+                        // little of its padding squeezed, so it must not count as overflowing.
+                        NodeSpec(
+                            id = "snug-code",
+                            frame = FrameSpec(506.5, 700.0, 907.0, 102.5),
+                            code = CodePayload(
+                                value = "span.token { animation: fadeIn .22s ease-out; }",
+                                language = "css",
+                                fit = "compact",
+                                surface = SurfaceSpec(padding = PaddingSpec(30.0)),
+                            ),
+                        ),
                         NodeSpec(
                             id = "flow-col",
                             frame = FrameSpec(1100.0, 100.0, 400.0, 300.0),
@@ -171,6 +185,14 @@ class DocumentDeckLintScaleBenchmarkTest {
             val codes = report.issues.map { it.code }.toSet()
             assertTrue("TODO_VIDEO" in codes, "Expected TODO_VIDEO in $codes")
             assertTrue("CODE_NATURAL_SIZE_EXCEEDS_BOX" in codes, "Expected CODE_NATURAL_SIZE_EXCEEDS_BOX in $codes")
+            assertTrue(
+                report.issues.any { it.code == "CODE_NATURAL_SIZE_EXCEEDS_BOX" && it.nodeId == "tight-code" },
+                "Expected the overflowing tight-code card to warn in ${report.issues}",
+            )
+            assertFalse(
+                report.issues.any { it.code == "CODE_NATURAL_SIZE_EXCEEDS_BOX" && it.nodeId == "snug-code" },
+                "A snug card whose text fits must not warn in ${report.issues}",
+            )
             assertTrue("MANUAL_FRAGMENT_DELAY_STALE" in codes, "Expected external provenance warning in $codes")
             assertFalse(
                 report.issues.any {

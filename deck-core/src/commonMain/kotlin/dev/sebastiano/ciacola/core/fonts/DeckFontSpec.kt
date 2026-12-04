@@ -345,6 +345,36 @@ object BundledFontCatalog {
         variable = true,
     )
 
+    val Karla: List<DeckFontDeclaration> = listOf(
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-Regular.ttf", weight = 400),
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-Italic.ttf", weight = 400, italic = true),
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-Medium.ttf", weight = 500),
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-SemiBold.ttf", weight = 600),
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-Bold.ttf", weight = 700),
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-BoldItalic.ttf", weight = 700, italic = true),
+        DeckFontDeclaration(family = "Karla", src = "fonts/Karla-ExtraBold.ttf", weight = 800),
+    )
+
+    val Newsreader: List<DeckFontDeclaration> = listOf(
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-Regular.ttf", weight = 400),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-Italic.ttf", weight = 400, italic = true),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-Medium.ttf", weight = 500),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-MediumItalic.ttf", weight = 500, italic = true),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-SemiBold.ttf", weight = 600),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-SemiBoldItalic.ttf", weight = 600, italic = true),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-Bold.ttf", weight = 700),
+        DeckFontDeclaration(family = "Newsreader", src = "fonts/Newsreader-BoldItalic.ttf", weight = 700, italic = true),
+    )
+
+    val ZalandoSansSemiExpanded: List<DeckFontDeclaration> = listOf(
+        DeckFontDeclaration(family = "Zalando Sans SemiExpanded", src = "fonts/ZalandoSansSemiExpanded-Regular.ttf", weight = 400),
+        DeckFontDeclaration(family = "Zalando Sans SemiExpanded", src = "fonts/ZalandoSansSemiExpanded-Medium.ttf", weight = 500),
+        DeckFontDeclaration(family = "Zalando Sans SemiExpanded", src = "fonts/ZalandoSansSemiExpanded-SemiBold.ttf", weight = 600),
+        DeckFontDeclaration(family = "Zalando Sans SemiExpanded", src = "fonts/ZalandoSansSemiExpanded-Bold.ttf", weight = 700),
+        DeckFontDeclaration(family = "Zalando Sans SemiExpanded", src = "fonts/ZalandoSansSemiExpanded-ExtraBold.ttf", weight = 800),
+        DeckFontDeclaration(family = "Zalando Sans SemiExpanded", src = "fonts/ZalandoSansSemiExpanded-Black.ttf", weight = 900),
+    )
+
     val StandardSystemFallbacks: List<DeckFontDeclaration> = listOf(
         DeckFontDeclaration(family = "Oscine", system = true, fallback = "Plus Jakarta Sans"),
         DeckFontDeclaration(family = "Novecento sans", system = true, fallback = "Montserrat"),
@@ -365,6 +395,9 @@ object BundledFontCatalog {
         addAll(PlusJakartaSans)
         addAll(Montserrat)
         add(Roboto)
+        addAll(Karla)
+        addAll(Newsreader)
+        addAll(ZalandoSansSemiExpanded)
     }
 
     val AllWithSystemFallbacks: List<DeckFontDeclaration> = AllBundled + StandardSystemFallbacks

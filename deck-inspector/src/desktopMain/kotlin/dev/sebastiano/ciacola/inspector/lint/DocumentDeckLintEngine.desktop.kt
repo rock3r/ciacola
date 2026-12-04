@@ -720,7 +720,13 @@ class DocumentDeckLintEngine(
                 // 2. Code node natural size exceeding fixed box.
                 if (n.code != null && n.frame?.w != null && n.frame?.h != null) {
                     val (natW, natH) = DocumentDeckLintLayout.estimateCodeNaturalSize(n, themeSpec)
-                    if (natW > n.frame!!.w!! + 4.0 || natH > n.frame!!.h!! + 4.0) {
+                    val (textW, textH) = DocumentDeckLintLayout.estimateCodeTextSize(n, themeSpec)
+                    val pad = DocumentDeckLintLayout.codePadding(n.code!!)
+                    // The card may squeeze its padding; only warn once the text would eat more than
+                    // half of it, which is where it starts to look cramped or spill out of the card.
+                    val minW = textW + (pad.left + pad.right) / 2.0
+                    val minH = textH + (pad.top + pad.bottom) / 2.0
+                    if (minW > n.frame!!.w!! + 4.0 || minH > n.frame!!.h!! + 4.0) {
                         issues += DocumentLintIssue(
                             id = "code-overflow:${slide.id}:$beat:${n.id}",
                             code = "CODE_NATURAL_SIZE_EXCEEDS_BOX",

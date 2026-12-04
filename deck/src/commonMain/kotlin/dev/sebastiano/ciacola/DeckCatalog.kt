@@ -36,6 +36,7 @@ object DeckCatalog {
     const val SHADERS_QUICKIE_ID: String = "shaders-quickie-2025"
     const val JEWEL_TALK_ID: String = "jewel-talk-2024"
     const val NOT_JUST_PLAIN_TEXT_ID: String = "not-just-plain-text-2024"
+    const val SMOOTH_ENTRANCE_ID: String = "smooth-entrance"
 
     val entries: List<DeckEntry>
         get() = platformDeckEntries
@@ -54,6 +55,9 @@ object DeckCatalog {
 
     val notJustPlainText2024: DeckEntry
         get() = byId(NOT_JUST_PLAIN_TEXT_ID)
+
+    val smoothEntrance: DeckEntry
+        get() = byId(SMOOTH_ENTRANCE_ID)
 
     val defaultEntry: DeckEntry
         get() = entries.first()

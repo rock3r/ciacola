@@ -134,6 +134,15 @@ installed and otherwise falls back to one of the bundled OFL-1.1 fonts below.
 - **License**: SIL Open Font License 1.1
 - **Upstream**: <https://github.com/JetBrains/JetBrainsMono>
 
+### Karla
+- **Bundled files**:
+  - `deck/src/desktopMain/resources/fonts/Karla-{Regular,Medium,SemiBold,Bold,ExtraBold}.ttf` (5 upright weights 400..800, v2.004)
+  - `deck/src/desktopMain/resources/fonts/Karla-{Italic,BoldItalic}.ttf` (2 italic weights 400, 700, v2.004)
+- **Copyright**: `Copyright 2019 The Karla Project Authors (https://github.com/googlefonts/karla)`
+- **Reserved Font Names**: None
+- **License**: SIL Open Font License 1.1
+- **Upstream**: <https://github.com/googlefonts/karla> (static instances downloaded from Google Fonts: <https://fonts.google.com/specimen/Karla>)
+
 ### Montserrat
 - **Bundled files**:
   - `deck/src/desktopMain/resources/fonts/Montserrat-VariableFont_wght.ttf` (`wght` 100..900, v9.000)
@@ -149,6 +158,15 @@ installed and otherwise falls back to one of the bundled OFL-1.1 fonts below.
 - **Reserved Font Names**: `Nanum`, `Naver Nanum`, `NanumGothic`, `Naver NanumGothic`, `NanumMyeongjo`, `Naver NanumMyeongjo`, `NanumBrush`, `Naver NanumBrush`, `NanumPen`, `Naver NanumPen`
 - **License**: SIL Open Font License 1.1
 - **Upstream**: <https://github.com/google/fonts/tree/main/ofl/nanumpenscript>
+
+### Newsreader
+- **Bundled files**:
+  - `deck/src/desktopMain/resources/fonts/Newsreader-{Regular,Medium,SemiBold,Bold}.ttf` (4 upright weights 400..700, v1.003)
+  - `deck/src/desktopMain/resources/fonts/Newsreader-{Italic,MediumItalic,SemiBoldItalic,BoldItalic}.ttf` (4 italic weights 400..700, v1.003)
+- **Copyright**: `Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)`
+- **Reserved Font Names**: None
+- **License**: SIL Open Font License 1.1
+- **Upstream**: <https://github.com/productiontype/Newsreader> (static instances downloaded from Google Fonts: <https://fonts.google.com/specimen/Newsreader>)
 
 ### Noto Emoji
 - **Bundled file**: `deck/src/desktopMain/resources/fonts/NotoEmoji-VariableFont_wght.ttf` (`wght` 300..700, v3.003)
@@ -172,6 +190,14 @@ installed and otherwise falls back to one of the bundled OFL-1.1 fonts below.
 - **Reserved Font Names**: None
 - **License**: SIL Open Font License 1.1
 - **Upstream**: <https://github.com/googlefonts/roboto-classic> (distributed via <https://github.com/google/fonts/tree/main/ofl/roboto>)
+
+### Zalando Sans SemiExpanded
+- **Bundled files**:
+  - `deck/src/desktopMain/resources/fonts/ZalandoSansSemiExpanded-{Regular,Medium,SemiBold,Bold,ExtraBold,Black}.ttf` (6 upright weights 400..900, v1.800)
+- **Copyright**: `Copyright 2025 The Zalando Sans SemiExpanded Project Authors (https://github.com/zalando/sans)`
+- **Reserved Font Names**: None
+- **License**: SIL Open Font License 1.1
+- **Upstream**: <https://github.com/zalando/sans> (static instances downloaded from Google Fonts: <https://fonts.google.com/specimen/Zalando+Sans+SemiExpanded>)
 
 ---
 
