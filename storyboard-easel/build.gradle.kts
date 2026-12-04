@@ -22,9 +22,7 @@ kotlin {
         commonMain {
             dependencies {
                 api(project(":storyboard"))
-                implementation(compose.material)
-
-                implementation(libs.compose.materialIcons)
+                api(project(":storyboard-text"))
                 implementation(libs.kotlinx.serialization.json)
             }
         }

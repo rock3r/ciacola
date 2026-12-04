@@ -5,15 +5,14 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.ProvideTextStyle
+import dev.bnorm.storyboard.text.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 @Composable
 fun Header(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(modifier.fillMaxWidth()) {
-        ProvideTextStyle(MaterialTheme.typography.h3) {
+        ProvideTextStyle(LocalTemplateStyle.current.header) {
             content()
         }
     }

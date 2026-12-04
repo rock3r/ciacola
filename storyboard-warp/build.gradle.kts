@@ -25,7 +25,6 @@ kotlin {
             implementation(project(":storyboard-text"))
             api(libs.jetbrains.annotations)
             implementation(libs.androidx.collection)
-            implementation(compose.material)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

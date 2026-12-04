@@ -25,7 +25,7 @@ kotlin {
         commonMain {
             dependencies {
                 api(project(":syntax-highlight"))
-                implementation(compose.material)
+                api(compose.foundation)
                 implementation(libs.antlr.kotlin.runtime)
             }
         }

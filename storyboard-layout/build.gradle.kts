@@ -21,7 +21,7 @@ kotlin {
         commonMain {
             dependencies {
                 api(project(":storyboard"))
-                implementation(compose.material)
+                api(project(":storyboard-text"))
             }
         }
     }

@@ -6,10 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Card
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -20,7 +16,10 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.*
+import dev.bnorm.storyboard.easel.internal.EaselHeadlineStyle
+import dev.bnorm.storyboard.easel.internal.EaselSurface
 import dev.bnorm.storyboard.easel.internal.QuarteredBox
+import dev.bnorm.storyboard.text.Text
 import kotlinx.coroutines.launch
 
 @Composable
@@ -29,7 +28,7 @@ fun EaselAssistant(
     captions: SnapshotStateList<Caption>,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    EaselSurface(
         modifier = modifier
             .fillMaxSize()
             .onStoryNavigation(animatic)
@@ -54,7 +53,7 @@ fun EaselAssistant(
 @Composable
 private fun CurrentFramePreview(animatic: Animatic, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Current Frame", style = MaterialTheme.typography.h5)
+        Text("Current Frame", style = EaselHeadlineStyle)
         Spacer(Modifier.size(8.dp))
         Box {
             Easel(
@@ -75,7 +74,7 @@ private fun NextFramePreview(animatic: Animatic, modifier: Modifier = Modifier) 
     val coroutineScope = rememberCoroutineScope()
 
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Next Frame", style = MaterialTheme.typography.h5)
+        Text("Next Frame", style = EaselHeadlineStyle)
         Spacer(Modifier.size(8.dp))
         val nextIndex by derivedStateOf {
             val i = animatic.storyboard.indices.binarySearch(animatic.targetIndex)
@@ -112,13 +111,14 @@ private fun NextFramePreview(animatic: Animatic, modifier: Modifier = Modifier) 
 @Composable
 private fun Captions(captions: SnapshotStateList<Caption>, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Captions", style = MaterialTheme.typography.h5)
+        Text("Captions", style = EaselHeadlineStyle)
         Spacer(Modifier.size(8.dp))
         LazyColumn {
             items(captions) { caption ->
-                Card(
+                EaselSurface(
                     modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(8.dp),
+                    elevation = 1.dp,
                 ) {
                     Box(modifier = Modifier.padding(16.dp)) {
                         caption.content()
