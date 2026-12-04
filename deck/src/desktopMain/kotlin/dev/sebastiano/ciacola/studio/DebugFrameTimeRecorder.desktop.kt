@@ -1,11 +1,13 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import dev.bnorm.storyboard.AdvanceDirection
+import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import java.util.Locale
@@ -13,7 +15,6 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -127,7 +128,90 @@ internal fun frameTimeWindowLabel(
 }
 
 /**
- * Logs frame times for every beat and transition of [animatic] while
+ * Measures the intervals between frames that a stage window really produces.
+ *
+ * The frame loop runs inside the stage through [stageDecorator], because only the composition of
+ * a window has a frame clock that follows the frames the window draws. The application-level
+ * composition does not draw, so its frame clock does not match on-screen frames. Only one mounted
+ * stage records at a time. When it leaves, the next stage that runs a frame takes over.
+ */
+internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val logger: Logger) {
+    /** Names the window for the current frame. The composition that owns the animatic sets it. */
+    var labelProvider: (() -> String)? = null
+
+    private val finished = ArrayList<FrameTimeSummary>()
+    private var window: FrameTimeWindow? = null
+    private var lastFrameNanos = -1L
+    private var owner: Any? = null
+
+    val stageDecorator: ContentDecorator = ContentDecorator { content ->
+        LaunchedEffect(Unit) {
+            val token = Any()
+            try {
+                while (isActive) withFrameNanos { nanos -> onFrame(token, nanos) }
+            } finally {
+                release(token)
+            }
+        }
+        content()
+    }
+
+    /** Records one frame of the stage identified by [token]. Frames of other stages are ignored. */
+    fun onFrame(token: Any, nanos: Long) {
+        if (owner == null) owner = token
+        if (owner !== token) return
+        val label = labelProvider?.invoke() ?: return
+        if (window?.label != label) {
+            closeWindow()
+            window = FrameTimeWindow(label, budgetMs)
+        }
+        if (lastFrameNanos >= 0L && nanos > lastFrameNanos) {
+            val intervalMs = (nanos - lastFrameNanos) / 1_000_000.0
+            if (intervalMs <= DebugFrameTimes.IDLE_GAP_MS) window?.add(intervalMs)
+        }
+        lastFrameNanos = nanos
+    }
+
+    /** Lets another stage record after the stage identified by [token] leaves. */
+    fun release(token: Any) {
+        if (owner === token) {
+            owner = null
+            lastFrameNanos = -1L
+        }
+    }
+
+    /** Closes the open window and returns every window recorded so far. */
+    fun finish(): List<FrameTimeSummary> {
+        closeWindow()
+        return finished.toList()
+    }
+
+    private fun closeWindow() {
+        window?.summary()?.let { summary ->
+            finished += summary
+            logger.info(summary.format())
+        }
+        window = null
+    }
+
+    companion object {
+        /** The single recorder for this process, or `null` while recording is off. */
+        val instance: DebugFrameTimeRecorder? by lazy {
+            if (!DebugFrameTimes.enabled) return@lazy null
+            val logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.FrameTimes")
+            val budgetMs = DebugFrameTimes.frameBudgetMs
+            logger.info("Frame-time recording on, frame budget ${"%.2f".format(Locale.ROOT, budgetMs)} ms")
+            DebugFrameTimeRecorder(budgetMs, logger)
+        }
+
+        /** Adds the frame loop to a stage while recording is on, and does nothing otherwise. */
+        val stageDecorator: ContentDecorator
+            get() = instance?.stageDecorator ?: ContentDecorator.None
+    }
+}
+
+/**
+ * Names the frame-time windows after the beats and transitions of [animatic] while
  * `-Dciacola.debug.frameTimes=true` (or the automatic run) is on, and runs the automatic run when
  * `-Dciacola.debug.autoAdvanceMs` is set. Does nothing otherwise.
  */
@@ -138,59 +222,32 @@ internal fun DebugFrameTimeRecorderEffect(
     onEnterPresent: () -> Unit,
     onExitApplication: () -> Unit,
 ) {
-    if (!DebugFrameTimes.enabled) return
+    val recorder = DebugFrameTimeRecorder.instance ?: return
     val latestSlideIdAt by rememberUpdatedState(slideIdAt)
     val latestEnterPresent by rememberUpdatedState(onEnterPresent)
     val latestExit by rememberUpdatedState(onExitApplication)
-    LaunchedEffect(animatic) {
-        val logger: Logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.FrameTimes")
-        val budgetMs = DebugFrameTimes.frameBudgetMs
-        val finished = ArrayList<FrameTimeSummary>()
-        var window: FrameTimeWindow? = null
-        var lastFrameNanos = -1L
-
-        fun closeWindow() {
-            window?.summary()?.let { summary ->
-                finished += summary
-                logger.info(summary.format())
-            }
-            window = null
+    DisposableEffect(recorder, animatic) {
+        recorder.labelProvider = {
+            frameTimeWindowLabel(animatic.currentIndex, animatic.targetIndex, latestSlideIdAt)
         }
-
-        val dwellMs = DebugFrameTimes.autoAdvanceDwellMs
-        if (dwellMs != null) {
-            launch {
-                delay(DebugFrameTimes.AUTO_ADVANCE_START_DELAY_MS)
-                latestEnterPresent()
-                delay(dwellMs)
-                val last = animatic.storyboard.indices.last()
-                while (isActive && animatic.currentIndex != last) {
-                    if (!animatic.advance(AdvanceDirection.Forward)) break
-                    delay(dwellMs)
-                }
-                closeWindow()
-                logger.info("Automatic run finished: ${finished.size} windows, frame budget ${"%.2f".format(Locale.ROOT, budgetMs)} ms")
-                finished.sortedByDescending { it.p95Ms }.take(DebugFrameTimes.SLOWEST_WINDOWS_LOGGED).forEach {
-                    logger.info("Slowest: ${it.format()}")
-                }
-                if (DebugFrameTimes.exitAfterAutoAdvance) latestExit()
-            }
+        onDispose { recorder.labelProvider = null }
+    }
+    val dwellMs = DebugFrameTimes.autoAdvanceDwellMs ?: return
+    LaunchedEffect(recorder, animatic) {
+        delay(DebugFrameTimes.AUTO_ADVANCE_START_DELAY_MS)
+        latestEnterPresent()
+        delay(dwellMs)
+        val last = animatic.storyboard.indices.last()
+        while (isActive && animatic.currentIndex != last) {
+            if (!animatic.advance(AdvanceDirection.Forward)) break
+            delay(dwellMs)
         }
-
-        logger.info("Frame-time recording on, frame budget ${"%.2f".format(Locale.ROOT, budgetMs)} ms")
-        while (isActive) {
-            withFrameNanos { now ->
-                val label = frameTimeWindowLabel(animatic.currentIndex, animatic.targetIndex, latestSlideIdAt)
-                if (window?.label != label) {
-                    closeWindow()
-                    window = FrameTimeWindow(label, budgetMs)
-                }
-                if (lastFrameNanos >= 0L) {
-                    val intervalMs = (now - lastFrameNanos) / 1_000_000.0
-                    if (intervalMs <= DebugFrameTimes.IDLE_GAP_MS) window?.add(intervalMs)
-                }
-                lastFrameNanos = now
-            }
+        val windows = recorder.finish()
+        val logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.FrameTimes")
+        logger.info("Automatic run finished: ${windows.size} windows")
+        windows.sortedByDescending { it.p95Ms }.take(DebugFrameTimes.SLOWEST_WINDOWS_LOGGED).forEach {
+            logger.info("Slowest: ${it.format()}")
         }
+        if (DebugFrameTimes.exitAfterAutoAdvance) latestExit()
     }
 }

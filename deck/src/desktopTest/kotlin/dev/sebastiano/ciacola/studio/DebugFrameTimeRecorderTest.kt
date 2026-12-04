@@ -54,6 +54,36 @@ class DebugFrameTimeRecorderTest {
     }
 
     @Test
+    fun `only one stage records, and frames are grouped by label`() {
+        val recorder = DebugFrameTimeRecorder(
+            budgetMs = 1_000.0 / 60.0,
+            logger = org.slf4j.LoggerFactory.getLogger("test"),
+        )
+        var label = "rest slide 1 beat 0"
+        recorder.labelProvider = { label }
+        val stage = Any()
+        val otherStage = Any()
+        val ms = 1_000_000L
+
+        recorder.onFrame(stage, 0L)
+        recorder.onFrame(otherStage, 5 * ms)
+        recorder.onFrame(stage, 16 * ms)
+        recorder.onFrame(stage, 32 * ms)
+        label = "transition to slide 2 beat 0"
+        recorder.onFrame(stage, 82 * ms)
+        recorder.release(stage)
+        recorder.onFrame(otherStage, 100 * ms)
+        recorder.onFrame(otherStage, 116 * ms)
+
+        val windows = recorder.finish()
+
+        assertEquals(listOf(2, 2), windows.map { it.frames })
+        assertEquals(16.0, windows[0].maxMs)
+        assertEquals(50.0, windows[1].maxMs)
+        assertEquals(2, windows[1].droppedFrames)
+    }
+
+    @Test
     fun `recording is off unless a debug property is set`() {
         val keys = listOf(DebugFrameTimes.ENABLED_PROPERTY, DebugFrameTimes.AUTO_ADVANCE_PROPERTY)
         val saved = keys.associateWith { System.getProperty(it) }

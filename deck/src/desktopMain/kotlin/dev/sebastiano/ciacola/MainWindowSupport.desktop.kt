@@ -51,6 +51,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.sync.DeckErrorAgentHandoff
 import dev.sebastiano.ciacola.inspector.sync.LocalDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorder
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
 import dev.sebastiano.ciacola.studio.StageShortcutToastOverlay
@@ -242,7 +243,8 @@ internal fun rememberMainRenderPipelines(
         keyboardController = keyboardController,
         onNodeClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.selectNode(nodeId) },
         onNodeDoubleClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.startInlineTextEdit(nodeId) },
-        stageDecorator = reviewStageCoordinator.stageDecorator + directEditStageDecorator,
+        stageDecorator = reviewStageCoordinator.stageDecorator + directEditStageDecorator +
+            DebugFrameTimeRecorder.stageDecorator,
     )
 
     val stillConfig = DocumentRenderConfig(
