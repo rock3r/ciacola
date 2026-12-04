@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -476,13 +477,14 @@ private fun TransportSearchField(
     onBlurEmpty: () -> Unit,
 ) {
     val searchState = rememberSearchTextFieldState(rememberTextFieldState(initialText = controller.trackSearchQuery))
-    val text = searchState.textFieldState.text
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var hadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(text.toString()) {
-        val next = text.toString()
-        if (controller.trackSearchQuery != next) controller.trackSearchQuery = next
+    // One collector for the whole field instead of an effect restarted on every keystroke (#230).
+    LaunchedEffect(searchState, controller) {
+        snapshotFlow { searchState.textFieldState.text.toString() }.collect { next ->
+            if (controller.trackSearchQuery != next) controller.trackSearchQuery = next
+        }
     }
     LaunchedEffect(controller.trackSearchQuery) {
         if (searchState.textFieldState.text.toString() != controller.trackSearchQuery) {

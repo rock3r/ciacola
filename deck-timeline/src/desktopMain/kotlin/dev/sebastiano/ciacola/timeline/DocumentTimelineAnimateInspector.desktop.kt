@@ -713,12 +713,15 @@ internal fun AnimateInspectorHeader(title: String, caption: String?, tag: String
     )
 }
 
-/** Section overflow menu (destructive actions live here, never next to the curve fields). */
+/**
+ * Section overflow menu (destructive actions live here, never next to the curve fields). It belongs to
+ * [targetKey] (the track or selection it acts on): a different target closes an open menu (#230).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SectionOverflowMenu(tag: String, items: List<Triple<String, String, () -> Unit>>) {
+internal fun SectionOverflowMenu(tag: String, items: List<Triple<String, String, () -> Unit>>, targetKey: Any? = null) {
     if (items.isEmpty()) return
-    var open by remember(tag) { mutableStateOf(false) }
+    var open by remember(tag, targetKey) { mutableStateOf(false) }
     Box {
         Tooltip(tooltip = { Text("More actions") }) {
             IconActionButton(
@@ -928,7 +931,7 @@ private fun SelectedTrackInspectorSection(
     InspectorSection(
         title = "Timing",
         testTag = "ciacola-animate-section-track-timing",
-        trailing = { SectionOverflowMenu("track", overflow) },
+        trailing = { SectionOverflowMenu("track", overflow, targetKey = ref.trackId) },
     ) {
         if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
             // The build's own delay from its trigger (the click, or the build it plays with or after),

@@ -132,7 +132,7 @@ internal fun MultiTrackAnimateInspector(controller: DocumentTimelineController, 
         InspectorSection(
             title = "Timing",
             testTag = "ciacola-animate-section-multi-track-timing",
-            trailing = { SectionOverflowMenu("multi-track", overflow) },
+            trailing = { SectionOverflowMenu("multi-track", overflow, targetKey = refs.map { it.trackId }) },
         ) {
             if (builds.isEmpty()) {
                 InspectorEmptyState(
