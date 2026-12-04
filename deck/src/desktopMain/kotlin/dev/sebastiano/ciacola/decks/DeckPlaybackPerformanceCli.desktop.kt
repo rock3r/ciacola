@@ -11,6 +11,7 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -64,7 +65,10 @@ internal object DeckPlaybackPerformanceCli {
     private const val MAX_SEGMENT_FRAMES = 1_800
     private const val MAX_INITIAL_SETTLE_PASSES = 6
 
-    @OptIn(ExperimentalComposeUiApi::class)
+    /**
+     * Profiles the deck. All scene work, including the snapshot changes that drive playback, runs
+     * on the AWT event thread; see [OffscreenSceneThread].
+     */
     fun profileDeckPlayback(
         entry: DeckEntry,
         source: DeckSource,
@@ -78,6 +82,37 @@ internal object DeckPlaybackPerformanceCli {
         widthPx: Int = 1280,
         heightPx: Int = 720,
         backend: PlaybackBackend = PlaybackBackend.Raster,
+    ): PlaybackProfileResult = OffscreenSceneThread.invokeAndWait {
+        profileOnEventThread(
+            entry = entry,
+            source = source,
+            document = document,
+            themeName = themeName,
+            slideIndices0Based = slideIndices0Based,
+            decksDir = decksDir,
+            ignoreStore = ignoreStore,
+            targetFps = targetFps,
+            frameBudgetMs = frameBudgetMs,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            backend = backend,
+        )
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun profileOnEventThread(
+        entry: DeckEntry,
+        source: DeckSource,
+        document: DeckDocument,
+        themeName: String,
+        slideIndices0Based: List<Int>?,
+        decksDir: Path?,
+        ignoreStore: InsightsIgnoreStore?,
+        targetFps: Int,
+        frameBudgetMs: Double,
+        widthPx: Int,
+        heightPx: Int,
+        backend: PlaybackBackend,
     ): PlaybackProfileResult {
         val empty = PlaybackProfileResult(emptyList(), backend.id)
         val nonSkippedSlides = document.slides.filterNot { it.skipped }
