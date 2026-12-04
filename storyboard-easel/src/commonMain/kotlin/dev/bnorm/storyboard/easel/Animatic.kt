@@ -452,18 +452,33 @@ class Animatic internal constructor(
      * frame (rather than `animateTo`), so presenting renders exactly the frames a scrub renders.
      * Handles a fresh start, resuming an interrupted segment towards [to], and reversing an
      * interrupted segment back to [to]. Returns the segment's total duration in nanoseconds.
+     *
+     * Pass [chained] when the caller runs the next segment right after this one returns. The stage
+     * then stays frozen on this segment's last frame across the snap to [to] (see
+     * [frozenForChainedSegment]).
      */
-    private suspend fun runSegmentBySeeking(to: LinkedState<*>, measureOnly: Boolean = false): Long {
+    private suspend fun runSegmentBySeeking(
+        to: LinkedState<*>,
+        measureOnly: Boolean = false,
+        chained: Boolean = false,
+    ): Long {
+        // A previous chained segment left the stage frozen for this one: this segment owns that
+        // freeze now and ends it like one it started itself.
+        val inheritedFreeze = frozenForChainedSegment
+        frozenForChainedSegment = false
         restingMidSegment = false
         restedAtBoundaryBySeek = false
         retainedScrubSegment = -1
         sceneCleanlySettled = false
         val ts = transitionState
-        if (ts.currentState == to && ts.targetState == to) return 0L
+        if (ts.currentState == to && ts.targetState == to) {
+            if (inheritedFreeze) scrubSettling = false
+            return 0L
+        }
         val reverse = ts.currentState == to
         val resume = !reverse && ts.targetState == to
         var settling = false
-        val wasSettling = scrubSettling
+        val wasSettling = scrubSettling && !inheritedFreeze
         val startFraction = if (reverse || resume) {
             activeFraction
         } else {
@@ -532,15 +547,30 @@ class Animatic internal constructor(
             }
             if (ts.currentState == to && ts.targetState != to) {
                 if (measureOnly) snapToResting(to) else withPresentedFrameFrozen { snapToResting(to) }
+            } else if (chained && !measureOnly && !wasSettling) {
+                // The next segment freezes the stage as soon as it starts. Freeze before the snap,
+                // so the snapshot is this segment's last presented frame and not the first frame
+                // composed after the snap, which is not presentable yet. (A caller that already
+                // froze the stage keeps its own freeze.)
+                freezePresentedFrame()
+                ts.snapTo(to)
+                needsRestFrame = false
+                frozenForChainedSegment = true
             } else {
                 ts.snapTo(to)
                 needsRestFrame = false
             }
         } finally {
-            scrubSettling = wasSettling
+            if (!frozenForChainedSegment) scrubSettling = wasSettling
         }
         return effective
     }
+
+    /**
+     * `true` while a chained segment hands its freeze to the next segment (see the `chained`
+     * parameter of [runSegmentBySeeking]). The next segment clears it when it starts.
+     */
+    private var frozenForChainedSegment = false
 
     /**
      * Snaps [transitionState] to [state] without leaving child [Transition] animations stale.
@@ -752,10 +782,10 @@ class Animatic internal constructor(
             // Paused inside a segment by a scrub: finish the segment the stage shows (and any
             // boundary segments up to the next resting beat) instead of skipping its beat.
             var iterState = transitionState.targetState
-            runSegmentBySeeking(iterState)
+            runSegmentBySeeking(iterState, chained = iterState != targetState)
             while (iterState != targetState) {
                 iterState = iterState.advance(direction) ?: error("internal error")
-                runSegmentBySeeking(iterState)
+                runSegmentBySeeking(iterState, chained = iterState != targetState)
             }
             currentState = targetState
             return true
@@ -796,7 +826,7 @@ class Animatic internal constructor(
         var iterState = transitionState.currentState
         while (iterState != targetState) {
             iterState = iterState.advance(direction) ?: error("internal error")
-            runSegmentBySeeking(iterState)
+            runSegmentBySeeking(iterState, chained = iterState != targetState)
         }
 
         currentState = targetState
