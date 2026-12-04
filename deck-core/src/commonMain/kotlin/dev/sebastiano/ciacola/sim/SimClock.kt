@@ -117,6 +117,11 @@ class SimClock(
      * slide and when each of its beats starts there. The simulation then runs on Timeline time, so
      * adjacent playhead positions show adjacent simulation times across every beat boundary.
      * Without it, the clock falls back to canonical timings, with rests at [stillMs].
+     *
+     * In [SimClockMode.Live], a [playheadTiming] means the Timeline drives the stage while its
+     * playhead rests. A segment the clock did not just show is then a seek (a ruler click, a step
+     * key, or a simulation that only appears once the seek has landed), so the clock first lands
+     * at the playhead's time and runs live from there, instead of starting the beat over.
      */
     fun update(
         segment: SimSegment,
@@ -126,6 +131,9 @@ class SimClock(
         mode: SimClockMode,
         playheadTiming: PlayheadSlideTiming? = null,
     ): Double {
+        if (mode == SimClockMode.Live && playheadTiming != null && lastSegment != segment) {
+            update(segment, t, effMs, null, SimClockMode.Playhead, playheadTiming)
+        }
         canonicalTimings = mode == SimClockMode.Canonical || (mode == SimClockMode.Playhead && playheadTiming == null)
         if (mode == SimClockMode.Playhead) {
             // Timings recorded live before the scrub no longer match the playhead's time. The
