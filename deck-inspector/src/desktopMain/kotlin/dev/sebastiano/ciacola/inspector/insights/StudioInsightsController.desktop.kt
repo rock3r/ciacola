@@ -63,6 +63,7 @@ class StudioInsightsController(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val trendStore: InsightsTrendStore = InsightsTrendStore(appPaths),
     private val clockMillis: () -> Long = System::currentTimeMillis,
+    private val modelLister: InsightsModelLister = InsightsModelLister(credentialResolver),
 ) : AutoCloseable {
 
     private var evaluatorHolder: SystemOneInsightsEvaluator? = null
@@ -132,6 +133,9 @@ class StudioInsightsController(
     private var hasPausedCopyCheck: Boolean = false
     private var pausedCopyScope: PendingCopyRun? = null
     private var trendRunId: Long = 0L
+
+    /** Model names the provider offers, suggested by the Model field when listing works. */
+    val modelCatalog: InsightsModelCatalog = InsightsModelCatalog(backgroundScope) { modelLister.listModels(it) }
 
     private data class CredentialCacheKey(
         val provider: InsightsProviderKind,
@@ -346,6 +350,7 @@ class StudioInsightsController(
             if (!closed && testRunId == runId && credentialCacheKeyFor(config.normalized()) == targetCredentialKey) {
                 testConnectionState = outcome
                 if (outcome is InsightsTestConnectionState.Success) {
+                    modelCatalog.request(targetConfig, force = true)
                     if (targetCredentialKey != null) {
                         resolvedCredentialConfigKey = targetCredentialKey
                         resolvedCredentialValid = true
@@ -741,6 +746,7 @@ class StudioInsightsController(
         testJob = null
         cancelCopyCheck()
         backgroundScope.cancel()
+        modelLister.close()
         evaluatorHolder?.close()
         evaluatorHolder = null
     }

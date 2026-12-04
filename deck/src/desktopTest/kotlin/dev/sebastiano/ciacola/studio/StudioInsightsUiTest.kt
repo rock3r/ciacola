@@ -52,9 +52,13 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.insights.AveragedAnswer
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
+import dev.sebastiano.ciacola.inspector.insights.InsightsCommandOutput
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfigStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsCredentialResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsHttpTextResponse
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsLogger
+import dev.sebastiano.ciacola.inspector.insights.InsightsModelLister
 import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.InsightsVerdictCache
 import dev.sebastiano.ciacola.inspector.insights.SlideInsightCheckIds
@@ -487,6 +491,14 @@ class StudioInsightsUiTest {
                         logger = InsightsLogger(p),
                     )
                 },
+                // Model listing never spawns `op` or touches the network in tests.
+                modelLister = InsightsModelLister(
+                    credentialResolver = InsightsCredentialResolver(
+                        env = { null },
+                        commandRunner = { _, _ -> InsightsCommandOutput(0, "test-token", "") },
+                    ),
+                    transport = { _, _, _ -> InsightsHttpTextResponse(404, "") },
+                ),
             )
 
             setContent {

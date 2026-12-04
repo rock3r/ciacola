@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -169,6 +170,18 @@ fun InsightsSettingsPage(
         }
     }
 
+    // Suggest model names while the user edits the endpoint or key. The catalog debounces,
+    // fetches off the UI thread, and drops results for stale input.
+    LaunchedEffect(controller) {
+        snapshotFlow {
+            Triple(controller.config.provider, endpointState.text.toString(), apiKeyState.text.toString())
+        }.collect { (provider, endpoint, apiKey) ->
+            controller.modelCatalog.request(
+                controller.config.copy(provider = provider, endpoint = endpoint, apiKey = apiKey.ifBlank { null }),
+            )
+        }
+    }
+
     val samplesState = rememberTextFieldState(config.samples.toString())
     LaunchedEffect(config.samples) {
         val target = config.samples.toString()
@@ -280,27 +293,11 @@ fun InsightsSettingsPage(
             }
 
             SettingsLabeledRow(label = "Model") {
-                val isDark = JewelTheme.isDark
-                TextField(
+                InsightsModelField(
                     state = modelState,
-                    placeholder = {
-                        Text(
-                            text = config.provider.defaultModel.ifBlank { "clef-flash" },
-                            style = JewelTheme.typography.regular,
-                            color = insightsSecondaryTextColor(isDark),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .trackAuthoringTextInputFocus()
-                        .onFocusChanged { state ->
-                            if (!state.isFocused) {
-                                controller.updateModel(modelState.text.toString())
-                            }
-                        }
-                        .testTag("ciacola-insights-model-field"),
+                    placeholder = config.provider.defaultModel.ifBlank { "clef-flash" },
+                    suggestions = controller.modelCatalog.models,
+                    onCommit = controller::updateModel,
                 )
             }
 
