@@ -16,9 +16,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -58,12 +67,36 @@ fun Easel(
     var frozenFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     if (ownsHooks) {
         DisposableEffect(animatic, presentedFrame) {
-            val capture: suspend () -> Boolean = {
-                // Only snapshot a layer whose children are still alive: one recorded under the current
-                // scrub epoch (each step disposes the scene subtree) and since the last unfreeze.
-                // Otherwise the layer references freed render nodes, so refuse to snapshot it.
-                val safe = recording.epoch == animatic.scrubEpoch && animatic.livePresentedSinceUnfreeze
-                frozenFrame = if (safe) runCatching { presentedFrame.toImageBitmap() }.getOrNull() else null
+            val capture: suspend () -> Boolean = capture@{
+                // The presented-frame layer only references its children's render nodes, and those are
+                // freed as soon as their composables leave (a scrub step, or a scene that finished
+                // leaving). Rasterizing the layer later, from a coroutine, can therefore draw freed
+                // native nodes (seen as SIGBUS/SIGSEGV in Skia, e.g. after the window stopped drawing
+                // because macOS switched Spaces). So the snapshot is taken inside the next draw pass,
+                // right after the layer is recorded, while every child is alive. If no live frame is
+                // drawn soon (the window is hidden), no snapshot is taken. As before, a freeze that
+                // starts before the last unfrozen frame reached the screen takes no snapshot either.
+                if (!animatic.livePresentedSinceUnfreeze) {
+                    frozenFrame = null
+                    return@capture false
+                }
+                // The draw pass that serves the request completes it, so the freeze resumes right
+                // after that frame instead of waiting for the next frame callback. An extra frame
+                // here keeps the last live frame on screen longer than live playback shows it.
+                val request = CompletableDeferred<ImageBitmap?>()
+                recording.request = request
+                recording.requestSignal++
+                frozenFrame = try {
+                    coroutineScope {
+                        val timeout = launch {
+                            repeat(FREEZE_CAPTURE_MAX_FRAMES) { withFrameNanos { } }
+                            request.complete(null)
+                        }
+                        request.await().also { timeout.cancel() }
+                    }
+                } finally {
+                    if (recording.request === request) recording.request = null
+                }
                 frozenFrame != null
             }
             animatic.freezeCapture = capture
@@ -90,8 +123,13 @@ fun Easel(
                     drawContent()
                 }
             } else {
+                // Read so a pending capture request invalidates this draw.
+                @Suppress("UNUSED_EXPRESSION") recording.requestSignal
                 presentedFrame.record { this@drawWithContent.drawContent() }
-                recording.epoch = animatic.scrubEpoch
+                recording.request?.let { request ->
+                    recording.request = null
+                    request.complete(runCatching { rasterize(presentedFrame) }.getOrNull())
+                }
                 animatic.onLiveFramePresented()
                 drawLayer(presentedFrame)
             }
@@ -111,8 +149,28 @@ fun Easel(
     }
 }
 
-/** Which [Animatic.scrubEpoch] the presented-frame layer was last recorded under (not state). */
-private class PresentedFrameRecording(var epoch: Int = -1)
+/** How many frames a freeze waits for a live draw pass to snapshot the presented frame. */
+private const val FREEZE_CAPTURE_MAX_FRAMES = 2
+
+/**
+ * A pending request to snapshot the presented frame during the next live draw pass. [requestSignal]
+ * is state so that setting a request invalidates the draw.
+ */
+private class PresentedFrameRecording {
+    /** Completed by the draw pass that serves it, with the snapshot (or `null` on failure). */
+    var request: CompletableDeferred<ImageBitmap?>? = null
+    var requestSignal by mutableIntStateOf(0)
+}
+
+/** Draws [layer] into a new bitmap. Call only right after recording it, while its children are alive. */
+private fun DrawScope.rasterize(layer: GraphicsLayer): ImageBitmap? {
+    val width = size.width.roundToInt()
+    val height = size.height.roundToInt()
+    if (width <= 0 || height <= 0) return null
+    val bitmap = ImageBitmap(width, height)
+    CanvasDrawScope().draw(this, layoutDirection, Canvas(bitmap), size) { drawLayer(layer) }
+    return bitmap
+}
 
 /**
  * Deterministic, seek-safe replacement for `Transition.AnimatedContent`.

@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,5 +68,69 @@ class EaselFreezeCaptureTest {
         assertTrue(job.isCompleted, "Scrub finished")
 
         assertEquals(false, freezeNow(), "A layer recorded under an older scrub epoch must not be snapshotted")
+    }
+
+    /**
+     * The freeze snapshot is taken inside a live draw pass, right after the presented-frame layer
+     * is recorded. Rasterizing a layer recorded in an earlier pass can draw render nodes that were
+     * freed since (a SIGSEGV in Skia was seen while presenting, right after macOS switched Spaces).
+     * So while the stage does not draw, no snapshot is taken, and snapshots resume once it draws.
+     */
+    @Test
+    fun freezeTakesNoSnapshotWhileTheStageIsNotDrawingAfterRegularNavigation() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        var drawStage by mutableStateOf(true)
+        val deck = Storyboard.build(title = "FreezeNavDeck") {
+            scene(frames = listOf("a", "b")) { Text("Scene 0") }
+            scene(frames = listOf("c", "d")) { Text("Scene 1") }
+            scene(frames = listOf("e", "f")) { Text("Scene 2") }
+        }
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+        setContent {
+            scope = rememberCoroutineScope()
+            Box(Modifier.size(200.dp, 120.dp).drawWithContent { if (drawStage) drawContent() }) {
+                animatic = rememberAnimatic(storyboard = { deck })
+                Easel(animatic)
+            }
+        }
+        mainClock.advanceTimeBy(200)
+
+        fun freezeNow(): Boolean? {
+            var fresh: Boolean? = null
+            runOnIdle { scope.launch { fresh = checkNotNull(animatic.freezeCapture).invoke() } }
+            repeat(4) { mainClock.advanceTimeByFrame() }
+            return fresh
+        }
+
+        fun advance(times: Int) {
+            repeat(times) {
+                lateinit var job: Job
+                runOnIdle { job = scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+                repeat(240) { if (!job.isCompleted) mainClock.advanceTimeByFrame() }
+                assertTrue(job.isCompleted, "Advance finished")
+            }
+        }
+
+        assertEquals(true, freezeNow(), "A live stage is snapshotted")
+
+        // Start a scene change and draw a few of its frames, so the presented-frame layer records
+        // both the leaving and the entering scene. Then stop drawing and let the leaving scene go.
+        advance(1)
+        lateinit var job: Job
+        runOnIdle { job = scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        runOnIdle { drawStage = false }
+        repeat(240) { if (!job.isCompleted) mainClock.advanceTimeByFrame() }
+        assertTrue(job.isCompleted, "Advance finished")
+        repeat(10) { mainClock.advanceTimeByFrame() }
+        val epochBefore = animatic.scrubEpoch
+
+        assertEquals(false, freezeNow(), "No snapshot is taken while the stage does not draw")
+        assertEquals(epochBefore, animatic.scrubEpoch, "Regular navigation must not have bumped the epoch")
+
+        runOnIdle { drawStage = true }
+        mainClock.advanceTimeByFrame()
+        assertEquals(true, freezeNow(), "Snapshots resume once the stage draws again")
     }
 }
