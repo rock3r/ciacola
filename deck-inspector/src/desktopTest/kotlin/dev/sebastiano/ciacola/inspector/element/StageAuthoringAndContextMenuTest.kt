@@ -688,4 +688,33 @@ class StageAuthoringAndContextMenuTest {
         val validation = dev.sebastiano.ciacola.document.DeckDocumentCodec.validate(store.document)
         assertTrue(validation.none { it.code == "DANGLING_AFTER_BUILD" }, "Unexpected DANGLING_AFTER_BUILD: $validation")
     }
+
+    @Test
+    fun askAgentClosesTheElementMenuAndAimsAtThePrimaryElement() {
+        val store = DeckDocumentStore(twoSlideDoc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNode("headline")
+        val asked = mutableListOf<String?>()
+        DocumentElementArrangeOps.registerHostCallbacks(
+            controller,
+            StageHostCallbacks(onAskAgent = dev.sebastiano.ciacola.review.ReviewAgentRequester { asked += it; true }),
+        )
+        try {
+            val entries = DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, setOf("headline"))
+            // Last, in its own section: it changes nothing in the deck, unlike everything above it.
+            val last = entries.last() as CiacolaContextMenuEntry.Action
+            assertEquals("Ask Agent…", last.label)
+            assertTrue(entries[entries.size - 2] is CiacolaContextMenuEntry.Divider)
+            last.onClick()
+            assertEquals(listOf<String?>("headline"), asked)
+        } finally {
+            DocumentElementArrangeOps.unregisterHostCallbacks(controller)
+        }
+
+        // No host to ask: no row.
+        val labels = DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, setOf("headline"))
+            .filterIsInstance<CiacolaContextMenuEntry.Action>().map { it.label }
+        assertFalse("Ask Agent…" in labels)
+    }
 }

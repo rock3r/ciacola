@@ -551,6 +551,18 @@ class ReviewStageCoordinator : ReviewStageBridge {
         return true
     }
 
+    /**
+     * "Ask Agent…": opens the comment composer aimed at [nodeId] (the slide when null) in any
+     * Studio mode, so an author editing a slide can ask their agent about an element without first
+     * switching to Review. An open pin popup gives way; an open composer keeps its draft and this
+     * returns false.
+     */
+    fun openComposerForElement(scope: CoroutineScope, nodeId: String?): Boolean {
+        if (pendingSelection != null) return false
+        selectedPinCommentId = null
+        return pinCommentAtCurrentTarget(scope, preferredNodeId = nodeId)
+    }
+
     val stageDecorator: ContentDecorator = ContentDecorator { content ->
         // Esc Overview thumbnails and non-Story preview mounts must never take over
         // (or, when they close, reset) the live stage's coordinates, capture layer, or popups.

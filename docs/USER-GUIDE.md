@@ -115,6 +115,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Undo | `⌘Z` | `Ctrl+Z` |
 | Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
+| Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |

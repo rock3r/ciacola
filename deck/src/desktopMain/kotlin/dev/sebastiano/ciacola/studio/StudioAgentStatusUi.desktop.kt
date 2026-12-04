@@ -1,0 +1,209 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.review.REVIEW_AGENT_CONNECT_HINT
+import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
+import dev.sebastiano.ciacola.review.ReviewAgentStatus
+import dev.sebastiano.ciacola.review.explanation
+import dev.sebastiano.ciacola.review.shortLabel
+import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.ActionButton
+import org.jetbrains.jewel.ui.component.PopupMenu
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.separator
+import org.jetbrains.jewel.ui.typography
+
+/** What the agent status menu can do. A `null` action leaves its row out. */
+class AgentStatusActions(
+    /** Opens the request composer at the selection ([StudioWorkspaceController.askAgentAbout]). */
+    val onAskAgent: (() -> Unit)? = null,
+    /** Copies a prompt that gets a coding agent listening for this deck's requests. */
+    val onCopySetupPrompt: (() -> Unit)? = null,
+    /** Opens the review panel, where requests and their progress are listed. */
+    val onOpenReviewPanel: (() -> Unit)? = null,
+)
+
+/** Whether [status] means nobody is picking requests up right now, so the menu explains how to connect. */
+internal fun agentNeedsConnecting(status: ReviewAgentStatus): Boolean =
+    status is ReviewAgentStatus.NotSeen || status is ReviewAgentStatus.Away
+
+/**
+ * The App Bar's quiet agent status: a dot and a short label ("Agent listening", "Agent working",
+ * "Agent seen 4 min ago", "No agent"). Hover explains it; a click opens a menu with Ask Agent…,
+ * the setup prompt and the review panel. Never moves into `⋯`; without room it keeps only the dot.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun AgentStatusAppBarButton(
+    agent: ReviewAgentSnapshot,
+    mode: StudioMode,
+    labelled: Boolean,
+    testTag: String,
+    actions: AgentStatusActions,
+) {
+    val status = agent.status
+    val label = status.shortLabel(agent.checkedAt)
+    val explanation = status.explanation(agent.checkedAt)
+    val needsConnecting = agentNeedsConnecting(status)
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ActionButton(
+            onClick = { expanded = !expanded },
+            tooltip = {
+                ShortcutTooltipContent(
+                    description = explanation,
+                    shortcut = null,
+                    detail = if (needsConnecting) "Click to see how to connect one." else "Click for agent options.",
+                )
+            },
+            modifier = Modifier
+                .semantics { contentDescription = "Agent status: $label" }
+                .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            ) {
+                AgentStatusDot(status)
+                if (labelled) {
+                    Text(
+                        text = label,
+                        style = JewelTheme.typography.regular,
+                        color = JewelTheme.globalColors.text.info,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (expanded) {
+            AgentStatusMenu(
+                explanation = explanation,
+                needsConnecting = needsConnecting,
+                canAsk = mode != StudioMode.Present,
+                actions = actions,
+                onDismiss = { expanded = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AgentStatusMenu(
+    explanation: String,
+    needsConnecting: Boolean,
+    canAsk: Boolean,
+    actions: AgentStatusActions,
+    onDismiss: () -> Unit,
+) {
+    PopupMenu(
+        onDismissRequest = {
+            onDismiss()
+            true
+        },
+        horizontalAlignment = Alignment.End,
+        popupProperties = PopupProperties(focusable = true),
+        modifier = Modifier.widthIn(min = 240.dp, max = 320.dp).testTag("ciacola-agent-status-menu"),
+    ) {
+        passiveItem {
+            Text(
+                text = explanation,
+                style = JewelTheme.typography.regular,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).testTag("ciacola-agent-status-explanation"),
+            )
+        }
+        if (needsConnecting) {
+            passiveItem {
+                Text(
+                    text = REVIEW_AGENT_CONNECT_HINT,
+                    style = JewelTheme.typography.regular,
+                    color = JewelTheme.globalColors.text.info,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+        separator()
+        actions.onAskAgent?.let { onAskAgent ->
+            selectableItem(
+                selected = false,
+                enabled = canAsk,
+                keybinding = StudioKeymap.Default.shortcutText(StudioActions.AskAgent)?.let { setOf(it) },
+                onClick = {
+                    onDismiss()
+                    onAskAgent()
+                },
+            ) {
+                Text(StudioActions.AskAgent.title, modifier = Modifier.testTag("ciacola-agent-status-ask"))
+            }
+        }
+        actions.onCopySetupPrompt?.let { onCopy ->
+            selectableItem(
+                selected = false,
+                onClick = {
+                    onDismiss()
+                    onCopy()
+                },
+            ) {
+                Text("Copy Agent Setup Prompt", modifier = Modifier.testTag("ciacola-agent-status-copy-setup"))
+            }
+        }
+        actions.onOpenReviewPanel?.let { onOpen ->
+            selectableItem(
+                selected = false,
+                keybinding = setOf("F4"),
+                onClick = {
+                    onDismiss()
+                    onOpen()
+                },
+            ) {
+                Text("Open Review Panel", modifier = Modifier.testTag("ciacola-agent-status-open-panel"))
+            }
+        }
+    }
+}
+
+/** Filled green while listening, filled blue while working, muted when away, hollow when never seen. */
+@Composable
+private fun AgentStatusDot(status: ReviewAgentStatus) {
+    val palette = rememberReviewStatusPalette()
+    val muted = JewelTheme.globalColors.text.info
+    val fill = when (status) {
+        is ReviewAgentStatus.Listening -> palette.applied
+        is ReviewAgentStatus.Working -> palette.applying
+        is ReviewAgentStatus.Away -> muted
+        ReviewAgentStatus.NotSeen -> Color.Transparent
+    }
+    Box(
+        Modifier
+            .size(8.dp)
+            .background(fill, CircleShape)
+            .border(1.dp, if (status == ReviewAgentStatus.NotSeen) muted else fill, CircleShape)
+            .testTag("ciacola-agent-status-dot"),
+    )
+}
