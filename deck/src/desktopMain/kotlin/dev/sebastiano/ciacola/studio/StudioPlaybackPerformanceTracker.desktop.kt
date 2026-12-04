@@ -56,7 +56,11 @@ class StudioPlaybackPerformanceTracker(
     private val sampler = PlaybackFrameBudgetSampler(thresholds)
 
     /** App-log frame-budget warnings: on whenever a session is active, whatever the Insights level. */
-    internal val logWatcher = if (logWarn != null) FrameBudgetLogWatcher(thresholds, logWarn) else FrameBudgetLogWatcher(thresholds)
+    internal val logWatcher = if (logWarn != null) {
+        FrameBudgetLogWatcher(thresholds) { line -> logWarn(line()) }
+    } else {
+        FrameBudgetLogWatcher(thresholds)
+    }
     private var lastSessionActive: Boolean = false
     private var lastDeckId: String? = null
     private var stageWidthPx: Int = 0

@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
  */
 class FrameBudgetLogWatcherTest {
     private val lines = mutableListOf<String>()
-    private val watcher = FrameBudgetLogWatcher(warn = { lines += it })
+    private val watcher = FrameBudgetLogWatcher(warn = { line -> lines += line() })
     private var nowNanos = 1_000_000_000L
 
     private fun frames(slideId: String?, beat: Int, count: Int, intervalMs: Double, motion: Boolean = true) {
