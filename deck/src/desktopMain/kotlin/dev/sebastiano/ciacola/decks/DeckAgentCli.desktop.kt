@@ -123,6 +123,7 @@ object DeckAgentCli {
                     visualCritique = parsed.visualCritique,
                     styleGuide = parsed.styleGuideArg,
                     frameBudgetMs = parsed.frameBudgetMs,
+                    playbackBackend = parsed.playbackBackend,
                     playbackFps = parsed.fps ?: 60,
                     playbackSize = parsed.size,
                 ),
@@ -227,6 +228,7 @@ object DeckAgentCli {
         val styleGuideImportArg: String? = null,
         val styleGuideSelectArg: String? = null,
         val frameBudgetMs: Double = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS,
+        val playbackBackend: PlaybackBackend = PlaybackBackend.Raster,
         val beforeText: String? = null,
         val afterText: String? = null,
         val slideIdArg: String? = null,
@@ -269,6 +271,7 @@ object DeckAgentCli {
         var styleGuideImportArg: String? = null
         var styleGuideSelectArg: String? = null
         var frameBudgetMs = dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds.DEFAULT_FRAME_BUDGET_MS
+        var playbackBackend = PlaybackBackend.Raster
         var beforeText: String? = null
         var afterText: String? = null
         var slideIdArg: String? = null
@@ -324,6 +327,8 @@ object DeckAgentCli {
                     require(v > 0.0) { "--frame-budget-ms must be positive, got $v" }
                     frameBudgetMs = v
                 }
+                arg.startsWith("--playback-backend=") ->
+                    playbackBackend = PlaybackBackend.parse(arg.removePrefix("--playback-backend="))
                 arg == "--verify-rewrite" -> setMode(CliMode.VerifyRewrite)
                 arg == "--insights-ignore-list" -> setMode(CliMode.InsightsIgnoreList)
                 arg == "--insights-ignore-add" -> setMode(CliMode.InsightsIgnoreAdd)
@@ -410,6 +415,7 @@ object DeckAgentCli {
             styleGuideImportArg = styleGuideImportArg,
             styleGuideSelectArg = styleGuideSelectArg,
             frameBudgetMs = frameBudgetMs,
+            playbackBackend = playbackBackend,
             beforeText = beforeText,
             afterText = afterText,
             slideIdArg = slideIdArg,

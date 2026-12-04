@@ -158,6 +158,10 @@ internal data class LintCliJsonReport(
     val trend: InsightsTrendDelta? = null,
     /** ID of the style guide `--visual-critique` checked slides against, when it ran. */
     val styleGuide: String? = null,
+    /** Renderer `--playback-check` measured with (`raster` or `gpu (<API>)`), when it ran. */
+    val playbackBackend: String? = null,
+    /** Why a requested GPU playback backend fell back to raster, when it did. */
+    val playbackBackendFallback: String? = null,
 )
 
 @Serializable
@@ -212,6 +216,9 @@ internal fun printAgentCliUsage() {
                                  /v1/systemone copy/notes checks using insights.json or env vars)
           --playback-check       Enable headless mechanical-playback frame-budget check during --lint
           --frame-budget-ms=<ms> Per-frame budget threshold in ms for --playback-check (default: 16.67)
+          --playback-backend=<raster|gpu>
+                                 Renderer for --playback-check: CPU raster (default) or the offscreen
+                                 GPU (Metal on macOS, Direct3D on Windows; falls back to raster)
           --visual-critique      With --insights=all, also critique rendered slide stills (focal point,
                                  hierarchy, back-row readability, pacing, talk specificity, fit with
                                  the speaker's style guide). Uses the optional <deckId>.brief.md next

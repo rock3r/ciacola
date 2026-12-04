@@ -190,6 +190,7 @@ val requestedStyleGuideProp = ciacolaArgProp("ciacola.styleGuide")
 val requestedImportProp = ciacolaArgProp("ciacola.import")
 val requestedSelectProp = ciacolaArgProp("ciacola.select")
 val requestedFrameBudgetMsProp = ciacolaArgProp("ciacola.frameBudgetMs")
+val requestedPlaybackBackendProp = ciacolaArgProp("ciacola.playbackBackend")
 val requestedBeforeProp = ciacolaArgProp("ciacola.before")
 val requestedAfterProp = ciacolaArgProp("ciacola.after")
 val requestedSlideProp = ciacolaArgProp("ciacola.slide")
@@ -203,7 +204,7 @@ tasks.register<JavaExec>("lintDeck") {
     description =
         "Lints a .deck.json deck using DocumentDeckLintEngine " +
             "(use -Pciacola.deck=<id|path> [-Pciacola.insights=off|structure|all] " +
-            "[-Pciacola.playbackCheck=true] [-Pciacola.frameBudgetMs=<ms>] " +
+            "[-Pciacola.playbackCheck=true] [-Pciacola.frameBudgetMs=<ms>] [-Pciacola.playbackBackend=raster|gpu] " +
             "[-Pciacola.visualCritique=true] [-Pciacola.styleGuide=<id|file.md>])."
     group = "verification"
     javaLauncher.set(jbr25)
@@ -225,6 +226,7 @@ tasks.register<JavaExec>("lintDeck") {
     }
     requestedStyleGuideProp.orNull?.let { args("--style-guide=$it") }
     requestedFrameBudgetMsProp.orNull?.let { args("--frame-budget-ms=$it") }
+    requestedPlaybackBackendProp.orNull?.let { args("--playback-backend=$it") }
     requestedFpsProp.orNull?.let { args("--fps=$it") }
     requestedSizeProp.orNull?.let { args("--size=$it") }
     if (requestedJsonProp.orNull.equals("true", ignoreCase = true)) {

@@ -213,6 +213,12 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 # Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true / -Pciacola.insights=off|structure|all)
 ./gradlew :deck:lintDeck -Pciacola.deck=foundation
 
+# Check that transitions and loops fit the frame budget (FRAME_BUDGET_DROP insights).
+# The default backend is CPU raster. Use playbackBackend=gpu to measure on the real GPU
+# (Metal on macOS, Direct3D on Windows). The report names the backend in `playbackBackend`.
+# If no GPU context is available, the check uses raster and says why in `playbackBackendFallback`.
+./gradlew :deck:lintDeck -Pciacola.deck=foundation -Pciacola.playbackCheck=true -Pciacola.playbackBackend=gpu -Pciacola.json=true
+
 # Verify that rewritten slide copy preserves technical rules and caveats
 ./gradlew :deck:verifyRewrite -Pciacola.before=@before.txt -Pciacola.after=@after.txt -Pciacola.json=true
 
