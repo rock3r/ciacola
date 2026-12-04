@@ -103,7 +103,11 @@ class StudioKeymapTest {
                     setOf(StudioActions.GoBack.id, nudge(StageNudge.Direction.Up), StudioActions.TimelinePreviousTrack.id),
             ) + listOf(Key.Enter, Key.NumPadEnter).associate { key ->
                 JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac)) to enterShared
-            }
+            } + mapOf(
+                // ⌘A / Ctrl+A selects the stage's elements, or the timeline's tracks while it has focus.
+                JewelKeySequence(JewelKeyStroke(Key.A, ctrl = !keymap.isMac, meta = keymap.isMac)) to
+                    setOf(StudioActions.SelectAllElements.id, StudioActions.TimelineSelectAll.id),
+            )
         }
         for (keymap in listOf(linux, mac)) {
             val windowScoped = shared(keymap)

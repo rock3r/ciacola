@@ -71,7 +71,7 @@ internal fun DocumentTimelineController.setBeatNodeManualDelayImpl(
     nodeId: String,
     delayMs: Int,
     useActiveGesture: Boolean,
-): Boolean = applyDocumentMutation("Set manual stagger for $nodeId", useActiveGesture) { doc ->
+): Boolean = applyDocumentMutation("Set manual stagger", useActiveGesture) { doc ->
     DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
         val prev = beat.stagger ?: Stagger()
         val nextManual = LinkedHashMap(prev.manual)
@@ -84,7 +84,7 @@ internal fun DocumentTimelineController.resetBeatNodeManualDelayImpl(
     slideId: String,
     beatIndex: Int,
     nodeId: String,
-): Boolean = applyDocumentMutation("Reset manual stagger for $nodeId", useActiveGesture = false) { doc ->
+): Boolean = applyDocumentMutation("Reset manual stagger", useActiveGesture = false) { doc ->
     DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
         val prev = beat.stagger ?: return@updateBeatSpec beat
         if (nodeId !in prev.manual) return@updateBeatSpec beat
@@ -172,7 +172,7 @@ internal fun DocumentTimelineController.setTransitionNodeManualDelayImpl(
     nodeId: String,
     delayMs: Int,
     useActiveGesture: Boolean,
-): Boolean = applyDocumentMutation("Set transition manual stagger for $nodeId", useActiveGesture) { doc ->
+): Boolean = applyDocumentMutation("Set transition manual stagger", useActiveGesture) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
         val prev = tr.stagger ?: Stagger()
         val nextManual = LinkedHashMap(prev.manual)
@@ -184,7 +184,7 @@ internal fun DocumentTimelineController.setTransitionNodeManualDelayImpl(
 internal fun DocumentTimelineController.resetTransitionNodeManualDelayImpl(
     fromSlideId: String,
     nodeId: String,
-): Boolean = applyDocumentMutation("Reset transition manual stagger for $nodeId", useActiveGesture = false) { doc ->
+): Boolean = applyDocumentMutation("Reset transition manual stagger", useActiveGesture = false) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
         val prev = tr.stagger ?: return@updateSlideTransition tr
         if (nodeId !in prev.manual) return@updateSlideTransition tr

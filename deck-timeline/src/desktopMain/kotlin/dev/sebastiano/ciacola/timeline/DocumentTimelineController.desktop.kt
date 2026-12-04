@@ -23,8 +23,6 @@ import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 
 /**
  * Document-backed controller for the analytical Timeline Studio and motion stagger editor.
@@ -48,11 +46,6 @@ class DocumentTimelineController(
     var onUndoRequest: (() -> Unit)? = null,
     var onRedoRequest: (() -> Unit)? = null,
     var onBeforeBeginGesture: (() -> Unit)? = null,
-    var clipboardWriter: (String) -> Unit = { text ->
-        runCatching {
-            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
-        }
-    },
 ) {
     var specimens: DeckSpecimenRegistry by mutableStateOf(specimens, referentialEqualityPolicy())
         private set
@@ -65,11 +58,26 @@ class DocumentTimelineController(
     var snapshot: DocumentTimelineSnapshot by mutableStateOf(DocumentTimelineSnapshot.Empty, referentialEqualityPolicy())
         private set
 
-    var selection: DocumentTimelineSelection by mutableStateOf(DocumentTimelineSelection.None)
-        private set
+    private var selectionState: DocumentTimelineSelection by mutableStateOf(DocumentTimelineSelection.None)
+
+    /**
+     * The primary timeline selection: a track or loop row, a beat or transition header, or nothing.
+     * With several rows selected it is the row clicked last; [selectedTrackIds] lists them all.
+     * Every change through this setter drops the other rows, so only the multi-selection operations
+     * (see `TimelineRowSelection.desktop.kt`) keep them.
+     */
+    var selection: DocumentTimelineSelection
+        get() = selectionState
+        internal set(value) {
+            selectionState = value
+            rowSelection.reset()
+        }
+
+    /** The extra rows of a multi-row selection; see `TimelineRowSelection.desktop.kt`. */
+    internal val rowSelection = TimelineRowSelection()
 
     var expandedTextTrackId: String? by mutableStateOf(null)
-        private set
+        internal set
 
     var selectedFragmentAddress: String? by mutableStateOf(null)
 
@@ -113,7 +121,7 @@ class DocumentTimelineController(
      * When `true`, scope auto-framing must not yank the ruler zoom/scroll under the pointer.
      */
     var suppressAutoFrameFromScrub: Boolean by mutableStateOf(false)
-        private set
+        internal set
 
     var trackSearchQuery: String by mutableStateOf("")
 
@@ -296,7 +304,7 @@ class DocumentTimelineController(
 
     /** Bumped whenever the current selection should be scrolled into view (rows + time bar). */
     var revealRequestNonce: Int by mutableIntStateOf(0)
-        private set
+        internal set
 
     /** Bumped when an external shortcut or context menu asks the Animate tab to open the Add Animation menu. */
     var addAnimationMenuRequestNonce: Int by mutableIntStateOf(0)
@@ -304,7 +312,7 @@ class DocumentTimelineController(
 
     /** True while an Add Animation menu open request has not yet been consumed by the Animate inspector. */
     var pendingAddAnimationMenuRequest: Boolean by mutableStateOf(false)
-        private set
+        internal set
 
     fun requestOpenAddAnimationMenu() {
         pendingAddAnimationMenuRequest = true
@@ -361,7 +369,7 @@ class DocumentTimelineController(
         revealRequestNonce++
     }
 
-    private fun clearNodeScopedSelection() {
+    internal fun clearNodeScopedSelection() {
         if (selection is DocumentTimelineSelection.Track || selection is DocumentTimelineSelection.Loop) {
             selection = DocumentTimelineSelection.None
             expandedTextTrackId = null
@@ -369,11 +377,17 @@ class DocumentTimelineController(
         }
     }
 
-    private fun notifyNodeSelected(ref: DocumentTimelineTrackRef?) {
+    /**
+     * Tells the stage which element the selected row belongs to. Coming back to one row from several
+     * ([fromMultiSelection]) goes through [onSelectedNodesChanged] when set, so the stage drops the
+     * other elements even when the primary one stays the same.
+     */
+    private fun notifyNodeSelected(ref: DocumentTimelineTrackRef?, fromMultiSelection: Boolean = false) {
         val nodeId = ref?.referencedNodeId()
         highlightedNodeId = nodeId
         revealRequestNonce++
-        onSelectedNodeChanged?.invoke(nodeId)
+        val multi = onSelectedNodesChanged
+        if (fromMultiSelection && multi != null) multi(nodeId, listOfNotNull(nodeId)) else onSelectedNodeChanged?.invoke(nodeId)
     }
 
     fun updatePresentedLocation(slideId: String?, sceneIndex: Int, beatIndex: Int) {
@@ -594,12 +608,13 @@ class DocumentTimelineController(
     fun selectTrack(trackId: String, blockId: String? = null) {
         pendingAddAnimationMenuRequest = false
         val previous = selection
+        val wasMulti = hasMultiRowSelection
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Track(trackId, blockId)
         val ref = snapshot.trackRefsByTrackId[trackId]
         expandedTextTrackId = if (isExpandableTextTrack(ref)) trackId else null
         selectedFragmentAddress = null
-        if (previous != selection) notifyNodeSelected(ref)
+        if (wasMulti || previous != selection) notifyNodeSelected(ref, fromMultiSelection = wasMulti)
     }
 
     fun toggleExpandTextTrack(trackId: String) {
@@ -638,11 +653,14 @@ class DocumentTimelineController(
     fun selectLoop(loopId: String) {
         pendingAddAnimationMenuRequest = false
         val previous = selection
+        val wasMulti = hasMultiRowSelection
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Loop(loopId)
         expandedTextTrackId = null
         selectedFragmentAddress = null
-        if (previous != selection) notifyNodeSelected(snapshot.trackRefsByTrackId["doc:loop:$loopId"])
+        if (wasMulti || previous != selection) {
+            notifyNodeSelected(snapshot.trackRefsByTrackId["doc:loop:$loopId"], fromMultiSelection = wasMulti)
+        }
     }
 
     fun clearSelection() {
@@ -654,6 +672,15 @@ class DocumentTimelineController(
         // Header / cleared timeline selections clear the stage element selection too (no drift).
         onSelectedNodeChanged?.invoke(null)
     }
+
+    // ── Multi-Row Selection (operations in TimelineRowSelection.desktop.kt) ──────────────────────
+
+    /**
+     * Fired with the primary element and every selected element when the user selects several rows
+     * at once (`⌘`/`Ctrl`-click, `Shift`-click, `⌘A`), so the stage can select them all. When unset,
+     * [onSelectedNodeChanged] gets the primary element only.
+     */
+    var onSelectedNodesChanged: ((primaryNodeId: String?, nodeIds: List<String>) -> Unit)? = null
 
     fun selectedTrackRef(): DocumentTimelineTrackRef? = when (val sel = selection) {
         is DocumentTimelineSelection.Track -> snapshot.trackRefsByTrackId[sel.trackId]
@@ -913,7 +940,7 @@ class DocumentTimelineController(
         durationMs: Int? = null,
         curve: Curve? = null,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update specimen track $trackName", useActiveGesture) { doc ->
+    ): Boolean = applyDocumentMutation("Update specimen track timing", useActiveGesture) { doc ->
         DocumentTimelineMutationSupport.updateSpecimenTrackDoc(doc, slideId, nodeId, trackName, delayMs, durationMs, curve)
     }
 

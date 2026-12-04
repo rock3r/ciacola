@@ -1,0 +1,168 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.ui.InspectorEmptyState
+import dev.sebastiano.ciacola.ui.InspectorSection
+import org.jetbrains.jewel.ui.component.InfoText
+import org.jetbrains.jewel.ui.component.Link
+
+private val IS_MAC: Boolean = System.getProperty("os.name").orEmpty().lowercase().let { "mac" in it || "darwin" in it }
+
+/** `⌘` on macOS, `Ctrl` on Linux and Windows, held alone (the other one not held). */
+internal fun PointerKeyboardModifiers.isPrimaryModifierPressed(isMac: Boolean = IS_MAC): Boolean =
+    if (isMac) isMetaPressed && !isCtrlPressed else isCtrlPressed && !isMetaPressed
+
+/** Whether a click with these modifiers changes the row multi-selection (`⌘`/`Ctrl` or `Shift`). */
+internal fun PointerKeyboardModifiers.isMultiSelectClick(): Boolean = isPrimaryModifierPressed() || isShiftPressed
+
+/**
+ * The desktop multi-selection clicks on a timeline row: `⌘`-click (`Ctrl`-click on Linux and
+ * Windows) toggles the row, `Shift`-click selects the range from the anchor row. Both take the
+ * whole click on the initial pass, so the row's plain click (single selection) and the bar's drag
+ * do not also run. Apply it before the row's `clickable`.
+ */
+internal fun Modifier.timelineRowMultiSelectClicks(
+    controller: DocumentTimelineController,
+    trackId: String,
+    orderedRowIds: () -> List<String>,
+): Modifier = pointerInput(controller, trackId) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val event = currentEvent
+        if (!event.buttons.isPrimaryPressed) return@awaitEachGesture
+        val modifiers = event.keyboardModifiers
+        if (!modifiers.isMultiSelectClick()) return@awaitEachGesture
+        val range = modifiers.isShiftPressed && !modifiers.isPrimaryModifierPressed()
+        down.consume()
+        while (true) {
+            val next = awaitPointerEvent(PointerEventPass.Initial)
+            val change = next.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+            change.consume()
+            if (!change.pressed) break
+        }
+        if (range) {
+            controller.selectTrackRange(trackId, orderedRowIds())
+        } else {
+            controller.toggleTrackInSelection(trackId, orderedRowIds())
+        }
+        controller.onPointerSelection?.invoke()
+    }
+}
+
+/** The selected rows that are element animations (slide builds): the rows Delete removes. */
+internal fun DocumentTimelineController.selectedBuildTracks(): List<DocumentTimelineTrackRef.SlideBuildTrack> =
+    selectedTrackRefs().filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+
+/** `"1 animation"`, `"3 animations"`. */
+internal fun animationsLabel(count: Int): String = if (count == 1) "1 animation" else "$count animations"
+
+/**
+ * Removes every selected animation as one undo step. Other selected rows (transitions, specimen
+ * tracks, loops) are not animations and stay. With one animation selected this is
+ * [DocumentTimelineController.deleteBuild], which keeps the element selected; with several the
+ * timeline selection clears and the elements stay selected on stage. `false` when nothing was removed.
+ */
+fun DocumentTimelineController.deleteSelectedBuilds(): Boolean {
+    if (store.isReadOnly) return false
+    val builds = selectedBuildTracks()
+    if (builds.isEmpty()) return false
+    if (builds.size == 1) {
+        val build = builds.single()
+        return deleteBuild(build.slideId, build.nodeId, build.buildIndex)
+    }
+    // A node's later builds move down when an earlier one goes, so remove the highest index first.
+    val ordered = builds.sortedWith(
+        compareBy<DocumentTimelineTrackRef.SlideBuildTrack>({ it.slideId }, { it.nodeId }).thenByDescending { it.buildIndex },
+    )
+    val ok = applyDocumentMutation("Delete ${animationsLabel(builds.size)}", useActiveGesture = false) { doc ->
+        ordered.fold(doc) { acc, build -> DeckStructureEdits.deleteBuild(acc, build.slideId, build.nodeId, build.buildIndex) }
+    }
+    if (ok) clearTrackSelectionForBuildDelete()
+    return ok
+}
+
+/**
+ * The Animate tab with several timeline rows selected: "N animations selected", the delay, duration
+ * and curve the selected animations share (`Mixed` when they differ; each edit changes all of them
+ * in one undo step), a list of the selected rows (a click selects that row alone), and Delete.
+ */
+@Composable
+internal fun MultiTrackAnimateInspector(controller: DocumentTimelineController, refs: List<DocumentTimelineTrackRef>) {
+    val builds = refs.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+    val rows = controller.snapshot.snapshot.tracks.associateBy { it.trackId }
+    val names = refs.map { ref -> rows[ref.trackId]?.label ?: TimelineDisplayNames.humanizeId(ref.referencedNodeId() ?: ref.trackId) }
+    val allBuilds = builds.size == refs.size
+    val title = if (allBuilds) "${animationsLabel(refs.size)} selected" else "${refs.size} tracks selected"
+    val elementNames = refs.mapNotNull { ref -> ref.referencedNodeId() }.distinct().map { id ->
+        val slideId = (refs.firstOrNull { it.referencedNodeId() == id } as? DocumentTimelineTrackRef.SlideBuildTrack)?.slideId
+        slideId?.let { stageNodeName(controller, it, id) } ?: TimelineDisplayNames.humanizeId(id)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-animate-multi-track")) {
+        AnimateInspectorHeader(
+            title = title,
+            caption = elementNames.joinToString(", ").takeIf { it.isNotBlank() },
+            tag = "ciacola-animate-multi-track-header",
+        )
+        val overflow = if (builds.isNotEmpty() && !controller.store.isReadOnly) {
+            listOf(
+                Triple("Delete ${animationsLabel(builds.size)}", "ciacola-multi-track-delete", { controller.deleteSelectedBuilds(); Unit }),
+            )
+        } else {
+            emptyList()
+        }
+        InspectorSection(
+            title = "Timing",
+            testTag = "ciacola-animate-section-multi-track-timing",
+            trailing = { SectionOverflowMenu("multi-track", overflow) },
+        ) {
+            if (builds.isEmpty()) {
+                InspectorEmptyState(
+                    message = "These tracks share no settings. Select one of them to edit it.",
+                    testTag = "ciacola-animate-multi-track-no-shared",
+                )
+            } else {
+                SharedStepFields(controller, builds, showDelay = true)
+                if (!allBuilds) {
+                    InfoText(
+                        "Changes apply to the ${animationsLabel(builds.size)}. The other selected tracks keep their timing.",
+                        modifier = Modifier.testTag("ciacola-animate-multi-track-partial"),
+                    )
+                }
+            }
+        }
+        InspectorSection(title = "Selected", testTag = "ciacola-animate-section-multi-track-rows") {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for ((index, ref) in refs.withIndex()) {
+                    Link(
+                        text = names[index],
+                        onClick = { controller.selectRow(ref.trackId) },
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("ciacola-animate-multi-track-row-${ref.trackId}"),
+                    )
+                }
+            }
+        }
+    }
+}
