@@ -35,3 +35,7 @@ __pycache__/
 # agents-over-telegram (local machine paths)
 .aot-profile.json
 .aot-runtime.json
+
+# Landing page: raster assets are hosted on static.sebastiano.dev; local design workspace
+site/assets/
+site/.impeccable/

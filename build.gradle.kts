@@ -550,7 +550,9 @@ tasks.register("ciacolaStaticAnalysis") {
 tasks.register<Sync>("site") {
     into(project.layout.buildDirectory.dir("_site"))
 
-    from("site")
+    from("site") {
+        exclude("**/*.md", ".impeccable/**", "assets/**")
+    }
 
     into("docs/api/latest") {
         from(tasks.named("dokkaGeneratePublicationHtml"))
