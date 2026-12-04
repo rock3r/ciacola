@@ -30,6 +30,28 @@ For live Kotlin specimen editing without restarting the app:
 ./gradlew :deck:reload               # applies current source changes
 ```
 
+### App log
+
+Studio writes an app log, `ciacola.log`, to the OS log directory (`~/Library/Logs/Ciacola` on
+macOS; see [docs/DECK-FOUNDATION.md](docs/DECK-FOUNDATION.md) for Linux and Windows). Use
+**Help → Show Log File** to show it in Finder or the file manager.
+
+The log records crashes with their stack traces, and one line for each of these events: deck
+loads, saves and reloads after an external change; entering and leaving Present mode, with the
+screens and window bounds; the presenter view opening and closing; PDF and MP4 exports; review
+requests and agent status changes; and Insights calibrations and warnings (the full Insights detail
+stays in `insights.log`). It never records slide text, speaker notes, comment text or API keys.
+
+The default level is `INFO`. To raise it without rebuilding, set the `ciacola.log.level` system
+property or the `CIACOLA_LOG_LEVEL` environment variable to `TRACE`, `DEBUG`, `INFO`, `WARN` or
+`ERROR`. The system property wins when both are set. At `DEBUG`, the log also records each slide
+and beat change while presenting.
+
+```shell
+./gradlew :deck:run -Pciacola.log.level=DEBUG
+CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
+```
+
 ---
 
 ## Highlights

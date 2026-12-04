@@ -123,7 +123,7 @@ class StoryboardVideoExporter(
 
     /** Checks `ffmpeg` availability, asks for a save path, and exports [storyboard] to MP4. */
     suspend fun export(storyboard: Storyboard) {
-        coordinator.runExclusive(failureMessage = ::failureMessage) { updateStatus ->
+        coordinator.runExclusive(kind = "MP4", failureMessage = ::failureMessage) { updateStatus ->
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
@@ -152,7 +152,7 @@ class StoryboardVideoExporter(
         storyboard: Storyboard,
         path: Path,
     ) {
-        coordinator.runExclusive(failureMessage = ::failureMessage) { updateStatus ->
+        coordinator.runExclusive(kind = "MP4", failureMessage = ::failureMessage) { updateStatus ->
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
@@ -194,6 +194,10 @@ class StoryboardVideoExporter(
 
         val estimatedTotalFrames = estimateTotalFrames(storyboard, fps, holdFramesPerBeat)
             .coerceAtLeast(holdTotal)
+        coordinator.reportStarted(
+            path,
+            "${width}x$height at $fps fps, ${indices.size} beats, about $estimatedTotalFrames frames",
+        )
 
         var emittedFrameIndex by mutableLongStateOf(0L)
         var animatic: Animatic? = null

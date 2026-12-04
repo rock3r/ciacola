@@ -67,6 +67,7 @@ class DeckFileSync(
     private var watcherJob: Job? = null
 
     private var lastObservedStat: TargetStat? = null
+    private val syncLog = DeckSyncLog(targetFile, store)
     private var inFlightTxId: String? = null
     private var inFlightRevision: Long? = null
     private val dismissedNames: MutableSet<String> = LinkedHashSet()
@@ -599,7 +600,10 @@ class DeckFileSync(
 
     private suspend fun writeIfDirtyInternal(forceWrite: Boolean = false) {
         if (!forceWrite && !store.isDirty) return
+        syncLog.save { writeIfDirtyUnlogged() }
+    }
 
+    private suspend fun writeIfDirtyUnlogged() {
         // Never start a second save while S/journal exists; recover first.
         if (Files.exists(journalFile)) {
             val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile) ?: return
@@ -974,7 +978,10 @@ class DeckFileSync(
         applyDecodedExternalTargetLocked(bytes, currentHash)
     }
 
-    private suspend fun applyDecodedExternalTargetLocked(bytes: ByteArray, currentHash: String) {
+    private suspend fun applyDecodedExternalTargetLocked(bytes: ByteArray, currentHash: String) =
+        syncLog.reload(currentHash) { applyDecodedExternalUnlogged(bytes, currentHash) }
+
+    private suspend fun applyDecodedExternalUnlogged(bytes: ByteArray, currentHash: String): DeckDecodeResult {
         val decoded = DeckDocumentCodec.decode(
             rawText = bytes.toString(StandardCharsets.UTF_8),
             specimens = specimenRegistry,
@@ -993,7 +1000,7 @@ class DeckFileSync(
 
                 is DeckDecodeResult.Failure -> store.markLoadInvalid(decoded.errors)
             }
-            return
+            return decoded
         }
 
         when (decoded) {
@@ -1010,7 +1017,7 @@ class DeckFileSync(
             is DeckDecodeResult.Success -> {
                 if (currentHash == diskHash) {
                     store.reconcileSyncState(clearWriteFailed = true, clearExternalInvalid = true)
-                    return
+                    return decoded
                 }
                 stepHook(SyncStep.PollBeforeApplyExternal)
                 val hadLocalHistory = store.canUndo || store.canRedo
@@ -1040,6 +1047,7 @@ class DeckFileSync(
                 }
             }
         }
+        return decoded
     }
 
     private fun ensureSyncDirectoriesAndLock(): Boolean = dirLock.ensureDirectoriesAndAcquire()

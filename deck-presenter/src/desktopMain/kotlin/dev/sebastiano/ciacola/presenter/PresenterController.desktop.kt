@@ -7,15 +7,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Full-stage blackout or whiteout curtain for live presenting pauses. */
@@ -519,6 +522,7 @@ class PresenterController(
 
     fun presentOnDisplay(screen: DisplayScreenInfo): Boolean {
         val moved = displayRouter.presentStoryOn(screen)
+        CiacolaLoggers.Present.info("Moving the slides to {} (moved: {})", screen.logDescription(), moved)
         if (moved) rememberSlidesScreen(screen.id)
         return moved
     }
@@ -526,6 +530,11 @@ class PresenterController(
     fun swapAudienceAndPresenterDisplays(): Boolean {
         val newSlidesScreenId = displayRouter.swapSlidesDestinationId()
         val swapped = displayRouter.swapAudienceAndPresenter()
+        CiacolaLoggers.Present.info(
+            "Swapping the slides and the presenter view (slides to {}, swapped: {})",
+            newSlidesScreenId ?: "unknown",
+            swapped,
+        )
         if (swapped && newSlidesScreenId != null) rememberSlidesScreen(newSlidesScreenId)
         return swapped
     }
@@ -542,10 +551,24 @@ class PresenterController(
      * closes. [setPresenterViewVisible] shows or hides the presenter view window.
      */
     fun startPresenting(setPresenterViewVisible: (Boolean) -> Unit): PresentScreenPlan? {
-        val plan = PresentScreenPlanner.plan(refreshDisplays(), presentScreenMemory) ?: return null
+        val screens = refreshDisplays()
+        val plan = PresentScreenPlanner.plan(screens, presentScreenMemory)
+        if (plan == null) {
+            CiacolaLoggers.Present.warn("Entering Present: no screen found ({} screens reported)", screens.size)
+            return null
+        }
+        CiacolaLoggers.Present.info(
+            "Entering Present with {} screens: slides on {}, presenter view on {}",
+            screens.size,
+            plan.slides.logDescription(),
+            plan.presenter?.logDescription() ?: "none",
+        )
         setPresenterViewVisible(plan.presenter != null)
         plan.presenter?.let { displayRouter.placePresenterOn(it) }
         presentingFullscreen = displayRouter.presentStoryOn(plan.slides)
+        if (!presentingFullscreen) {
+            CiacolaLoggers.Present.warn("Entering Present: the slides window was not found, so it stays as it is")
+        }
         return plan
     }
 
@@ -553,7 +576,29 @@ class PresenterController(
     fun stopPresenting(): Boolean {
         if (!presentingFullscreen) return false
         presentingFullscreen = false
-        return displayRouter.exitStoryFullscreen()
+        val exited = displayRouter.exitStoryFullscreen()
+        CiacolaLoggers.Present.info("Leaving Present full screen (slides window found: {})", exited)
+        return exited
+    }
+
+    /**
+     * Logs each slide and beat change at DEBUG until cancelled. Call it only while presenting; it
+     * writes one line per step, never per frame, and only ids and numbers.
+     */
+    suspend fun logNavigation() {
+        val log = CiacolaLoggers.Present
+        if (!log.isDebugEnabled) return
+        snapshotFlow { currentIndex }.distinctUntilChanged().collect { index ->
+            val slideId = documentProvider?.invoke()?.slides?.filterNot { it.skipped }
+                ?.getOrNull(index.sceneIndex)?.id
+            log.debug(
+                "Present at slide {} ({} of {}), beat {}",
+                slideId ?: "unknown",
+                index.sceneIndex + 1,
+                slideCount,
+                index.frameIndex,
+            )
+        }
     }
 
     fun step(scope: CoroutineScope, direction: AdvanceDirection) {

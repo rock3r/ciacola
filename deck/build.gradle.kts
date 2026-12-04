@@ -474,6 +474,7 @@ afterEvaluate {
                 "ciacola.config.dir",
                 "ciacola.cache.dir",
                 "ciacola.log.dir",
+                "ciacola.log.level",
                 "ciacola.data.dir",
             ).forEach { key ->
                 ciacolaArgProp(key).orNull?.let { systemProperty(key, it) }

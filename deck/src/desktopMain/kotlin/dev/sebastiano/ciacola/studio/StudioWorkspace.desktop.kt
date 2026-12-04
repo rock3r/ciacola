@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -428,6 +429,13 @@ class StudioWorkspaceController(
      * mode with the review panel, and `Present` enters Clean Show Mode.
      */
     fun switchMode(target: StudioMode) {
+        if (target != mode) {
+            when {
+                target == StudioMode.Present -> CiacolaLoggers.Present.info("Entering Present mode from {} mode", mode)
+                mode == StudioMode.Present -> CiacolaLoggers.Present.info("Leaving Present mode for {} mode", target)
+                else -> Unit
+            }
+        }
         when (target) {
             StudioMode.Edit -> {
                 onCaptureReviewTargetNodeId?.invoke(null)

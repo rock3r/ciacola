@@ -66,6 +66,9 @@ object StudioActions {
 
     val KeyboardShortcuts: JewelAction = command("help.keyboardShortcuts", "Keyboard Shortcuts…", "Help")
 
+    /** Shows the app log, `ciacola.log`, in Finder or the file manager. */
+    val ShowLogFile: JewelAction = command("help.showLogFile", "Show Log File", "Help")
+
     /** `Switch to deck N` for the first nine decks, in deck-switcher order. */
     val SwitchToDeck: List<JewelAction> =
         (1..9).map { index -> command("navigate.deck.$index", "Switch to Deck $index", "Navigate") }
@@ -384,6 +387,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
+                define(StudioActions.ShowLogFile),
                 // What presentation clickers send to start (and, again, stop) a show: F5 / Shift+F5, or
                 // ⌘⏎ / Ctrl+Enter for a held Next button.
                 define(

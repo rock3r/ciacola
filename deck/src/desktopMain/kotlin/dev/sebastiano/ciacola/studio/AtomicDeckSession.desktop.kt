@@ -32,7 +32,9 @@ import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.openReadOnlyFileDeckStore
 import dev.sebastiano.ciacola.decks.openReadOnlyResourceDeckStore
 import dev.sebastiano.ciacola.decks.resolveDeckSource
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
@@ -79,6 +81,70 @@ suspend fun preOpenDeckSession(
     recoveryRootDir: Path,
     loadToken: Int,
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+): ActiveDeckSession {
+    val startNanos = System.nanoTime()
+    val session = try {
+        openDeckSession(entry, recoveryRootDir, loadToken, decksDirProperty)
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        CiacolaLoggers.Deck.warn(
+            "Deck {} failed to load after {} ms",
+            entry.id,
+            CiacolaLoggers.elapsedMs(startNanos),
+            t,
+        )
+        throw t
+    }
+    logDeckLoaded(session, CiacolaLoggers.elapsedMs(startNanos))
+    return session
+}
+
+/** One line per deck load: INFO when it loaded, WARN when the deck is invalid or read-only. */
+internal fun logDeckLoaded(session: ActiveDeckSession, durationMs: Long) {
+    val log = CiacolaLoggers.Deck
+    val deckId = session.entry.id
+    val slideCount = session.store.committedDocument.slides.size
+    val source = when (val source = session.source) {
+        is DeckSource.File -> source.file.toAbsolutePath().normalize().toString()
+        is DeckSource.Resource -> "resource:${source.resourcePath}"
+    }
+    when (val load = session.store.load) {
+        DeckLoadState.Loaded -> log.info(
+            "Loaded deck {} ({} slides, {}) from {} in {} ms",
+            deckId,
+            slideCount,
+            if (session.store.isReadOnly) "read-only" else "writable",
+            source,
+            durationMs,
+        )
+
+        is DeckLoadState.Invalid -> log.warn(
+            "Deck {} is invalid ({} load errors) at {}; loaded in {} ms",
+            deckId,
+            load.errors.size,
+            source,
+            durationMs,
+        )
+
+        is DeckLoadState.ReadOnlyNewerFormat -> log.warn(
+            "Deck {} uses format {} (newer than {}), opened read-only from {} in {} ms",
+            deckId,
+            load.foundVersion,
+            load.supportedVersion,
+            source,
+            durationMs,
+        )
+
+        DeckLoadState.Loading -> log.warn("Deck {} is still loading after {} ms ({})", deckId, durationMs, source)
+    }
+}
+
+private suspend fun openDeckSession(
+    entry: DeckEntry,
+    recoveryRootDir: Path,
+    loadToken: Int,
+    decksDirProperty: String?,
 ): ActiveDeckSession = withContext(Dispatchers.IO) {
     currentCoroutineContext().ensureActive()
     val source = resolveDeckSource(entry, decksDirProperty)

@@ -23,6 +23,7 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -49,7 +50,16 @@ class PresenterWindow(
     var commandBindings: Modifier? = null,
 ) : EaselWindow {
     override val name: String = "Presenter"
-    override var visible: Boolean by mutableStateOf(false)
+    private var visibleState: Boolean by mutableStateOf(false)
+
+    override var visible: Boolean
+        get() = visibleState
+        set(value) {
+            if (value != visibleState) {
+                CiacolaLoggers.Present.info(if (value) "Presenter view window opened" else "Presenter view window closed")
+            }
+            visibleState = value
+        }
     override val initialSize: DpSize get() = DpSize(1120.dp, 680.dp)
     override val minimumSize: DpSize get() = DpSize(760.dp, 500.dp)
 

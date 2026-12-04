@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import java.awt.Toolkit
@@ -49,6 +50,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
 ): List<SlideReviewComment> = withContext(Dispatchers.IO) {
     val convId = effectiveConversationId()
     if (convId.isBlank()) {
+        ReviewQueueLog.sendSkippedNoConversation(items.map { it.id })
         postNotice(
             kind = ReviewNoticeKind.NothingToPushTo,
             text = queuedNotice(numbers = displayNumbersOf(items), agentConfigured = false),
@@ -85,6 +87,9 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
         text = sendingNotice(numbers),
         autoDismissMillis = null,
     )
+    val sentIds = mine.map { it.id }
+    ReviewQueueLog.sending(sentIds)
+    val sendStartNanos = System.nanoTime()
     val result = runCatching {
         val pb = ProcessBuilder(
             bin,
@@ -137,6 +142,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
                 baseDir = workspaceRoot,
                 pathExt = envProvider("PATHEXT"),
             )
+        ReviewQueueLog.sendFailed(sentIds, CiacolaLoggers.elapsedMs(sendStartNanos), cause, noAgentInstalled)
         postNotice(
             kind = if (noAgentInstalled) ReviewNoticeKind.NothingToPushTo else ReviewNoticeKind.Failed,
             text = if (noAgentInstalled) {
@@ -154,6 +160,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
             reason = if (noAgentInstalled) "" else err.take(300),
         )
     } else {
+        ReviewQueueLog.sent(sentIds, CiacolaLoggers.elapsedMs(sendStartNanos))
         postNotice(
             kind = ReviewNoticeKind.Delivered,
             text = deliveredNotice(numbers),

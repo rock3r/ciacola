@@ -5,6 +5,7 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
+import dev.sebastiano.ciacola.core.logging.CiacolaLogging
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -134,6 +135,8 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
             withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen,
             onClick = { workspace.shortcutsDialogOpen = true },
         )
+        Separator()
+        CommandItem(workspace, StudioActions.ShowLogFile, onClick = { CiacolaLogging.revealLogFile() })
     }
 }
 
