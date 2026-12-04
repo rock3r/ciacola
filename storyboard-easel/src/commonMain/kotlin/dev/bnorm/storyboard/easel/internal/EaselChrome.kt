@@ -360,12 +360,18 @@ private fun SliderTrack(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val first = valueAt(down.position.x)
-                    val isEnd = latestPickEnd(first)
-                    latestOnChange(isEnd, first)
-                    drag(down.id) { change ->
+                    // When both thumbs sit on the same value, the press cannot say which one the
+                    // author means. Wait for the drag direction: left moves the start thumb, right
+                    // the end thumb. A press without a drag still picks by distance.
+                    val coincident = showStartThumb && latestStart == latestEnd
+                    var isEnd: Boolean? = if (coincident) null else latestPickEnd(first)
+                    if (isEnd != null) latestOnChange(isEnd, first)
+                    val dragged = drag(down.id) { change ->
                         change.consume()
-                        latestOnChange(isEnd, valueAt(change.position.x))
+                        val pick = isEnd ?: (change.position.x >= down.position.x).also { isEnd = it }
+                        latestOnChange(pick, valueAt(change.position.x))
                     }
+                    if (dragged && isEnd == null) latestOnChange(latestPickEnd(first), first)
                 }
             },
     ) {
