@@ -128,7 +128,7 @@ class StudioVisualCritiqueController(
                     if (!calibration.passed) {
                         throw SystemOneCalibrationException(
                             calibration,
-                            formatCalibrationFailureMessage(calibration, config),
+                            formatCalibrationFailureMessage(calibration, config, evaluator.logger.logFile),
                         )
                     }
                     val brief = DeckBriefResolver.resolve(deckFile, doc.id)

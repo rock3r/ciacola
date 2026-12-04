@@ -255,6 +255,22 @@ data class CalibrationItemResult(
     val meanTrueProbability: Double,
     val defectScore: Double,
     val matched: Boolean,
+    /** Set when the request for this item failed instead of returning a usable answer. */
+    val error: CalibrationItemError? = null,
+)
+
+/** Why one calibration item produced no usable answer. */
+enum class CalibrationItemErrorKind(val label: String) {
+    Timeout("timed out"),
+    InvalidResponse("invalid response"),
+    HttpError("HTTP error"),
+}
+
+/** A failed request for one calibration item, recorded instead of aborting the whole battery. */
+@Immutable
+data class CalibrationItemError(
+    val kind: CalibrationItemErrorKind,
+    val message: String,
 )
 
 /**
@@ -270,6 +286,7 @@ data class CalibrationCheckStats(
     val failTotal: Int,
     val failCorrect: Int,
     val abstainedCount: Int,
+    val erroredCount: Int = 0,
 ) {
     val accuracy: Double get() = if (totalCount == 0) 0.0 else correctCount.toDouble() / totalCount
     val passAccuracy: Double get() = if (passTotal == 0) 0.0 else passCorrect.toDouble() / passTotal
@@ -300,4 +317,8 @@ data class CalibrationResult(
     val perCheckStats: Map<String, CalibrationCheckStats> = emptyMap(),
     val itemResults: List<CalibrationItemResult> = emptyList(),
     val failureReason: String? = null,
+    val erroredCount: Int = 0,
+    val abstainLow: Double = DEFAULT_ABSTAIN_LOW,
+    val abstainHigh: Double = DEFAULT_ABSTAIN_HIGH,
+    val samplesPerItem: Int = 1,
 )

@@ -330,7 +330,7 @@ class StudioInsightsController(
                     InsightsTestConnectionState.Success("Connected — checks are working")
                 } else {
                     InsightsTestConnectionState.Error(
-                        formatCalibrationFailureMessage(calibration, targetConfig),
+                        formatCalibrationFailureMessage(calibration, targetConfig, evaluator.logger.logFile),
                     )
                 }
             } catch (c: CancellationException) {
@@ -540,7 +540,7 @@ class StudioInsightsController(
                     if (!calibration.passed) {
                         throw SystemOneCalibrationException(
                             calibration,
-                            formatCalibrationFailureMessage(calibration, activeConfig),
+                            formatCalibrationFailureMessage(calibration, activeConfig, evaluator.logger.logFile),
                         )
                     }
                     val issues = evaluateDocumentCopyInsights(
@@ -1015,12 +1015,19 @@ internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConf
     }
 }
 
+/**
+ * Says which calibration cases failed and why (wrong verdict, unsure, or request error), and
+ * where [logFile] keeps the full per-case trace.
+ */
 internal fun formatCalibrationFailureMessage(
     result: CalibrationResult,
     config: InsightsConfig,
+    logFile: Path? = null,
 ): String {
     val modelName = config.model.trim().ifEmpty { result.resolvedModel ?: "selected model" }
-    return "Connected, but \"$modelName\" did not pass the calibration battery. Try another model or see insights.log."
+    val where = logFile?.toString() ?: INSIGHTS_LOG_FILE_NAME
+    return "Connected, but \"$modelName\" did not pass the calibration battery. " +
+        "${result.describeMissedItems()} Full results are in $where."
 }
 
 private fun InsightsConfig.resolvedEndpointSafely(): String? =

@@ -50,11 +50,17 @@ class InsightsLogger(
                 "resolved=${result.resolvedModel ?: "<unknown>"} " +
                 "accuracy=${formatPct(result.accuracy)} (${result.correctCount}/${result.totalCount}, " +
                 "pass=${result.passCorrect}/${result.passTotal}, fail=${result.failCorrect}/${result.failTotal}, " +
-                "abstained=${result.abstainedCount}, floor=${formatPct(result.minAccuracyFloor)}, " +
+                "abstained=${result.abstainedCount}, errors=${result.erroredCount}, " +
+                "floor=${formatPct(result.minAccuracyFloor)}, " +
+                "abstainBand=${formatScore(result.abstainLow)}..${formatScore(result.abstainHigh)}, " +
+                "samplesPerItem=${result.samplesPerItem}, " +
                 "calibrationHash=${result.calibrationHash.take(12)})",
         )
         result.failureReason?.let { reason ->
             sb.appendLine("  reason=$reason")
+        }
+        if (!result.passed) {
+            sb.appendLine("  missed: ${result.describeMissedItems(maxListedItems = Int.MAX_VALUE)}")
         }
         for ((checkId, stats) in result.perCheckStats.toSortedMap()) {
             sb.appendLine(
@@ -62,10 +68,23 @@ class InsightsLogger(
                     "(${stats.correctCount}/${stats.totalCount}, " +
                     "pass=${stats.passCorrect}/${stats.passTotal}, " +
                     "fail=${stats.failCorrect}/${stats.failTotal}, " +
-                    "abstained=${stats.abstainedCount})",
+                    "abstained=${stats.abstainedCount}, errors=${stats.erroredCount})",
             )
         }
         for (item in result.itemResults) {
+            val error = item.error
+            if (error != null) {
+                val tag = when (error.kind) {
+                    CalibrationItemErrorKind.Timeout -> "TIMEOUT"
+                    CalibrationItemErrorKind.InvalidResponse -> "INVALID_RESPONSE"
+                    CalibrationItemErrorKind.HttpError -> "HTTP_ERROR"
+                }
+                sb.appendLine(
+                    "  item=${item.itemId} check=${item.checkId} category=${item.category} " +
+                        "expected=${item.expected.name.lowercase()} actual=<none> [$tag] error=${error.message}",
+                )
+                continue
+            }
             val tag = if (item.matched) "OK" else if (item.actual == Verdict.Abstain) "ABSTAIN" else "MISMATCH"
             sb.appendLine(
                 "  item=${item.itemId} check=${item.checkId} category=${item.category} " +

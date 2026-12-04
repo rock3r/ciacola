@@ -85,13 +85,32 @@ class SystemOneInsightsEvaluator(
             val check = battery.checkById(item.checkId)
                 ?: throw SystemOneConfigurationException("Unknown calibration check '${item.checkId}'.")
             val state = item.toInput().toStateJson(check.inputKind)
-            val averaged = client.askAveraged(
-                config = normalized,
-                state = state,
-                questionId = check.id,
-                question = check.toSystemOneQuestion(),
-                samples = samplesPerItem,
-            ) as AveragedAnswer.Noul
+            val averaged = try {
+                client.askAveraged(
+                    config = normalized,
+                    state = state,
+                    questionId = check.id,
+                    question = check.toSystemOneQuestion(),
+                    samples = samplesPerItem,
+                ) as AveragedAnswer.Noul
+            } catch (ex: SystemOneException) {
+                // Until one item has answered, a failure means the connection or setup is broken:
+                // report it as such. After that, record the failure against this item only.
+                val itemError = ex.toCalibrationItemError()
+                if (itemResults.none { it.error == null } || itemError == null) throw ex
+                itemResults += CalibrationItemResult(
+                    itemId = item.id,
+                    checkId = item.checkId,
+                    category = item.category,
+                    expected = item.expected,
+                    actual = Verdict.Abstain,
+                    meanTrueProbability = Double.NaN,
+                    defectScore = Double.NaN,
+                    matched = false,
+                    error = itemError,
+                )
+                continue
+            }
             reportedModels.addAll(averaged.reportedModels)
             val classified = VerdictClassifier.classify(
                 rawTrueProbability = averaged.probability,
@@ -118,6 +137,7 @@ class SystemOneInsightsEvaluator(
             calibrationHash = calHash,
             endpoint = endpointUrl,
             resolvedModel = reportedModels.firstOrNull(),
+            samplesPerItem = samplesPerItem,
         )
 
         logger.logCalibration(result)
@@ -291,5 +311,27 @@ class SystemOneInsightsEvaluator(
 
     override fun close() {
         client.close()
+    }
+}
+
+/**
+ * Maps a per-request failure to a calibration item error. Returns `null` for failures that make
+ * every later request fail too (credentials, configuration, authentication, wrong URL), which
+ * must abort the battery instead.
+ */
+internal fun SystemOneException.toCalibrationItemError(): CalibrationItemError? {
+    val detail = message?.takeIf { it.isNotBlank() } ?: this::class.simpleName.orEmpty()
+    return when (this) {
+        is SystemOneTimeoutException -> CalibrationItemError(CalibrationItemErrorKind.Timeout, detail)
+        is SystemOneProtocolException -> CalibrationItemError(CalibrationItemErrorKind.InvalidResponse, detail)
+        is SystemOneHttpException -> if (statusCode in setOf(401, 403, 404)) {
+            null
+        } else {
+            CalibrationItemError(CalibrationItemErrorKind.HttpError, detail)
+        }
+        is SystemOneConfigurationException,
+        is SystemOneCredentialException,
+        is SystemOneCalibrationException,
+        -> null
     }
 }
