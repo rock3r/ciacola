@@ -29,7 +29,10 @@ kotlin {
 
         jvmMain {
             dependencies {
-                implementation(compose.desktop.currentOs)
+                implementation(compose.desktop.currentOs) {
+                    // The Compose Desktop bundle pulls in Material; Ciacola does not use it.
+                    exclude(group = "org.jetbrains.compose.material")
+                }
                 implementation(libs.filekit.core)
                 implementation(libs.filekit.compose)
                 implementation(libs.pdfbox)
