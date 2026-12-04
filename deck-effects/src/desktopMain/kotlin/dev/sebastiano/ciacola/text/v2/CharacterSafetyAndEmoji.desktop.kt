@@ -325,9 +325,7 @@ internal object VectorGlyphOutlineBuilder {
                     font.hinting = FontHinting.NONE
                     font.edging = FontEdging.SUBPIXEL_ANTI_ALIAS
 
-                    shaper.shapeLine(sliceStr, font, skiaOpts).use { line ->
-                        val glyphs = line.glyphs
-                        val positions = line.positions
+                    shapeSlice(shaper, sliceStr, font, skiaOpts, typeface, isRtl) { glyphs, positions, lineWidth ->
                         val spaceGid = typeface.getUTF32Glyph(' '.code)
                         val nbspGid = typeface.getUTF32Glyph(0x00A0)
                         val outlines = ArrayList<VectorGlyphOutline>(glyphs.size)
@@ -350,7 +348,7 @@ internal object VectorGlyphOutlineBuilder {
                             }
                         }
 
-                        val totalWidth = line.width + (glyphs.size - 1).coerceAtLeast(0) * letterSpacingPx
+                        val totalWidth = lineWidth +(glyphs.size - 1).coerceAtLeast(0) * letterSpacingPx
                         val metrics = font.metrics
                         val decoration = merged.textDecoration ?: baseStyle.textDecoration
                         var decorationPath: SkiaPath? = null
@@ -414,6 +412,32 @@ internal object VectorGlyphOutlineBuilder {
         } finally {
             shaper.close()
         }
+    }
+
+    /**
+     * Shapes one style slice and hands its glyphs, pen positions (x, y pairs) and advance to
+     * [block].
+     *
+     * `Shaper.shapeLine` builds a font-fallback run iterator on every call, which costs tens of
+     * milliseconds per call on desktop. A size morph rebuilds its outlines whenever the text box
+     * width changes, so a frame-resize build shaped several slices on every frame. A left-to-right
+     * slice that [typeface] fully covers needs no fallback, and [SingleFaceShaper] shapes it with
+     * the same iterators in microseconds and returns the same glyphs, positions and width.
+     */
+    private inline fun <T> shapeSlice(
+        shaper: Shaper,
+        text: String,
+        font: SkiaFont,
+        options: ShapingOptions,
+        typeface: SkiaTypeface,
+        isRtl: Boolean,
+        block: (glyphs: ShortArray, positions: FloatArray, width: Float) -> T,
+    ): T {
+        if (!isRtl && SingleFaceShaper.covers(typeface, text)) {
+            val line = SingleFaceShaper.shape(text, font, options)
+            return block(line.glyphs, line.positions, line.width)
+        }
+        return shaper.shapeLine(text, font, options).use { line -> block(line.glyphs, line.positions, line.width) }
     }
 
     internal fun parseShapingOptions(featureSettings: String?, isRtl: Boolean): ShapingOptions {
