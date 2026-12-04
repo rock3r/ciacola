@@ -156,7 +156,7 @@ class MagicMoveOverlayLayeringTest {
 
     @Test
     fun `an unchanged panel does not crossfade`() {
-        val mode = collidingCrossfadeMode(codePanel(), codePanel(), sameBeatCount = false)
+        val mode = collidingCrossfadeMode(codePanel(), codePanel(), exitBeatCount = 2, enterBeatCount = 3)
         assertEquals(CollidingCrossfade.Unchanged, mode, "without builds the beat count does not matter")
         assertEquals(0f to 1f, collidingLayerAlphas(mode, exitFade = 0.4f, enterFade = 0.6f))
     }
@@ -173,14 +173,82 @@ class MagicMoveOverlayLayeringTest {
         // Both slides resolve the same snippet now; only the destination grows a long line later.
         assertEquals(
             CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(fitted(), fitted(), rawExit = fitted(), rawEnter = fitted(grows)),
+            collidingCrossfadeMode(fitted(), fitted(), rawExit = fitted(), rawEnter = fitted(grows), exitBeatCount = 2, enterBeatCount = 2),
         )
         assertEquals(
             CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(fitted(grows), fitted(grows), sameBeatCount = false),
+            collidingCrossfadeMode(fitted(grows), fitted(grows), exitBeatCount = 2, enterBeatCount = 3),
             "the same builds over a different beat count give a different timeline",
         )
-        assertEquals(CollidingCrossfade.Unchanged, collidingCrossfadeMode(fitted(grows), fitted(grows), sameBeatCount = true))
+        assertEquals(
+            CollidingCrossfade.Unchanged,
+            collidingCrossfadeMode(fitted(grows), fitted(grows), exitBeatCount = 2, enterBeatCount = 2),
+        )
+    }
+
+    private fun withFit(fit: String, builds: List<Build> = emptyList()) = codePanel(builds = builds).let {
+        it.copy(code = it.code!!.copy(fit = fit))
+    }
+
+    /** A beat-1 build that only changes the surface stroke, as on the deck's code panels. */
+    private val strokeOnly = listOf(
+        Build.Change(
+            beat = 1,
+            set = JsonObject(
+                mapOf(
+                    "code" to JsonObject(
+                        mapOf(
+                            "surface" to JsonObject(
+                                mapOf("stroke" to JsonObject(mapOf("color" to JsonPrimitive("danger"), "width" to JsonPrimitive(3)))),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `a compact code panel stays unchanged when a later build only restyles its surface`() {
+        val mode = collidingCrossfadeMode(
+            withFit("compact"),
+            withFit("compact"),
+            rawExit = withFit("compact"),
+            rawEnter = withFit("compact", strokeOnly),
+            exitBeatCount = 2,
+            enterBeatCount = 2,
+        )
+        assertEquals(CollidingCrossfade.Unchanged, mode)
+    }
+
+    @Test
+    fun `a compact code panel crossfades when a later build changes its code`() {
+        // The static rows diff the current snippet against its neighbour in the timeline.
+        val nextSnippet = listOf(
+            Build.Change(beat = 1, set = JsonObject(mapOf("code" to JsonObject(mapOf("value" to JsonPrimitive("val x = 2")))))),
+        )
+        val mode = collidingCrossfadeMode(
+            withFit("compact"),
+            withFit("compact"),
+            rawExit = withFit("compact"),
+            rawEnter = withFit("compact", nextSnippet),
+            exitBeatCount = 2,
+            enterBeatCount = 2,
+        )
+        assertEquals(CollidingCrossfade.Dissolve, mode)
+    }
+
+    @Test
+    fun `a code panel with an unknown fit crossfades when its builds differ`() {
+        val mode = collidingCrossfadeMode(
+            withFit("someFutureFit"),
+            withFit("someFutureFit"),
+            rawExit = withFit("someFutureFit"),
+            rawEnter = withFit("someFutureFit", strokeOnly),
+            exitBeatCount = 2,
+            enterBeatCount = 2,
+        )
+        assertEquals(CollidingCrossfade.Dissolve, mode)
     }
 
     /** A chip nested in an unmatched host stack at (400, 300); the hosts differ, so only the chip travels. */

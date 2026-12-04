@@ -358,7 +358,8 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 enterNode = enterEntry.node,
                                 rawExit = (entries[exitIdx] as RootOverlayEntry.Exiting).rawNode,
                                 rawEnter = enterEntry.rawNode,
-                                sameBeatCount = fromSlide.beats.size.coerceAtLeast(1) == toSlide.beats.size.coerceAtLeast(1),
+                                exitBeatCount = fromSlide.beats.size,
+                                enterBeatCount = toSlide.beats.size,
                                 sameStacking = unchangedKeepsStacking(entries, exitIdx, enterIdx, ::overlayRoleOf) {
                                     when (it) {
                                         // A moving node counts with the whole area it sweeps.
