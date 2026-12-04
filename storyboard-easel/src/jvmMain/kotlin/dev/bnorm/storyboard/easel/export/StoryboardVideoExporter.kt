@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
@@ -203,6 +204,8 @@ class StoryboardVideoExporter(
             sceneScope = rememberCoroutineScope()
             val a = rememberAnimatic(
                 initialIndex = if (backward) indices.last() else indices.first(),
+                // Live navigation steps back instantly; the export renders reverse playback on purpose.
+                backwardNavigation = BackwardNavigation.Animated,
                 storyboard = { storyboard },
             )
             animatic = a

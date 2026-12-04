@@ -19,6 +19,7 @@ import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
@@ -154,7 +155,8 @@ class FoundationHandOffTest {
         setContent {
             scope = rememberCoroutineScope()
             Box(Modifier.size(960.dp, 540.dp).testTag("stage")) {
-                animatic = rememberAnimatic(storyboard = { deck })
+                // Reverse playback (the backward video export); live navigation steps back instantly.
+                animatic = rememberAnimatic(backwardNavigation = BackwardNavigation.Animated, storyboard = { deck })
                 Easel(animatic)
             }
         }

@@ -99,7 +99,7 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
 | Key | Action |
 |---|---|
 | `→` `↓` `PgDn` `Space` `Enter` | Next Build Step (respecting `"interactive": "keyboard"` specimen capture) |
-| `←` `↑` `PgUp` `Backspace` | Previous Build Step |
+| `←` `↑` `PgUp` `Backspace` | Previous Build Step (rests on it at once, with no reverse animation) |
 | `B` / `W` | Toggle blackout / whiteout curtain in Show Mode (`Esc`, `B`/`W`, click, or advancing clears it) |
 | `⌘G` | Jump to slide (`1..N`) |
 | `⌘⌥1`..`⌘⌥4` | Switch active catalog deck (`foundation`, `shaders-quickie-2025`, `jewel-talk-2024`, `not-just-plain-text-2024`) |

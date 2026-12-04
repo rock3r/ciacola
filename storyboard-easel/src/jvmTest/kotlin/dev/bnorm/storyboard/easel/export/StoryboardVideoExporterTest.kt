@@ -470,6 +470,37 @@ class StoryboardVideoExporterTest {
     }
 
     @Test
+    fun backwardExportStillAnimatesTheReverseSegment() = runTest {
+        // Live navigation steps back instantly; the export must keep rendering the reverse play.
+        val dir = Files.createTempDirectory("video-export-backward-animated")
+        try {
+            fun transitionFrames(backward: Boolean): Int {
+                val spans = mutableListOf<BeatExportSpan>()
+                val exporter = StoryboardVideoExporter(
+                    fps = 60,
+                    ffmpegChecker = { true },
+                    sinkFactory = { _, _, _, _ -> RecordingVideoSink() },
+                    holdDurationForState = { Duration.ZERO },
+                    onBeatSpan = { spans += it },
+                    backward = backward,
+                )
+                kotlinx.coroutines.runBlocking { exporter.exportAsMp4(animatedDeck, dir.resolve("$backward.mp4")) }
+                assertNull(exporter.status)
+                val arrival = spans.last()
+                return arrival.holdStartFrame - arrival.transitionStartFrame
+            }
+
+            val forward = transitionFrames(backward = false)
+            val backward = transitionFrames(backward = true)
+            // 250 ms at 60 fps is 15 frames.
+            assertTrue(forward >= 12, "forward segment rendered $forward frames")
+            assertTrue(backward >= 12, "backward segment rendered $backward frames, expected an animated reverse")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun backwardExportStartsOnTheLastBeatAndPlaysBackToTheFirst() = runTest {
         val dir = Files.createTempDirectory("video-export-backward")
         try {

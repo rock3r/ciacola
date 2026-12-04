@@ -24,6 +24,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.document.AutoAdvanceController
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -1059,7 +1060,8 @@ class DocumentMotionAndWarpTest {
                     LocalWarpChildConstraintsObserver provides { id, c -> observedConstraints += (id to c) },
                 ) {
                     val sb = rememberDocumentStoryboard(session = session, config = cfg)
-                    val a = rememberAnimatic(storyboard = { sb })
+                    // Reverse playback (the backward video export); live navigation steps back instantly.
+                    val a = rememberAnimatic(backwardNavigation = BackwardNavigation.Animated, storyboard = { sb })
                     animaticRef = a
                     Easel(a, mode = SceneMode.Preview)
                 }
