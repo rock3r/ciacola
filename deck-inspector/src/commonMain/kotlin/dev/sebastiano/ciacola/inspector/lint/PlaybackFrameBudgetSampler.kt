@@ -117,6 +117,8 @@ data class PlaybackHotspotReport(
     val effectiveFps: Double,
     val maxConsecutiveSlowFrames: Int,
     val reason: PlaybackDropReason,
+    /** Display refreshes missed across the window: each frame `n` budgets long hides `n - 1` of them. */
+    val droppedFrames: Int = 0,
 )
 
 private class BeatBucketAccumulator {
@@ -368,6 +370,9 @@ class PlaybackFrameBudgetSampler(
                 effectiveFps = displayFps,
                 maxConsecutiveSlowFrames = acc.maxSlowStreak,
                 reason = reason,
+                droppedFrames = acc.samples.sumOf { sample ->
+                    ((sample.effectiveFrameMs / thresholds.targetFrameBudgetMs).roundToInt() - 1).coerceAtLeast(0)
+                },
             )
         }
         return out
