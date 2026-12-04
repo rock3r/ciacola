@@ -2,7 +2,7 @@ package dev.sebastiano.ciacola.decks
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.Text
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.Modifier
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry

@@ -11,7 +11,6 @@ kotlin {
             api(project(":storyboard"))
             api(project(":storyboard-easel"))
             api(project(":storyboard-text"))
-            api(compose.material)
             api(compose.components.resources)
             api(libs.kotlinx.serialization.json)
         }

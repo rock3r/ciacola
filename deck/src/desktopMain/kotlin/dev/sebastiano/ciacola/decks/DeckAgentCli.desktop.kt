@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.decks
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -15,6 +14,7 @@ import dev.bnorm.storyboard.easel.export.ExportStatus
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -894,17 +894,12 @@ object DeckAgentCli {
         decksDir: Path?,
     ): Storyboard {
         val hostTheme = resolveDeckTheme(document, themeName)
-        val materialColors = hostTheme.toMaterialColors()
-        val materialTypography = hostTheme.toMaterialTypography()
         val isDark = !hostTheme.isLight
 
         val stageDecorator = ContentDecorator { inner ->
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CiacolaJewelTheme(isDark = isDark) {
-                    MaterialTheme(
-                        colors = materialColors,
-                        typography = materialTypography,
-                    ) {
+                    DeckHostTheme(hostTheme) {
                         inner()
                     }
                 }

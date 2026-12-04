@@ -54,6 +54,7 @@ val ciacolaDeckModules = setOf(
     ":deck-effects",
     ":deck-presenter",
     ":deck-review",
+    ":deck-review-material-bridge",
     ":deck-timeline",
     ":deck-inspector",
     ":deck",

@@ -15,7 +15,6 @@ kotlin {
             api(project(":storyboard-text"))
             api(project(":storyboard-warp"))
             implementation(project(":third-party:compose-charts"))
-            implementation(compose.material)
         }
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)

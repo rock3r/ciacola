@@ -3,8 +3,11 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.Button
-import androidx.compose.material.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
+import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -160,7 +163,7 @@ class DocumentKeyboardPolicyTest {
             specimen("kb.form") {
                 content {
                     Column(Modifier.fillMaxSize()) {
-                        Button(
+                        TestButton(
                             onClick = { buttonClicks++ },
                             modifier = Modifier
                                 .testTag("spec-btn")
@@ -180,7 +183,7 @@ class DocumentKeyboardPolicyTest {
             }
             specimen("ptr.form") {
                 content {
-                    Button(
+                    TestButton(
                         onClick = { buttonClicks++ },
                         modifier = Modifier.testTag("ptr-btn"),
                     ) {
@@ -338,4 +341,10 @@ class DocumentKeyboardPolicyTest {
         type = KeyEventType.KeyDown,
         onAdvance = onNavigate,
     )
+}
+
+/** A focusable, clickable button without any Material styling. */
+@Composable
+private fun TestButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.clickable(role = Role.Button, onClick = onClick)) { content() }
 }
