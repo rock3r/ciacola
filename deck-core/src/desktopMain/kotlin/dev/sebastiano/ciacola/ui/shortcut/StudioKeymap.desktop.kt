@@ -189,6 +189,12 @@ object StudioActions {
      */
     val ReviewQueueComment: JewelAction = command("review.queueComment", "Queue the Comment", "Review")
 
+    /** Moves the focused inspector divider left, widening the inspector (`←`). */
+    val InspectorSplitterLeft: JewelAction = command("inspector.splitterLeft", "Move the Inspector Divider Left", "Inspector")
+
+    /** Moves the focused inspector divider right, narrowing the inspector (`→`). */
+    val InspectorSplitterRight: JewelAction = command("inspector.splitterRight", "Move the Inspector Divider Right", "Inspector")
+
     /** The timeline keys, listed by hand in the shortcut sheet with the rest of the timeline's keys. */
     val TimelineKeys: List<JewelAction> = listOf(
         TimelinePlayPause, TimelinePreviousStep, TimelineNextStep,
@@ -471,6 +477,9 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.TimelineZoomOut, stroke(Key.Minus), stroke(Key.NumPadSubtract)),
                 define(StudioActions.TimelineFit, stroke(Key.Zero), stroke(Key.NumPad0)),
                 define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace)),
+                // The focused inspector divider's arrows; its binding is the nearer one, so it wins there.
+                define(StudioActions.InspectorSplitterLeft, stroke(Key.DirectionLeft)),
+                define(StudioActions.InspectorSplitterRight, stroke(Key.DirectionRight)),
                 define(StudioActions.TimelineNextTrack, stroke(Key.DirectionDown)),
                 define(StudioActions.TimelinePreviousTrack, stroke(Key.DirectionUp)),
                 define(StudioActions.TimelineSelectAll, stroke(Key.A, primary = true)),
