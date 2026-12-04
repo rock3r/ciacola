@@ -549,7 +549,8 @@ class StudioInsightsController(
                         themeName = activeThemeName,
                         config = activeConfig,
                         evaluator = evaluator,
-                        ignoreStore = lintController.ignoreStore,
+                        // The lint controller hides matching findings itself and keeps them for Show Hidden.
+                        ignoreStore = null,
                     )
                     val updatedCacheCount = runCatching { evaluator.verdictCache.entryCount() }
                         .getOrDefault(cacheEntryCount)

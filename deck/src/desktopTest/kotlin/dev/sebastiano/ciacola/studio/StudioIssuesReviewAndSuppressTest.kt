@@ -13,8 +13,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -48,7 +48,7 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfigStore
-import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
@@ -59,7 +59,6 @@ import dev.sebastiano.ciacola.inspector.lint.LintSeverity
 import dev.sebastiano.ciacola.inspector.lint.LintSeverityFilter
 import dev.sebastiano.ciacola.inspector.lint.StructuralInsightRules
 import dev.sebastiano.ciacola.inspector.lint.plainLintSentence
-import dev.sebastiano.ciacola.inspector.lint.stableSuppressedEntryKey
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
@@ -136,7 +135,7 @@ class StudioIssuesReviewAndSuppressTest {
     )
 
     @Test
-    fun clickAndAltClickSendToReviewAndSettingsSuppressedRestoreWork() = runComposeUiTest {
+    fun clickAndAltClickSendToReviewWorkAndSettingsHasNoSuppressedSection() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("studio-issues-review-")
         try {
             val appPaths = CiacolaAppPaths(
@@ -325,23 +324,13 @@ class StudioIssuesReviewAndSuppressTest {
             onNodeWithTag("ciacola-review-queue-button", useUnmergedTree = true).performClick()
             waitUntil(timeoutMillis = 8_000) { reviewStore.comments.size == 2 }
 
-            // 3. Suppress Slide 1 insight and verify it appears in Settings -> Suppressed list and restores from Settings.
-            lint.suppressInsight(slide1Insight, InsightsIgnoreScope.Element, note = "Approved by speaker")
+            // 3. Hide the Slide 1 insight. Hidden findings live in the Issues list, never in Settings.
+            assertTrue(lint.hideInsight(slide1Insight) is InsightsIgnoreUpdateResult.Updated)
             waitForIdle()
+            assertTrue(lint.hiddenIssues.any { it.id == slide1Insight.id })
             workspace.openInsightsSettings()
             waitForIdle()
-            onNodeWithTag("ciacola-insights-suppressed-toggle")
-                .assertTextEquals("Suppressed (1)")
-                .performClick()
-            waitForIdle()
-
-            val entryKey = stableSuppressedEntryKey(ignoreStore.load().ignores.single())
-            onNodeWithTag("ciacola-suppressed-row-$entryKey", useUnmergedTree = true)
-                .assertIsDisplayed()
-                .performMouseInput { moveTo(center) }
-            waitForIdle()
-            onNodeWithTag("ciacola-suppressed-restore-$entryKey", useUnmergedTree = true).performClick()
-            waitUntil(timeoutMillis = 5_000) { ignoreStore.load().ignores.isEmpty() }
+            assertSettingsHasNoSuppressedSection()
 
             insightsController.close()
         } finally {
@@ -383,8 +372,8 @@ class StudioIssuesReviewAndSuppressTest {
     }
 
     @Test
-    fun `restoring suppression from Settings refreshes audited non-first slide`() = runComposeUiTest {
-        val tempRoot = Files.createTempDirectory("ciacola-settings-restore-slide2-")
+    fun `hidden finding on a non-first slide survives a re-check and unhides in place`() = runComposeUiTest {
+        val tempRoot = Files.createTempDirectory("ciacola-hidden-slide2-")
         try {
             val appPaths = CiacolaAppPaths(
                 configDir = tempRoot.resolve("config"),
@@ -411,11 +400,13 @@ class StudioIssuesReviewAndSuppressTest {
             val slide2Insight = lint.issues.first {
                 it.severity == LintSeverity.Insight && it.slideIndex == 1
             }
-            lint.suppressInsight(slide2Insight, InsightsIgnoreScope.Element, note = "ok")
+            lint.hideInsight(slide2Insight)
             runBlocking {
                 lint.lintSlideNow(1)
             }
+            // A re-check keeps the finding, but hidden.
             assertTrue(lint.issues.none { it.code == slide2Insight.code && it.slideIndex == 1 })
+            assertTrue(lint.hiddenIssues.any { it.code == slide2Insight.code && it.slideIndex == 1 })
 
             setContent {
                 CiacolaJewelTheme(isDark = true) {
@@ -426,21 +417,29 @@ class StudioIssuesReviewAndSuppressTest {
                 }
             }
             waitForIdle()
-            onNodeWithTag("ciacola-insights-suppressed-toggle").performClick()
-            waitForIdle()
-            val entryKey = stableSuppressedEntryKey(ignoreStore.load().ignores.single())
-            onNodeWithTag("ciacola-suppressed-row-$entryKey", useUnmergedTree = true)
-                .performMouseInput { moveTo(center) }
-            waitForIdle()
-            onNodeWithTag("ciacola-suppressed-restore-$entryKey", useUnmergedTree = true).performClick()
-            waitUntil(timeoutMillis = 8_000) {
-                lint.issues.any { it.code == slide2Insight.code && it.slideIndex == 1 }
-            }
+            assertSettingsHasNoSuppressedSection()
+
+            // Unhiding needs no re-check: the finding returns at once.
+            assertTrue(lint.unhideInsight(lint.hiddenIssues.single()))
+            assertTrue(ignoreStore.load().ignores.isEmpty())
+            assertTrue(lint.issues.any { it.code == slide2Insight.code && it.slideIndex == 1 })
             assertEquals(1, lint.lastAuditedSlideIndex)
             insightsController.close()
         } finally {
             tempRoot.deleteRecursively()
         }
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.assertSettingsHasNoSuppressedSection() {
+        assertEquals(
+            0,
+            onAllNodesWithTag("ciacola-insights-suppressed-toggle", useUnmergedTree = true).fetchSemanticsNodes().size,
+        )
+        assertEquals(0, onAllNodesWithTag("ciacola-suppressed-list", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(
+            0,
+            onAllNodesWithText("Suppressed", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size,
+        )
     }
 
     @Test

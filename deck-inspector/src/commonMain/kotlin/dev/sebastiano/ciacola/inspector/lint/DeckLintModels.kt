@@ -48,6 +48,15 @@ enum class LintSeverityFilter {
     ErrorsOnly,
     WarningsOnly,
     InsightsOnly,
+    ;
+
+    /** Returns `true` when this filter lets findings of [severity] through. */
+    fun accepts(severity: LintSeverity): Boolean = when (this) {
+        All -> true
+        ErrorsOnly -> severity == LintSeverity.Error
+        WarningsOnly -> severity == LintSeverity.Warning
+        InsightsOnly -> severity == LintSeverity.Insight
+    }
 }
 
 /**
