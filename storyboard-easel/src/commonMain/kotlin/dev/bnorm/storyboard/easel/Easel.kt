@@ -18,13 +18,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.unit.IntSize
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -59,12 +54,20 @@ fun Easel(
             onDispose { if (animatic.renderFrameClock === clock) animatic.renderFrameClock = null }
         }
     }
-    // While the animatic settles a segment (see Animatic.scrubSettling), keep presenting a pixel
-    // snapshot of the last frame so the play-time-0 settle frames never reach the screen. A pixel
-    // snapshot is required: a recorded layer still references its children's live layers.
+    // While the animatic settles a segment (see Animatic.scrubSettling), keep presenting a snapshot
+    // of the last frame so the play-time-0 settle frames never reach the screen. The recorded layer
+    // itself cannot be kept: it still references its children's live layers, which the settle frames
+    // re-record. The snapshot is a self-contained copy instead (see snapshotPresentedFrame).
     val presentedFrame = rememberGraphicsLayer()
     val recording = remember { PresentedFrameRecording() }
-    var frozenFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    var frozenFrame by remember { mutableStateOf<PresentedFrameSnapshot?>(null) }
+    // Snapshots hold native memory: release each one on this thread as soon as it is replaced.
+    fun replaceFrozenFrame(snapshot: PresentedFrameSnapshot?) {
+        val previous = frozenFrame
+        frozenFrame = snapshot
+        if (previous != null && previous !== snapshot) previous.release()
+    }
+    DisposableEffect(Unit) { onDispose { replaceFrozenFrame(null) } }
     if (ownsHooks) {
         DisposableEffect(animatic, presentedFrame) {
             val capture: suspend () -> Boolean = capture@{
@@ -77,16 +80,16 @@ fun Easel(
                 // drawn soon (the window is hidden), no snapshot is taken. As before, a freeze that
                 // starts before the last unfrozen frame reached the screen takes no snapshot either.
                 if (!animatic.livePresentedSinceUnfreeze) {
-                    frozenFrame = null
+                    replaceFrozenFrame(null)
                     return@capture false
                 }
                 // The draw pass that serves the request completes it, so the freeze resumes right
                 // after that frame instead of waiting for the next frame callback. An extra frame
                 // here keeps the last live frame on screen longer than live playback shows it.
-                val request = CompletableDeferred<ImageBitmap?>()
+                val request = CompletableDeferred<PresentedFrameSnapshot?>()
                 recording.request = request
                 recording.requestSignal++
-                frozenFrame = try {
+                val snapshot = try {
                     coroutineScope {
                         val timeout = launch {
                             repeat(FREEZE_CAPTURE_MAX_FRAMES) { withFrameNanos { } }
@@ -97,7 +100,8 @@ fun Easel(
                 } finally {
                     if (recording.request === request) recording.request = null
                 }
-                frozenFrame != null
+                replaceFrozenFrame(snapshot)
+                snapshot != null
             }
             animatic.freezeCapture = capture
             onDispose { if (animatic.freezeCapture === capture) animatic.freezeCapture = null }
@@ -105,7 +109,7 @@ fun Easel(
     }
     val settling = animatic.scrubSettling
     LaunchedEffect(settling) {
-        if (!settling) frozenFrame = null
+        if (!settling) replaceFrozenFrame(null)
     }
     Box(
         modifier = modifier.drawWithContent {
@@ -118,7 +122,7 @@ fun Easel(
                 // Never draw presentedFrame here: it is not re-recorded while settling, so it may
                 // reference a subtree that has been disposed since.
                 if (frozen != null) {
-                    drawImage(frozen, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                    with(frozen) { drawSnapshot() }
                 } else {
                     drawContent()
                 }
@@ -128,7 +132,7 @@ fun Easel(
                 presentedFrame.record { this@drawWithContent.drawContent() }
                 recording.request?.let { request ->
                     recording.request = null
-                    request.complete(runCatching { rasterize(presentedFrame) }.getOrNull())
+                    request.complete(runCatching { snapshotPresentedFrame(presentedFrame) }.getOrNull())
                 }
                 animatic.onLiveFramePresented()
                 drawLayer(presentedFrame)
@@ -158,19 +162,26 @@ private const val FREEZE_CAPTURE_MAX_FRAMES = 2
  */
 private class PresentedFrameRecording {
     /** Completed by the draw pass that serves it, with the snapshot (or `null` on failure). */
-    var request: CompletableDeferred<ImageBitmap?>? = null
+    var request: CompletableDeferred<PresentedFrameSnapshot?>? = null
     var requestSignal by mutableIntStateOf(0)
 }
 
-/** Draws [layer] into a new bitmap. Call only right after recording it, while its children are alive. */
-private fun DrawScope.rasterize(layer: GraphicsLayer): ImageBitmap? {
-    val width = size.width.roundToInt()
-    val height = size.height.roundToInt()
-    if (width <= 0 || height <= 0) return null
-    val bitmap = ImageBitmap(width, height)
-    CanvasDrawScope().draw(this, layoutDirection, Canvas(bitmap), size) { drawLayer(layer) }
-    return bitmap
+/**
+ * A copy of the presented frame that stays valid after the render nodes it was taken from are
+ * freed. Draw it only on the thread that renders the stage, and [release] it there once it is no
+ * longer drawn.
+ */
+internal interface PresentedFrameSnapshot {
+    fun DrawScope.drawSnapshot()
+
+    fun release()
 }
+
+/**
+ * Copies [layer], as drawn into this scope, into a [PresentedFrameSnapshot]. Call only right after
+ * recording the layer, while its children are alive.
+ */
+internal expect fun DrawScope.snapshotPresentedFrame(layer: GraphicsLayer): PresentedFrameSnapshot?
 
 /**
  * Deterministic, seek-safe replacement for `Transition.AnimatedContent`.
