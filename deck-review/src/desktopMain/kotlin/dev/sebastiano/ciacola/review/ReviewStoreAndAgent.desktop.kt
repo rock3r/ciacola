@@ -887,10 +887,11 @@ class ReviewCommentStore(
 }
 
 /**
- * Copies a set that other threads change while we read it.
+ * Copies a concurrent set that other threads change while we read it.
  *
  * Kotlin's `toList()` reads `size` first and, for one element, then calls `iterator().next()`; if
  * that element is removed in between, `next()` throws `NoSuchElementException` (#288). `ArrayList`
- * copies through `toArray()`, which concurrent sets fill from one consistent pass.
+ * copies through `toArray()`, which a [ConcurrentHashMap] key set fills without throwing. The
+ * parameter type keeps it to such sets: a plain `HashSet` has no such guarantee.
  */
-internal fun <T> snapshotOf(set: Set<T>): List<T> = ArrayList(set)
+internal fun <T> snapshotOf(set: ConcurrentHashMap.KeySetView<T, Boolean>): List<T> = ArrayList(set)
