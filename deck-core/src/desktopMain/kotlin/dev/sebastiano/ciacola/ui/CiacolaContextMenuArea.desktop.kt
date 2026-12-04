@@ -117,23 +117,27 @@ fun CiacolaContextMenuArea(
                 SideEffect { state.status = ContextMenuState.Status.Closed }
             } else {
                 val anchorOffset = IntOffset(status.rect.center.x.roundToInt(), status.rect.center.y.roundToInt())
-                val edgeMarginPx = with(LocalDensity.current) { 6.dp.roundToPx() }
-                val positionProvider = remember(anchorOffset, edgeMarginPx) {
-                    ContextMenuPointerPositionProvider(anchorOffset, edgeMarginPx)
-                }
-                PopupMenu(
-                    onDismissRequest = {
-                        state.status = ContextMenuState.Status.Closed
-                        true
-                    },
-                    popupPositionProvider = positionProvider,
-                    modifier = menuModifier,
-                    popupProperties = PopupProperties(focusable = true),
-                ) {
-                    renderStructuredEntries(
-                        entries = resolvedEntries,
-                        onClose = { state.status = ContextMenuState.Status.Closed },
-                    )
+                // The stage menu is composed inside the slide, whose density is the scene's (2x), not
+                // the window's. Jewel gives the popup the density of the place it is composed in.
+                ProvideHostWindowDensity {
+                    val edgeMarginPx = with(LocalDensity.current) { 6.dp.roundToPx() }
+                    val positionProvider = remember(anchorOffset, edgeMarginPx) {
+                        ContextMenuPointerPositionProvider(anchorOffset, edgeMarginPx)
+                    }
+                    PopupMenu(
+                        onDismissRequest = {
+                            state.status = ContextMenuState.Status.Closed
+                            true
+                        },
+                        popupPositionProvider = positionProvider,
+                        modifier = menuModifier,
+                        popupProperties = PopupProperties(focusable = true),
+                    ) {
+                        renderStructuredEntries(
+                            entries = resolvedEntries,
+                            onClose = { state.status = ContextMenuState.Status.Closed },
+                        )
+                    }
                 }
             }
         }
