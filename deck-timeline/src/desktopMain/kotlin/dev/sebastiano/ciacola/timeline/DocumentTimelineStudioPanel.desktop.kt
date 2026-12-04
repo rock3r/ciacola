@@ -149,6 +149,8 @@ fun DocumentTimelineStudioPanel(
     val filteredTracks = remember(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery) {
         filterTracksForScope(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery)
     }
+    // Presented slides, filtered once per document instead of once per group header row (#235).
+    val presentedSlides = remember(currentDoc) { currentDoc.slides.filterNot { it.skipped } }
     // The slide each row is listed under in the `All` scope (shared loops under their first slide).
     val groupScenes = remember(docSnapshot, filteredTracks) {
         filteredTracks.map { timelineRowGroupScene(it, docSnapshot.trackRefsByTrackId[it.trackId]) }
@@ -548,7 +550,11 @@ fun DocumentTimelineStudioPanel(
                             }
                             .testTag("ciacola-doc-timeline-track-list"),
                     ) {
-                        itemsIndexed(items = filteredTracks, key = { _, row -> row.trackId }) { idx, row ->
+                        itemsIndexed(
+                            items = filteredTracks,
+                            key = { _, row -> row.trackId },
+                            contentType = { _, _ -> "track-row" },
+                        ) { idx, row ->
                             val ref = docSnapshot.trackRefsByTrackId[row.trackId]
                             val isExpandedText = controller.expandedTextTrackId == row.trackId &&
                                 controller.isExpandableTextTrack(ref)
@@ -563,7 +569,7 @@ fun DocumentTimelineStudioPanel(
                                 if (allScope && groupScene != null && (idx == 0 || groupScenes[idx - 1] != groupScene)) {
                                     TimelineSlideGroupHeader(
                                         label = timelineSlideGroupLabel(
-                                            currentDoc.slides.filterNot { it.skipped }.getOrNull(groupScene),
+                                            presentedSlides.getOrNull(groupScene),
                                             groupScene,
                                             controller.specimens,
                                         ),
@@ -593,7 +599,7 @@ fun DocumentTimelineStudioPanel(
                         }
                         // The active slide lists no rows and no later slide does either: say so at the end.
                         if (controller.trackFilterMode == TimelineTrackFilterMode.AllSlides && noTracksBeforeRow == filteredTracks.size) {
-                            item(key = "no-tracks") {
+                            item(key = "no-tracks", contentType = "no-tracks") {
                                 TimelineNoTracksGroup(currentDoc, controller.specimens, activeSceneIndex, noTracksMessage, clearSearch)
                             }
                         }
