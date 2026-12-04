@@ -303,8 +303,10 @@ class ReviewErgonomicsTest {
             "Clicking a visible pin badge while Inspect mode is active must open that pin's popup",
         )
         onNode(hasText(pinNote)).assertIsDisplayed()
-        onNode(hasText("Resolve")).assertIsDisplayed()
-        onNode(hasText("Send Now")).assertIsDisplayed()
+        // A waiting comment has nothing obvious to press: a plain status line, and the rarer
+        // actions (Send Now, Discard…) behind More.
+        onNodeWithTag("ciacola-review-pin-status").assertIsDisplayed()
+        onNodeWithTag("ciacola-review-pin-more").assertIsDisplayed()
 
         // 3. Dismiss the pin popup via Escape, then click away from the pin — normal Inspect hit-capture still works!
         onNodeWithTag("ciacola-review-pin-popup").performKeyInput {

@@ -30,6 +30,7 @@ class DeckReviewHeartbeatTest {
         stageY = 0f,
         target = ReviewTargetHit(kind = "Text", label = "Title", textSnippet = "Title"),
         note = "make it bigger",
+        status = ReviewCommentStatus.Queued,
         createdAt = "2026-12-04T10:00:00Z",
     )
 
@@ -77,6 +78,8 @@ class DeckReviewHeartbeatTest {
     fun aWaitThatHandsOverARequestAlsoStopsListening() {
         val dir = dirWith(comment("rc-1"))
         val heartbeat = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME)
+        // A moving clock: if the request were not handed over, the wait times out instead of hanging.
+        var now = 5_000L
 
         val exit = DeckReviewCli.runWait(
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
@@ -84,8 +87,8 @@ class DeckReviewHeartbeatTest {
             timeoutMillis = 1_000L,
             out = {},
             outputFailed = { false },
-            nowMillis = { 5_000L },
-            sleep = {},
+            nowMillis = { now },
+            sleep = { now += it },
             heartbeatFile = heartbeat,
         )
 

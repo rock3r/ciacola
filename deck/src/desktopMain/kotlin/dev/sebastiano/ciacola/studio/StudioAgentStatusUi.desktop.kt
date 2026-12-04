@@ -27,7 +27,7 @@ import dev.sebastiano.ciacola.review.REVIEW_AGENT_CONNECT_HINT
 import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
 import dev.sebastiano.ciacola.review.ReviewAgentStatus
 import dev.sebastiano.ciacola.review.explanation
-import dev.sebastiano.ciacola.review.shortLabel
+import dev.sebastiano.ciacola.review.label
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -68,8 +68,8 @@ internal fun AgentStatusAppBarButton(
     actions: AgentStatusActions,
 ) {
     val status = agent.status
-    val label = status.shortLabel(agent.checkedAt)
-    val explanation = status.explanation(agent.checkedAt)
+    val label = agent.label()
+    val explanation = agent.explanation()
     val needsConnecting = agentNeedsConnecting(status)
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -91,7 +91,7 @@ internal fun AgentStatusAppBarButton(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(horizontal = 2.dp),
             ) {
-                AgentStatusDot(status)
+                AgentStatusDot(status, needsAttention = agent.requests.needsAttention > 0)
                 if (labelled) {
                     Text(
                         text = label,
@@ -188,22 +188,31 @@ private fun AgentStatusMenu(
     }
 }
 
-/** Filled green while listening, filled blue while working, muted when away, hollow when never seen. */
+/**
+ * Filled green while listening, filled blue while working, muted when away, hollow when never
+ * seen, and the error colour while a request needs the author's attention.
+ */
 @Composable
-private fun AgentStatusDot(status: ReviewAgentStatus) {
+private fun AgentStatusDot(status: ReviewAgentStatus, needsAttention: Boolean) {
     val palette = rememberReviewStatusPalette()
     val muted = JewelTheme.globalColors.text.info
-    val fill = when (status) {
-        is ReviewAgentStatus.Listening -> palette.applied
-        is ReviewAgentStatus.Working -> palette.applying
-        is ReviewAgentStatus.Away -> muted
-        ReviewAgentStatus.NotSeen -> Color.Transparent
+    val fill = when {
+        needsAttention -> palette.failed
+        else -> agentDotFill(status, palette.applied, palette.applying, muted)
     }
     Box(
         Modifier
             .size(8.dp)
             .background(fill, CircleShape)
-            .border(1.dp, if (status == ReviewAgentStatus.NotSeen) muted else fill, CircleShape)
+            .border(1.dp, if (fill == Color.Transparent) muted else fill, CircleShape)
             .testTag("ciacola-agent-status-dot"),
     )
 }
+
+private fun agentDotFill(status: ReviewAgentStatus, listening: Color, working: Color, muted: Color): Color =
+    when (status) {
+        is ReviewAgentStatus.Listening -> listening
+        is ReviewAgentStatus.Working -> working
+        is ReviewAgentStatus.Away -> muted
+        ReviewAgentStatus.NotSeen -> Color.Transparent
+    }

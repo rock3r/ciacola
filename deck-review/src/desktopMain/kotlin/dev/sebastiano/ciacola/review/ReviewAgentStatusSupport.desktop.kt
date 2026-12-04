@@ -13,9 +13,88 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** [status] as worked out at [checkedAt], so labels such as "seen 4 min ago" read the same clock. */
+/** How many of the author's requests are in each state, counted the way the stage HUD counts them. */
 @Immutable
-data class ReviewAgentSnapshot(val status: ReviewAgentStatus, val checkedAt: Instant)
+data class ReviewRequestCounts(
+    /** Saved and waiting for an agent (a failed send that nobody holds waits again). */
+    val waiting: Int = 0,
+    /** Taken by an agent, or delivered to an agent conversation, with no answer yet. */
+    val withAgent: Int = 0,
+    /** Being pushed to the agent right now. */
+    val sending: Int = 0,
+    /** An agent took it and reported that it could not do it. */
+    val needsAttention: Int = 0,
+)
+
+/** Counts [comments] by state; [claimedIds] are taken by an agent, [deliveringIds] mid-push. */
+internal fun reviewRequestCounts(
+    comments: List<SlideReviewComment>,
+    claimedIds: Collection<String>,
+    deliveringIds: Collection<String>,
+): ReviewRequestCounts {
+    val claimed = claimedIds.toSet()
+    return ReviewRequestCounts(
+        waiting = comments.count {
+            (it.status == ReviewCommentStatus.Queued || it.status == ReviewCommentStatus.Failed) &&
+                it.id !in claimed
+        },
+        withAgent = comments.count {
+            it.status == ReviewCommentStatus.Applying ||
+                (it.status == ReviewCommentStatus.Queued && it.id in claimed)
+        },
+        sending = deliveringIds.toSet().size,
+        needsAttention = comments.count { it.status == ReviewCommentStatus.Failed && it.id in claimed },
+    )
+}
+
+/**
+ * [status] as worked out at [checkedAt], so labels such as "seen 4 min ago" read the same clock,
+ * together with the author's [requests].
+ */
+@Immutable
+data class ReviewAgentSnapshot(
+    val status: ReviewAgentStatus,
+    val checkedAt: Instant,
+    val requests: ReviewRequestCounts = ReviewRequestCounts(),
+)
+
+private fun requestsText(count: Int) = if (count == 1) "1 request" else "$count requests"
+
+/**
+ * The one short line the App Bar shows: who is there, and what they hold. For example
+ * "Agent working on 1 request", "Agent listening, 2 waiting", "No agent, 1 waiting".
+ */
+fun ReviewAgentSnapshot.label(): String {
+    val base = when {
+        requests.sending > 0 -> "Sending to agent…"
+        status is ReviewAgentStatus.Working ->
+            "Agent working on ${requestsText(maxOf(status.requestCount, requests.withAgent))}"
+        // An agent last seen long ago holds requests too; saying it "has" them would sound live.
+        status is ReviewAgentStatus.Away -> status.shortLabel(checkedAt)
+        requests.withAgent > 0 -> "Agent has ${requestsText(requests.withAgent)}"
+        else -> status.shortLabel(checkedAt)
+    }
+    val suffix = when {
+        requests.needsAttention > 0 ->
+            if (requests.needsAttention == 1) ", 1 needs attention" else ", ${requests.needsAttention} need attention"
+        requests.waiting > 0 -> ", ${requests.waiting} waiting"
+        else -> ""
+    }
+    return base + suffix
+}
+
+/** [ReviewAgentStatus.explanation], plus what the counts in [label] mean. */
+fun ReviewAgentSnapshot.explanation(): String = buildString {
+    append(status.explanation(checkedAt))
+    if (requests.waiting > 0) {
+        append(" ${requestsText(requests.waiting).replaceFirstChar(Char::uppercase)} ")
+        append(if (requests.waiting == 1) "is" else "are")
+        append(" waiting.")
+    }
+    if (requests.needsAttention > 0) {
+        append(" The agent could not do ${requestsText(requests.needsAttention)}; open the pin to see why.")
+    }
+}
 
 /** Where the agent writes its heartbeat for this deck (see [ReviewAgentHeartbeat]). */
 val ReviewCommentStore.agentHeartbeatFile: Path
@@ -67,7 +146,10 @@ fun rememberReviewAgentSnapshot(
             delay(refreshMillis)
         }
     }
-    return snapshot
+    // Counted in composition, not polled: the comments and the claims are observable state, so a
+    // pin changing state updates the count at once.
+    val requests = reviewRequestCounts(store.comments, store.claimedIds, store.deliveringIds)
+    return snapshot.copy(requests = requests)
 }
 
 /**
