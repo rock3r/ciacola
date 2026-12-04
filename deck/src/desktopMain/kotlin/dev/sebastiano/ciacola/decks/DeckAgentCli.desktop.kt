@@ -12,6 +12,7 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.export.BeatExportSpan
 import dev.bnorm.storyboard.easel.export.ExportStatus
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.DeckCatalog
@@ -649,96 +650,100 @@ object DeckAgentCli {
             ?: 0
         val initialIndex = Storyboard.Index(firstSlideIdx, firstBeatIdx)
 
-        lateinit var animaticRef: Animatic
-        lateinit var scopeRef: CoroutineScope
-        val scene = ImageComposeScene(
-            width = options.size.width,
-            height = options.size.height,
-            density = storyboard.format.density,
-            coroutineContext = Dispatchers.Unconfined,
-        ) {
-            scopeRef = rememberCoroutineScope()
-            val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
-            animaticRef = animatic
-            Easel(animatic, mode = SceneMode.Preview)
-        }
-
-        val info = ImageInfo(options.size.width, options.size.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
-        val bitmap = Bitmap().apply { allocPixels(info) }
         val manifestSlides = mutableListOf<RenderManifestSlide>()
         val byKey = linkedMapOf<String, String>()
-        var tick = 0L
-        fun nextNanos(): Long = (tick++) * 16_000_000L
+        // Drive the scene on the AWT event thread, where Compose posts its delayed layout-rect
+        // callbacks, so a callback never runs in the middle of a frame (see OffscreenSceneThread).
+        OffscreenSceneThread.invokeAndWait {
+            lateinit var animaticRef: Animatic
+            lateinit var scopeRef: CoroutineScope
+            val scene = ImageComposeScene(
+                width = options.size.width,
+                height = options.size.height,
+                density = storyboard.format.density,
+                coroutineContext = Dispatchers.Unconfined,
+            ) {
+                scopeRef = rememberCoroutineScope()
+                val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
+                animaticRef = animatic
+                Easel(animatic, mode = SceneMode.Preview)
+            }
 
-        try {
-            scene.render(nextNanos()).close()
-            var initialSettle = 0
-            while (scene.hasInvalidations() && initialSettle < 3) {
+            val info = ImageInfo(options.size.width, options.size.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
+            val bitmap = Bitmap().apply { allocPixels(info) }
+            var tick = 0L
+            fun nextNanos(): Long = (tick++) * 16_000_000L
+
+            try {
                 scene.render(nextNanos()).close()
-                initialSettle++
-            }
-
-            for (sceneIdx in selectedIndices0) {
-                val slide = nonSkipped[sceneIdx]
-                val beatCount = slide.beats.size.coerceAtLeast(1)
-                val beatEntries = mutableListOf<RenderManifestBeat>()
-                for (beatIdx in 0 until beatCount) {
-                    if (options.beatFilter != null && beatIdx !in options.beatFilter) continue
-                    val target = Storyboard.Index(sceneIdx, beatIdx)
-                    if (animaticRef.currentIndex != target) {
-                        val jumpJob = scopeRef.launch { animaticRef.jumpTo(target) }
-                        var pump = 0
-                        while (!jumpJob.isCompleted && pump++ < 200) {
-                            scene.render(nextNanos()).close()
-                        }
-                        check(jumpJob.isCompleted) {
-                            "Timed out pumping jumpTo($target) after $pump frames"
-                        }
-                    }
+                var initialSettle = 0
+                while (scene.hasInvalidations() && initialSettle < 3) {
                     scene.render(nextNanos()).close()
-                    var settle = 0
-                    while (scene.hasInvalidations() && settle < 3) {
-                        scene.render(nextNanos()).close()
-                        settle++
-                    }
-                    scene.render(nextNanos()).close()
-                    val skiaImage = scene.render(nextNanos())
-                    val pngBytes = try {
-                        check(skiaImage.readPixels(bitmap, 0, 0)) {
-                            "Failed to read pixels for slide ${slide.id} beat $beatIdx"
-                        }
-                        val rgba = bitmap.readPixels(info, options.size.width * 4, 0, 0)
-                            ?: error("Failed to extract RGBA bytes for slide ${slide.id} beat $beatIdx")
-                        SkiaImage.makeRaster(info, rgba, options.size.width * 4).use { raster ->
-                            raster.encodeToData(EncodedImageFormat.PNG)?.bytes
-                                ?: error("Failed to encode PNG for slide ${slide.id} beat $beatIdx")
-                        }
-                    } finally {
-                        skiaImage.close()
-                    }
-
-                    val safeSlideId = slide.id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
-                    val fileName = String.format(Locale.US, "%03d-%s-b%02d.png", sceneIdx + 1, safeSlideId, beatIdx)
-                    val pngPath = outDir.resolve(fileName)
-                    Files.write(pngPath, pngBytes)
-                    val absPngPath = pngPath.toString()
-                    beatEntries += RenderManifestBeat(
-                        beat = beatIdx,
-                        png = fileName,
-                        path = absPngPath,
-                    )
-                    byKey["${slide.id}/$beatIdx"] = absPngPath
+                    initialSettle++
                 }
-                manifestSlides += RenderManifestSlide(
-                    slideNumber = sceneIdx + 1,
-                    slideId = slide.id,
-                    title = slideDisplayTitle(slide, sceneIdx + 1),
-                    beats = beatEntries,
-                )
+
+                for (sceneIdx in selectedIndices0) {
+                    val slide = nonSkipped[sceneIdx]
+                    val beatCount = slide.beats.size.coerceAtLeast(1)
+                    val beatEntries = mutableListOf<RenderManifestBeat>()
+                    for (beatIdx in 0 until beatCount) {
+                        if (options.beatFilter != null && beatIdx !in options.beatFilter) continue
+                        val target = Storyboard.Index(sceneIdx, beatIdx)
+                        if (animaticRef.currentIndex != target) {
+                            val jumpJob = scopeRef.launch { animaticRef.jumpTo(target) }
+                            var pump = 0
+                            while (!jumpJob.isCompleted && pump++ < 200) {
+                                scene.render(nextNanos()).close()
+                            }
+                            check(jumpJob.isCompleted) {
+                                "Timed out pumping jumpTo($target) after $pump frames"
+                            }
+                        }
+                        scene.render(nextNanos()).close()
+                        var settle = 0
+                        while (scene.hasInvalidations() && settle < 3) {
+                            scene.render(nextNanos()).close()
+                            settle++
+                        }
+                        scene.render(nextNanos()).close()
+                        val skiaImage = scene.render(nextNanos())
+                        val pngBytes = try {
+                            check(skiaImage.readPixels(bitmap, 0, 0)) {
+                                "Failed to read pixels for slide ${slide.id} beat $beatIdx"
+                            }
+                            val rgba = bitmap.readPixels(info, options.size.width * 4, 0, 0)
+                                ?: error("Failed to extract RGBA bytes for slide ${slide.id} beat $beatIdx")
+                            SkiaImage.makeRaster(info, rgba, options.size.width * 4).use { raster ->
+                                raster.encodeToData(EncodedImageFormat.PNG)?.bytes
+                                    ?: error("Failed to encode PNG for slide ${slide.id} beat $beatIdx")
+                            }
+                        } finally {
+                            skiaImage.close()
+                        }
+
+                        val safeSlideId = slide.id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+                        val fileName = String.format(Locale.US, "%03d-%s-b%02d.png", sceneIdx + 1, safeSlideId, beatIdx)
+                        val pngPath = outDir.resolve(fileName)
+                        Files.write(pngPath, pngBytes)
+                        val absPngPath = pngPath.toString()
+                        beatEntries += RenderManifestBeat(
+                            beat = beatIdx,
+                            png = fileName,
+                            path = absPngPath,
+                        )
+                        byKey["${slide.id}/$beatIdx"] = absPngPath
+                    }
+                    manifestSlides += RenderManifestSlide(
+                        slideNumber = sceneIdx + 1,
+                        slideId = slide.id,
+                        title = slideDisplayTitle(slide, sceneIdx + 1),
+                        beats = beatEntries,
+                    )
+                }
+            } finally {
+                bitmap.close()
+                scene.close()
             }
-        } finally {
-            bitmap.close()
-            scene.close()
         }
 
         if (byKey.isEmpty()) {

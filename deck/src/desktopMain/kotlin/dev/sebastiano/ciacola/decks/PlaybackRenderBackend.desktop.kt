@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.DirectContext
@@ -22,7 +23,6 @@ import org.jetbrains.skia.Surface
 import org.jetbrains.skiko.ExperimentalSkikoApi
 import org.jetbrains.skiko.graphicapi.DirectXOffscreenContext
 import org.jetbrains.skiko.graphicapi.MetalOffscreenContext
-import java.awt.EventQueue
 
 /** Where the headless playback check draws each frame. */
 internal enum class PlaybackBackend(val id: String) {
@@ -74,15 +74,15 @@ internal fun createPlaybackFrameRenderer(
 
     if (requested == PlaybackBackend.Raster) return raster(null)
     val ctx = try {
-        onEventThread(gpuContextFactory)
+        OffscreenSceneThread.invokeAndWait(gpuContextFactory)
     } catch (t: Throwable) {
         return raster("GPU offscreen context unavailable (${t.javaClass.simpleName}: ${t.message})")
     }
     return try {
-        val renderer = onEventThread { GpuPlaybackFrameRenderer(ctx, widthPx, heightPx, density, content) }
+        val renderer = OffscreenSceneThread.invokeAndWait { GpuPlaybackFrameRenderer(ctx, widthPx, heightPx, density, content) }
         PlaybackRendererSelection(renderer, null)
     } catch (t: Throwable) {
-        onEventThread { ctx.close() }
+        OffscreenSceneThread.invokeAndWait { ctx.close() }
         raster("GPU render target unavailable (${t.javaClass.simpleName}: ${t.message})")
     }
 }
@@ -172,9 +172,9 @@ private class GpuPlaybackFrameRenderer(
 
     override val label: String = "${PlaybackBackend.Gpu.id} (${gpu.apiLabel})"
 
-    override fun hasInvalidations(): Boolean = onEventThread { frameRecomposer.hasPendingWork() || scene.hasInvalidations() }
+    override fun hasInvalidations(): Boolean = OffscreenSceneThread.invokeAndWait { frameRecomposer.hasPendingWork() || scene.hasInvalidations() }
 
-    override fun renderFrame(nanoTime: Long): Long = onEventThread {
+    override fun renderFrame(nanoTime: Long): Long = OffscreenSceneThread.invokeAndWait {
         val t0 = System.nanoTime()
         surface.canvas.clear(Color.TRANSPARENT)
         frameRecomposer.performFrame(nanoTime)
@@ -184,7 +184,7 @@ private class GpuPlaybackFrameRenderer(
         System.nanoTime() - t0
     }
 
-    override fun close() = onEventThread {
+    override fun close() = OffscreenSceneThread.invokeAndWait {
         try {
             scene.close()
             frameRecomposer.close()
@@ -204,12 +204,4 @@ private class SizedPlatformContext(size: IntSize, density: Density) : PlatformCo
         override val containerDpSize: DpSize =
             with(density) { DpSize((size.width / this.density).dp, (size.height / this.density).dp) }
     }
-}
-
-/** Runs [block] on the AWT event thread and waits for it, rethrowing what it throws. */
-private fun <T> onEventThread(block: () -> T): T {
-    if (EventQueue.isDispatchThread()) return block()
-    var result: Result<T>? = null
-    EventQueue.invokeAndWait { result = runCatching(block) }
-    return result!!.getOrThrow()
 }

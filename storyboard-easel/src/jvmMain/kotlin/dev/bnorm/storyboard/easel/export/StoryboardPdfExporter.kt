@@ -90,7 +90,7 @@ class StoryboardPdfExporter(
         path: Path,
     ) {
         coordinator.runExclusive(failureMessage = ::failureMessage) { updateStatus ->
-            exportAsPdfLocked(storyboard, path, updateStatus)
+            OffscreenSceneThread.run { exportAsPdfLocked(storyboard, path, updateStatus) }
         }
     }
 
