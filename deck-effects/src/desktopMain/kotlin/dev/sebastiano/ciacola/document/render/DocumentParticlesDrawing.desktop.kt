@@ -63,7 +63,7 @@ internal actual class ParticleDrawCache actual constructor() {
     fun ensureAtlas(key: Any, build: () -> Pair<Image, Int>) {
         if (key == atlasKey && atlas != null) return
         disposeAtlas()
-        val (image, cellCount) = build()
+        val (image, cellCount) = SharedParticleAtlases.getOrBuild(key, build)
         atlas = image
         cells = cellCount
         shader = image.makeShader(
@@ -77,7 +77,7 @@ internal actual class ParticleDrawCache actual constructor() {
 
     private fun disposeAtlas() {
         shader?.close()
-        atlas?.close()
+        // The atlas image is shared (see SharedParticleAtlases), so it is never closed here.
         shader = null
         atlas = null
         atlasKey = null
@@ -100,6 +100,28 @@ internal actual class ParticleDrawCache actual constructor() {
     }
 }
 
+/**
+ * Sprite atlases shared by every particles node in the process. Building a glyph atlas shapes each
+ * glyph with font fallback, which costs tens of milliseconds per glyph. Without sharing, every new
+ * particles node pays that again in its first frame: for example each zoom thumbnail of a particles
+ * slide, all inside the frame that shows the hub slide. An atlas depends only on its key, so a
+ * shared copy draws the same pixels.
+ *
+ * Images here are never closed: a node that still uses an evicted atlas keeps it alive through its
+ * shader, and the garbage collector frees it after that. Atlases are small (one 64-pixel cell per
+ * sprite), so a few dozen of them cost little memory.
+ */
+internal object SharedParticleAtlases {
+    private const val MAX_ENTRIES = 32
+    private val lru = object : LinkedHashMap<Any, Pair<Image, Int>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Pair<Image, Int>>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun getOrBuild(key: Any, build: () -> Pair<Image, Int>): Pair<Image, Int> = lru.getOrPut(key, build)
+}
+
 internal actual fun DrawScope.drawParticleBatch(
     state: SimState,
     look: ResolvedParticleLook,
@@ -111,7 +133,10 @@ internal actual fun DrawScope.drawParticleBatch(
     val n = p.count
     if (n == 0) return
     val spec = look.look
-    cache.ensureAtlas(Triple(spec.kind, spec.glyphs, spec.path to spec.font)) { buildAtlas(look, fontResolverHandle) }
+    // The resolver handle is part of the key because it decides the glyph typeface.
+    cache.ensureAtlas(listOf(spec.kind, spec.glyphs, spec.path, spec.font, fontResolverHandle)) {
+        buildAtlas(look, fontResolverHandle)
+    }
     val shader = cache.shader ?: return
     cache.ensureCapacity(n)
     val pos = cache.positions
