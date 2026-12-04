@@ -121,12 +121,13 @@ data class InsightsConfig(
     val backendConfigured: Boolean = false,
 ) {
     /**
-     * Returns a sanitized copy with normalized numeric bounds and trimmed fields.
+     * Returns a sanitized copy with normalized numeric bounds. Text fields are cleaned with
+     * [normalizeInsightsFieldInput], so pasted quotes and backticks around a value are removed.
      */
     fun normalized(): InsightsConfig {
-        val cleanEndpoint = endpoint.trim().ifEmpty { provider.defaultEndpoint }
-        val cleanModel = model.trim()
-        val cleanApiKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanEndpoint = normalizeInsightsFieldInput(endpoint).ifEmpty { provider.defaultEndpoint }
+        val cleanModel = normalizeInsightsFieldInput(model)
+        val cleanApiKey = apiKey?.let(::normalizeInsightsFieldInput)?.takeIf { it.isNotEmpty() }
         val cleanSamples = samples.coerceIn(1, 16)
         val cleanTimeout = requestTimeoutMs.coerceIn(500L, 120_000L)
         val cleanLow = abstainLow.takeIf { it.isFinite() }?.coerceIn(0.0, 0.49) ?: DEFAULT_ABSTAIN_LOW
@@ -203,7 +204,7 @@ data class InsightsConfig(
             rawEndpoint: String,
             model: String = "",
         ): String {
-            val candidate = rawEndpoint.trim().ifEmpty { provider.defaultEndpoint }
+            val candidate = normalizeInsightsFieldInput(rawEndpoint).ifEmpty { provider.defaultEndpoint }
             require(candidate.isNotEmpty()) {
                 "No endpoint configured for ${provider.displayName}."
             }
@@ -264,7 +265,7 @@ data class InsightsConfig(
          * `@cf/cloudflare/<model>` path.
          */
         fun resolveRequestModel(provider: InsightsProviderKind, rawModel: String): String? {
-            val trimmed = rawModel.trim()
+            val trimmed = normalizeInsightsFieldInput(rawModel)
             return when (provider) {
                 InsightsProviderKind.CloudflareWorkersAi -> when {
                     trimmed.isEmpty() -> DEFAULT_CLOUDFLARE_CLEF_SELECTOR

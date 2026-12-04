@@ -298,7 +298,7 @@ class StudioInsightsController(
     }
 
     fun updateApiKey(apiKey: String) {
-        updateBackendSettings(apiKey = apiKey.trim().takeIf { it.isNotEmpty() })
+        updateBackendSettings(apiKey = normalizeInsightsFieldInput(apiKey).takeIf { it.isNotEmpty() })
     }
 
     fun updateSamples(samples: Int) {
