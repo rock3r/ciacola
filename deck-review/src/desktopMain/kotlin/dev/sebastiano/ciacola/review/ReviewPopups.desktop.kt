@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
 import dev.sebastiano.ciacola.ui.iconKey
@@ -69,6 +68,7 @@ import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
+import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconActionButton
@@ -429,12 +429,13 @@ internal fun AnchoredCommentComposerPopup(
                                 ) {
                                     Text("Queue")
                                 }
-                                CiacolaPrimaryButton(
-                                    text = "Send",
-                                    enabled = hasNote && !submitting,
+                                DefaultButton(
                                     onClick = { submit(dispatchImmediate = true) },
                                     modifier = Modifier.testTag("ciacola-review-send-button"),
-                                )
+                                    enabled = hasNote && !submitting,
+                                ) {
+                                    Text("Send", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             } else {
                                 // Nothing to push to, so Send would be Queue with a different word on
                                 // it and a notice afterwards explaining why it was not a send.
@@ -443,12 +444,13 @@ internal fun AnchoredCommentComposerPopup(
                                         Text("An agent on :deck:reviewWait picks this up within seconds")
                                     },
                                 ) {
-                                    CiacolaPrimaryButton(
-                                        text = "Queue for agent",
-                                        enabled = hasNote && !submitting,
+                                    DefaultButton(
                                         onClick = { submit(dispatchImmediate = false) },
                                         modifier = Modifier.testTag("ciacola-review-queue-button"),
-                                    )
+                                        enabled = hasNote && !submitting,
+                                    ) {
+                                        Text("Queue for agent", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
@@ -741,11 +743,12 @@ internal fun AnchoredSelectedPinPopup(
                             OutlinedButton(onClick = { confirmDiscard = false }) {
                                 Text("Keep")
                             }
-                            CiacolaPrimaryButton(
-                                text = "Discard",
+                            DefaultButton(
                                 onClick = onDelete,
                                 modifier = Modifier.testTag("ciacola-review-pin-confirm-discard"),
-                            )
+                            ) {
+                                Text("Discard", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     } else if (primary != null) {
                         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
@@ -753,8 +756,7 @@ internal fun AnchoredSelectedPinPopup(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            CiacolaPrimaryButton(
-                                text = primary.label,
+                            DefaultButton(
                                 onClick = { perform(primary) },
                                 modifier = Modifier.testTag(
                                     if (primary == PinAction.Resolve) {
@@ -763,7 +765,9 @@ internal fun AnchoredSelectedPinPopup(
                                         "ciacola-review-pin-retry"
                                     },
                                 ),
-                            )
+                            ) {
+                                Text(primary.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

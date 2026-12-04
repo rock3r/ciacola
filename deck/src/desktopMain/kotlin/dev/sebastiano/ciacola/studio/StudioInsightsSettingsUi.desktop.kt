@@ -69,7 +69,6 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.insights.requestModelSuggestions
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -90,6 +89,7 @@ import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.ui.component.DefaultButton
 
 /**
  * Right-aligned elevated Studio sheet hosting the single-column Jewel **Insights** Settings page
@@ -340,15 +340,16 @@ fun InsightsSettingsPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CiacolaPrimaryButton(
-                        text = if (testing) "Testing…" else "Test connection",
-                        enabled = !testing,
+                    DefaultButton(
                         onClick = {
                             val committed = commitTextFields()
                             controller.testConnection(scope, overrideConfig = committed)
                         },
                         modifier = Modifier.testTag("ciacola-insights-test-connection"),
-                    )
+                        enabled = !testing,
+                    ) {
+                        Text(if (testing) "Testing…" else "Test connection", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 when (val testState = controller.testConnectionState) {
                     InsightsTestConnectionState.Idle -> Unit

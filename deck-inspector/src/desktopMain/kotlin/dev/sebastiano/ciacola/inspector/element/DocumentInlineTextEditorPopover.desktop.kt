@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.TextRangeEdit
-import dev.sebastiano.ciacola.ui.CiacolaPrimaryButton
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
@@ -64,6 +63,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.ui.component.DefaultButton
 
 /**
  * Inline stage text editor popover with real per-input UTF-16 range provenance and local `⌘Z`.
@@ -193,11 +193,12 @@ internal fun DocumentInlineTextEditorPopover(
                 modifier = Modifier.testTag("ciacola-doc-inline-text-cancel"),
             ) { Text("Cancel", style = inspectorBodyStyle()) }
             Box(Modifier.width(6.dp))
-            CiacolaPrimaryButton(
-                text = "Commit",
+            DefaultButton(
                 onClick = { commit() },
                 modifier = Modifier.testTag("ciacola-doc-inline-text-commit"),
-            )
+            ) {
+                Text("Commit", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
