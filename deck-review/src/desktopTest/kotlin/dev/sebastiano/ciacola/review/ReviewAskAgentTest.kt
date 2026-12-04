@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -53,6 +54,30 @@ class ReviewAskAgentTest {
         assertEquals("s1:hidden", pending.target.nodeId, "the request targets the element asked about")
         assertEquals(960f, pending.stageX)
         assertEquals(540f, pending.stageY)
+    }
+
+    @Test
+    fun askingWithNoElementTargetsTheWholeSlide() {
+        // A populated slide: an element covers the point the popup is placed at.
+        val coordinator = coordinator().apply {
+            semanticsHitsSource = {
+                listOf(
+                    ReviewTargetHit(
+                        kind = "Text",
+                        label = "Other",
+                        bounds = StageRectDto.fromRect(Rect(0f, 0f, 1920f, 1080f)),
+                        nodeId = "s1:other",
+                    ),
+                )
+            }
+        }
+        runBlocking { assertTrue(coordinator.openComposerForElement(this, null)) }
+
+        val pending = assertNotNull(coordinator.pendingSelection)
+        assertNull(pending.target.nodeId, "the request targets the slide, not the element under the popup")
+        assertEquals("Stage", pending.target.kind)
+        assertNull(pending.target.bounds)
+        assertNull(pending.selectionBounds)
     }
 
     @Test
