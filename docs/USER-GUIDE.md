@@ -171,7 +171,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Timeline | Select a range of tracks | `⇧-Click` | `Shift+Click` |
 | Timeline | Play or pause | `Space` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
-| Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |
+| Timeline | Go to the start / end | `↖ or ⌘←` / `↘ or ⌘→` | `Home` / `End` |
 | Timeline | Zoom in / out | `=` / `-` | `=` / `Minus` |
 | Timeline | Fit the timeline to the view | `0` | `0` |
 | Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |

@@ -201,7 +201,7 @@ object StudioShortcutReference {
             // StudioActions.Timeline* via timelineTransportBindings (timeline focus, docked, detached or in a loop sub-composition).
             entry("Timeline", "Play or pause", *TimelineShortcuts.PlayPause),
             entry("Timeline", "Previous / next build step", TimelineShortcuts.PreviousBuildStep, TimelineShortcuts.NextBuildStep),
-            entry("Timeline", "Go to the start / end", key(Key.MoveHome), key(Key.MoveEnd)),
+            entry("Timeline", "Go to the start / end", ShortcutKeys.Label("↖ or ⌘←", "Home"), ShortcutKeys.Label("↘ or ⌘→", "End")),
             entry("Timeline", "Zoom in / out", TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut),
             entry("Timeline", "Fit the timeline to the view", TimelineShortcuts.Fit),
             entry("Timeline", "Delete the selected animation or build step", key(Key.Delete), key(Key.Backspace)),
