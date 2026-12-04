@@ -107,7 +107,7 @@ class InsightsCredentialResolver(
         } catch (err: IllegalArgumentException) {
             return CredentialResolution.MissingOrInvalid(err.message ?: "Invalid endpoint URL.")
         }
-        val rawSpec = config.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        val rawSpec = config.apiKey?.let(::normalizeInsightsFieldInput)?.takeIf { it.isNotEmpty() }
         if (rawSpec == null) {
             if (InsightsConfig.isLoopbackEndpoint(endpoint)) {
                 return CredentialResolution.Keyless
