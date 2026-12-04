@@ -117,7 +117,11 @@ class SimClock(
         if (mode == SimClockMode.Playhead) {
             simMs = playheadTime(segment, t, playheadHoldMs)
             scheduledThroughBeat = canonicalScheduledThrough(segment)
-            // Live time continues from the playhead's frame once the playhead rests.
+            // Live time continues from the playhead's frame once the playhead rests. Timings
+            // recorded live before the scrub no longer match that time, so the canonical ones
+            // that placed the playhead stay in force until Live records new ones.
+            segmentStarts.clear()
+            restEntries.clear()
             lastSegment = segment
             lastT = t
             lastNowMs = null

@@ -78,4 +78,25 @@ class SimClockPlayheadTest {
         val again = fresh.stateAtMs(clock().update(SimSegment.Rest(0), 0f, 0f, null, SimClockMode.Playhead, playheadHoldMs = 300.0)).positions()
         assertEquals(early, again)
     }
+    @Test
+    fun liveTimingsRecordedBeforeAScrubDoNotComeBackWhenThePlayheadRests() {
+        val c = clock()
+        // Rest on beat 0 for 10 s live, then step to beat 1: beat 1 starts at about 10 s.
+        var now = 0.0
+        while (now <= 10_000.0) {
+            c.update(SimSegment.Rest(0), 0f, 0f, now, SimClockMode.Live)
+            now += 16.0
+        }
+        c.update(SimSegment.Beat(0), 0f, 400f, now, SimClockMode.Live)
+        c.update(SimSegment.Beat(0), 400f, 400f, now + 400.0, SimClockMode.Live)
+        c.update(SimSegment.Rest(1), 0f, 0f, now + 416.0, SimClockMode.Live)
+        assertTrue(c.segmentStartMs(1) > 9_000.0)
+
+        val scrubbed = c.update(SimSegment.Rest(1), 0f, 0f, null, SimClockMode.Playhead, playheadHoldMs = 500.0)
+        assertEquals(2000.0 + 500.0, scrubbed)
+        c.update(SimSegment.Rest(1), 0f, 0f, null, SimClockMode.Live)
+        // Beat 1's builds stay where the scrub placed them, next to the scrubbed simulation time.
+        assertEquals(2000.0, c.segmentStartMs(1))
+        assertEquals(2000.0, c.restEntryMs(1))
+    }
 }
