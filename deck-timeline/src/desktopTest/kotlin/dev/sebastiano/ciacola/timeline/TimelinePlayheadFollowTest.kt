@@ -126,14 +126,17 @@ class TimelinePlayheadFollowTest {
     fun `a manual scroll stops following until the next play`() {
         val controller = controller()
         controller.togglePlayback()
+        assertFalse(controller.isPlaybackFollowOptedOut, "Play alone does not opt out")
         controller.viewport.userScrollHorizontallyBy(10f)
         val scrollAfterUser = controller.viewport.scrollX
 
         controller.syncPlayheadFromStage(controller.totalMs / 2)
         assertEquals(scrollAfterUser, controller.viewport.scrollX, "Following never fights the user")
+        assertTrue(controller.isPlaybackFollowOptedOut, "Slide auto-framing also leaves the user's view alone")
 
         controller.togglePlayback()
         assertFalse(controller.isPlaying)
+        assertFalse(controller.isPlaybackFollowOptedOut, "The opt-out ends with the playback")
         controller.togglePlayback()
         assertEquals(marginPx, controller.playheadX(), absoluteTolerance = 1f, message = "The next Play follows again")
     }

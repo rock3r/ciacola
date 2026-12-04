@@ -110,7 +110,7 @@ class DocumentTimelineController(
      * nothing draws them, and the per-frame check must not cause recomposition.
      */
     private var followingPlayhead = false
-    private var followStartUserNavigationCount = 0
+    internal var followStartUserNavigationCount = 0
 
     private var _playCurrentSlideOnly: Boolean by mutableStateOf(false)
 
