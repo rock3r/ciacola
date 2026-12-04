@@ -135,6 +135,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
     internal var stageFormatSize by mutableStateOf(IntSize(1920, 1080))
     internal var activeGraphicsLayer: GraphicsLayer? = null
 
+    /** Where the open comment composer came from. Used only by [ReviewPopupAnchorLog]. */
+    internal var composerEntryPoint: ReviewComposerEntryPoint = ReviewComposerEntryPoint.Unknown
+
     /** Captures a clean stage snapshot bitmap from the active GraphicsLayer, or `null` if unavailable. */
     suspend fun captureCleanStageBitmap(): ImageBitmap? =
         runCatching { activeGraphicsLayer?.toImageBitmap() }.getOrNull()
@@ -577,6 +580,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
     fun openComposerForElement(scope: CoroutineScope, nodeId: String?): Boolean {
         if (pendingSelection != null) return false
         selectedPinCommentId = null
+        composerEntryPoint = ReviewComposerEntryPoint.AskAgent
         return pinCommentAtCurrentTarget(scope, preferredNodeId = nodeId, keepPreferredNodeId = true)
     }
 
@@ -760,6 +764,7 @@ private fun ReviewStageLayer(
                                         if (significantDrag) rawDrag.center else clampedEnd,
                                         formatSize,
                                     )
+                                    coordinator.composerEntryPoint = ReviewComposerEntryPoint.ReviewClick
                                     coordinator.openPendingSelectionAt(
                                         scope = scope,
                                         anchor = anchor,
@@ -975,4 +980,7 @@ internal fun Modifier.reviewPinCommentBinding(
         coordinator.pendingSelection == null &&
         coordinator.selectedPinCommentId == null &&
         !coordinator.isExternalTextInputActiveProvider(),
-) { coordinator.pinCommentAtCurrentTarget(scope) }
+) {
+    coordinator.composerEntryPoint = ReviewComposerEntryPoint.ReviewKey
+    coordinator.pinCommentAtCurrentTarget(scope)
+}

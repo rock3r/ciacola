@@ -111,6 +111,7 @@ internal fun AnchoredCommentComposerPopup(
     onClearDraft: () -> Unit = {},
     onDismiss: (fromEscapeKey: Boolean) -> Unit,
     onSubmit: (SlideReviewComment, Boolean, ByteArray) -> Unit,
+    entryPoint: ReviewComposerEntryPoint = ReviewComposerEntryPoint.Unknown,
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { 12.dp.toPx() }
@@ -143,6 +144,21 @@ internal fun AnchoredCommentComposerPopup(
         )
     } else {
         clickPointPx
+    }
+
+    // Logging only: one line each time the anchor lands in the top-left corner through a fallback.
+    val anchorFallback = ReviewPopupAnchorLog.fallbackFor(outerBoundsInRoot, stageBoundsInRoot, anchorPx, marginPx)
+    LaunchedEffect(pending, anchorFallback) {
+        ReviewPopupAnchorLog.report(
+            entryPoint = entryPoint,
+            pending = pending,
+            outerBoundsInRoot = outerBoundsInRoot,
+            stageBoundsInRoot = stageBoundsInRoot,
+            popupSizePx = popupSizePx,
+            anchorPx = anchorPx,
+            marginPx = marginPx,
+            windowDensity = density.density,
+        )
     }
 
     val pushAvailable = store.agentPushAvailable()
