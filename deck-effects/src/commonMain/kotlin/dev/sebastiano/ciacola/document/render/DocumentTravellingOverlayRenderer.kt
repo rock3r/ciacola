@@ -467,7 +467,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     remember(
                                         nodeId, exitTrack, enterTrack, overlayCurve,
                                         clockProvider, unmatchedEffectsCache,
-                                        entry.node.opacity, enterBaseOpacity,
+                                        entry.node.opacity, enterBaseOpacity, collidingMode,
                                     ) {
                                         derivedStateOf {
                                             val clk = clockProvider()
@@ -480,6 +480,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                                 enterFadeAlpha = enterFade,
                                                 exitOpacity = entry.node.opacity.toFloat(),
                                                 enterOpacity = enterBaseOpacity,
+                                                mode = collidingMode,
                                             ).first
                                         }
                                     }.value
@@ -539,7 +540,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     remember(
                                         nodeId, exitTrack, enterTrack, overlayCurve,
                                         clockProvider, unmatchedEffectsCache,
-                                        exitBaseOpacity, entry.node.opacity,
+                                        exitBaseOpacity, entry.node.opacity, collidingMode,
                                     ) {
                                         derivedStateOf {
                                             val clk = clockProvider()
@@ -552,6 +553,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                                 enterFadeAlpha = enterFade,
                                                 exitOpacity = exitBaseOpacity,
                                                 enterOpacity = entry.node.opacity.toFloat(),
+                                                mode = collidingMode,
                                             ).second
                                         }
                                     }.value

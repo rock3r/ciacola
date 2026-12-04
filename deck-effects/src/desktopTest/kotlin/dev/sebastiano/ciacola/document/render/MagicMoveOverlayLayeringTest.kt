@@ -193,6 +193,27 @@ class MagicMoveOverlayLayeringTest {
         assertFalse(overlayBoundsOverlap(panel, overlayRootStageBounds(chip.fromNode)), "the parent-local frame would miss it")
     }
 
+    @Test
+    fun `the visible copy of an unchanged panel owns the stage hooks`() {
+        val effects = MagicMoveUnmatchedEffects.None
+        for (step in 0..20) {
+            val t = step / 20f
+            fun owners(mode: CollidingCrossfade) = effects.collidingHookOwners(
+                id = "panel",
+                exitFadeAlpha = 1f - t,
+                enterFadeAlpha = t,
+                exitOpacity = 1f,
+                enterOpacity = 1f,
+                mode = mode,
+            )
+            // Unchanged draws only the incoming copy, so it owns the hooks from the first frame.
+            assertEquals(false to true, owners(CollidingCrossfade.Unchanged), "unchanged at t=$t")
+            // Dissolve keeps the fade rule: the outgoing copy owns them until the fades cross.
+            val exitOwns = 1f - t > t
+            assertEquals(exitOwns to !exitOwns, owners(CollidingCrossfade.Dissolve), "dissolve at t=$t")
+        }
+    }
+
     private fun stackWithChild(clip: Boolean = false, cornerRadius: Double? = null) = NodeSpec(
         id = "exitStack",
         frame = FrameSpec(0.0, 0.0, 100.0, 100.0),
