@@ -4,6 +4,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -67,5 +73,63 @@ class StudioInspectorSplitterKeyboardTest {
         assertEquals(MIN_STUDIO_INSPECTOR_WIDTH_DP, workspace.inspectorWidthDp)
         repeat(40) { splitter.performKeyInput { pressKey(Key.DirectionLeft) } }
         assertEquals(MAX_STUDIO_INSPECTOR_WIDTH_DP, workspace.inspectorWidthDp)
+    }
+
+    private class Scene(val workspace: StudioWorkspaceController, val goBacks: () -> Int)
+
+    /** The splitter beside a focusable stage, under a window-level Go Back binding like the Story window's. */
+    private fun ComposeUiTest.showSplitterBesideStage(): Scene {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        lateinit var workspace: StudioWorkspaceController
+        var goBacks = 0
+        setContent {
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(store = store, specimens = specimens),
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    keymap = StudioKeymap(isMac = false),
+                )
+            }
+            CiacolaJewelTheme(isDark = false) {
+                Row(
+                    Modifier
+                        .size(900.dp, 400.dp)
+                        .shortcutTestHost(workspace.keymap)
+                        .shortcut(StudioActions.GoBack) { goBacks++ },
+                ) {
+                    Box(Modifier.size(600.dp, 400.dp).focusable().testTag("stage"))
+                    StudioInspectorSplitter(workspace)
+                }
+            }
+        }
+        return Scene(workspace, { goBacks })
+    }
+
+    @Test
+    fun leftArrowWithFocusOnTheStageLeavesTheSplitterAlone() = runComposeUiTest {
+        val scene = showSplitterBesideStage()
+        onNodeWithTag("stage").requestFocus()
+        onNodeWithTag("stage").performKeyInput { pressKey(Key.DirectionLeft) }
+
+        assertEquals(DEFAULT_STUDIO_INSPECTOR_WIDTH_DP, scene.workspace.inspectorWidthDp)
+        assertEquals(1, scene.goBacks(), "Left must reach the window's Go Back, not the splitter")
+    }
+
+    @Test
+    fun leftArrowGoesBackInPresentEvenWithTheSplitterFocused() = runComposeUiTest {
+        val scene = showSplitterBesideStage()
+        val splitter = onNodeWithTag("ciacola-studio-inspector-splitter")
+        splitter.requestFocus()
+        runOnIdle { scene.workspace.switchMode(StudioMode.Present) }
+        waitForIdle()
+
+        splitter.performKeyInput { pressKey(Key.DirectionLeft) }
+
+        assertEquals(DEFAULT_STUDIO_INSPECTOR_WIDTH_DP, scene.workspace.inspectorWidthDp)
+        assertEquals(1, scene.goBacks(), "In Present, Left must always step back")
     }
 }

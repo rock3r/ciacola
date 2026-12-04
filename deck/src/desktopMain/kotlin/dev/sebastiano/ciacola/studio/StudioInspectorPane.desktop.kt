@@ -155,8 +155,13 @@ internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
                 .background(splitterColor)
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
                 // Above the clickable, whose focus target is the one the splitter takes focus on.
-                .shortcut(StudioActions.InspectorSplitterLeft) { stepBy(INSPECTOR_SPLITTER_KEY_STEP_DP) }
-                .shortcut(StudioActions.InspectorSplitterRight) { stepBy(-INSPECTOR_SPLITTER_KEY_STEP_DP) }
+                // Only while authoring: in any presenting state the arrows always step slides.
+                .shortcut(StudioActions.InspectorSplitterLeft, enabled = !workspace.isAudiencePresenting) {
+                    stepBy(INSPECTOR_SPLITTER_KEY_STEP_DP)
+                }
+                .shortcut(StudioActions.InspectorSplitterRight, enabled = !workspace.isAudiencePresenting) {
+                    stepBy(-INSPECTOR_SPLITTER_KEY_STEP_DP)
+                }
                 .combinedClickable(
                     interactionSource = splitterHover,
                     indication = null,
