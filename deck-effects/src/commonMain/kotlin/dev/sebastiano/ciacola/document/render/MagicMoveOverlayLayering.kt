@@ -144,8 +144,26 @@ internal fun collidingCrossfadeMode(
     sameStacking: Boolean = true,
 ): CollidingCrossfade {
     if (!fadeUnmatched || !sameColorContext || !sameStacking) return CollidingCrossfade.Dissolve
+    if (!overlayRendersFromSpecAlone(exitNode)) return CollidingCrossfade.Dissolve
     val identical = exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())
     return if (identical) CollidingCrossfade.Unchanged else CollidingCrossfade.Dissolve
+}
+
+/**
+ * True when the static overlay draws [node] from its resolved spec alone, so two equal specs draw
+ * the same pixels on both slides. Code panels and the containers that hold only such nodes qualify.
+ * Other kinds can depend on the side they are drawn for: specimen tracks follow the resting beat,
+ * text follows the character delivery of each slide's transition, shapes, images, particles and
+ * charts follow beats or per-slide playback. A descendant with builds is shown or hidden per beat,
+ * so it does not qualify either.
+ */
+internal fun overlayRendersFromSpecAlone(node: NodeSpec, isRoot: Boolean = true): Boolean {
+    if (!isRoot && node.builds.isNotEmpty()) return false
+    return when (node.kind) {
+        NodeKind.Code -> true
+        NodeKind.Stack, NodeKind.Row, NodeKind.Column -> node.children.all { overlayRendersFromSpecAlone(it, isRoot = false) }
+        else -> false
+    }
 }
 
 /**
@@ -179,3 +197,17 @@ internal fun MatchedPair.fromStageBounds(): Rect? = overlayAffineStageBounds(fro
 
 /** Stage bounds of this matched node at its destination endpoint; `null` when unknown. */
 internal fun MatchedPair.toStageBounds(): Rect? = overlayAffineStageBounds(toNode, toAffine, isDocumentDetermined)
+
+/**
+ * Conservative stage area a matched node sweeps while it moves: the box around both endpoints when
+ * its rotation does not change, `null` (unknown) otherwise. With a constant rotation every corner
+ * moves on a straight line, so the endpoint boxes hold the whole path; a changing rotation can
+ * swing corners outside both of them.
+ */
+internal fun MatchedPair.sweptStageBounds(): Rect? {
+    val from = fromStageBounds() ?: return null
+    val to = toStageBounds() ?: return null
+    val turn = ((toTransform.rotationDeg - fromTransform.rotationDeg) % 360.0 + 360.0) % 360.0
+    if (turn > 1e-6 && turn < 360.0 - 1e-6) return null
+    return overlayBoundsUnion(from, to)
+}

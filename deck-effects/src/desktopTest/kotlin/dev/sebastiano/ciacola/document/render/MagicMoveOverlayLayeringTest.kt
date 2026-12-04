@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
@@ -212,6 +213,58 @@ class MagicMoveOverlayLayeringTest {
             val exitOwns = 1f - t > t
             assertEquals(exitOwns to !exitOwns, owners(CollidingCrossfade.Dissolve), "dissolve at t=$t")
         }
+    }
+
+    @Test
+    fun `identical specimens and the containers that hold them crossfade`() {
+        // A specimen draws its tracks at the resting beat of its side, so equal specs can still look different.
+        val specimen = NodeSpec(id = "demo", frame = FrameSpec(0.0, 0.0, 400.0, 300.0), specimen = SpecimenPayload(ref = "demo.widget"))
+        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(specimen, specimen))
+        fun holder(vararg children: NodeSpec) = NodeSpec(
+            id = "holder",
+            frame = FrameSpec(0.0, 0.0, 800.0, 600.0),
+            stack = ContainerPayload(children = children.toList()),
+        )
+        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(holder(specimen), holder(specimen)))
+        assertEquals(CollidingCrossfade.Unchanged, collidingCrossfadeMode(holder(codePanel()), holder(codePanel())))
+        val builtChild = codePanel(builds = listOf(Build.Change(beat = 1, set = JsonObject(emptyMap()))))
+        assertEquals(
+            CollidingCrossfade.Dissolve,
+            collidingCrossfadeMode(holder(builtChild), holder(builtChild)),
+            "a child with builds is shown per beat",
+        )
+    }
+
+    /** A 100 x 100 square at (400, 300) that turns from [fromDeg] to [toDeg] while it travels. */
+    private fun turningSquare(fromDeg: Double, toDeg: Double): MatchedPair {
+        fun slide(id: String, rotation: Double) = SlideSpec(
+            id = id,
+            nodes = listOf(
+                NodeSpec(id = "square", frame = FrameSpec(400.0, 300.0, 100.0, 100.0), rotation = rotation, stack = ContainerPayload()),
+            ),
+        )
+        return CrossSlideGeometry.matchCrossSlidePairs(slide("a", fromDeg), slide("b", toDeg)).pairs.single()
+    }
+
+    @Test
+    fun `a matched node that turns sweeps unknown bounds`() {
+        // 0 -> 90 degrees: both endpoint boxes are x 400-500, but at 45 degrees the corners reach x ~379-521.
+        val turning = turningSquare(0.0, 90.0)
+        assertEquals(turning.fromStageBounds(), turning.toStageBounds())
+        assertNull(turning.sweptStageBounds())
+        val panel = rect(510f, 250f, 400f, 200f) // touches only the turning square's intermediate corners
+        assertFalse(overlayBoundsOverlap(panel, turning.fromStageBounds()))
+        val entries = listOf(
+            Entry("out:code", OverlayLayerRole.Exiting, panel),
+            Entry("square", OverlayLayerRole.Matched, turning.sweptStageBounds()),
+            Entry("in:code", OverlayLayerRole.Entering, panel),
+        )
+        val flipped = overlappingEntryBetween(entries, 0, 2) { overlayBoundsOverlap(panel, it.bounds) }
+        assertTrue(flipped)
+        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(codePanel(), codePanel(), sameStacking = !flipped))
+        // A constant rotation keeps every corner on a straight line, inside the endpoint boxes.
+        val steady = turningSquare(30.0, 30.0)
+        assertEquals(steady.fromStageBounds(), steady.sweptStageBounds())
     }
 
     private fun stackWithChild(clip: Boolean = false, cornerRadius: Double? = null) = NodeSpec(

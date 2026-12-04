@@ -360,12 +360,8 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 enterNode = (entries[enterIdx] as RootOverlayEntry.Entering).node,
                                 sameStacking = !overlappingEntryBetween(entries, exitIdx, enterIdx) {
                                     when (it) {
-                                        // A moving node sweeps the box between its two endpoints.
-                                        is RootOverlayEntry.Matched -> {
-                                            val from = it.pair.fromStageBounds()
-                                            val to = it.pair.toStageBounds()
-                                            overlayBoundsOverlap(nodeBounds, if (from != null && to != null) overlayBoundsUnion(from, to) else null)
-                                        }
+                                        // A moving node counts with the whole area it sweeps.
+                                        is RootOverlayEntry.Matched -> overlayBoundsOverlap(nodeBounds, it.pair.sweptStageBounds())
                                         is RootOverlayEntry.Exiting -> overlayBoundsOverlap(nodeBounds, overlayRootStageBounds(it.node))
                                         is RootOverlayEntry.Entering -> overlayBoundsOverlap(nodeBounds, overlayRootStageBounds(it.node))
                                     }
