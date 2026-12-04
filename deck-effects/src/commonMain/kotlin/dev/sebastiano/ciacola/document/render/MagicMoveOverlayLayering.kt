@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Affine2D
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -11,19 +12,33 @@ import kotlin.math.abs
 internal enum class OverlayLayerRole { Matched, Exiting, Entering }
 
 /**
- * True when everything [node] paints stays inside its frame. Leaf nodes paint inside their frame.
- * A container proves it only when it has no children or clips them: with `clip`, or with a
- * rounded surface, whose chrome clips to its shape. An unclipped child can paint anywhere.
+ * True when everything [node] paints provably stays inside its frame. This is an allowlist of
+ * renderers that were read and checked; every other kind (shapes with centred strokes and arrow
+ * heads, text with glyph overhang, images, specimens, connectors and the rest) is unknown.
+ *
+ * - A code panel: `WarpCodeAdapter` reports exactly the frame size and clips its whole box, surface
+ *   chrome included, with `clipToBounds`.
+ * - A stack, row or column with `clip`: `clipToBounds` comes before the surface chrome, so it clips
+ *   the chrome and the children.
+ * - Any other stack, row or column only when its children are clipped (it has none, or a rounded
+ *   surface clips them to its shape) and its chrome stays inside: the fill and a solid border
+ *   (drawn inside the edge) do, but a dashed stroke is centred on the edge and drawn outside the
+ *   shape clip, and an image fill can follow its own fit.
  */
 internal fun overlayPaintStaysInFrame(node: NodeSpec): Boolean {
-    if (node.children.isEmpty()) return true
     val container = when (node.kind) {
+        NodeKind.Code -> return true
         NodeKind.Stack -> node.stack
         NodeKind.Row -> node.row
         NodeKind.Column -> node.column
         else -> null
     } ?: return false
-    return container.clip || (container.surface?.cornerRadius ?: 0.0) > 0.0
+    if (container.clip) return true
+    val surface = container.surface
+    val stroke = surface?.stroke
+    val chromeInside = surface?.fill !is Fill.Image && (stroke == null || stroke.width <= 0.0 || stroke.dash.isNullOrEmpty())
+    val childrenClipped = node.children.isEmpty() || (surface?.cornerRadius ?: 0.0) > 0.0
+    return chromeInside && childrenClipped
 }
 
 /**
@@ -61,6 +76,14 @@ internal fun overlayAffineStageBounds(node: NodeSpec, affine: Affine2D, isDocume
         corners.maxOf { it.y }.toFloat(),
     )
 }
+
+/**
+ * Stage bounds of an exiting or entering root node that leaves or arrives with the unmatched
+ * effect [effectId]: unknown (`null`) when that effect plays, because it can scale or carry the
+ * node outside its frame, and [overlayRootStageBounds] otherwise.
+ */
+internal fun overlayUnmatchedStageBounds(node: NodeSpec, effectId: String?): Rect? =
+    if (MagicMoveUnmatchedEffects.isPlayable(effectId)) null else overlayRootStageBounds(node)
 
 /** The smallest box holding both [a] and [b]. */
 internal fun overlayBoundsUnion(a: Rect, b: Rect): Rect =
@@ -179,6 +202,22 @@ internal fun <E> overlappingEntryBetween(entries: List<E>, indexA: Int, indexB: 
     }
     return false
 }
+
+/**
+ * True when drawing only the incoming copy (at [enterIdx]) of a colliding node keeps every visible
+ * stacking the outgoing copy (at [exitIdx]) had. Only entries on the source slide can flip: an
+ * exiting or matched entry between the copies that overlaps the node ([overlapsNode]) sits on one
+ * side of the outgoing copy and on the other side of the incoming one. An entering entry exists
+ * only on the destination, where the incoming copy already has the destination order with it, so
+ * it never blocks.
+ */
+internal fun <E> unchangedKeepsStacking(
+    entries: List<E>,
+    exitIdx: Int,
+    enterIdx: Int,
+    roleOf: (E) -> OverlayLayerRole,
+    overlapsNode: (E) -> Boolean,
+): Boolean = !overlappingEntryBetween(entries, exitIdx, enterIdx) { roleOf(it) != OverlayLayerRole.Entering && overlapsNode(it) }
 
 /**
  * Track alphas `(outgoing, incoming)` for a colliding pair, from the plain fades

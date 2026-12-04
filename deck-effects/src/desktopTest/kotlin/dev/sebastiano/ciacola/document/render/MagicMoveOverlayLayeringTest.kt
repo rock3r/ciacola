@@ -9,10 +9,15 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -328,10 +333,68 @@ class MagicMoveOverlayLayeringTest {
         assertEquals(frame, overlayRootStageBounds(stackWithChild(clip = true)))
         assertEquals(frame, overlayRootStageBounds(stackWithChild(cornerRadius = 12.0)))
         assertNull(overlayRootStageBounds(stackWithChild(cornerRadius = 0.0)))
-        assertEquals(Rect(128f, 200f, 928f, 680f), overlayRootStageBounds(codePanel()), "leaf nodes keep their frame")
+        assertEquals(Rect(128f, 200f, 928f, 680f), overlayRootStageBounds(codePanel()), "code panels clip to their frame")
         val unclipped = nestedChipPair().copy(fromNode = stackWithChild(), toNode = stackWithChild())
         assertNull(unclipped.fromStageBounds())
         assertNull(unclipped.toStageBounds())
+    }
+
+    @Test
+    fun `an exiting panel stays above a matched shape whose stroke reaches it`() {
+        // A rectangle at x 0-100 with a 40 px stroke paints to x 120, past the exiting panel at x 110.
+        fun slide(id: String) = SlideSpec(
+            id = id,
+            nodes = listOf(
+                NodeSpec(
+                    id = "rect",
+                    frame = FrameSpec(0.0, 0.0, 100.0, 100.0),
+                    shape = ShapePayload(geometry = ShapeGeometry.Rect, stroke = StrokeSpec(color = "#ffffff", width = 40.0)),
+                ),
+            ),
+        )
+        val rectangle = CrossSlideGeometry.matchCrossSlidePairs(slide("a"), slide("b")).pairs.single()
+        assertNull(rectangle.fromStageBounds())
+        val order = layer(
+            Entry("in:panel", OverlayLayerRole.Entering, rect(0f, 0f, 400f, 100f)),
+            Entry("rect", OverlayLayerRole.Matched, rectangle.fromStageBounds()),
+            Entry("out:panel", OverlayLayerRole.Exiting, overlayRootStageBounds(codePanel(frame = FrameSpec(110.0, 0.0, 200.0, 100.0)))),
+        )
+        assertEquals(listOf("in:panel", "rect", "out:panel"), order)
+    }
+
+    @Test
+    fun `only source entries between the two copies can flip the stacking`() {
+        // Like s30 -> s31: [exitCode, enterHeading, enterCode]. The heading has unknown bounds, but it exists only on
+        // the destination, where the incoming code panel already draws above it.
+        val panel = rect(128f, 200f, 800f, 480f)
+        fun between(role: OverlayLayerRole) = listOf(
+            Entry("out:code", OverlayLayerRole.Exiting, panel),
+            Entry("other", role, null),
+            Entry("in:code", OverlayLayerRole.Entering, panel),
+        )
+        fun keeps(role: OverlayLayerRole) =
+            unchangedKeepsStacking(between(role), 0, 2, { it.role }) { overlayBoundsOverlap(panel, it.bounds) }
+        assertTrue(keeps(OverlayLayerRole.Entering))
+        assertFalse(keeps(OverlayLayerRole.Exiting), "an outgoing node would jump from above the panel to below it")
+        assertFalse(keeps(OverlayLayerRole.Matched), "a moving node is on both slides")
+    }
+
+    @Test
+    fun `only checked renderers keep their frame bounds`() {
+        val frame = FrameSpec(0.0, 0.0, 100.0, 100.0)
+        val bounds = Rect(0f, 0f, 100f, 100f)
+        fun stack(stroke: StrokeSpec?, clip: Boolean = false) = NodeSpec(
+            id = "s",
+            frame = frame,
+            stack = ContainerPayload(clip = clip, surface = SurfaceSpec(fill = Fill.Solid("codeBackground"), stroke = stroke)),
+        )
+        assertEquals(bounds, overlayRootStageBounds(stack(stroke = null)))
+        assertEquals(bounds, overlayRootStageBounds(stack(StrokeSpec("#ffffff", width = 8.0))), "a solid border is drawn inside")
+        assertNull(overlayRootStageBounds(stack(StrokeSpec("#ffffff", width = 8.0, dash = listOf(4.0, 4.0)))), "a dashed stroke is centred")
+        assertEquals(bounds, overlayRootStageBounds(stack(StrokeSpec("#ffffff", width = 8.0, dash = listOf(4.0, 4.0)), clip = true)))
+        assertNull(overlayRootStageBounds(NodeSpec(id = "t", frame = frame, text = TextPayload(RichTextValue.Plain("Hi")))), "text can overhang")
+        assertNull(overlayUnmatchedStageBounds(codePanel(), "zoom"), "a named unmatched effect can carry the node out")
+        assertEquals(overlayRootStageBounds(codePanel()), overlayUnmatchedStageBounds(codePanel(), null))
     }
 
     @Test
