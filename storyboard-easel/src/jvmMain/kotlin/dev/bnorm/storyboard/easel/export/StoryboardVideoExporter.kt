@@ -142,7 +142,12 @@ class StoryboardVideoExporter(
         }
     }
 
-    /** Headlessly exports [storyboard] directly to [path] without opening a save dialog. */
+    /**
+     * Headlessly exports [storyboard] directly to [path] without opening a save dialog.
+     *
+     * The offscreen scenes run on the AWT event thread, as they do in Studio's [export], even
+     * when the caller is on another thread. See [OffscreenSceneThread].
+     */
     suspend fun exportAsMp4(
         storyboard: Storyboard,
         path: Path,
@@ -151,7 +156,7 @@ class StoryboardVideoExporter(
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
-            exportAsMp4Locked(storyboard, path, updateStatus)
+            OffscreenSceneThread.run { exportAsMp4Locked(storyboard, path, updateStatus) }
         }
     }
 

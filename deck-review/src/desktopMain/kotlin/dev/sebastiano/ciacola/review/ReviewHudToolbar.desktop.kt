@@ -71,18 +71,14 @@ internal fun BoxScope.ReviewHudToolbar(
     onFlushQueued: () -> Unit,
 ) {
     val appBarOwned = LocalReviewHudOwnedByAppBar.current
-    if (appBarOwned &&
-        queuedCount == 0 &&
-        applyingCount == 0 &&
-        appliedCount == 0 &&
-        needsAttentionCount == 0
-    ) {
+    // With the App Bar showing, its agent status already counts the requests, so a second
+    // floating counter over the stage would only repeat it.
+    if (appBarOwned) {
         SideEffect { onHudBoundsChanged(Rect.Zero) }
         return
     }
     val globalColors = JewelTheme.globalColors
     val statusPalette = rememberReviewStatusPalette()
-    val borderColor = if (inspectActive) statusPalette.inspectAccent else globalColors.borders.normal
     val toolbarShape = RoundedCornerShape(6.dp)
 
     Row(
@@ -95,7 +91,7 @@ internal fun BoxScope.ReviewHudToolbar(
                 }
             }
             .background(globalColors.panelBackground.copy(alpha = 0.92f), toolbarShape)
-            .border(1.dp, borderColor, toolbarShape)
+            .border(1.dp, globalColors.borders.normal, toolbarShape)
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("ciacola-hud-toolbar"),
         verticalAlignment = Alignment.CenterVertically,
@@ -153,7 +149,7 @@ internal fun BoxScope.ReviewHudToolbar(
                     Text(
                         text = applyingLabel,
                         style = JewelTheme.typography.small,
-                        color = statusPalette.applying,
+                        color = globalColors.text.info,
                     )
                 }
             }
@@ -207,7 +203,7 @@ internal fun BoxScope.ReviewHudToolbar(
                     Text(
                         text = needsAttentionCount.toString(),
                         style = JewelTheme.typography.small,
-                        color = statusPalette.failed,
+                        color = globalColors.text.error,
                     )
                 }
             }
@@ -230,7 +226,7 @@ internal fun BoxScope.ReviewHudToolbar(
                     Text(
                         text = appliedCount.toString(),
                         style = JewelTheme.typography.small,
-                        color = statusPalette.applied,
+                        color = globalColors.text.info,
                     )
                 }
             }
@@ -261,7 +257,7 @@ internal fun BoxScope.ReviewHudToolbar(
                     Text(
                         text = "$queuedCount waiting",
                         style = JewelTheme.typography.small,
-                        color = statusPalette.queued,
+                        color = globalColors.text.info,
                     )
                 }
             }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -641,10 +643,14 @@ internal fun TimelineHeaderBand(
                 entries = { beatTickMenuEntries(controller, info.slideId, info.beatIndex) },
             ) {
                 Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }) {
+                    // No Material ripple: the tick shows a hover tint and its selected marker instead.
+                    val tickInteraction = remember(info.slideId, info.beatIndex) { MutableInteractionSource() }
+                    val tickHovered by tickInteraction.collectIsHoveredAsState()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clickable {
+                            .background(if (tickHovered) timelineHoverTint() else Color.Transparent)
+                            .clickable(interactionSource = tickInteraction, indication = null) {
                                 viewport.markSurfaceActive(surface)
                                 controller.seekToMs(info.startMs, allowCrossSlide = true)
                                 controller.selectBeatHeader(info.slideId, info.beatIndex)
@@ -764,7 +770,8 @@ internal fun TimelineHeaderBand(
                         .onPointerEvent(PointerEventType.Exit) {
                             if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
                         }
-                        .clickable {
+                        // No Material ripple: hovering pops the transition squircle instead.
+                        .clickable(interactionSource = null, indication = null) {
                             viewport.markSurfaceActive(surface)
                             // Keep 0 ms seams anchored to the outgoing slide so selecting a cut
                             // transition never accidentally highlights the next slide.

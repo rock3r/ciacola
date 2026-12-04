@@ -458,12 +458,22 @@ class ReviewStageCoordinator : ReviewStageBridge {
         cleanLayer: GraphicsLayer?,
         preferredNodeId: String? = null,
         preferredBounds: Rect? = null,
+        keepPreferredNodeId: Boolean = false,
     ) {
         val formatSize = stageFormatSize
         val clampedAnchor = clampStagePoint(anchor, formatSize)
         val rawHit = resolveHit(stagePoint = clampedAnchor, dragRect = dragRect)
         val hasPreferred = preferredNodeId != null && preferredBounds != null
-        val hit = if (hasPreferred) {
+        val hit = if (!hasPreferred && keepPreferredNodeId) {
+            // An explicit target (Ask Agent…): whatever sits under the anchor is not what the
+            // author asked about. A null id means the whole slide; an id without bounds is a
+            // hidden or fully transparent element.
+            if (preferredNodeId == null) {
+                ReviewTargetHit(kind = "Stage", label = "Whole slide")
+            } else {
+                ReviewTargetHit(kind = "Element", label = preferredNodeId, nodeId = preferredNodeId)
+            }
+        } else if (hasPreferred) {
             val preferredEntry = snapshotRegisteredTargets().firstOrNull { it.nodeId == preferredNodeId }
             val preferredBoundsDto = StageRectDto.fromRect(preferredBounds)
             if (preferredEntry != null) {
@@ -515,6 +525,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
     fun pinCommentAtCurrentTarget(
         scope: CoroutineScope,
         preferredNodeId: String? = preferredTargetNodeId,
+        keepPreferredNodeId: Boolean = false,
     ): Boolean {
         if (isAudiencePresentingProvider() ||
             pendingSelection != null ||
@@ -530,6 +541,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
         val hoverPt = hoverStagePoint?.takeUnless { isStagePointOverHud(it) || findVisiblePinAt(it) != null }
         val rawAnchor = when {
             preferredBounds != null -> preferredBounds.center
+            // An explicit target with no bounds (the whole slide, or an element not drawn): pin at
+            // the slide centre, not at whatever happens to be hovered or registered first.
+            keepPreferredNodeId -> Offset(formatSize.width / 2f, formatSize.height / 2f)
             hoverPt != null -> hoverPt
             else -> {
                 val primaryTarget = targets.firstOrNull { !it.isContainer } ?: targets.firstOrNull()
@@ -547,8 +561,23 @@ class ReviewStageCoordinator : ReviewStageBridge {
             cleanLayer = activeGraphicsLayer,
             preferredNodeId = preferredNodeId,
             preferredBounds = preferredBounds,
+            keepPreferredNodeId = keepPreferredNodeId,
         )
         return true
+    }
+
+    /**
+     * "Ask Agent…": opens the comment composer aimed at [nodeId] (the slide when null) in any
+     * Studio mode, so an author editing a slide can ask their agent about an element without first
+     * switching to Review. An open pin popup gives way; an open composer keeps its draft and this
+     * returns false. The request always targets [nodeId], even when it has no bounds on stage
+     * (hidden or fully transparent), and a null [nodeId] always targets the whole slide, never an
+     * element that happens to be hovered. Without bounds the pin sits at the slide centre.
+     */
+    fun openComposerForElement(scope: CoroutineScope, nodeId: String?): Boolean {
+        if (pendingSelection != null) return false
+        selectedPinCommentId = null
+        return pinCommentAtCurrentTarget(scope, preferredNodeId = nodeId, keepPreferredNodeId = true)
     }
 
     val stageDecorator: ContentDecorator = ContentDecorator { content ->

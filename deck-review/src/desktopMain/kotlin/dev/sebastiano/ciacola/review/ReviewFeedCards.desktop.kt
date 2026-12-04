@@ -337,9 +337,9 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                         enabled = store.comments.isNotEmpty(),
                         testTag = "ciacola-review-copy-all-prompt",
                         tooltipText = if (queuedItems.isNotEmpty()) {
-                            "Copy prompt for all queued/failed comments to clipboard"
+                            "Copy Prompt for Waiting Comments"
                         } else {
-                            "Copy prompt for all comments to clipboard"
+                            "Copy Prompt for All Comments"
                         },
                         onCopy = {
                             val targetItems = queuedItems.ifEmpty { store.comments.toList() }
@@ -627,8 +627,7 @@ private fun ReviewCommentRowCard(
             ) {
                 CopyPromptForAgentButton(
                     testTag = "ciacola-review-copy-prompt-${item.id}",
-                    tooltipText = "Copy formatted agent prompt for this comment to clipboard",
-                    label = "Copy",
+                    tooltipText = "Copy Prompt for Agent",
                     onCopy = onCopyPrompt,
                 )
                 if (item.status != ReviewCommentStatus.Applied) {

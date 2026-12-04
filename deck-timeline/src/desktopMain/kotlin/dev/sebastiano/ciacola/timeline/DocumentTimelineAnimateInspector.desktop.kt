@@ -91,6 +91,15 @@ internal fun DocumentTimelineRightInspector(
 
 @Composable
 private fun RightInspectorContent(controller: DocumentTimelineController) {
+    // Several timeline rows win over several stage elements: the rows are the more specific choice,
+    // and selecting them also selects their elements on stage.
+    if (controller.hasMultiRowSelection) {
+        val refs = controller.selectedTrackRefs()
+        if (refs.size > 1) {
+            DropUnconsumedAddAnimationRequest(controller)
+            return MultiTrackAnimateInspector(controller, refs)
+        }
+    }
     multiElementSelection(controller)?.let { ids ->
         DropUnconsumedAddAnimationRequest(controller)
         return MultiElementAnimateInspector(controller, ids)
@@ -229,14 +238,12 @@ private fun ElementAnimateInspector(
         AnimateInspectorHeader(
             title = stageNodeName(controller, slideId, nodeId),
             caption = stageNodeSubtitle(controller, slideId, nodeId),
-            rawId = "${activeTrackRef.trackId}\nnode: ${plan?.nodeId ?: nodeId}",
             tag = "ciacola-animate-track-header",
         )
     } else {
         AnimateInspectorHeader(
             title = stageNodeName(controller, slideId, nodeId),
             caption = stageNodeSubtitle(controller, slideId, nodeId),
-            rawId = "$slideId/$nodeId",
             tag = "ciacola-animate-node-header",
         )
     }
@@ -693,17 +700,16 @@ private fun AddAnimationPopupMenu(
 }
 
 /**
- * The `Animate` tab's selection header: the same sticky [InspectorHeaderContent] as the Design tab,
- * with the raw id only in the tooltip.
+ * The `Animate` tab's selection header: the same sticky [InspectorHeaderContent] as the Design tab.
+ * Document ids stay out of it, tooltip included: they are not author vocabulary (#180).
  */
 @Composable
-internal fun AnimateInspectorHeader(title: String, caption: String?, rawId: String, tag: String) {
+internal fun AnimateInspectorHeader(title: String, caption: String?, tag: String) {
     InspectorHeaderContent(
         title = title,
         // A caption that only repeats the title says nothing (#174).
         subtitle = caption?.takeIf { it.trim() != title.trim() },
         tag = tag,
-        tooltip = rawId,
     )
 }
 
@@ -787,7 +793,6 @@ private fun LoopPeriodInspectorSection(
     AnimateInspectorHeader(
         title = "Loop · ${ref.label}",
         caption = "$slideScopeText$pauseText$repeatText",
-        rawId = ref.loopId,
         tag = "ciacola-animate-loop-header",
     )
     InspectorSection(title = "Timing", testTag = "ciacola-animate-section-loop-timing") {
@@ -892,7 +897,6 @@ private fun SelectedTrackInspectorSection(
         AnimateInspectorHeader(
             title = trackSlideId?.let { stageNodeName(controller, it, plan.nodeId) } ?: nodeName,
             caption = trackSlideId?.let { stageNodeSubtitle(controller, it, plan.nodeId) } ?: row?.blocks?.firstOrNull()?.label,
-            rawId = "${ref.trackId}\nnode: ${plan.nodeId}",
             tag = "ciacola-animate-track-header",
         )
     }
@@ -906,7 +910,6 @@ private fun SelectedTrackInspectorSection(
     }
     val overflow = buildList {
         if (isManualNode && !controller.store.isReadOnly) add(Triple("Reset manual offset", "ciacola-track-overflow-reset", resetManual))
-        add(Triple("Copy ID", "ciacola-track-overflow-copy-id") { controller.clipboardWriter(plan.nodeId) })
         if (ref is DocumentTimelineTrackRef.SlideBuildTrack && !controller.store.isReadOnly) {
             add(
                 Triple("Delete animation", "ciacola-doc-track-delete-build") {
@@ -994,7 +997,6 @@ private fun SelectedTrackInspectorSection(
             onCommitGesture = { controller.commitActiveGesture() },
             onCancelGesture = { controller.cancelActiveGesture() },
             onCurveChanged = { curve, inGesture -> controller.updateTrackCurve(ref, curve, useActiveGesture = inGesture) },
-            clipboardWriter = controller.clipboardWriter,
         )
     }
 

@@ -100,6 +100,11 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 - Enter review inspect mode with **`F3`** or by holding **`Ctrl`**, then **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
 - In `Review` mode, press **`C`** or **`⌘M`** (`Ctrl+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
+- To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
+- A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
+- The status is real. While `:deck:reviewWait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `:deck:reviewResolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
+- Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
+- Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
 - Open the companion Review feed window with **`F4`** (its menu shortcut) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 
 ---
@@ -115,6 +120,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Undo | `⌘Z` | `Ctrl+Z` |
 | Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
+| Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
@@ -160,6 +166,9 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Interactive specimens | Give the keyboard to the focused specimen | `⏎` | `Enter` |
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
+| Timeline | Select every track on the slide | `⌘A` | `Ctrl+A` |
+| Timeline | Add or remove a track from the selection | `⌘-Click` | `Ctrl+Click` |
+| Timeline | Select a range of tracks | `⇧-Click` | `Shift+Click` |
 | Timeline | Play or pause | `Space` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
 | Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |
