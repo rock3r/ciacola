@@ -81,10 +81,36 @@ class DocumentTimelineController(
 
     var selectedFragmentAddress: String? by mutableStateOf(null)
 
-    var playheadMs: Int by mutableIntStateOf(0)
-        private set
+    private var playheadState by mutableIntStateOf(0)
 
-    var isPlaying: Boolean by mutableStateOf(false)
+    var playheadMs: Int
+        get() = playheadState
+        private set(value) {
+            playheadState = value
+            if (followingPlayhead) followPlayhead()
+        }
+
+    private var playingState by mutableStateOf(false)
+
+    /**
+     * Whether the timeline plays. Every Play entry point (the transport button, the `Space` and `K`
+     * shortcuts, and the Studio playback driver) sets it, so starting playback here reveals the
+     * playhead and starts following it; see [followPlayhead].
+     */
+    var isPlaying: Boolean
+        get() = playingState
+        set(value) {
+            if (playingState == value) return
+            playingState = value
+            if (value) startFollowingPlayhead() else followingPlayhead = false
+        }
+
+    /**
+     * `true` while playback should keep the playhead in view. Plain fields, not snapshot state:
+     * nothing draws them, and the per-frame check must not cause recomposition.
+     */
+    private var followingPlayhead = false
+    private var followStartUserNavigationCount = 0
 
     private var _playCurrentSlideOnly: Boolean by mutableStateOf(false)
 
@@ -437,6 +463,7 @@ class DocumentTimelineController(
 
     /** Fits the active slide in `CurrentSlide` mode, or the entire deck in `AllSlides` mode. */
     fun fitCurrentScope(surface: TimelineSurface? = viewport.activeSurface) {
+        viewport.noteUserNavigation()
         if (trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
             val range = activeSlideTimeRange()
             if (range != null) {
@@ -556,6 +583,32 @@ class DocumentTimelineController(
             beats.lastOrNull { it.timeMs < playheadMs - 2 } ?: beats.first()
         }
         seekToMs(target.timeMs)
+    }
+
+    /**
+     * Starts following the playhead for this playback: reveals it if it is off screen, without
+     * changing zoom. Follow stops for the rest of the playback once the user scrolls or zooms.
+     */
+    private fun startFollowingPlayhead() {
+        followStartUserNavigationCount = viewport.userNavigationCount
+        followingPlayhead = activeSubCompLoopId == null
+        if (followingPlayhead) {
+            viewport.pageToTimeIfNeeded(playheadMs.toFloat(), offscreenOnly = true)
+        }
+    }
+
+    /**
+     * Pages the timeline while playback moves the playhead: when the playhead reaches the right-hand
+     * margin, or jumps off screen, it lands near the left edge again. Runs on every playhead update,
+     * so it only reads a few numbers and allocates nothing.
+     */
+    private fun followPlayhead() {
+        if (viewport.userNavigationCount != followStartUserNavigationCount) {
+            followingPlayhead = false
+            return
+        }
+        if (isScrubbingRuler || activeSubCompLoopId != null) return
+        viewport.pageToTimeIfNeeded(playheadMs.toFloat())
     }
 
     fun togglePlayback() {
