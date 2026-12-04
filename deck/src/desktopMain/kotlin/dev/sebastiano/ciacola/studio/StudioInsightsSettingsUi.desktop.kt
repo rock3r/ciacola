@@ -81,7 +81,6 @@ import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedButton
-import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
@@ -295,9 +294,10 @@ fun InsightsSettingsPage(
                         .testTag("ciacola-insights-endpoint-field"),
                 )
                 if (endpointError != null) {
-                    InfoText(
+                    Text(
                         text = endpointError,
-                        color = JewelTheme.globalColors.outlines.error,
+                        style = JewelTheme.typography.small,
+                        color = JewelTheme.globalColors.text.error,
                         modifier = Modifier.testTag("ciacola-insights-endpoint-error"),
                     )
                 }
