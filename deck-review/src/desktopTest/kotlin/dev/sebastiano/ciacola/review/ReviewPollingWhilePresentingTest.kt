@@ -23,13 +23,20 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-@OptIn(ExperimentalTestApi::class)
+/**
+ * Presenting pauses the review store's disk watching, and leaving it refreshes at once. The store runs
+ * on a virtual-time test dispatcher in polling mode, so "nothing reloaded while paused" is checked after
+ * many poll intervals have passed in virtual time, with no real waiting and no in-flight reload racing
+ * the next write (#391). The watcher's own WatchService pause path is covered by ReviewStoreWatcherE2ETest.
+ */
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class ReviewPollingWhilePresentingTest {
 
     private val json = Json {
@@ -67,19 +74,40 @@ class ReviewPollingWhilePresentingTest {
         Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + mtimeBumpMs))
     }
 
+    private class VirtualIo {
+        val scheduler = TestCoroutineScheduler()
+        val dispatcher = StandardTestDispatcher(scheduler)
+
+        /** Runs the store's and watcher's IO work due within [ms] of virtual time. */
+        fun advance(ms: Long = 0) {
+            scheduler.advanceTimeBy(ms)
+            scheduler.runCurrent()
+        }
+    }
+
+    private fun storeOn(io: VirtualIo, tempDir: Path): ReviewCommentStore = ReviewCommentStore(
+        storyboardDir = tempDir.resolve(".storyboard"),
+        workspaceRoot = tempDir,
+        envProvider = { null },
+        systemPropertyProvider = { null },
+        ioDispatcher = io.dispatcher,
+        watcherFallbackPollIntervalMs = POLL_MS,
+        useWatchService = false,
+    ).also {
+        io.advance()
+        runBlocking { it.awaitReady() }
+    }
+
+    /** Long enough for many polls: a watcher that was not paused would have reloaded by now. */
+    private fun VirtualIo.advancePastSeveralPolls() = advance(POLL_MS * 10)
+
     @Test
     fun diskAndClaimsWatcherPausesDuringFullscreenAndRefreshesImmediatelyOnExit() = runComposeUiTest {
         mainClock.autoAdvance = false
         val tempDir = Files.createTempDirectory("ciacola-review-poll-fullscreen-")
-        val storyboardDir = tempDir.resolve(".storyboard")
-        val store = ReviewCommentStore(
-            storyboardDir = storyboardDir,
-            workspaceRoot = tempDir,
-            envProvider = { null },
-            systemPropertyProvider = { null },
-        )
+        val io = VirtualIo()
+        val store = storeOn(io, tempDir)
         try {
-            runBlocking { store.awaitReady() }
             var fullscreen by mutableStateOf(false)
 
             setContent {
@@ -102,20 +130,17 @@ class ReviewPollingWhilePresentingTest {
                 }
             }
             mainClock.advanceTimeByFrame()
+            io.advance()
 
-            // Baseline: normal editing observes WatchService events off the UI thread and loads new comments.
-            // The store updates its lists from its IO dispatcher. Iterating a live SnapshotStateList while
-            // another thread applies a change throws ConcurrentModificationException, so take an immutable
-            // copy with toList() before iterating.
+            // Baseline: normal editing picks up comments written to disk.
             writeCommentsExternally(store.commentsFile, listOf(comment("rc-1")), mtimeBumpMs = 2_000L)
-            waitUntil(timeoutMillis = 5_000) {
-                mainClock.advanceTimeByFrame()
-                store.comments.toList().map { it.id } == listOf("rc-1")
-            }
+            io.advancePastSeveralPolls()
+            assertEquals(listOf("rc-1"), store.comments.toList().map { it.id })
 
-            // Enter fullscreen presenting: watcher pauses.
+            // Enter fullscreen presenting: watching pauses.
             runOnIdle { fullscreen = true }
             mainClock.advanceTimeByFrame()
+            io.advance()
 
             writeCommentsExternally(
                 store.commentsFile,
@@ -123,31 +148,25 @@ class ReviewPollingWhilePresentingTest {
                 mtimeBumpMs = 4_000L,
             )
             writeClaimsExternally(store.claimsFile, listOf("rc-1"), mtimeBumpMs = 4_000L)
-
-            // Wait past the 60ms watcher debounce on IO to prove no reload occurs while paused.
-            runBlocking(Dispatchers.IO) { delay(200) }
-            mainClock.advanceTimeByFrame()
+            io.advancePastSeveralPolls()
             assertEquals(listOf("rc-1"), store.comments.toList().map { it.id }, "Comments must not reload while fullscreen presenting")
             assertTrue(store.claimedIds.isEmpty(), "Claims must not reload while fullscreen presenting")
 
-            // Exit fullscreen presenting: immediate refresh catches up.
+            // Exit fullscreen presenting: an immediate refresh catches up, before any poll is due.
             runOnIdle { fullscreen = false }
-            waitUntil(timeoutMillis = 5_000) {
-                mainClock.advanceTimeByFrame()
-                store.comments.toList().map { it.id } == listOf("rc-1", "rc-2") &&
-                    store.claimedIds.toList() == listOf("rc-1")
-            }
+            mainClock.advanceTimeByFrame()
+            io.advance()
+            assertEquals(listOf("rc-1", "rc-2"), store.comments.toList().map { it.id })
+            assertEquals(listOf("rc-1"), store.claimedIds.toList())
 
-            // Ongoing WatchService updates resume normally after exiting presenting.
+            // Watching resumes normally after presenting.
             writeCommentsExternally(
                 store.commentsFile,
                 listOf(comment("rc-1"), comment("rc-2"), comment("rc-3")),
                 mtimeBumpMs = 6_000L,
             )
-            waitUntil(timeoutMillis = 5_000) {
-                mainClock.advanceTimeByFrame()
-                store.comments.toList().map { it.id } == listOf("rc-1", "rc-2", "rc-3")
-            }
+            io.advancePastSeveralPolls()
+            assertEquals(listOf("rc-1", "rc-2", "rc-3"), store.comments.toList().map { it.id })
         } finally {
             store.close()
             tempDir.toFile().deleteRecursively()
@@ -158,15 +177,9 @@ class ReviewPollingWhilePresentingTest {
     fun diskWatcherPausesForWindowedPresentLocalAndCoordinatorAudienceProvider() = runComposeUiTest {
         mainClock.autoAdvance = false
         val tempDir = Files.createTempDirectory("ciacola-review-poll-audience-")
-        val storyboardDir = tempDir.resolve(".storyboard")
-        val store = ReviewCommentStore(
-            storyboardDir = storyboardDir,
-            workspaceRoot = tempDir,
-            envProvider = { null },
-            systemPropertyProvider = { null },
-        )
+        val io = VirtualIo()
+        val store = storeOn(io, tempDir)
         try {
-            runBlocking { store.awaitReady() }
             var audienceLocal by mutableStateOf(false)
             var presenterOpen by mutableStateOf(false)
             lateinit var coordinator: ReviewStageCoordinator
@@ -193,45 +206,48 @@ class ReviewPollingWhilePresentingTest {
                 }
             }
             mainClock.advanceTimeByFrame()
+            io.advance()
 
             // 1. Windowed Present mode (LocalAudiencePresenting = true) pauses watching.
             runOnIdle { audienceLocal = true }
             mainClock.advanceTimeByFrame()
+            io.advance()
             writeCommentsExternally(store.commentsFile, listOf(comment("rc-windowed")), mtimeBumpMs = 2_000L)
-            runBlocking(Dispatchers.IO) { delay(200) }
-            mainClock.advanceTimeByFrame()
+            io.advancePastSeveralPolls()
             assertTrue(store.comments.isEmpty(), "Watcher must stay paused while LocalAudiencePresenting is true")
 
             runOnIdle { audienceLocal = false }
-            waitUntil(timeoutMillis = 5_000) {
-                mainClock.advanceTimeByFrame()
-                store.comments.toList().map { it.id } == listOf("rc-windowed")
-            }
+            mainClock.advanceTimeByFrame()
+            io.advance()
+            assertEquals(listOf("rc-windowed"), store.comments.toList().map { it.id })
 
             // 2. Presenter View open (coordinator.isAudiencePresentingProvider = true) also pauses watching.
             runOnIdle { presenterOpen = true }
             mainClock.advanceTimeByFrame()
+            io.advance()
             writeCommentsExternally(
                 store.commentsFile,
                 listOf(comment("rc-windowed"), comment("rc-presenter")),
                 mtimeBumpMs = 4_000L,
             )
             writeClaimsExternally(store.claimsFile, listOf("rc-presenter"), mtimeBumpMs = 4_000L)
-            runBlocking(Dispatchers.IO) { delay(200) }
-            mainClock.advanceTimeByFrame()
+            io.advancePastSeveralPolls()
             assertEquals(listOf("rc-windowed"), store.comments.toList().map { it.id }, "Watcher must stay paused while Presenter View is open")
             assertTrue(store.claimedIds.isEmpty())
 
             // Closing Presenter View triggers an immediate refresh.
             runOnIdle { presenterOpen = false }
-            waitUntil(timeoutMillis = 5_000) {
-                mainClock.advanceTimeByFrame()
-                store.comments.toList().map { it.id } == listOf("rc-windowed", "rc-presenter") &&
-                    store.claimedIds.toList() == listOf("rc-presenter")
-            }
+            mainClock.advanceTimeByFrame()
+            io.advance()
+            assertEquals(listOf("rc-windowed", "rc-presenter"), store.comments.toList().map { it.id })
+            assertEquals(listOf("rc-presenter"), store.claimedIds.toList())
         } finally {
             store.close()
             tempDir.toFile().deleteRecursively()
         }
+    }
+
+    private companion object {
+        const val POLL_MS = 100L
     }
 }
