@@ -64,6 +64,7 @@ internal fun Modifier.timelineTransportBindings(
 /** Whether the selection is a build track or beat that [deleteSelectedBuildOrBeat] can remove. */
 private fun canDeleteSelectedBuildOrBeat(controller: DocumentTimelineController): Boolean {
     if (controller.store.isReadOnly) return false
+    if (controller.hasMultiRowSelection) return controller.selectedBuildTracks().isNotEmpty()
     return when (controller.selection) {
         is DocumentTimelineSelection.Track ->
             controller.selectedTrackRef() is DocumentTimelineTrackRef.SlideBuildTrack
@@ -74,10 +75,12 @@ private fun canDeleteSelectedBuildOrBeat(controller: DocumentTimelineController)
 
 /**
  * Removes the selected build track or beat, like their context menus; `false` when nothing removable
- * is selected. Removing a build keeps its element selected (#170).
+ * is selected. Removing a build keeps its element selected (#170). With several rows selected it
+ * removes every selected animation in one undo step.
  */
 private fun deleteSelectedBuildOrBeat(controller: DocumentTimelineController): Boolean {
     if (controller.store.isReadOnly) return false
+    if (controller.hasMultiRowSelection) return controller.deleteSelectedBuilds()
     when (val selection = controller.selection) {
         is DocumentTimelineSelection.Track -> {
             val ref = controller.selectedTrackRef() as? DocumentTimelineTrackRef.SlideBuildTrack ?: return false

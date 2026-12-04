@@ -122,7 +122,6 @@ fun DocumentMotionStaggerInspector(
                 AnimateInspectorHeader(
                     title = "${TimelineDisplayNames.beatLabel(selection.beatIndex)} · ${TimelineDisplayNames.slideTitle(slide, sceneIdx, controller.specimens)}",
                     caption = "Slide ${sceneIdx + 1} · ${slide.beats.size} ${if (slide.beats.size == 1) "build" else "builds"}",
-                    rawId = "${selection.slideId} · beats[${selection.beatIndex}]",
                     tag = "ciacola-animate-beat-header",
                 )
                 val participating = headerInfo?.participatingNodeIds.orEmpty()
@@ -214,7 +213,6 @@ fun DocumentMotionStaggerInspector(
                 AnimateInspectorHeader(
                     title = "Slide ${fromIdx + 1} → Slide ${toIdx + 1} Transition",
                     caption = "$fromTitle → $toTitle · ${TimelineDisplayNames.transitionTypeName(transition.type)}",
-                    rawId = "${selection.fromSlideId} → ${selection.toSlideId}",
                     tag = "ciacola-animate-transition-header",
                 )
                 InspectorSection(title = "Transition", testTag = "ciacola-animate-section-transition-type") {
@@ -306,7 +304,6 @@ fun DocumentMotionStaggerInspector(
                                     onCurveChanged = { nextCurve, inGesture ->
                                         controller.updateTrackCurve(trTrackRef, nextCurve, useActiveGesture = inGesture)
                                     },
-                                    clipboardWriter = controller.clipboardWriter,
                                 )
                             }
                         }

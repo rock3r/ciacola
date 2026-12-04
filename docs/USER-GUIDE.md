@@ -160,6 +160,9 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Interactive specimens | Give the keyboard to the focused specimen | `⏎` | `Enter` |
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
+| Timeline | Select every track on the slide | `⌘A` | `Ctrl+A` |
+| Timeline | Add or remove a track from the selection | `⌘-Click` | `Ctrl+Click` |
+| Timeline | Select a range of tracks | `⇧-Click` | `Shift+Click` |
 | Timeline | Play or pause | `Space` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
 | Timeline | Go to the start / end | `↖` / `↘` | `Home` / `End` |

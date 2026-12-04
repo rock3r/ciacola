@@ -135,6 +135,25 @@ internal fun StudioSelectionSyncEffect(
             }
         }
 
+        // Several timeline rows (⌘-click, Shift-click, ⌘A) select their elements on stage together;
+        // going back to one row drops the others even when the primary element stays the same.
+        timeline.onSelectedNodesChanged = { primaryId, nodeIds ->
+            if (!guard.applyingFromStage) {
+                val slide = element.activeSlide()
+                val onSlide = nodeIds.filter { id -> slide != null && DocumentThemeResolver.findNode(slide.nodes, id) != null }
+                val primary = primaryId?.takeIf { it in onSlide } ?: onSlide.lastOrNull()
+                val next = onSlide.toSet()
+                if (next.isNotEmpty() && (element.selectedNodeIds != next || element.selectedNodeId != primary)) {
+                    guard.applyingFromTimeline = true
+                    try {
+                        element.selectNodes(next, primary)
+                    } finally {
+                        guard.applyingFromTimeline = false
+                    }
+                }
+            }
+        }
+
         element.onNavigateToBeat = { targetBeat ->
             val targetAnimatic = latestAnimatic
             if (targetAnimatic != null) {
@@ -159,6 +178,7 @@ internal fun StudioSelectionSyncEffect(
         onDispose {
             if (element.onSelectionChanged != null) element.onSelectionChanged = null
             if (timeline.onSelectedNodeChanged != null) timeline.onSelectedNodeChanged = null
+            if (timeline.onSelectedNodesChanged != null) timeline.onSelectedNodesChanged = null
             if (element.onNavigateToBeat != null) element.onNavigateToBeat = null
         }
     }

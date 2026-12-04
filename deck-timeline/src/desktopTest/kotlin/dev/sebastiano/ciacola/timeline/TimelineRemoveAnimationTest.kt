@@ -44,8 +44,8 @@ class TimelineRemoveAnimationTest {
         val added = mutableListOf<String>()
         controller.onAddAnimationRequest = { added += it }
 
-        val entries = trackRowMenuEntries(controller, ref, rawId = "id")
-        assertEquals(listOf("Add Animation…", "Duplicate", "—", "Delete", "—", "Copy ID"), entries.labels())
+        val entries = trackRowMenuEntries(controller, ref)
+        assertEquals(listOf("Add Animation…", "Duplicate", "—", "Delete"), entries.labels())
         assertNotNull(entries.action("Add Animation…").shortcutHint)
         assertNotNull(entries.action("Delete").shortcutHint)
 
@@ -61,7 +61,7 @@ class TimelineRemoveAnimationTest {
     @Test
     fun `without the Studio hook the row menu leaves Add Animation out`() {
         val (controller, ref) = proseController()
-        assertEquals(listOf("Duplicate", "—", "Delete", "—", "Copy ID"), trackRowMenuEntries(controller, ref, "id").labels())
+        assertEquals(listOf("Duplicate", "—", "Delete"), trackRowMenuEntries(controller, ref).labels())
     }
 
     @Test
@@ -106,7 +106,7 @@ class TimelineRemoveAnimationTest {
             ),
             specimens = TimelineFixtures.specimens(),
         )
-        assertNull(trackRowMenuEntries(controller, ref, "id").filterIsInstance<CiacolaContextMenuEntry.Action>().firstOrNull { it.label == "Delete" })
+        assertNull(trackRowMenuEntries(controller, ref).filterIsInstance<CiacolaContextMenuEntry.Action>().firstOrNull { it.label == "Delete" })
         assertEquals(emptyList(), beatTickMenuEntries(controller, ref.slideId, 1))
     }
 }

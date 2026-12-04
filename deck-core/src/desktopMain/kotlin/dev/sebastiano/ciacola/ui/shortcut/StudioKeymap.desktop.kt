@@ -157,6 +157,12 @@ object StudioActions {
     /** Selects the previous track (`↑`). */
     val TimelinePreviousTrack: JewelAction = command("timeline.previousTrack", "Select the Previous Track", "Timeline")
 
+    /**
+     * Selects every track of the presented slide (`⌘A` / `Ctrl+A`). It shares the stroke with
+     * [SelectAllElements]: the focused timeline panel's binding is the nearer one, so it wins there.
+     */
+    val TimelineSelectAll: JewelAction = command("timeline.selectAll", "Select Every Track on the Slide", "Timeline")
+
     /** Focuses the track filter (`⌘F` / `Ctrl+F`). */
     val TimelineFindTrack: JewelAction = command("timeline.findTrack", "Find a Track", "Timeline")
 
@@ -177,7 +183,8 @@ object StudioActions {
     val TimelineKeys: List<JewelAction> = listOf(
         TimelinePlayPause, TimelinePreviousStep, TimelineNextStep,
         TimelineGoToStart, TimelineGoToEnd, TimelineZoomIn, TimelineZoomOut, TimelineFit, TimelineDelete,
-        TimelineNextTrack, TimelinePreviousTrack, TimelineFindTrack, TimelineCopyBuilds, TimelinePasteBuilds,
+        TimelineNextTrack, TimelinePreviousTrack, TimelineSelectAll, TimelineFindTrack, TimelineCopyBuilds,
+        TimelinePasteBuilds,
     )
 
     /**
@@ -445,6 +452,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace)),
                 define(StudioActions.TimelineNextTrack, stroke(Key.DirectionDown)),
                 define(StudioActions.TimelinePreviousTrack, stroke(Key.DirectionUp)),
+                define(StudioActions.TimelineSelectAll, stroke(Key.A, primary = true)),
                 define(StudioActions.TimelineFindTrack, stroke(Key.F, primary = true)),
                 define(StudioActions.TimelineCopyBuilds, stroke(Key.C, primary = true, shift = true)),
                 define(StudioActions.TimelinePasteBuilds, stroke(Key.V, primary = true, shift = true)),

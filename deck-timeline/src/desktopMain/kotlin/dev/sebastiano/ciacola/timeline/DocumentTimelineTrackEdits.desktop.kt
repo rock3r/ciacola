@@ -32,7 +32,7 @@ internal object DocumentTimelineTrackEdits {
                 val buildDelay = DocumentTimelineMutationSupport.findBuildDelayMs(doc, ref)
                 if (buildDelay > 0 && clamped < phaseDelay + buildDelay) {
                     val newBuildDelay = (clamped - phaseDelay).coerceAtLeast(0)
-                    c.applyDocumentMutation("Move ${ref.nodeId} start", useActiveGesture) { d ->
+                    c.applyDocumentMutation("Move animation start", useActiveGesture) { d ->
                         val withBuild = DocumentTimelineMutationSupport.updateBuildTimingDoc(
                             doc = d,
                             slideId = ref.slideId,
@@ -239,7 +239,7 @@ internal object DocumentTimelineTrackEdits {
     }
 
     fun setLoopPeriodMs(c: DocumentTimelineController, loopId: String, periodMs: Long, useActiveGesture: Boolean): Boolean =
-        c.applyDocumentMutation("Update loop period $loopId", useActiveGesture) { doc ->
+        c.applyDocumentMutation("Update loop period", useActiveGesture) { doc ->
             val safePeriod = periodMs.coerceAtLeast(100L)
             val updatedPeriods = LinkedHashMap(doc.loopPeriodsMs).apply { put(loopId, safePeriod) }
             val existingCfg = doc.loopConfigs[loopId]
@@ -255,7 +255,7 @@ internal object DocumentTimelineTrackEdits {
         }
 
     fun setLoopPauseMs(c: DocumentTimelineController, loopId: String, pauseMs: Long, useActiveGesture: Boolean): Boolean =
-        c.applyDocumentMutation("Update loop pause $loopId", useActiveGesture) { doc ->
+        c.applyDocumentMutation("Update loop pause", useActiveGesture) { doc ->
             val ref = c.snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
             val effectivePeriod = doc.loopPeriodsMs[loopId] ?: ref?.defaultPeriodMs ?: 1_000L
             val maxPause = (effectivePeriod - 1L).coerceAtLeast(0L)
@@ -266,7 +266,7 @@ internal object DocumentTimelineTrackEdits {
         }
 
     fun setLoopIterations(c: DocumentTimelineController, loopId: String, iterations: Int?, useActiveGesture: Boolean): Boolean =
-        c.applyDocumentMutation("Update loop repeat $loopId", useActiveGesture) { doc ->
+        c.applyDocumentMutation("Update loop repeat", useActiveGesture) { doc ->
             val ref = c.snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
             val defaultIterations = ref?.defaultIterations
             val stored = when {
@@ -286,13 +286,13 @@ internal object DocumentTimelineTrackEdits {
         }
 
     fun resetLoopPeriodMs(c: DocumentTimelineController, loopId: String): Boolean =
-        c.applyDocumentMutation("Reset loop period $loopId", useActiveGesture = false) { doc ->
+        c.applyDocumentMutation("Reset loop period", useActiveGesture = false) { doc ->
             if (loopId !in doc.loopPeriodsMs) return@applyDocumentMutation doc
             doc.copy(loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) })
         }
 
     fun resetLoopConfig(c: DocumentTimelineController, loopId: String): Boolean =
-        c.applyDocumentMutation("Reset loop settings $loopId", useActiveGesture = false) { doc ->
+        c.applyDocumentMutation("Reset loop settings", useActiveGesture = false) { doc ->
             if (loopId !in doc.loopPeriodsMs && loopId !in doc.loopConfigs) return@applyDocumentMutation doc
             doc.copy(
                 loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) },
