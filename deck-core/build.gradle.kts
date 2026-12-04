@@ -25,6 +25,8 @@ kotlin {
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.client.engine.okhttp)
             implementation(libs.ktor.serialization.json)
+            api(libs.slf4j.api)
+            implementation(libs.logback.classic)
         }
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
