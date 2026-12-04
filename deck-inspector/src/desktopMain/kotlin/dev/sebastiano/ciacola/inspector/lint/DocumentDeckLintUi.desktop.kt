@@ -349,11 +349,11 @@ fun DocumentDeckLintPanel(
                     ) {
                         for (group in groups) {
                             val isCollapsed = collapsed[group.slideId] == true
-                            item(key = "group-${group.slideId}") {
+                            item(key = "group-${group.slideId}", contentType = "lint-group-header") {
                                 LintGroupHeader(group, isCollapsed) { collapsed[group.slideId] = !isCollapsed }
                             }
                             if (!isCollapsed) {
-                                items(group.issues, key = { it.id }) { issue ->
+                                items(group.issues, key = { it.id }, contentType = { "lint-issue" }) { issue ->
                                     LintIssueRow(
                                         issue = issue,
                                         sentence = plainLintSentence(issue, document),
