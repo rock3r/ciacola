@@ -48,9 +48,12 @@ class ReviewQueueDeckErrorAgentHandoff(
     var agentStatus: ReviewAgentStatus by mutableStateOf(ReviewAgentStatus.NotSeen)
         private set
 
-    /** True only while a waiter is running, because only then does a new request reach the agent. */
+    /**
+     * True while an agent is waiting for requests or working on one. A working agent picks the
+     * queued report up on its next `reviewWait`; an agent that is away would not.
+     */
     override val isAgentConnected: Boolean
-        get() = agentStatus is ReviewAgentStatus.Listening
+        get() = agentStatus.let { it is ReviewAgentStatus.Listening || it is ReviewAgentStatus.Working }
 
     /** Re-reads the agent's presence from disk. */
     suspend fun refreshPresence() {
