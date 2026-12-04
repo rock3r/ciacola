@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import dev.bnorm.storyboard.easel.SceneMode
 import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.ui.InspectorTooltip
+import dev.sebastiano.ciacola.ui.ProvideHostWindowDensity
 import kotlin.math.roundToInt
 
 internal data class PositionedStageIssueBadge(
@@ -249,31 +251,39 @@ fun DocumentDeckLintStageOverlay(
             }
             val badgeWidthDp = with(density) { entry.badgeSize.width.toDp() }
             val badgeHeightDp = with(density) { entry.badgeSize.height.toDp() }
-            InspectorTooltip(sentence) {
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = entry.badgeTopLeft.x.roundToInt(),
-                                y = entry.badgeTopLeft.y.roundToInt(),
-                            )
-                        }
-                        .size(width = badgeWidthDp, height = badgeHeightDp)
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = {
-                                controller.selectedIssueId = entry.issue.id
-                                onSelectIssue?.invoke(entry.issue)
-                            },
+            // The badge lives inside the slide, at the scene's density (2x). Its tooltip is a Jewel
+            // popup, which takes that density too, so give the popup the window's density and keep
+            // the scene's density for the badge itself.
+            val sceneDensity = LocalDensity.current
+            ProvideHostWindowDensity {
+                InspectorTooltip(sentence) {
+                    CompositionLocalProvider(LocalDensity provides sceneDensity) {
+                        Box(
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        x = entry.badgeTopLeft.x.roundToInt(),
+                                        y = entry.badgeTopLeft.y.roundToInt(),
+                                    )
+                                }
+                                .size(width = badgeWidthDp, height = badgeHeightDp)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        controller.selectedIssueId = entry.issue.id
+                                        onSelectIssue?.invoke(entry.issue)
+                                    },
+                                )
+                                .semantics {
+                                    contentDescription = "${entry.codePrefix}: $sentence"
+                                }
+                                .testTag("ciacola-lint-stage-tag-${entry.issue.id}"),
                         )
-                        .semantics {
-                            contentDescription = "${entry.codePrefix}: $sentence"
-                        }
-                        .testTag("ciacola-lint-stage-tag-${entry.issue.id}"),
-                )
+                    }
+                }
             }
         }
     }

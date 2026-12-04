@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
@@ -73,7 +74,12 @@ fun CiacolaJewelWindow(
         visible = visible,
         title = title,
     ) {
-        CompositionLocalProvider(LocalInCiacolaJewelWindow provides true) { content() }
+        CompositionLocalProvider(
+            LocalInCiacolaJewelWindow provides true,
+            // Read here, before any scene sets its own density: this is the window's real density,
+            // and it follows the window when it moves to a screen with another scale.
+            LocalHostWindowDensity provides LocalDensity.current,
+        ) { content() }
     }
 }
 
