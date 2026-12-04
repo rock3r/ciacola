@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -232,6 +233,26 @@ class InspectorUxPolishTest {
             specimenNode.positionInRoot.y < frameNode.positionInRoot.y,
             "Specimen Uniforms (${specimenNode.positionInRoot.y}) must appear above Frame & Transform (${frameNode.positionInRoot.y})",
         )
+    }
+
+    @Test
+    fun specimenParametersSectionDoesNotRepeatTheSpecimenName() = runComposeUiTest {
+        val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store, specimens = testSpecimens())
+        controller.selectLocation("s1", 0)
+        controller.selectNode("shader-card")
+
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(388.dp, 720.dp)) {
+                    DocumentElementInspectorUi(controller = controller, showHeaderUndoRedo = true)
+                }
+            }
+        }
+        waitForIdle()
+
+        // The inspector header already names the specimen (#202).
+        onNodeWithTag("ciacola-doc-specimen-params-section-header").assertTextEquals("Parameters")
     }
 
     @Test
