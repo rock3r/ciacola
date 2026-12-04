@@ -144,12 +144,25 @@ fun dumpAndKillWorkerProcesses(marker: String, toolchainHome: File?) {
 // with a visual-less pbuffer config). Skiko 0.157.0 switched to glXCreateNewContext.
 val skikoVersion = libs.versions.skiko.get()
 
+// Compose 1.13 artifacts require kotlin-stdlib 2.4.20, so Gradle upgrades the stdlib above the
+// Kotlin compiler version. The 2.4.20 Wasm stdlib declares the wasmMemoryInternal intrinsic, which
+// the 2.4.10 Wasm backend cannot link. Keep the Wasm stdlib on the compiler version. Remove this
+// rule when the Kotlin version is at least the stdlib version that Compose requires.
+val kotlinVersion = libs.versions.kotlin.get()
+
 allprojects {
     configurations.configureEach {
+        val isWasmConfiguration = name.startsWith("wasmJs", ignoreCase = true)
         resolutionStrategy.eachDependency {
             if (requested.group == "org.jetbrains.skiko") {
                 useVersion(skikoVersion)
                 because("Skiko 0.157.0 fixes OpenGLOffscreenContext creation on Mesa")
+            }
+            if (isWasmConfiguration && requested.group == "org.jetbrains.kotlin" &&
+                (requested.name == "kotlin-stdlib" || requested.name == "kotlin-stdlib-wasm-js")
+            ) {
+                useVersion(kotlinVersion)
+                because("The Kotlin $kotlinVersion Wasm backend cannot link a newer Wasm stdlib")
             }
         }
     }
