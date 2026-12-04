@@ -450,7 +450,7 @@ class SyncBannerThemeTest {
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
                         onNodeWithText(SyncBannerLabels.EXTERNAL_RELOAD_TEXT, useUnmergedTree = true).assertExists()
-                        onNodeWithText(SyncBannerLabels.UNDO_RELOAD, useUnmergedTree = true).assertExists()
+                        onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
                         onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).assertExists()
                         val reloadImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-external-reload-$themeLabel-${widthDp}dp", reloadImg)

@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocumentIssue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -95,6 +97,8 @@ fun DocumentInvalidJsonBanner(
     // read the latest values through state.
     val currentIsBusy by rememberUpdatedState(isBusy)
     val currentOnReload by rememberUpdatedState(onReload)
+    // Agent presence is only worth polling while the error is on screen.
+    handoff.TrackPresence()
     Box(modifier = modifier.fillMaxWidth()) {
         DefaultErrorBanner(
             text = INVALID_JSON_BANNER_TEXT,
@@ -177,15 +181,31 @@ internal fun InvalidJsonDetailsContent(
 ) {
     val first = errors.firstOrNull()
     val infoColor = JewelTheme.globalColors.text.info
-    var handedOff by remember { mutableStateOf(false) }
+    var handoffResult by remember { mutableStateOf<DeckErrorHandoffResult?>(null) }
+    var sending by remember { mutableStateOf(false) }
     var confirmingOverwrite by remember { mutableStateOf(false) }
-    LaunchedEffect(handedOff) {
-        if (handedOff) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(handoffResult) {
+        if (handoffResult != null) {
             delay(2_000)
-            handedOff = false
+            handoffResult = null
         }
     }
-    val sendReport = { handedOff = handoff.send(formatInvalidJsonAgentReport(filePath, errors, document)) }
+    val sendReport: () -> Unit = {
+        if (!sending) {
+            sending = true
+            scope.launch {
+                try {
+                    handoffResult = handoff.send(
+                        formatInvalidJsonAgentReport(filePath, errors, document),
+                        deckErrorSlideId(first, document),
+                    )
+                } finally {
+                    sending = false
+                }
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -199,9 +219,13 @@ internal fun InvalidJsonDetailsContent(
                 style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.weight(1f),
             )
-            if (handedOff) {
+            handoffResult?.let { result ->
                 Text(
-                    text = if (handoff.isAgentConnected) "Sent" else "Copied",
+                    text = when (result) {
+                        DeckErrorHandoffResult.SentToAgent -> "Sent"
+                        DeckErrorHandoffResult.Copied -> "Copied"
+                        DeckErrorHandoffResult.Failed -> "Could not copy"
+                    },
                     color = infoColor,
                     modifier = Modifier.testTag(InvalidJsonBannerTestTags.HANDOFF_DONE),
                 )

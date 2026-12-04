@@ -137,6 +137,21 @@ fun plainDeckErrorLocation(issue: DocumentIssue?, document: DeckDocument?): Stri
 }
 
 /**
+ * The id of the slide that [issue] is on, so an agent request can point at that slide. Uses the
+ * last valid [document] to resolve a `slide[N]` address. Returns null for deck-level errors and
+ * for slides that the last valid version does not have.
+ */
+fun deckErrorSlideId(issue: DocumentIssue?, document: DeckDocument?): String? {
+    val first = issue?.address?.split('/')?.firstOrNull { it.isNotBlank() } ?: return null
+    if (first == "<root>") return null
+    val slides = document?.slides ?: return null
+    Regex("""slide\[(\d+)]""").matchEntire(first)?.let { match ->
+        return match.groupValues[1].toIntOrNull()?.let { slides.getOrNull(it)?.id }
+    }
+    return first.takeIf { id -> slides.any { it.id == id } }
+}
+
+/**
  * Formats invalid-JSON errors as a self-contained fix request for an agent: the file path, every
  * error in plain words with its location, the raw parser message, and the reload contract.
  */

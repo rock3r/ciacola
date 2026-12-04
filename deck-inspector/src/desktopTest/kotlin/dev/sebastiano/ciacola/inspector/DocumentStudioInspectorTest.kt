@@ -619,7 +619,7 @@ class DocumentStudioInspectorTest {
             waitForIdle()
 
             onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
-            onNodeWithText(SyncBannerLabels.UNDO_RELOAD, useUnmergedTree = true).assertExists()
+            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
             onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).assertExists()
             assertEquals("External Edit", store.document.title)
 

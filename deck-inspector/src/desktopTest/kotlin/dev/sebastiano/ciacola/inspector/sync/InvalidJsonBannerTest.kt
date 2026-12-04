@@ -88,10 +88,12 @@ class InvalidJsonBannerTest {
     private class FakeHandoff(connected: Boolean) : DeckErrorAgentHandoff {
         var connected by mutableStateOf(connected)
         val sent = mutableListOf<String>()
+        val slideIds = mutableListOf<String?>()
         override val isAgentConnected: Boolean get() = connected
-        override fun send(errorReport: String): Boolean {
+        override suspend fun send(errorReport: String, slideId: String?): DeckErrorHandoffResult {
             sent += errorReport
-            return true
+            slideIds += slideId
+            return if (connected) DeckErrorHandoffResult.SentToAgent else DeckErrorHandoffResult.Copied
         }
     }
 
@@ -163,6 +165,15 @@ class InvalidJsonBannerTest {
         assertFalse("s68" in location)
         assertEquals("Line 42, column 17", plainDeckErrorLocation(syntaxIssue, document))
         assertEquals("Unknown location", plainDeckErrorLocation(null, document))
+    }
+
+    @Test
+    fun slideIdComesFromTheErrorAddressWhenTheSlideIsKnown() {
+        assertEquals("s68", deckErrorSlideId(buildsIssue, document))
+        assertEquals("s68", deckErrorSlideId(buildsIssue.copy(address = "slide[1]/node[0]"), document))
+        assertEquals(null, deckErrorSlideId(syntaxIssue, document))
+        assertEquals(null, deckErrorSlideId(buildsIssue.copy(address = "new-slide/x"), document))
+        assertEquals(null, deckErrorSlideId(null, document))
     }
 
     @Test
@@ -282,6 +293,8 @@ class InvalidJsonBannerTest {
         onNodeWithTag(InvalidJsonBannerTestTags.BTN_SEND_TO_AGENT).performClick()
         waitForIdle()
         assertEquals(1, handoff.sent.size)
+        // The request points at the slide the error is on.
+        assertEquals(listOf<String?>("s68"), handoff.slideIds)
         onNodeWithTag(InvalidJsonBannerTestTags.HANDOFF_DONE, useUnmergedTree = true).assertTextEquals("Sent")
 
         // Disconnecting the agent falls back to the copy button.
@@ -404,12 +417,12 @@ class InvalidJsonBannerTest {
             assertEquals("External Title", store.document.title)
             onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
             onNodeWithText(SyncBannerLabels.EXTERNAL_RELOAD_TEXT, useUnmergedTree = true).assertExists()
-            onNodeWithText(SyncBannerLabels.UNDO_RELOAD, useUnmergedTree = true).assertExists()
+            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
             val height = onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).getBoundsInRoot().let { it.bottom - it.top }
             assertTrue(height < 56.dp, "Reload banner should be one compact line, was $height tall")
 
-            // Undo Reload puts Studio's version back and clears the notice.
-            onNodeWithText(SyncBannerLabels.UNDO_RELOAD).performClick()
+            // Keep Studio Version puts Studio's version back and clears the notice.
+            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION).performClick()
             waitUntil(timeoutMillis = 10_000) { store.document.title == "Studio Title" }
             waitForIdle()
             onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()

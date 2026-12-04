@@ -49,7 +49,6 @@ object SyncUiTestTags {
 /** Text of the sync banners and their link actions, shared with tests. */
 object SyncBannerLabels {
     const val EXTERNAL_RELOAD_TEXT = "The deck file changed on disk, so Studio reloaded it."
-    const val UNDO_RELOAD = "Undo Reload"
     const val DISMISS = "Dismiss"
     const val DISMISS_RELOAD_NOTICE = "Dismiss reload notice"
     const val DISMISS_MESSAGE = "Dismiss message"
@@ -96,14 +95,14 @@ fun DocumentSyncStatusBanner(
         if (hideForAudience) return
         Column(modifier = modifier.fillMaxWidth()) {
             if (controller.externalReloadNotice != null) {
-                // Not timed: it stays until the user dismisses it, undoes the reload, or edits the deck.
+                // Not timed: it stays until the user dismisses it, keeps the Studio version, or edits the deck.
                 DefaultInformationBanner(
                     text = SyncBannerLabels.EXTERNAL_RELOAD_TEXT,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER),
                     linkActions = {
-                        action(SyncBannerLabels.UNDO_RELOAD) {
+                        action(SyncBannerLabels.KEEP_STUDIO_VERSION) {
                             if (!latestController.isBusy) scope.launch { latestController.keepStudioVersionAfterExternalReload() }
                         }
                     },
