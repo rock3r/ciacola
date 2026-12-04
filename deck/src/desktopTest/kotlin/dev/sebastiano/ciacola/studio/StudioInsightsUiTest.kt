@@ -79,6 +79,9 @@ import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
+import dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -467,6 +470,60 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-insights-settings-sheet").assertDoesNotExist()
 
             controller.close()
+            lint.close()
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun endpointDraftErrorFlagsOnlyUrlsTheClientWouldReject() {
+        val provider = InsightsProviderKind.entries.first()
+        assertNull(insightsEndpointDraftError(provider, ""))
+        assertNull(insightsEndpointDraftError(provider, "http://127.0.0.1:8080/v1/systemone"))
+        assertNull(insightsEndpointDraftError(provider, "https://api.example.com/v1"))
+        assertNotNull(insightsEndpointDraftError(provider, "127.0.0.1:8080"))
+        assertNotNull(insightsEndpointDraftError(provider, "ftp://example.com"))
+        assertNotNull(insightsEndpointDraftError(provider, "https://"))
+    }
+
+    @Test
+    fun settingsPageFlagsAnInvalidEndpointWhileTyping() = runComposeUiTest {
+        val temp = Files.createTempDirectory("ciacola-settings-endpoint-")
+        try {
+            val paths = testPaths(temp)
+            val store = DeckDocumentStore(sampleDeck(), initialLoad = DeckLoadState.Loaded)
+            val lint = DocumentDeckLintController(store)
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                modelLister = InsightsModelLister(
+                    credentialResolver = InsightsCredentialResolver(
+                        env = { null },
+                        commandRunner = { _, _ -> InsightsCommandOutput(0, "test-token", "") },
+                    ),
+                    transport = { _, _, _ -> InsightsHttpTextResponse(404, "") },
+                ),
+            )
+            setContent {
+                val scope = rememberCoroutineScope()
+                CiacolaJewelTheme(isDark = false) {
+                    Box(Modifier.size(440.dp, 680.dp)) {
+                        InsightsSettingsPage(controller = controller, scope = scope)
+                    }
+                }
+            }
+            waitForIdle()
+
+            // The error shows as the author types, before Test connection is ever pressed (#221).
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("127.0.0.1:8080")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-endpoint-error").assertExists()
+
+            onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("http://127.0.0.1:8080/v1")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-endpoint-error").assertDoesNotExist()
             lint.close()
         } finally {
             temp.deleteRecursively()

@@ -75,11 +75,13 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.ButtonState
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
@@ -264,13 +266,15 @@ fun InsightsSettingsPage(
                 )
             }
 
+            val endpointError = insightsEndpointDraftError(config.provider, endpointState.text.toString())
             SettingsLabeledRow(
                 label = "Endpoint",
-                helper = endpointHelperText(config.provider),
+                helper = endpointHelperText(config.provider).takeIf { endpointError == null },
             ) {
                 val isDark = JewelTheme.isDark
                 TextField(
                     state = endpointState,
+                    outline = if (endpointError != null) Outline.Error else Outline.None,
                     placeholder = {
                         Text(
                             text = endpointPlaceholderText(config.provider),
@@ -290,6 +294,13 @@ fun InsightsSettingsPage(
                         }
                         .testTag("ciacola-insights-endpoint-field"),
                 )
+                if (endpointError != null) {
+                    InfoText(
+                        text = endpointError,
+                        color = JewelTheme.globalColors.outlines.error,
+                        modifier = Modifier.testTag("ciacola-insights-endpoint-error"),
+                    )
+                }
             }
 
             SettingsLabeledRow(label = "Model") {
@@ -556,4 +567,15 @@ private fun endpointPlaceholderText(provider: InsightsProviderKind): String = wh
 private fun apiKeyHelperText(provider: InsightsProviderKind): String = when (provider) {
     InsightsProviderKind.Local -> "Leave blank for keyless localhost, or enter op://, env:VAR, file path, or !cmd."
     else -> "Stored as a reference (op://, file path, env:VAR, or !cmd) or literal token in insights.json."
+}
+
+/**
+ * Inline error for the Endpoint field's current text, or `null` when the Insights client would accept
+ * it. A blank field uses the provider's default endpoint. Shown while typing, so a malformed URL no
+ * longer surfaces only after Test connection (#221).
+ */
+internal fun insightsEndpointDraftError(provider: InsightsProviderKind, draft: String): String? {
+    if (draft.isBlank()) return null
+    val valid = runCatching { InsightsConfig.normalizeEndpointUrl(provider, draft) }.isSuccess
+    return if (valid) null else "Enter a full URL starting with http:// or https://"
 }
