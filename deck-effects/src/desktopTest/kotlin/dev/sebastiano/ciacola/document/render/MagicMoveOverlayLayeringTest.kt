@@ -4,14 +4,18 @@ import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Z-order and alpha composition of the Magic Move Root Transition Overlay. */
@@ -89,20 +93,6 @@ class MagicMoveOverlayLayeringTest {
         builds = builds,
     )
 
-    /** A stack card: containers paint their surface over their whole frame. [gap] stands in for changed content. */
-    private fun card(
-        gap: Double = 0.0,
-        frame: FrameSpec = FrameSpec(128.0, 200.0, 800.0, 480.0),
-        fill: String = "codeBackground",
-        cornerRadius: Double? = 24.0,
-    ) = NodeSpec(
-        id = "card",
-        frame = frame,
-        stack = ContainerPayload(gap = gap, surface = SurfaceSpec(fill = Fill.Solid(fill), cornerRadius = cornerRadius)),
-    )
-
-    private val opaque: (Fill) -> Boolean = { it is Fill.Solid && it.color == "codeBackground" }
-
     @Test
     fun `overlapping exiting nodes keep their source stacking`() {
         // Only exitB overlaps the incoming node, but exitB also overlaps exitA, so it may not drop below it.
@@ -117,8 +107,7 @@ class MagicMoveOverlayLayeringTest {
 
     @Test
     fun `identical specs crossfade when the slides resolve colours differently`() {
-        assertEquals(CollidingCrossfade.HoldOutgoing, collidingCrossfadeMode(card(), card(), true, opaque, sameColorContext = false))
-        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(codePanel(), codePanel(), true, opaque, sameColorContext = false))
+        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(codePanel(), codePanel(), sameColorContext = false))
     }
 
     @Test
@@ -132,43 +121,23 @@ class MagicMoveOverlayLayeringTest {
         )
         val flipped = overlappingEntryBetween(entries, 2, 0) { overlayBoundsOverlap(panel, it.bounds) }
         assertTrue(flipped)
-        assertEquals(
-            CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(codePanel(), codePanel(), outgoingBelowIncoming = false, isOpaqueFill = opaque, sameStacking = !flipped),
-        )
+        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(codePanel(), codePanel(), sameStacking = !flipped))
         val apart = listOf(entries[0], entries[1].copy(bounds = rect(1200f, 300f, 300f, 60f)), entries[2])
         assertFalse(overlappingEntryBetween(apart, 2, 0) { overlayBoundsOverlap(panel, it.bounds) })
     }
 
     @Test
-    fun `a changed code panel dissolves because its painted card can be smaller than its frame`() {
-        assertEquals(
-            CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(codePanel(), codePanel(value = "val y = 2"), outgoingBelowIncoming = true, isOpaqueFill = opaque),
-        )
+    fun `a changed panel dissolves`() {
+        assertEquals(CollidingCrossfade.Dissolve, collidingCrossfadeMode(codePanel(), codePanel(value = "val y = 2")))
     }
 
     @Test
-    fun `a larger incoming corner radius does not hold the outgoing copy`() {
-        assertEquals(
-            CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(card(cornerRadius = 24.0), card(gap = 8.0, cornerRadius = 48.0), true, opaque),
-        )
-        assertEquals(
-            CollidingCrossfade.HoldOutgoing,
-            collidingCrossfadeMode(card(cornerRadius = 48.0), card(gap = 8.0, cornerRadius = 24.0), true, opaque),
-            "a smaller incoming radius still covers the outgoing corners",
-        )
-        assertEquals(
-            CollidingCrossfade.HoldOutgoing,
-            collidingCrossfadeMode(
-                card(cornerRadius = 24.0),
-                card(gap = 8.0, cornerRadius = 48.0, frame = FrameSpec(80.0, 150.0, 900.0, 580.0)),
-                true,
-                opaque,
-            ),
-            "an incoming panel inset past the radius difference covers the outgoing corners",
-        )
+    fun `a cut transition keeps both copies on their own cut tracks`() {
+        // Without fadeUnmatched the incoming copy must stay hidden until its cut-in track fires.
+        val mode = collidingCrossfadeMode(codePanel(), codePanel(), fadeUnmatched = false)
+        assertEquals(CollidingCrossfade.Dissolve, mode)
+        assertEquals(0f to 0f, collidingLayerAlphas(mode, exitFade = 0f, enterFade = 0f), "between the cut-out and the cut-in")
+        assertEquals(0f to 1f, collidingLayerAlphas(mode, exitFade = 0f, enterFade = 1f), "after the cut-in")
     }
 
     @Test
@@ -178,47 +147,57 @@ class MagicMoveOverlayLayeringTest {
     }
 
     @Test
-    fun `holding the outgoing copy keeps an opaque panel fully covered`() {
-        for (step in 0..20) {
-            val t = step / 20f
-            val (out, inn) = collidingLayerAlphas(CollidingCrossfade.HoldOutgoing, exitFade = 1f - t, enterFade = t)
-            assertEquals(1f, sourceOverCoverage(out, inn), 1e-4f, "coverage at t=$t")
-            assertEquals(t, inn, 1e-4f)
-        }
-    }
-
-    @Test
     fun `an unchanged panel does not crossfade`() {
         val exit = codePanel()
         val enter = codePanel(builds = listOf(Build.Change(beat = 1, set = JsonObject(emptyMap()))))
-        val mode = collidingCrossfadeMode(exit, enter, outgoingBelowIncoming = true, isOpaqueFill = opaque)
+        val mode = collidingCrossfadeMode(exit, enter)
         assertEquals(CollidingCrossfade.Unchanged, mode)
         assertEquals(0f to 1f, collidingLayerAlphas(mode, exitFade = 0.4f, enterFade = 0.6f))
     }
 
-    @Test
-    fun `a changed opaque card holds the outgoing copy`() {
-        assertEquals(CollidingCrossfade.HoldOutgoing, collidingCrossfadeMode(card(), card(gap = 8.0), true, opaque))
+    /** A chip nested in an unmatched host stack at (400, 300); the hosts differ, so only the chip travels. */
+    private fun nestedChipPair(): MatchedPair {
+        fun slide(id: String, hostId: String) = SlideSpec(
+            id = id,
+            nodes = listOf(
+                NodeSpec(
+                    id = hostId,
+                    frame = FrameSpec(400.0, 300.0, 800.0, 400.0),
+                    stack = ContainerPayload(
+                        children = listOf(
+                            NodeSpec(id = "chip", frame = FrameSpec(20.0, 20.0, 200.0, 60.0), stack = ContainerPayload()),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        return CrossSlideGeometry.matchCrossSlidePairs(slide("a", "hostA"), slide("b", "hostB")).pairs.single { it.nodeId == "chip" }
     }
 
     @Test
-    fun `a changed card dissolves when the incoming copy cannot cover the outgoing one`() {
-        val changed = card(gap = 8.0)
-        assertEquals(
-            CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(card(), changed, outgoingBelowIncoming = false, isOpaqueFill = opaque),
-            "outgoing above incoming",
+    fun `a nested matched node is placed in stage space, not by its parent-local frame`() {
+        val chip = nestedChipPair()
+        assertEquals(Rect(420f, 320f, 620f, 380f), chip.fromStageBounds())
+        assertEquals(Rect(420f, 320f, 620f, 380f), chip.toStageBounds())
+        // In stage space the chip overlaps the exiting note, so the note may not drop below it.
+        val order = layer(
+            Entry("in:panel", OverlayLayerRole.Entering, rect(300f, 250f, 600f, 300f)),
+            Entry("chip", OverlayLayerRole.Matched, chip.fromStageBounds()),
+            Entry("out:note", OverlayLayerRole.Exiting, rect(400f, 300f, 300f, 100f)),
         )
-        assertEquals(
-            CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(card(), changed.copy(frame = FrameSpec(128.0, 200.0, 400.0, 480.0)), true, opaque),
-            "incoming smaller than outgoing",
-        )
-        assertEquals(
-            CollidingCrossfade.Dissolve,
-            collidingCrossfadeMode(card(), card(gap = 8.0, fill = "#00000000"), true, opaque),
-            "incoming fill is not opaque",
-        )
-        assertTrue(overlayBoundsOverlap(overlayRootStageBounds(card()), overlayRootStageBounds(changed)))
+        assertEquals(listOf("in:panel", "chip", "out:note"), order)
+        // The same chip also separates two copies of a panel that it overlaps in stage space.
+        val panel = rect(400f, 300f, 300f, 100f)
+        val chipBounds = overlayBoundsUnion(chip.fromStageBounds()!!, chip.toStageBounds()!!)
+        assertTrue(overlayBoundsOverlap(panel, chipBounds))
+        assertFalse(overlayBoundsOverlap(panel, overlayRootStageBounds(chip.fromNode)), "the parent-local frame would miss it")
+    }
+
+    @Test
+    fun `a matched node without document-determined geometry has unknown bounds`() {
+        val chip = nestedChipPair().copy(isDocumentDetermined = false)
+        assertNull(chip.fromStageBounds())
+        assertNull(chip.toStageBounds())
+        assertTrue(overlayBoundsOverlap(rect(0f, 0f, 10f, 10f), chip.fromStageBounds()))
     }
 }

@@ -21,7 +21,6 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
-import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
@@ -265,7 +264,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                 if (currentOwner == CrossSlideOwner.Overlay) {
                     val overlayCurve = transitionSpec.curve ?: Curve.EaseInOut
 
-                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache, colorResolverB, solidBgA, solidBgB) {
+                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache, solidBgA, solidBgB, transitionSpec.fadeUnmatched) {
                         val presentFrom = fromSlide.nodes
                             .filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
                             .map { it to renderCache.resolveNodeAtBeat(fromSlide.id, it, fromLastBeat) }
@@ -328,7 +327,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                             },
                             boundsOf = {
                                 when (it) {
-                                    is RootOverlayEntry.Matched -> overlayRootStageBounds(it.pair.fromNode)
+                                    is RootOverlayEntry.Matched -> it.pair.fromStageBounds()
                                     is RootOverlayEntry.Exiting -> overlayRootStageBounds(it.node)
                                     is RootOverlayEntry.Entering -> overlayRootStageBounds(it.node)
                                 }
@@ -363,18 +362,16 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     when (it) {
                                         // A moving node sweeps the box between its two endpoints.
                                         is RootOverlayEntry.Matched -> {
-                                            val from = overlayRootStageBounds(it.pair.fromNode)
-                                            val to = overlayRootStageBounds(it.pair.toNode)
+                                            val from = it.pair.fromStageBounds()
+                                            val to = it.pair.toStageBounds()
                                             overlayBoundsOverlap(nodeBounds, if (from != null && to != null) overlayBoundsUnion(from, to) else null)
                                         }
                                         is RootOverlayEntry.Exiting -> overlayBoundsOverlap(nodeBounds, overlayRootStageBounds(it.node))
                                         is RootOverlayEntry.Entering -> overlayBoundsOverlap(nodeBounds, overlayRootStageBounds(it.node))
                                     }
                                 },
-                                outgoingBelowIncoming = exitIdx < enterIdx,
-                                isOpaqueFill = { fill ->
-                                    fill is Fill.Solid && (colorResolverB.resolveOrNull(fill.color)?.alpha ?: 0f) >= 0.999f
-                                },
+                                // Cut transitions keep each copy on its own cut track.
+                                fadeUnmatched = transitionSpec.fadeUnmatched,
                                 // Both copies share the theme; the palette and background can differ per slide.
                                 sameColorContext = fromSlide.palette == toSlide.palette && solidBgA == solidBgB,
                             )

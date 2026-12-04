@@ -1,10 +1,9 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.geometry.Rect
-import dev.sebastiano.ciacola.document.Fill
-import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.Affine2D
+import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.SurfaceSpec
 
 /** The role of one entry in the Magic Move Root Transition Overlay. */
 internal enum class OverlayLayerRole { Matched, Exiting, Entering }
@@ -23,6 +22,25 @@ internal fun overlayRootStageBounds(node: NodeSpec): Rect? {
     val ox = node.offset?.x ?: 0.0
     val oy = node.offset?.y ?: 0.0
     return Rect((x + ox).toFloat(), (y + oy).toFloat(), (x + ox + w).toFloat(), (y + oy + h).toFloat())
+}
+
+/**
+ * Stage bounds of a node placed by the stage-space [affine] (ancestor-composed, from
+ * [dev.sebastiano.ciacola.document.CrossSlideGeometry.computeDocumentTransform]), as the box
+ * around its four mapped corners. Returns `null` when the geometry is not document-determined or
+ * the node has no explicit size: the bounds are then unknown.
+ */
+internal fun overlayAffineStageBounds(node: NodeSpec, affine: Affine2D, isDocumentDetermined: Boolean): Rect? {
+    if (!isDocumentDetermined) return null
+    val w = node.frame?.w ?: return null
+    val h = node.frame?.h ?: return null
+    val corners = listOf(affine.mapPoint(0.0, 0.0), affine.mapPoint(w, 0.0), affine.mapPoint(0.0, h), affine.mapPoint(w, h))
+    return Rect(
+        corners.minOf { it.x }.toFloat(),
+        corners.minOf { it.y }.toFloat(),
+        corners.maxOf { it.x }.toFloat(),
+        corners.maxOf { it.y }.toFloat(),
+    )
 }
 
 /** The smallest box holding both [a] and [b]. */
@@ -83,15 +101,8 @@ internal fun <E> lowerExitsBelowOverlappingEntrances(
  * code panel) blend during a Magic Move.
  */
 internal enum class CollidingCrossfade {
-    /** Outgoing fades out (`1 - t`) while incoming fades in (`t`). */
+    /** Each copy follows its own exit and enter track (a fade, or a cut without `fadeUnmatched`). */
     Dissolve,
-
-    /**
-     * Outgoing stays at full opacity under the incoming copy, which fades in on top. The incoming
-     * copy has an opaque surface that covers the outgoing one, so the result is a true dissolve
-     * between the two and the background never shows through.
-     */
-    HoldOutgoing,
 
     /** Both copies look the same: only the incoming copy draws, at full opacity. */
     Unchanged,
@@ -99,8 +110,8 @@ internal enum class CollidingCrossfade {
 
 /**
  * Picks the [CollidingCrossfade] for an outgoing/incoming pair of the same unmatched node.
- * [isOpaqueFill] tells whether a surface fill paints fully opaque pixels.
- * [outgoingBelowIncoming] must be true for [CollidingCrossfade.HoldOutgoing].
+ * [fadeUnmatched] is the transition's `fadeUnmatched`; without it the copies cut on their own
+ * tracks, so the pair always keeps that timing ([CollidingCrossfade.Dissolve]).
  * [sameColorContext] tells whether both slides resolve colours the same way (same palette and
  * effective background); identical specs only look the same when it is true.
  * [sameStacking] tells whether the incoming copy sits on the same side of every overlapping
@@ -110,29 +121,13 @@ internal enum class CollidingCrossfade {
 internal fun collidingCrossfadeMode(
     exitNode: NodeSpec,
     enterNode: NodeSpec,
-    outgoingBelowIncoming: Boolean,
-    isOpaqueFill: (Fill) -> Boolean,
+    fadeUnmatched: Boolean = true,
     sameColorContext: Boolean = true,
     sameStacking: Boolean = true,
 ): CollidingCrossfade {
+    if (!fadeUnmatched || !sameColorContext || !sameStacking) return CollidingCrossfade.Dissolve
     val identical = exitNode.copy(builds = emptyList()) == enterNode.copy(builds = emptyList())
-    if (identical && sameColorContext && sameStacking) return CollidingCrossfade.Unchanged
-    if (!outgoingBelowIncoming || enterNode.opacity < 1.0) return CollidingCrossfade.Dissolve
-    val exitBounds = overlayRootStageBounds(exitNode) ?: return CollidingCrossfade.Dissolve
-    val enterBounds = overlayRootStageBounds(enterNode) ?: return CollidingCrossfade.Dissolve
-    // A larger incoming corner radius leaves the outgoing corners exposed, so the incoming
-    // surface must reach past them by the radius difference.
-    val exitRadius = surfaceCornerRadius(exitNode)
-    val enterRadius = surfaceCornerRadius(enterNode)
-    val inset = when {
-        exitRadius == enterRadius -> 0f
-        exitRadius == null || enterRadius == null -> return CollidingCrossfade.Dissolve
-        else -> (enterRadius - exitRadius).coerceAtLeast(0.0).toFloat()
-    }
-    val covers = enterBounds.left + inset <= exitBounds.left && enterBounds.top + inset <= exitBounds.top &&
-        enterBounds.right - inset >= exitBounds.right && enterBounds.bottom - inset >= exitBounds.bottom
-    if (!covers || !hasOpaqueSurface(enterNode, isOpaqueFill)) return CollidingCrossfade.Dissolve
-    return CollidingCrossfade.HoldOutgoing
+    return if (identical) CollidingCrossfade.Unchanged else CollidingCrossfade.Dissolve
 }
 
 /**
@@ -149,34 +144,20 @@ internal fun <E> overlappingEntryBetween(entries: List<E>, indexA: Int, indexB: 
 }
 
 /**
- * The surface of a container node. Only containers qualify for [CollidingCrossfade.HoldOutgoing]:
- * they paint their surface over their whole fixed frame. A code card or a text surface can measure
- * smaller than its authored frame, so the frame does not prove that the incoming copy covers the
- * outgoing one.
- */
-private fun containerSurface(node: NodeSpec): SurfaceSpec? = when (node.kind) {
-    NodeKind.Stack -> node.stack?.surface
-    NodeKind.Row -> node.row?.surface
-    NodeKind.Column -> node.column?.surface
-    else -> null
-}
-
-/** Authored container surface corner radius; `null` when the node has no container surface. */
-private fun surfaceCornerRadius(node: NodeSpec): Double? = containerSurface(node)?.let { it.cornerRadius ?: 0.0 }
-
-private fun hasOpaqueSurface(node: NodeSpec, isOpaqueFill: (Fill) -> Boolean): Boolean =
-    containerSurface(node)?.fill?.let(isOpaqueFill) == true
-
-/**
  * Track alphas `(outgoing, incoming)` for a colliding pair, from the plain fades
  * [exitFade] (`1 -> 0`) and [enterFade] (`0 -> 1`).
  */
 internal fun collidingLayerAlphas(mode: CollidingCrossfade, exitFade: Float, enterFade: Float): Pair<Float, Float> =
     when (mode) {
         CollidingCrossfade.Dissolve -> exitFade to enterFade
-        CollidingCrossfade.HoldOutgoing -> 1f to enterFade
         CollidingCrossfade.Unchanged -> 0f to 1f
     }
 
 /** Coverage of two stacked layers drawn source-over, [below] first. */
 internal fun sourceOverCoverage(below: Float, above: Float): Float = above + below * (1f - above)
+
+/** Stage bounds of this matched node at its source endpoint; `null` when unknown. */
+internal fun MatchedPair.fromStageBounds(): Rect? = overlayAffineStageBounds(fromNode, fromAffine, isDocumentDetermined)
+
+/** Stage bounds of this matched node at its destination endpoint; `null` when unknown. */
+internal fun MatchedPair.toStageBounds(): Rect? = overlayAffineStageBounds(toNode, toAffine, isDocumentDetermined)
