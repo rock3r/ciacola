@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
@@ -539,7 +540,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                     range = 0.0..1e6,
                     read = { _, t ->
                         val r = t.resolved
-                        (r.text?.surface ?: r.code?.surface ?: r.stack?.surface ?: r.row?.surface ?: r.column?.surface)?.padding?.left ?: 0.0
+                        surfacePaddingFieldValue((r.text?.surface ?: r.code?.surface ?: r.stack?.surface ?: r.row?.surface ?: r.column?.surface)?.padding)
                     },
                     write = { v ->
                         buildJsonObject {
@@ -605,7 +606,7 @@ internal fun DocumentSpecimenParamsSection(
     }
 
     InspectorSection(
-        title = "Parameters · ${declaration.label}",
+        title = "Parameters",
         testTag = "ciacola-doc-specimen-params-section",
     ) {
         ParamSpecRows(
@@ -668,3 +669,13 @@ internal fun DocumentSliderControl(
 }
 
 private const val THEME_DEFAULT_FONT = "Theme default"
+
+/**
+ * The single Padding field's value: the padding when all four sides agree, `0` when there is none, and
+ * `null` (shown as Mixed) when the sides differ, instead of presenting the left side as the whole (#202).
+ */
+internal fun surfacePaddingFieldValue(padding: PaddingSpec?): Double? = when {
+    padding == null -> 0.0
+    padding.isUniform -> padding.left
+    else -> null
+}

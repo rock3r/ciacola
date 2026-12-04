@@ -416,8 +416,12 @@ fun ParamSpecRows(
             is ParamSpec.StringParam -> {
                 val resolved = ParamResolver.resolve(spec, values[spec.name]).value
                 val tfState = rememberTextFieldState(initialText = resolved)
-                LaunchedEffect(resetKey, resolved) {
-                    if (tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
+                var fieldFocused by remember(resetKey) { mutableStateOf(false) }
+                // A new selection always shows its value; while the author is typing, an outside change
+                // to the value waits until the field loses focus instead of replacing the text (#202).
+                LaunchedEffect(resetKey) { tfState.setTextAndPlaceCursorAtEnd(resolved) }
+                LaunchedEffect(resolved, fieldFocused) {
+                    if (!fieldFocused && tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -432,6 +436,7 @@ fun ParamSpecRows(
                         modifier = Modifier
                             .weight(1f)
                             .onFocusChanged { st ->
+                                fieldFocused = st.isFocused
                                 editor.onTextFocusChanged(st.isFocused)
                                 if (!st.isFocused) {
                                     val v = tfState.text.toString()
