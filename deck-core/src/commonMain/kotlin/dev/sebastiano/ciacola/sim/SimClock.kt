@@ -219,6 +219,22 @@ class SimClock(
     fun restEntryMs(beat: Int): Double =
         if (canonicalTimings) segmentStartMs(beat) else restEntries[beat] ?: segmentStartMs(beat)
 
+    /**
+     * A reprise slide's own playhead [timing], as the simulation of its hub settled on
+     * [settledBeat] sees it. The hub's beats keep their canonical timings, and the reprise's
+     * Timeline time runs on from the moment the hub settled on [settledBeat] (where a reprise shown
+     * live starts too). While the reprise arrives, before its own first beat, the time holds at
+     * that moment, so scrubbing onto, across and off the reprise never jumps back.
+     */
+    fun settledPlayheadTiming(timing: PlayheadSlideTiming, settledBeat: Int): PlayheadSlideTiming {
+        val beatStarts = List(settledBeat.coerceAtLeast(0) + 1) { it * beatMs }
+        return PlayheadSlideTiming(
+            slideMs = beatStarts.last() + timing.slideMs.coerceAtLeast(0.0),
+            segmentStartsMs = beatStarts,
+            restEntriesMs = beatStarts,
+        )
+    }
+
     /** Forgets every recorded timing (a slide re-entered from elsewhere starts fresh). */
     fun reset() {
         segmentStarts.clear()
