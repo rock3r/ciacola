@@ -40,6 +40,13 @@ object StudioActions {
     val Redo: JewelAction = command("edit.redo", "Redo", "Edit")
     val AddBuildStep: JewelAction = command("edit.addBuildStep", "Add Build Step", "Edit")
 
+    /**
+     * Opens the request composer aimed at the selected element (or the slide when nothing is
+     * selected), so the author can ask their coding agent to change it. The same composer as Review
+     * mode's comments; it adds a way in, not another way to send.
+     */
+    val AskAgent: JewelAction = command("edit.askAgent", "Ask Agent…", "Edit")
+
     val EditMode: JewelAction = command("view.mode.edit", "Edit Mode", "View")
     val ReviewMode: JewelAction = command("view.mode.review", "Review Mode", "View")
     val PresentMode: JewelAction = command("view.mode.present", "Present Mode", "View")
@@ -351,6 +358,8 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     ).toTypedArray(),
                 ),
                 define(StudioActions.AddBuildStep, stroke(Key.B, primary = true, shift = true)),
+                // ⌥⌘M / Ctrl+Alt+M: the "insert comment" chord of common document editors.
+                define(StudioActions.AskAgent, stroke(Key.M, primary = true, alt = true)),
                 define(StudioActions.EditMode, stroke(Key.E, primary = true, shift = true)),
                 define(StudioActions.ReviewMode, stroke(Key.R, primary = true, shift = true)),
                 // Switches to Present, like the View menu item it is the accelerator of.

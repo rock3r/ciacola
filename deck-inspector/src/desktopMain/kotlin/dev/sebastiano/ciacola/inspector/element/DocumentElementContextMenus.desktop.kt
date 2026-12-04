@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.review.askAgentContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
 import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
@@ -563,7 +564,11 @@ internal object DocumentElementAuthoringOps {
             emptyList()
         }
 
-        return joinContextMenuSections(listOf(clipboardSection, lifecycleSection, orderSection, authoringSection))
+        // Asking the agent edits nothing here, so a read-only deck offers it too: the agent edits
+        // the file, not Studio.
+        val agentSection = listOfNotNull(askAgentContextMenuEntry(callbacks?.onAskAgent, primaryId))
+
+        return joinContextMenuSections(listOf(clipboardSection, lifecycleSection, orderSection, authoringSection, agentSection))
     }
 
     fun buildCanvasContextMenuEntries(

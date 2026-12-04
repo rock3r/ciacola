@@ -65,6 +65,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
+import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
@@ -126,6 +127,8 @@ data class StudioAppBarModel(
     val insightsTrendSummary: String? = null,
     /** Style guide picker for the visual critique, shown at `All`; `null` hides it. */
     val styleGuidePicker: StyleGuidePickerModel? = null,
+    /** Whether the author's coding agent is listening; `null` hides the agent status. */
+    val agent: ReviewAgentSnapshot? = null,
 )
 
 /** Callbacks invoked by the App Bar controls. */
@@ -162,6 +165,8 @@ class StudioAppBarActions(
     val onOpenQuickJump: (() -> Unit)? = null,
     val onInsertElement: ((InsertElementKind) -> Unit)? = null,
     val onInsertSlide: (() -> Unit)? = null,
+    /** The agent status menu's actions; see [AgentStatusAppBarButton]. */
+    val agentActions: AgentStatusActions = AgentStatusActions(),
 )
 
 /**
@@ -293,7 +298,7 @@ fun StudioAppBar(
                 spacing = if (narrow) 2.dp else 4.dp,
                 // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
                 // quiet default and gives up its room first, like before.
-                isPinned = { it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved },
+                isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
                 hasLabel = {
                     it == AppBarSlot.SaveState ||
                         it == AppBarSlot.Theme ||
@@ -430,6 +435,9 @@ private fun AppBarSlotContent(
             restoreFocusBeforeClick = !model.presenterOpen,
             onClick = actions.onTogglePresenter,
         )
+        AppBarSlot.Agent -> model.agent?.let { agent ->
+            AgentStatusAppBarButton(agent, model.mode, slotTag("ciacola-app-bar-agent"), actions.agentActions)
+        }
         AppBarSlot.Inspector -> {
             val description = if (model.inspectorVisible) "Hide inspector" else "Show inspector"
             ToggleableIconActionButton(

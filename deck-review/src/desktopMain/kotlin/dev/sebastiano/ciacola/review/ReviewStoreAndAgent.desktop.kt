@@ -677,7 +677,7 @@ class ReviewCommentStore(
                 postNotice(
                     // Not Delivered: nothing was pushed, the comments simply stayed where they
                     // already were, and a green tick on that reads as success.
-                    kind = ReviewNoticeKind.Queued,
+                    kind = ReviewNoticeKind.AlreadyTaken,
                     text = alreadyWithAnAgentNotice(displayNumbersOf(outcome.allClaimed)),
                     autoDismissMillis = QUEUED_NOTICE_MILLIS,
                 )
@@ -849,7 +849,7 @@ class ReviewCommentStore(
         val item = outcome.comment ?: return
         if (outcome.claimedAlready) {
             postNotice(
-                kind = ReviewNoticeKind.Queued,
+                kind = ReviewNoticeKind.AlreadyTaken,
                 text = alreadyWithAnAgentNotice(displayNumbersOf(listOf(item))),
                 autoDismissMillis = QUEUED_NOTICE_MILLIS,
             )

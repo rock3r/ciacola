@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.review.ReviewAgentHeartbeat
 import dev.sebastiano.ciacola.review.ReviewClaims
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewQueueFile
@@ -36,6 +37,7 @@ internal object DeckReviewCli {
 
     const val COMMENTS_FILE_NAME = "review-comments.json"
     const val TAKEN_FILE_NAME = ReviewClaims.FILE_NAME
+    const val HEARTBEAT_FILE_NAME = ReviewAgentHeartbeat.FILE_NAME
 
     private val lenientJson = Json {
         ignoreUnknownKeys = true
@@ -145,6 +147,9 @@ internal object DeckReviewCli {
      * Returns [EXIT_TIMEOUT] when the deadline passes with nothing queued, so a caller can simply
      * run it again — the same contract `cav review wait` uses.
      *
+     * While it polls it keeps [heartbeatFile] fresh (see [ReviewAgentHeartbeat]), so the deck can
+     * tell the author an agent is listening, and marks it not listening when it returns.
+     *
      * [nowMillis] and [sleep] are injected so tests drive the clock instead of waiting.
      */
     fun runWait(
@@ -158,11 +163,45 @@ internal object DeckReviewCli {
         outputFailed: () -> Boolean = { System.out.checkError() },
         nowMillis: () -> Long = System::currentTimeMillis,
         sleep: (Long) -> Unit = { Thread.sleep(it) },
+        heartbeatFile: Path? = null,
+        heartbeatIntervalMillis: Long = ReviewAgentHeartbeat.WRITE_INTERVAL.toMillis(),
+    ): Int {
+        var lastBeatMillis: Long? = null
+        fun beat(listening: Boolean) {
+            if (heartbeatFile == null) return
+            val now = nowMillis()
+            ReviewAgentHeartbeat.write(heartbeatFile, Instant.ofEpochMilli(now), listening)
+            lastBeatMillis = now
+        }
+        try {
+            return waitLoop(commentsFile, takenFile, timeoutMillis, pollMillis, out, outputFailed, nowMillis, sleep) {
+                val last = lastBeatMillis
+                if (last == null || nowMillis() - last >= heartbeatIntervalMillis) beat(listening = true)
+            }
+        } finally {
+            // However the wait ends (a batch, a timeout, a broken pipe or an error), this agent
+            // is no longer waiting. Saying so at once beats letting the deck find out from a stale
+            // beat 45 seconds later.
+            beat(listening = false)
+        }
+    }
+
+    private fun waitLoop(
+        commentsFile: Path,
+        takenFile: Path,
+        timeoutMillis: Long,
+        pollMillis: Long,
+        out: (String) -> Unit,
+        outputFailed: () -> Boolean,
+        nowMillis: () -> Long,
+        sleep: (Long) -> Unit,
+        onPoll: () -> Unit,
     ): Int {
         val dir = commentsFile.toAbsolutePath().parent
         val deadline = nowMillis() + timeoutMillis
         var first = true
         while (true) {
+            onPoll()
             // Reading the claims, choosing what is pending and recording the claim is one
             // transaction: two waiters that interleave here both hand the author's note to their
             // own conversation, and the author gets two agents editing the same slide.
@@ -249,6 +288,8 @@ internal object DeckReviewCli {
         status: ReviewCommentStatus = ReviewCommentStatus.Applied,
         takenFile: Path? = null,
         out: (String) -> Unit = ::println,
+        heartbeatFile: Path? = null,
+        now: () -> Instant = Instant::now,
     ): Int {
         val dir = commentsFile.toAbsolutePath().parent
         // Read and replace under the lock. Outside it, a comment the author queues between the
@@ -307,6 +348,9 @@ internal object DeckReviewCli {
             out("No review comment with id '$commentId' in ${commentsFile.toAbsolutePath()}")
             return EXIT_NOT_FOUND
         }
+        // An agent that just closed a request is alive, though not waiting yet: the deck shows it
+        // as seen just now until its next wait marks it listening again.
+        heartbeatFile?.let { ReviewAgentHeartbeat.write(it, now(), listening = false) }
         out("$commentId -> ${status.name.lowercase()}${if (resolution.isBlank()) "" else ": $resolution"}")
         return EXIT_OK
     }

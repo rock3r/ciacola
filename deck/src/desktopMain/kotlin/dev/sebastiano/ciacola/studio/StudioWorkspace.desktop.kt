@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
+import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.InspectorSectionState
@@ -201,6 +202,15 @@ class StudioWorkspaceController(
 
     /** Pins a review comment to the active target when `C` or `⌘M` is pressed in Review mode. */
     var onPinReviewComment: (() -> Boolean)? = null
+
+    /**
+     * Opens the review request composer aimed at an element id (null: the slide), in whatever mode
+     * Studio is in (wired to `ReviewStageCoordinator`). See [askAgentAbout].
+     */
+    var onAskAgentAbout: ((nodeId: String?) -> Boolean)? = null
+
+    /** [askAgentAbout] as the hook the stage, layers and timeline context menus call. */
+    val reviewAgentRequester: ReviewAgentRequester = ReviewAgentRequester { nodeId -> askAgentAbout(nodeId) }
 
     /** Captures the currently selected element ID before entering Review mode (cleared on Edit/Present). */
     var onCaptureReviewTargetNodeId: ((String?) -> Unit)? = null
@@ -615,6 +625,22 @@ class StudioWorkspaceController(
     /** Switches to the Animate inspector for [nodeId] and opens its Add Animation menu. */
     fun openAddAnimationForNode(nodeId: String? = elementController.selectedNodeId) =
         openAddAnimationForNodeImpl(nodeId)
+
+    /**
+     * Ask Agent (`⌥⌘M` / `Ctrl+Alt+M`, Edit ▸ Ask Agent…, and the element context menus): opens the
+     * review request composer aimed at [nodeId], by default the primary selection. It stays in the
+     * current mode: the composer is the same one Review mode uses, so this adds a way in, not a way
+     * to send. Returns false when presenting or when the composer cannot open.
+     */
+    fun askAgentAbout(nodeId: String? = elementController.selectedNodeId): Boolean {
+        if (isAudiencePresenting) return false
+        val open = onAskAgentAbout ?: return false
+        // The composer takes the keyboard; a half-finished drag or inline text edit must not stay
+        // live underneath it.
+        cancelAnyActiveGesture()
+        elementController.cancelInlineTextEdit()
+        return open(nodeId)
+    }
 
     /** Adds a Build Step at the end of the presented slide (`⇧⌘B` / `Ctrl+Shift+B`, Edit ▸ Add Build Step). */
     fun addBuildStep(): Boolean = addBuildStepImpl()

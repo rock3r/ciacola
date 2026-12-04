@@ -71,10 +71,12 @@ import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
@@ -413,7 +415,6 @@ internal fun AnchoredCommentComposerPopup(
                         CopyPromptForAgentButton(
                             enabled = hasNote && !submitting,
                             testTag = "ciacola-review-composer-copy-prompt",
-                            label = "Copy prompt",
                             onCopy = {
                                 val draft = buildCommentDraft(noteState.text.toString().trim())
                                 scope.launch { store.copyPromptToClipboardAsync(listOf(draft)) }
@@ -646,57 +647,66 @@ internal fun AnchoredSelectedPinPopup(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                key = comment.status.iconKey(),
-                                contentDescription = comment.status.labelText(delivering, claimed),
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "#$displayNumber · ${comment.status.labelText(delivering, claimed)}",
-                                style = JewelTheme.typography.medium.copy(fontWeight = FontWeight.SemiBold),
-                                color = statusPalette.colorFor(comment.status),
-                            )
-                        }
-                        Tooltip(tooltip = { Text("Close (Esc)") }) {
-                            IconButton(onClick = { onClose(false) }, modifier = Modifier.size(20.dp)) {
-                                Icon(
-                                    key = AllIconsKeys.General.Close,
-                                    contentDescription = "Close",
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            }
+                    val actions = pinActionsFor(
+                        status = comment.status,
+                        claimed = claimed,
+                        pushAvailable = pushAvailable,
+                        agentConfigured = agentConfigured,
+                    )
+                    val perform: (PinAction) -> Unit = { action ->
+                        when (action) {
+                            PinAction.Resolve -> onDelete()
+                            PinAction.Retry, PinAction.SendNow, PinAction.SendAgain -> onRetry()
+                            PinAction.SetAgent -> onConfigureAgent()
+                            PinAction.TakeBack -> onReleaseClaim()
+                            PinAction.MarkApplied -> onMarkApplied()
+                            PinAction.Discard -> confirmDiscard = true
                         }
                     }
+                    val statusLabel = comment.status.labelText(delivering, claimed)
 
-                    Text(
-                        text = comment.note,
-                        style = JewelTheme.typography.regular,
-                        color = globalColors.text.normal,
-                    )
+                    // Header: status on the left; copy, more and close as icon buttons on the right.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            key = comment.status.iconKey(),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = statusLabel,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 2.dp)
+                                .testTag("ciacola-review-pin-status"),
+                        )
+                        if (onCopyPrompt != null) {
+                            CopyPromptForAgentButton(
+                                testTag = "ciacola-review-pin-copy-prompt",
+                                onCopy = onCopyPrompt,
+                            )
+                        }
+                        if (actions.overflow.isNotEmpty()) {
+                            PinOverflowButton(actions = actions.overflow, onAction = perform)
+                        }
+                        IconActionButton(
+                            key = AllIconsKeys.General.Close,
+                            contentDescription = "Close",
+                            onClick = { onClose(false) },
+                            tooltip = { Text("Close (Esc)") },
+                        )
+                    }
+
+                    Text(text = comment.note)
 
                     if (comment.resolution.isNotBlank()) {
-                        val resShape = RoundedCornerShape(4.dp)
                         // Green only for a comment that is actually done: an agent reporting that it
                         // could not do something writes a resolution too.
                         val resolved = comment.status == ReviewCommentStatus.Applied
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    1.dp,
-                                    if (resolved) statusPalette.applied else statusPalette.queued,
-                                    resShape,
-                                )
-                                .padding(8.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
@@ -706,152 +716,54 @@ internal fun AnchoredSelectedPinPopup(
                                 } else {
                                     AllIconsKeys.General.Information
                                 },
-                                contentDescription = "Resolution",
-                                modifier = Modifier.size(14.dp),
+                                contentDescription = "Agent's reply",
+                                modifier = Modifier.size(16.dp),
                             )
-                            Text(
-                                text = comment.resolution,
-                                style = JewelTheme.typography.small,
-                                color = globalColors.text.normal,
-                            )
+                            Text(text = comment.resolution, color = globalColors.text.info)
                         }
                     }
 
                     val deliveryError = comment.deliveryError
                     if (!deliveryError.isNullOrBlank()) {
-                        Text(
-                            text = deliveryError,
-                            style = JewelTheme.typography.small,
-                            color = globalColors.text.error,
-                        )
+                        Text(text = deliveryError, color = globalColors.text.error)
                     }
 
-                    Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-
+                    // One row of actions, and only when there is something to press.
+                    val primary = actions.primary
                     if (confirmDiscard) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, statusPalette.queued, RoundedCornerShape(4.dp))
-                                .padding(8.dp)
-                                .testTag("ciacola-review-pin-discard-confirm"),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth().testTag("ciacola-review-pin-discard-confirm"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "This comment has not been applied yet. Discard it?",
-                                style = JewelTheme.typography.small,
-                                color = globalColors.text.normal,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(onClick = { confirmDiscard = false }) {
-                                        Text("Keep")
-                                    }
-                                    CiacolaPrimaryButton(
-                                        text = "Discard",
-                                        onClick = onDelete,
-                                        modifier = Modifier.testTag("ciacola-review-pin-confirm-discard"),
-                                    )
-                                }
+                            Text("Discard this comment?", modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = { confirmDiscard = false }) {
+                                Text("Keep")
                             }
+                            CiacolaPrimaryButton(
+                                text = "Discard",
+                                onClick = onDelete,
+                                modifier = Modifier.testTag("ciacola-review-pin-confirm-discard"),
+                            )
                         }
-                    } else {
+                    } else if (primary != null) {
+                        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Tooltip(
-                                    tooltip = {
-                                        Text(
-                                            if (comment.status == ReviewCommentStatus.Applied) {
-                                                "Resolve and dismiss this comment"
-                                            } else {
-                                                "Discard this unapplied comment (confirmation required)"
-                                            },
-                                        )
-                                    },
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (comment.status == ReviewCommentStatus.Applied) {
-                                                onDelete()
-                                            } else {
-                                                confirmDiscard = true
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("ciacola-review-pin-resolve"),
-                                    ) {
-                                        Text("Resolve")
-                                    }
-                                }
-                                if (comment.status != ReviewCommentStatus.Applied) {
-                                    Tooltip(tooltip = { Text("Mark this comment as applied") }) {
-                                        OutlinedButton(
-                                            onClick = onMarkApplied,
-                                            modifier = Modifier.testTag("ciacola-review-pin-mark-applied"),
-                                        ) {
-                                            Text("Mark Applied")
-                                        }
-                                    }
-                                    if (claimed) {
-                                        // A claim has no expiry, so this is the author's only way
-                                        // back if the agent that took the note is gone.
-                                        Tooltip(
-                                            tooltip = {
-                                                Text("Hand this comment back to the queue for another agent")
-                                            },
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = onReleaseClaim,
-                                                modifier = Modifier.testTag("ciacola-review-pin-release-claim"),
-                                            ) {
-                                                Text("Release")
-                                            }
-                                        }
-                                    } else if (!pushAvailable) {
-                                        // Nothing to push to: the queue is the path, and an agent on
-                                        // :deck:reviewWait is already watching it.
-                                    } else if (agentConfigured) {
-                                        val isQueued = comment.status == ReviewCommentStatus.Queued
-                                        val label = if (isQueued) "Send Now" else "Retry Send"
-                                        val tip = if (isQueued) {
-                                            "Send this queued comment to agent"
-                                        } else {
-                                            "Retry dispatching this comment to agent"
-                                        }
-                                        Tooltip(tooltip = { Text(tip) }) {
-                                            CiacolaPrimaryButton(
-                                                text = label,
-                                                onClick = onRetry,
-                                                modifier = Modifier.testTag("ciacola-review-pin-retry"),
-                                            )
-                                        }
+                            CiacolaPrimaryButton(
+                                text = primary.label,
+                                onClick = { perform(primary) },
+                                modifier = Modifier.testTag(
+                                    if (primary == PinAction.Resolve) {
+                                        "ciacola-review-pin-resolve"
                                     } else {
-                                        Tooltip(tooltip = { Text("Configure Target Agent Conversation ID") }) {
-                                            OutlinedButton(onClick = onConfigureAgent) {
-                                                Text("Set Agent…")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (onCopyPrompt != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                CopyPromptForAgentButton(
-                                    testTag = "ciacola-review-pin-copy-prompt",
-                                    onCopy = onCopyPrompt,
-                                )
-                            }
+                                        "ciacola-review-pin-retry"
+                                    },
+                                ),
+                            )
                         }
                     }
                 }
@@ -860,15 +772,57 @@ internal fun AnchoredSelectedPinPopup(
     }
 }
 
+/** The pin popup's `More` menu, holding the actions that are not worth a button. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinOverflowButton(actions: List<PinAction>, onAction: (PinAction) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconActionButton(
+            key = AllIconsKeys.Actions.More,
+            contentDescription = "More actions",
+            onClick = { expanded = !expanded },
+            modifier = Modifier.testTag("ciacola-review-pin-more"),
+            tooltip = { Text("More Actions") },
+        )
+        if (expanded) {
+            PopupMenu(
+                onDismissRequest = {
+                    expanded = false
+                    true
+                },
+                horizontalAlignment = Alignment.End,
+                popupProperties = PopupProperties(focusable = true),
+                modifier = Modifier.testTag("ciacola-review-pin-more-menu"),
+            ) {
+                for (action in actions) {
+                    selectableItem(
+                        selected = false,
+                        onClick = {
+                            expanded = false
+                            onAction(action)
+                        },
+                    ) {
+                        Text(action.label, modifier = Modifier.testTag("ciacola-review-pin-action-${action.name}"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Copies a prompt for the agent to the clipboard: a Jewel icon button with the platform copy icon.
+ * The tooltip says what it copies, and for two seconds after a click that it did.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CopyPromptForAgentButton(
     onCopy: () -> Unit,
     testTag: String,
     enabled: Boolean = true,
-    tooltipText: String = "Copy formatted agent prompt to clipboard",
+    tooltipText: String = "Copy Prompt for Agent",
     modifier: Modifier = Modifier,
-    label: String = "Copy Prompt for Agent",
 ) {
     var copiedNonce by remember { mutableIntStateOf(0) }
     var copied by remember { mutableStateOf(false) }
@@ -881,31 +835,21 @@ internal fun CopyPromptForAgentButton(
         }
     }
 
-    Tooltip(tooltip = { Text(tooltipText) }) {
-        val a11yDescription = when {
-            copied -> "Copied agent prompt"
-            label == "Copy" -> "Copy agent prompt"
-            else -> label
-        }
-        OutlinedButton(
-            enabled = enabled,
-            onClick = {
-                onCopy()
-                copiedNonce++
-            },
-            modifier = modifier
-                .semantics {
-                    contentDescription = a11yDescription
-                }
-                .testTag(testTag),
-        ) {
-            Text(
-                text = if (copied) "Copied" else label,
-                style = JewelTheme.typography.small,
-            )
-        }
-    }
+    IconActionButton(
+        key = if (copied) AllIconsKeys.Actions.Checked else AllIconsKeys.Actions.Copy,
+        contentDescription = if (copied) "Copied" else tooltipText,
+        enabled = enabled,
+        onClick = {
+            onCopy()
+            copiedNonce++
+        },
+        modifier = modifier
+            .semantics { contentDescription = if (copied) "Copied agent prompt" else tooltipText }
+            .testTag(testTag),
+        tooltip = { Text(if (copied) "Copied" else tooltipText) },
+    )
 }
+
 
 internal fun stagePointToOuterOffsetPx(
     stageX: Float,
