@@ -17,6 +17,7 @@ import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.inspector.stageInteractive
+import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
 import dev.sebastiano.ciacola.theme.DeckTheme
 import dev.sebastiano.ciacola.theme.SlidePalette
 import kotlin.math.PI
@@ -45,7 +46,7 @@ class RenderSession private constructor(
     private val subCompositionScrubMillis: () -> Long?,
     private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
     private val playheadResting: () -> Boolean = { false },
-    private val playheadHoldMillisProvider: () -> Long? = { null },
+    private val playheadSlideTimingProvider: (slideId: String) -> PlayheadSlideTiming? = { null },
 ) {
     /**
      * True while the Timeline (or Studio) drives this session's time instead of the free-running
@@ -63,10 +64,12 @@ class RenderSession private constructor(
         get() = isPlayheadControlled && !playheadResting()
 
     /**
-     * How long the controlled playhead has been past the start of the latest beat hold at or
-     * before it, or `null` when the playhead does not drive this session or the time is unknown.
+     * Where the controlled playhead is on [slideId] and when that slide's beats start on the
+     * Timeline, or `null` when the playhead does not drive this session or the slide's timing is
+     * unknown.
      */
-    fun playheadHoldMillis(): Long? = if (isPlayheadControlled) playheadHoldMillisProvider() else null
+    fun playheadSlideTiming(slideId: String): PlayheadSlideTiming? =
+        if (isPlayheadControlled) playheadSlideTimingProvider(slideId) else null
 
     /**
      * Current document rendered by this session (live for [RenderPurpose.Present], frozen
@@ -536,7 +539,7 @@ class RenderSession private constructor(
             subCompositionScrubMillis: () -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
             playheadResting: () -> Boolean = { false },
-            playheadHoldMillis: () -> Long? = { null },
+            playheadSlideTiming: (slideId: String) -> PlayheadSlideTiming? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = { store.document },
@@ -545,7 +548,7 @@ class RenderSession private constructor(
             subCompositionScrubMillis = subCompositionScrubMillis,
             loopActivationOriginMillis = loopActivationOriginMillis,
             playheadResting = playheadResting,
-            playheadHoldMillisProvider = playheadHoldMillis,
+            playheadSlideTimingProvider = playheadSlideTiming,
         )
 
         /** Creates a live presentation session backed by an arbitrary [documentProvider]. */
@@ -556,7 +559,7 @@ class RenderSession private constructor(
             subCompositionScrubMillis: () -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
             playheadResting: () -> Boolean = { false },
-            playheadHoldMillis: () -> Long? = { null },
+            playheadSlideTiming: (slideId: String) -> PlayheadSlideTiming? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Present,
             documentProvider = documentProvider,
@@ -565,7 +568,7 @@ class RenderSession private constructor(
             subCompositionScrubMillis = subCompositionScrubMillis,
             loopActivationOriginMillis = loopActivationOriginMillis,
             playheadResting = playheadResting,
-            playheadHoldMillisProvider = playheadHoldMillis,
+            playheadSlideTimingProvider = playheadSlideTiming,
         )
 
         /** Creates an isolated still-frame session (Overview, lint, PDF) with a frozen document snapshot. */

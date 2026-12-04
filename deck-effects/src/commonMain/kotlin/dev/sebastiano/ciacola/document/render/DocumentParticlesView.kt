@@ -237,8 +237,8 @@ private fun ParticlesCanvas(
                 else -> frameTick / 1_000_000.0
             }
             // Read in the draw scope, so scrubbing within a beat's hold redraws.
-            val holdMs = if (mode == SimClockMode.Playhead) session.playheadHoldMillis()?.toDouble() else null
-            val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode, holdMs)
+            val timing = if (mode == SimClockMode.Playhead) session.playheadSlideTiming(slide.id) else null
+            val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode, timing)
             runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
             runtime to runtime.simulation.stateAtMs(simMs)
         }

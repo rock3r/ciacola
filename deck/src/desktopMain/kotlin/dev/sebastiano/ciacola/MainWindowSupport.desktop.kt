@@ -200,8 +200,8 @@ internal fun rememberMainRenderPipelines(
             timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
         },
         playheadResting = { isTimelinePlayheadResting(studioWorkspace.isStudioOpen, timelineController) },
-        playheadHoldMillis = {
-            timelineController.snapshot.snapshot.holdElapsedMs(timelineController.playheadMs)?.toLong()
+        playheadSlideTiming = { slideId ->
+            timelineController.snapshot.playheadSlideTiming(slideId, timelineController.playheadMs)
         },
     )
     val liveSession = remember(store, activeDeck.id) { newPresentSession() }

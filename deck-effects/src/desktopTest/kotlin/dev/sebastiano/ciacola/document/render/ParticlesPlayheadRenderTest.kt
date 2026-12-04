@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Vec2
+import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -55,7 +56,8 @@ class ParticlesPlayheadRenderTest {
     )
 
     private val resting = mutableStateOf(true)
-    private val holdMs = mutableLongStateOf(300L)
+    /** Playhead time on slide `a`, whose single beat rests from the start. */
+    private val slideMs = mutableLongStateOf(300L)
 
     private fun harness() = DocumentStageHarness(
         doc,
@@ -63,7 +65,9 @@ class ParticlesPlayheadRenderTest {
             documentProvider = { doc },
             masterPlayheadMillis = { 0L },
             playheadResting = { resting.value },
-            playheadHoldMillis = { holdMs.longValue },
+            playheadSlideTiming = { slideId ->
+                if (slideId == "a") PlayheadSlideTiming(slideMs.longValue.toDouble(), listOf(0.0), listOf(0.0)) else null
+            },
         ),
     )
 
@@ -82,18 +86,18 @@ class ParticlesPlayheadRenderTest {
     fun `scrubbing shows the deterministic frame for each playhead time`() {
         val outDir = System.getenv("CIACOLA_PARTICLES_PLAYHEAD_OUT")
         harness().use { h ->
-            h.onUiThread { resting.value = false; holdMs.longValue = 300L }
+            h.onUiThread { resting.value = false; slideMs.longValue = 300L }
             val early = h.settle(2)
             // Frame time alone does not move a scrubbed system.
             val earlyLater = h.settle(30, stepNanos = 16_000_000L)
             assertFramesEqual(early, earlyLater, "a parked scrub playhead shows one frame")
 
-            h.onUiThread { holdMs.longValue = 1_200L }
+            h.onUiThread { slideMs.longValue = 1_200L }
             val late = h.settle(2)
             assertTrue(differ(early, late), "two playhead times in one beat show different particles")
 
             // Seeking back lands on the same frame.
-            h.onUiThread { holdMs.longValue = 300L }
+            h.onUiThread { slideMs.longValue = 300L }
             assertFramesEqual(early, h.settle(2), "seeking back to the same playhead time")
             if (outDir != null) {
                 writePng(early, File(outDir, "scrub-hold-300ms.png"))

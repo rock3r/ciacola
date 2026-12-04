@@ -638,7 +638,8 @@ internal fun isLiveLoopPreviewActive(
 
 /**
  * Whether the Studio Timeline playhead drives the stage but nothing moves it: no ruler scrub, sweep,
- * gesture, playback or loop sub-timeline. Simulations then run live, as in show mode.
+ * explicit seek (Home, End, a header click) queued or being applied, gesture, playback or loop
+ * sub-timeline. Simulations then run live, as in show mode.
  */
 internal fun isTimelinePlayheadResting(
     isStudioOpen: Boolean,
@@ -648,6 +649,7 @@ internal fun isTimelinePlayheadResting(
         !timelineController.isPlaying &&
         !timelineController.isScrubbingRuler &&
         !timelineController.isSweepingTimeline &&
+        !timelineController.isTimelineSeekInFlight &&
         !timelineController.hasActiveGesture &&
         timelineController.activeSubCompLoopId == null
 

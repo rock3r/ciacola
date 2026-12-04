@@ -99,16 +99,6 @@ data class DeckTimelineSnapshot(
      * Time of `(stateIndex, fraction)`. A settled Value state (`fraction == 0`) maps to the start
      * of its click hold, matching its [EventBeatLine.timeMs].
      */
-    /**
-     * How long [timeMs] is past the start of the latest click hold at or before it, or `null`
-     * before the first hold. Inside a hold this is the time into the resting beat; in the
-     * transition that follows it, the hold's length plus the time into the transition.
-     */
-    fun holdElapsedMs(timeMs: Int): Int? {
-        val hold = stateSpans.lastOrNull { it.isHold && it.startMs <= timeMs } ?: return null
-        return timeMs - hold.startMs
-    }
-
     fun timeMsForStateFraction(stateIndex: Int, fraction: Float): Int {
         if (stateSpans.isEmpty()) return 0
         val clampedFrac = fraction.coerceIn(0f, 1f)
