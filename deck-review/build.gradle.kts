@@ -15,6 +15,8 @@ kotlin {
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
             implementation(compose.uiTest)
+            // Reads the app-log lines in tests (ReviewPopupAnchorLogTest).
+            implementation(libs.logback.classic)
         }
     }
 }

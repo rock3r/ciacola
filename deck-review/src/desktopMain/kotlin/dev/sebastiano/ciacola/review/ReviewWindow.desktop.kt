@@ -259,6 +259,7 @@ private fun ReviewOuterWindowOverlay(
     SideEffect {
         val restore = rebuildRestoredSelection
         if (coordinator.pendingSelection == null && restore != null) {
+            coordinator.composerEntryPoint = ReviewComposerEntryPoint.DraftRestore
             coordinator.pendingSelection = restore
             rebuildRestoredSelection = null
         }
@@ -468,6 +469,7 @@ private fun ReviewOuterWindowOverlay(
             if (pending != null) {
                 AnchoredCommentComposerPopup(
                     pending = pending,
+                    entryPoint = coordinator.composerEntryPoint,
                     store = store,
                     themePresetName = preset.name,
                     outerBoundsInRoot = outerBoundsInRoot,
