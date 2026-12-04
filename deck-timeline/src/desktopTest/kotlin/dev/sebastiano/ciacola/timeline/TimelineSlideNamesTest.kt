@@ -47,7 +47,7 @@ class TimelineSlideNamesTest {
     fun `an Animate header never repeats its title as the caption`() = runComposeUiTest {
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                AnimateInspectorHeader(title = "→ Slide 48 · Iris", caption = "→ Slide 48 · Iris", rawId = "id", tag = "h")
+                AnimateInspectorHeader(title = "→ Slide 48 · Iris", caption = "→ Slide 48 · Iris", tag = "h")
             }
         }
         waitForIdle()

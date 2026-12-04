@@ -322,6 +322,7 @@ fun StudioWorkspaceSyncEffects(
                 onInsertSlide = { workspace.insertSlide() },
                 onPickImageAsset = { workspace.pickImageAssetForInsert() },
                 onInsertImage = { stagePoint -> workspace.insertImageFromPicker(targetStagePoint = stagePoint) },
+                onAskAgent = workspace.reviewAgentRequester,
             ),
         )
         onDispose {

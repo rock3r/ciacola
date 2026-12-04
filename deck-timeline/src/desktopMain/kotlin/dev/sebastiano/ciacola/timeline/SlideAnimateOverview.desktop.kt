@@ -41,7 +41,6 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
         AnimateInspectorHeader(
             title = "Slide ${sceneIndex + 1}",
             caption = DeckDisplayNames.slideName(slide, controller.specimens),
-            rawId = slide.id,
             tag = "ciacola-animate-slide-header",
         )
         InspectorInset { InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty") }

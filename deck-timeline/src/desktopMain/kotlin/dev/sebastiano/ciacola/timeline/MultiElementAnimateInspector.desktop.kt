@@ -42,7 +42,6 @@ internal fun MultiElementAnimateInspector(controller: DocumentTimelineController
         AnimateInspectorHeader(
             title = "${nodeIds.size} elements",
             caption = names.joinToString(", "),
-            rawId = nodeIds.joinToString("\n"),
             tag = "ciacola-animate-multi-header",
         )
         InspectorSection(title = "On ${TimelineDisplayNames.beatLabel(beat)}", testTag = "ciacola-animate-section-multi-step") {
@@ -91,12 +90,19 @@ internal fun multiElementSelection(controller: DocumentTimelineController): List
     return controller.stageSelectionIds.takeIf { it.size > 1 && !headerOrLoop }
 }
 
-/** Duration and curve shared by [tracks], applied to all of them in one undo step. */
+/**
+ * Duration and curve (and with [showDelay] each build's own delay) shared by [tracks], applied to
+ * all of them in one undo step.
+ */
 @Composable
-private fun SharedStepFields(controller: DocumentTimelineController, tracks: List<DocumentTimelineTrackRef.SlideBuildTrack>) {
+internal fun SharedStepFields(
+    controller: DocumentTimelineController,
+    tracks: List<DocumentTimelineTrackRef.SlideBuildTrack>,
+    showDelay: Boolean = false,
+) {
     val durations = tracks.map { it.trackPlan.durationMs }.distinct()
     val curves = tracks.map { it.trackPlan.curve }.distinct()
-    val label = "${tracks.size} animations"
+    val label = animationsLabel(tracks.size)
 
     // One transform over every track: a gesture preview restarts from the gesture's base document,
     // so editing the tracks one call at a time would keep only the last one.
@@ -104,6 +110,30 @@ private fun SharedStepFields(controller: DocumentTimelineController, tracks: Lis
         controller.applyDocumentMutation(title, useActiveGesture = inGesture) { doc -> tracks.fold(doc, edit) }
     }
 
+    if (showDelay) {
+        val document = controller.store.document
+        val delays = tracks.map { t ->
+            DocumentTimelineMutationSupport.findNodeOnSlide(document, t.slideId, t.nodeId)?.builds?.getOrNull(t.buildIndex)?.delayMs ?: 0
+        }.distinct()
+        InspectorRow("Delay", labelStyle = studioLabelStyle()) {
+            InspectorNumberField(
+                label = "",
+                value = delays.first(),
+                tag = "multi-delay",
+                mixed = delays.size > 1,
+                onValueChange = { v, g ->
+                    applyToAll(g, "Set delay of $label") { doc, t ->
+                        DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, v.coerceAtLeast(0), null, null)
+                    }
+                },
+                onBeginGesture = { controller.beginGesture("Set delay of $label") },
+                onCommitGesture = { controller.commitActiveGesture() },
+                suffix = "ms",
+                modifier = Modifier.weight(1f),
+                textInputModifier = Modifier.studioTextInputFocus(),
+            )
+        }
+    }
     InspectorRow("Duration", labelStyle = studioLabelStyle()) {
         InspectorNumberField(
             label = "",

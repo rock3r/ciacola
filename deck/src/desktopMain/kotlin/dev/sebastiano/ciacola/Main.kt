@@ -836,6 +836,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
                 commands = studioCommands,
                 insightsScope = appScope,
+                reviewStore = reviewStore,
+                onOpenReviewPanel = { reviewWindowHolder?.visible = true },
                 deckSwitcher = {
                     val availableDecks = currentAvailableDecks()
                     DeckSwitcherDropdown(

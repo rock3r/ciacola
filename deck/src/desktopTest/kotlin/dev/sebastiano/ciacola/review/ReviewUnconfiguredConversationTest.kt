@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -113,24 +114,21 @@ class ReviewUnconfiguredConversationTest {
         onNodeWithTag("ciacola-review-queue-button").performClick()
         waitForIdle()
         mainClock.advanceTimeBy(250)
-        // The store writes the queue, then posts the notice, on its own IO dispatcher, which
-        // neither waitForIdle nor the test clock waits for.
+        // The store writes the queue on its own IO dispatcher, which neither waitForIdle nor the
+        // test clock waits for.
         waitUntil(conditionDescription = "Queued comment written", timeoutMillis = 5_000) {
             store.comments.size == 1
-        }
-        waitUntil(conditionDescription = "Queued notice shown", timeoutMillis = 5_000) {
-            onAllNodes(hasText("Queued comment #1")).fetchSemanticsNodes().isNotEmpty()
         }
 
         assertNull(coordinator.pendingSelection, "Queue should save for later and close composer")
         assertEquals(1, store.comments.size)
         assertEquals(ReviewCommentStatus.Queued, store.comments.single().status)
 
-        // Queueing has to say so. The pin it leaves behind looks the same whether the click was
-        // Queue or a Send that quietly fell back to the queue, which is exactly the confusion.
-        onNodeWithTag("ciacola-review-notice").assertIsDisplayed()
-        onNode(hasText("Queued comment #1")).assertIsDisplayed()
-        onNode(hasText("reviewWait", substring = true)).assertIsDisplayed()
+        // Saving worked, so nothing floats over the stage: the pin and the waiting count say it.
+        waitUntil(conditionDescription = "HUD counts the waiting comment", timeoutMillis = 5_000) {
+            onAllNodes(hasText("1 waiting")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(0, onAllNodesWithTag("ciacola-review-notice").fetchSemanticsNodes().size)
 
         // Clicking the HUD queued button when unconfigured must open the F4 Review configuration panel
         // instead of silently looping Queued -> Applying -> Queued.

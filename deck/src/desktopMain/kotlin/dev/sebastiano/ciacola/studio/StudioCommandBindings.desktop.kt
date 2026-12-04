@@ -19,8 +19,8 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  *   It toggles between Present and Edit and works even while a text field has focus, unless a
  *   focused editor binds `⌘⏎` to save.
  * - `F2` Presenter View, `F3` Review Inspect, `F9` / `F6` docked or detached timeline, `F7` Deck
- *   Theme, `F8` Issues, `⌥⌘I` / `Ctrl+Alt+I` Inspector, the Overview, Keyboard Shortcuts, Add Build Step (Edit mode only) and
- *   switching to deck 1–9.
+ *   Theme, `F8` Issues, `⌥⌘I` / `Ctrl+Alt+I` Inspector, the Overview, Keyboard Shortcuts, Add Build Step (Edit mode only),
+ *   `⌥⌘M` / `Ctrl+Alt+M` Ask Agent and switching to deck 1–9.
  * - Undo and Redo of the document.
  *
  * Every command but the clicker's start button yields to a focused text field and to an entered `"interactive":
@@ -68,6 +68,7 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         .command(StudioActions.Overview, block = workspace::toggleOverview)
         .command(StudioActions.KeyboardShortcuts) { workspace.shortcutsDialogOpen = true }
         .command(StudioActions.AddBuildStep, enabled = keysFree && editing) { workspace.addBuildStep() }
+        .command(StudioActions.AskAgent, enabled = keysFree && !workspace.isAudiencePresenting) { workspace.askAgentAbout() }
         .command(StudioActions.Undo) { workspace.undo() }
         .command(StudioActions.Redo) { workspace.redo() }
     StudioActions.SwitchToDeck.forEachIndexed { index, action ->

@@ -194,6 +194,10 @@ object StudioShortcutReference {
             entry("Interactive specimens", "Take the keyboard back", key(Key.Escape)),
             // StudioActions.TimelineNextTrack / TimelinePreviousTrack and TimelineCurveEditorUi.
             entry("Timeline", "Select the next / previous track", key(Key.DirectionDown), key(Key.DirectionUp)),
+            // StudioActions.TimelineSelectAll and timelineRowMultiSelectClicks on the track rows.
+            entry("Timeline", "Select every track on the slide", key(Key.A, primary = true)),
+            entry("Timeline", "Add or remove a track from the selection", ShortcutKeys.Label("⌘-Click", "Ctrl+Click")),
+            entry("Timeline", "Select a range of tracks", ShortcutKeys.Label("⇧-Click", "Shift+Click")),
             // StudioActions.Timeline* via timelineTransportBindings (timeline focus, docked, detached or in a loop sub-composition).
             entry("Timeline", "Play or pause", *TimelineShortcuts.PlayPause),
             entry("Timeline", "Previous / next build step", TimelineShortcuts.PreviousBuildStep, TimelineShortcuts.NextBuildStep),

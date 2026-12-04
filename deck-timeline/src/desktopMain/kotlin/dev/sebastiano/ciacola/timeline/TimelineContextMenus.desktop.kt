@@ -7,14 +7,17 @@ import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 
 /**
  * The right-click menu of a timeline track row: add an animation to its element, duplicate or
- * delete a build (`Delete` / `Backspace` also delete it), open a loop, copy the id (#170).
- * Deleting keeps the element selected.
+ * delete a build (`Delete` / `Backspace` also delete it), open a loop (#170). Deleting keeps the
+ * element selected. On a row that is part of a multi-row selection the menu acts on the whole
+ * selection instead (see [multiRowMenuEntries]).
  */
 internal fun trackRowMenuEntries(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef?,
-    rawId: String,
 ): List<CiacolaContextMenuEntry> {
+    if (ref != null && controller.hasMultiRowSelection && ref.trackId in controller.selectedTrackIds) {
+        return multiRowMenuEntries(controller)
+    }
     val build = (ref as? DocumentTimelineTrackRef.SlideBuildTrack)?.takeIf { !controller.store.isReadOnly }
     val addAnimation = controller.onAddAnimationRequest
     return joinContextMenuSections(
@@ -49,12 +52,25 @@ internal fun trackRowMenuEntries(
                     ) { controller.deleteBuild(it.slideId, it.nodeId, it.buildIndex) }
                 },
             ),
-            listOf(
-                CiacolaContextMenuEntry.Action(label = "Copy ID", testTag = "ciacola-track-menu-copy-id") {
-                    controller.clipboardWriter(rawId)
-                },
-            ),
         ),
+    )
+}
+
+/**
+ * The right-click menu of a row inside a multi-row selection: delete every selected animation in
+ * one undo step. Rows that are not animations (transitions, specimen tracks, loops) have nothing
+ * to delete, so a selection of only those gets an empty menu.
+ */
+private fun multiRowMenuEntries(controller: DocumentTimelineController): List<CiacolaContextMenuEntry> {
+    if (controller.store.isReadOnly) return emptyList()
+    val count = controller.selectedBuildTracks().size
+    if (count == 0) return emptyList()
+    return listOf(
+        CiacolaContextMenuEntry.Action(
+            label = if (count == 1) "Delete 1 Animation" else "Delete $count Animations",
+            shortcutHint = shortcutText(StageEditingShortcuts.Delete),
+            testTag = "ciacola-track-menu-delete-selected",
+        ) { controller.deleteSelectedBuilds() },
     )
 }
 

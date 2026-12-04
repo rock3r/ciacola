@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola
 
+import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -396,6 +397,8 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         LocalStageDragPreview provides stageDragPreview,
         LocalStageInspectionRegistry provides stageInspectionRegistry,
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,
+        // Every Studio window (the story stage, the detached timeline) reaches "Ask Agent…" here.
+        LocalReviewAgentRequester provides studioWorkspace.reviewAgentRequester,
         *overviewProviders.localValues(),
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {

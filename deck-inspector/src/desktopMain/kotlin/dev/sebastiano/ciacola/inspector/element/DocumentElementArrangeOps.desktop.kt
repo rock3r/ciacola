@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import kotlin.math.abs
 import kotlinx.serialization.json.JsonNull
@@ -30,6 +31,8 @@ data class StageHostCallbacks(
     val onInsertSlide: (() -> Unit)? = null,
     val onPickImageAsset: (() -> String?)? = null,
     val onInsertImage: ((Offset?) -> Unit)? = null,
+    /** Opens the review request composer at an element ("Ask Agent…"); null hides the menu row. */
+    val onAskAgent: ReviewAgentRequester? = null,
 )
 
 /**
