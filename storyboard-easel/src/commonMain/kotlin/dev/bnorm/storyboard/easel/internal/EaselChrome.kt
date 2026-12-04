@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -49,11 +50,22 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -303,11 +315,39 @@ private fun SliderTrack(
     val latestOnChange by rememberUpdatedState(onChange)
     val latestPickEnd by rememberUpdatedState(pickEnd)
     val latestRange by rememberUpdatedState(valueRange)
+    val latestStart by rememberUpdatedState(start)
+    val latestEnd by rememberUpdatedState(end)
     Box(
         modifier
             .fillMaxWidth()
             .height(48.dp)
-            .semantics { role = Role.Button; contentDescription = "Slider" }
+            .semantics {
+                contentDescription = "Slider"
+                progressBarRangeInfo = ProgressBarRangeInfo(end, valueRange)
+                if (!enabled) disabled()
+                setProgress { target ->
+                    if (!enabled) return@setProgress false
+                    latestOnChange(true, target.coerceIn(latestRange.start, latestRange.endInclusive))
+                    true
+                }
+            }
+            .focusable(enabled)
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val range = latestRange
+                val span = range.endInclusive - range.start
+                val step = if (event.isShiftPressed) span / 10f else span / 100f
+                val delta = when (event.key) {
+                    Key.DirectionRight, Key.DirectionUp -> step
+                    Key.DirectionLeft, Key.DirectionDown -> -step
+                    else -> return@onKeyEvent false
+                }
+                // Alt moves the start thumb of a range slider; otherwise the end thumb moves.
+                val isEnd = !(showStartThumb && event.isAltPressed)
+                val current = if (isEnd) latestEnd else latestStart
+                latestOnChange(isEnd, (current + delta).coerceIn(range.start, range.endInclusive))
+                true
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val inset = thumbRadius.toPx()
