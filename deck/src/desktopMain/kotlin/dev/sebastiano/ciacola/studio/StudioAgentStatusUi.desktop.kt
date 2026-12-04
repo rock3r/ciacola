@@ -49,21 +49,25 @@ class AgentStatusActions(
     val onOpenReviewPanel: (() -> Unit)? = null,
 )
 
+/** The tooltip's second line: what the status means, then what a click on the dot does. */
+internal fun agentTooltipDetail(explanation: String, needsConnecting: Boolean): String =
+    explanation + if (needsConnecting) " Click to see how to connect one." else " Click for agent options."
+
 /** Whether [status] means nobody is picking requests up right now, so the menu explains how to connect. */
 internal fun agentNeedsConnecting(status: ReviewAgentStatus): Boolean =
     status is ReviewAgentStatus.NotSeen || status is ReviewAgentStatus.Away
 
 /**
- * The App Bar's quiet agent status: a dot and a short label ("Agent listening", "Agent working",
- * "Agent seen 4 min ago", "No agent"). Hover explains it; a click opens a menu with Ask Agent…,
- * the setup prompt and the review panel. Never moves into `⋯`; without room it keeps only the dot.
+ * The App Bar's quiet agent status: only a dot. Hovering shows Jewel's tooltip, with the status
+ * ("Agent listening", "Agent working on 1 request", "No agent, 1 waiting") as the title and the
+ * explanation below it. A click opens a menu with Ask Agent…, the setup prompt and the review
+ * panel. The dot never moves into `⋯`.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AgentStatusAppBarButton(
     agent: ReviewAgentSnapshot,
     mode: StudioMode,
-    labelled: Boolean,
     testTag: String,
     actions: AgentStatusActions,
 ) {
@@ -77,29 +81,17 @@ internal fun AgentStatusAppBarButton(
             onClick = { expanded = !expanded },
             tooltip = {
                 ShortcutTooltipContent(
-                    description = explanation,
+                    description = label,
                     shortcut = null,
-                    detail = if (needsConnecting) "Click to see how to connect one." else "Click for agent options.",
+                    detail = agentTooltipDetail(explanation, needsConnecting),
                 )
             },
             modifier = Modifier
                 .semantics { contentDescription = "Agent status: $label" }
                 .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 2.dp),
-            ) {
+            Box(Modifier.padding(2.dp), contentAlignment = Alignment.Center) {
                 AgentStatusDot(status, needsAttention = agent.requests.needsAttention > 0)
-                if (labelled) {
-                    Text(
-                        text = label,
-                        style = JewelTheme.typography.regular,
-                        color = JewelTheme.globalColors.text.info,
-                        maxLines = 1,
-                    )
-                }
             }
         }
         if (expanded) {

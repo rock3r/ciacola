@@ -300,7 +300,7 @@ fun StudioAppBar(
                 // quiet default and gives up its room first, like before.
                 isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
                 hasLabel = {
-                    it == AppBarSlot.SaveState || it == AppBarSlot.Agent ||
+                    it == AppBarSlot.SaveState ||
                         it == AppBarSlot.Theme ||
                         it == AppBarSlot.Insert ||
                         it == AppBarSlot.Timeline ||
@@ -436,7 +436,7 @@ private fun AppBarSlotContent(
             onClick = actions.onTogglePresenter,
         )
         AppBarSlot.Agent -> model.agent?.let { agent ->
-            AgentStatusAppBarButton(agent, model.mode, labelled, slotTag("ciacola-app-bar-agent"), actions.agentActions)
+            AgentStatusAppBarButton(agent, model.mode, slotTag("ciacola-app-bar-agent"), actions.agentActions)
         }
         AppBarSlot.Inspector -> {
             val description = if (model.inspectorVisible) "Hide inspector" else "Show inspector"
