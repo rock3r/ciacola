@@ -230,7 +230,6 @@ private fun RowScope.StudioInspectorTabPill(
                     .background(bg, shape)
                     .border(1.dp, border, shape)
                     .accessibleFocusRing(focused, focusRingColor, cornerRadius = 5.dp)
-                    .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
