@@ -170,4 +170,24 @@ class SimClockPlayheadTest {
         assertEquals(2000.0, c.segmentStartMs(1))
         assertEquals(2000.0, c.restEntryMs(1))
     }
+    @Test
+    fun aSimulationThatAppearsAfterASeekLandsAtThePlayheadNotAtTheBeatStart() {
+        // A fresh clock (its node only appears on beat 1) first sees the stage resting at 2300 ms,
+        // after a ruler click from the slide start has already landed.
+        val c = clock()
+        assertEquals(2300.0, c.update(SimSegment.Rest(1), 0f, 0f, null, SimClockMode.Live, timing(2300.0)))
+        c.update(SimSegment.Rest(1), 0f, 0f, 1000.0, SimClockMode.Live, timing(2300.0))
+        assertEquals(2400.0, c.update(SimSegment.Rest(1), 0f, 0f, 1100.0, SimClockMode.Live, timing(2300.0)), 0.001)
+    }
+
+    @Test
+    fun aRestingSeekToAnotherBeatLandsAtThePlayhead() {
+        val c = clock()
+        c.update(SimSegment.Rest(0), 0f, 0f, null, SimClockMode.Live, timing(900.0))
+        c.update(SimSegment.Rest(0), 0f, 0f, 1000.0, SimClockMode.Live, timing(900.0))
+        // The seek lands on beat 2 without a Playhead frame in between.
+        assertEquals(3700.0, c.update(SimSegment.Rest(2), 0f, 0f, 1016.0, SimClockMode.Live, timing(3700.0)))
+        // Resting on the same segment keeps running live, whatever the timing says.
+        assertEquals(3716.0, c.update(SimSegment.Rest(2), 0f, 0f, 1032.0, SimClockMode.Live, timing(3700.0)), 0.001)
+    }
 }
