@@ -293,8 +293,9 @@ class StudioIssuesReviewAndSuppressTest {
             val screenshotPath = assertNotNull(immediateComment.screenshotPath)
             assertTrue(Files.isRegularFile(Path.of(screenshotPath)), "Expected PNG capture at $screenshotPath")
             assertTrue(Files.size(Path.of(screenshotPath)) > 500L, "Expected non-empty annotated PNG")
-            // Renders cleanly inside the standard Review feed card format (#1 · Slide 2 ...) with zero Insight branding.
-            onNodeWithText("#1 · Slide 2 (Second Slide) · Build 1 (Text)", useUnmergedTree = true)
+            // Renders cleanly inside the standard Review feed card format (Slide 2, its title, then
+            // #1 · Build 1 · Text) with zero Insight branding.
+            onNodeWithText("#1 · Build 1 · Text", substring = true, useUnmergedTree = true)
                 .assertIsDisplayed()
 
             // 2. Alt/Option-click `Send to Review` opens AnchoredCommentComposerPopup pre-filled cleanly on Slide 1's element.

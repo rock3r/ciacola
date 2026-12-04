@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -111,15 +112,19 @@ class ReviewPolishAndPositioningTest {
         }
         waitForIdle()
 
-        // 0 comments: Agent Config details are collapsed behind "Agent Configuration" toggle,
-        // and disabled "Send Queued (0)" / "Clear Applied" buttons are not shown.
+        // 0 comments: Agent Config details are collapsed behind the toolbar's "Agent Settings"
+        // toggle, disabled "Send Queued (0)" / "Clear Applied" are not shown, and the empty
+        // state says how to leave a comment.
         onNodeWithTag("ciacola-review-agent-config-toggle").assertIsDisplayed()
-        onNodeWithText("Agent Configuration").assertIsDisplayed()
+        onNodeWithContentDescription("Agent Settings").assertIsDisplayed()
+        onNodeWithTag("ciacola-review-empty-state").assertIsDisplayed()
+        onNodeWithText("No review comments yet").assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("ciacola-review-clear-applied").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-review-header-bar").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-review-panel-conv-id-input").fetchSemanticsNodes().size)
         assertTrue(onAllNodes(hasText("Send Queued (0)")).fetchSemanticsNodes().isEmpty())
 
-        // Clicking "Agent Configuration" expands the Target Agent Conversation ID form.
+        // Clicking "Agent Settings" expands the Target Agent Conversation ID form.
         onNodeWithTag("ciacola-review-agent-config-toggle").performClick()
         waitForIdle()
         onNodeWithTag("ciacola-review-header-bar").assertIsDisplayed()
