@@ -517,6 +517,7 @@ class ReviewCommentStore(
         inQueueTransactionOrNotify {
             val updatedClaims = releaseClaimsInternal(listOf(commentId))
             if (updatedClaims != null) {
+                ReviewQueueLog.claimReleased(commentId)
                 Snapshot.withMutableSnapshot {
                     claimedIds.clear()
                     claimedIds.addAll(updatedClaims)
@@ -620,6 +621,7 @@ class ReviewCommentStore(
             persistCommentsInternal(next)
             prepared
         } ?: return null
+        ReviewQueueLog.requestSaved(snapshot, sendNow = dispatchImmediate)
 
         if (!dispatchImmediate) {
             postNotice(

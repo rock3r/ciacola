@@ -4,12 +4,14 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.encoder.PatternLayoutEncoder
 import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.util.ContextInitializer
 import ch.qos.logback.core.ConsoleAppender
 import ch.qos.logback.core.rolling.FixedWindowRollingPolicy
 import ch.qos.logback.core.rolling.RollingFileAppender
 import ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy
 import ch.qos.logback.core.util.FileSize
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import java.awt.Desktop
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -36,6 +38,15 @@ object CiacolaLogging {
     /** Rolled-over files kept next to [LOG_FILE_NAME] (`ciacola.1.log` to `ciacola.<n>.log`). */
     const val MAX_ARCHIVED_FILES: Int = 5
 
+    /** System property that sets the log level (`TRACE`, `DEBUG`, `INFO`, `WARN` or `ERROR`). */
+    const val LEVEL_PROPERTY: String = "ciacola.log.level"
+
+    /** Environment variable that sets the log level when [LEVEL_PROPERTY] is not set. */
+    const val LEVEL_ENV: String = "CIACOLA_LOG_LEVEL"
+
+    /** The level used when neither [LEVEL_PROPERTY] nor [LEVEL_ENV] names a valid level. */
+    val DEFAULT_LEVEL: Level = Level.INFO
+
     private const val FILE_PATTERN = "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
     private const val CONSOLE_PATTERN = "%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
 
@@ -58,7 +69,11 @@ object CiacolaLogging {
      * [console] is true, an stderr appender. Returns the log file, or `null` when the SLF4J backend
      * is not Logback (the app then keeps running without a file log).
      */
-    fun install(appPaths: CiacolaAppPaths = CiacolaAppPaths.current(), console: Boolean = true): Path? {
+    fun install(
+        appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
+        console: Boolean = true,
+        level: Level = resolveLevel(),
+    ): Path? {
         val context = LoggerFactory.getILoggerFactory() as? LoggerContext ?: return null
         val logFile = logFile(appPaths)
         context.reset()
@@ -66,13 +81,34 @@ object CiacolaLogging {
         if (!context.isStarted) context.start()
 
         val root = context.getLogger(Logger.ROOT_LOGGER_NAME)
-        root.level = Level.INFO
+        root.level = level
         if (console) {
             root.addAppender(consoleAppender(context))
         }
         runCatching { Files.createDirectories(logFile.parent) }
         root.addAppender(fileAppender(context, logFile))
         return logFile
+    }
+
+    /**
+     * The root log level: [LEVEL_PROPERTY] first, then [LEVEL_ENV], then [DEFAULT_LEVEL]. A value
+     * that is not a level name (case is ignored) falls back to the next source.
+     */
+    fun resolveLevel(
+        property: (String) -> String? = System::getProperty,
+        env: (String) -> String? = System::getenv,
+    ): Level = parseLevel(property(LEVEL_PROPERTY)) ?: parseLevel(env(LEVEL_ENV)) ?: DEFAULT_LEVEL
+
+    private fun parseLevel(value: String?): Level? {
+        val name = value?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return null
+        return Level.toLevel(name, null)
+    }
+
+    /** Drops what [install] set up and goes back to the fallback `logback.xml`; for tests. */
+    fun resetToFallback() {
+        val context = LoggerFactory.getILoggerFactory() as? LoggerContext ?: return
+        context.reset()
+        ContextInitializer(context).autoConfig()
     }
 
     /** Flushes and closes every appender, for a clean exit. */
@@ -121,12 +157,42 @@ object CiacolaLogging {
             System.getProperty("java.vm.vendor"),
             System.getProperty("java.vm.name"),
         )
-        if (logFile != null) logger.info("Writing the app log to {}", logFile)
+        if (logFile != null) {
+            val root = (LoggerFactory.getILoggerFactory() as? LoggerContext)?.getLogger(Logger.ROOT_LOGGER_NAME)
+            logger.info("Writing the app log to {} at level {}", logFile, root?.level ?: DEFAULT_LEVEL)
+        }
     }
 
     /** Logs a normal app exit. */
     fun logExit() {
         logger.info("Ciacola exited normally")
+    }
+
+    /**
+     * Shows [logFile] in Finder or the file manager: selected where the desktop supports it,
+     * otherwise by opening its folder. Returns whether a file manager was asked to show it.
+     */
+    fun revealLogFile(logFile: Path = logFile()): Boolean {
+        val shown = runCatching {
+            Files.createDirectories(logFile.parent)
+            if (!Desktop.isDesktopSupported()) return@runCatching false
+            val desktop = Desktop.getDesktop()
+            when {
+                Files.exists(logFile) && desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR) -> {
+                    desktop.browseFileDirectory(logFile.toFile())
+                    true
+                }
+
+                desktop.isSupported(Desktop.Action.OPEN) -> {
+                    desktop.open(logFile.parent.toFile())
+                    true
+                }
+
+                else -> false
+            }
+        }.onFailure { logger.warn("Could not show the log file {}", logFile, it) }.getOrDefault(false)
+        if (shown) logger.info("Showed the log file {} in the file manager", logFile)
+        return shown
     }
 
     private fun consoleAppender(context: LoggerContext): ConsoleAppender<ILoggingEvent> =

@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.presenter
 
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowPlacement
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.GraphicsDevice
@@ -21,6 +22,12 @@ data class DisplayScreenInfo(
     /** `true` for the laptop's own screen, `false` for an external one, `null` when unknown. */
     val isBuiltIn: Boolean? = null,
 )
+
+/** A one-line, log-safe description of this screen: label, id, bounds, and whether it is built in. */
+fun DisplayScreenInfo.logDescription(): String =
+    "$label [id $id, bounds ${bounds.logDescription()}, primary $isPrimary, built-in ${isBuiltIn ?: "unknown"}]"
+
+internal fun Rectangle.logDescription(): String = "${x},${y} ${width}x${height}"
 
 /** Abstracts connected display discovery and window routing for testability. */
 interface DisplayRoutingAdapter {
@@ -201,6 +208,12 @@ class AwtDisplayRouter internal constructor(
         val targetBounds = Rectangle(screen.bounds)
         scheduler.runOnEdt {
             val resolvedStory = findStoryWindow() ?: storyWin
+            CiacolaLoggers.Present.info(
+                "Slides window going full screen on {} (window bounds {}, placement {})",
+                screen.logDescription(),
+                resolvedStory.bounds.logDescription(),
+                resolvedStory.placement,
+            )
             rememberFloatingBounds(resolvedStory)
             moveAndFullscreen(resolvedStory, targetBounds)
         }
@@ -243,10 +256,21 @@ class AwtDisplayRouter internal constructor(
     private fun placePresenterWhenShown(targetBounds: Rectangle, attempt: Int) {
         val presenterWin = findPresenterWindow()
         if (presenterWin != null) {
+            CiacolaLoggers.Present.info(
+                "Presenter view placed on the screen at {} (window bounds {})",
+                targetBounds.logDescription(),
+                presenterWin.bounds.logDescription(),
+            )
             moveWindowToBounds(presenterWin, targetBounds, fullscreen = false)
             return
         }
-        if (attempt >= timings.presenterShowAttempts) return
+        if (attempt >= timings.presenterShowAttempts) {
+            CiacolaLoggers.Present.warn(
+                "Presenter view did not open in time to be placed on the screen at {}",
+                targetBounds.logDescription(),
+            )
+            return
+        }
         scheduler.scheduleOnce(timings.presenterShowPollMs) { placePresenterWhenShown(targetBounds, attempt + 1) }
     }
 
@@ -283,6 +307,12 @@ class AwtDisplayRouter internal constructor(
         if (findStoryWindow() == null) return false
         scheduler.runOnEdt {
             val storyWin = findStoryWindow() ?: return@runOnEdt
+            CiacolaLoggers.Present.info(
+                "Slides window leaving full screen (window bounds {}, placement {}, restoring {})",
+                storyWin.bounds.logDescription(),
+                storyWin.placement,
+                storyBoundsBeforeFullscreen[storyWin.key]?.logDescription() ?: "nothing",
+            )
             pendingTransitions.remove(storyWin.key)?.cancel()
             activeExits.remove(storyWin.key)
             if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating

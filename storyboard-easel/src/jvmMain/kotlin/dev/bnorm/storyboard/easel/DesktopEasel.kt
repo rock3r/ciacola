@@ -12,6 +12,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.assist.rememberAssistantWindow
 import dev.bnorm.storyboard.easel.export.ExportCoordinator
 import dev.bnorm.storyboard.easel.export.ExportMenu
+import dev.bnorm.storyboard.easel.export.ExportObserver
 import dev.bnorm.storyboard.easel.export.ExportProgressPopup
 import dev.bnorm.storyboard.easel.export.StoryboardPdfExporter
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
@@ -63,6 +64,8 @@ fun ApplicationScope.DesktopEasel(
     videoExportStoryboardProvider: (() -> Storyboard)? = null,
     holdDurationForState: ((Storyboard.Index) -> Duration)? = null,
     onRegisterExportActions: ((DesktopExportActions) -> Unit)? = null,
+    /** Told when each PDF or MP4 export starts and ends, for example to write an app log. */
+    exportObserver: ExportObserver? = null,
     /** Application menus placed ahead of the Easel menu (e.g. File, Edit, View). */
     leadingMenus: @Composable MenuBarScope.() -> Unit = {},
     fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
@@ -81,6 +84,7 @@ fun ApplicationScope.DesktopEasel(
     // override or theme change, and a new coordinator would drop a running export's status and
     // re-enable the menu.
     val exportCoordinator = remember { ExportCoordinator() }
+    exportCoordinator.observer = exportObserver
     val pdfExporter = remember(exportCoordinator) { StoryboardPdfExporter(exportCoordinator) }
     val latestHoldDuration by rememberUpdatedState(holdDurationForState)
     val videoExporter = remember(exportCoordinator, holdDurationForState != null) {

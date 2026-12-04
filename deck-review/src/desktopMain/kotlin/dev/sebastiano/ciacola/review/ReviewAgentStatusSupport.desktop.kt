@@ -142,7 +142,10 @@ fun rememberReviewAgentSnapshot(
         while (true) {
             val now = clock()
             val status = withContext(Dispatchers.IO) { runCatching { store.readAgentStatus(now) }.getOrNull() }
-            if (status != null) snapshot = ReviewAgentSnapshot(status, now)
+            if (status != null) {
+                ReviewQueueLog.agentStatus(store, status)
+                snapshot = ReviewAgentSnapshot(status, now)
+            }
             delay(refreshMillis)
         }
     }

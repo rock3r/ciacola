@@ -119,7 +119,9 @@ internal fun ReviewCommentStore.readClaimsUpdateIfChangedInternal(): List<String
     lastClaimsStat = stat
     val ids = if (stat == null) emptySet() else ReviewClaims.readIds(claimsFile) {}
     val sorted = ids.sorted()
-    if (claimedIds.toList() == sorted) return null
+    val before = claimedIds.toList()
+    if (before == sorted) return null
+    ReviewQueueLog.claimsChanged(before, sorted)
     return sorted
 }
 
@@ -176,7 +178,9 @@ internal fun ReviewCommentStore.readCommentsUpdateIfChangedInternal(): List<Slid
         }
         return null
     }
-    if (comments.toList() == parsed) return null
+    val before = comments.toList()
+    if (before == parsed) return null
+    ReviewQueueLog.queueChanged(before, parsed)
     return parsed
 }
 

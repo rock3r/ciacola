@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.insights
 
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -16,6 +17,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Credentials and `Authorization` headers are never logged; any bearer-like patterns passed in error
  * strings are redacted defensively.
+ *
+ * Other tools read `insights.log`, so it keeps its format. The app log (`ciacola.log`) gets a short
+ * pointer for each calibration and warning instead of the full text, because these messages can
+ * carry model output: the step that failed, the outcome, and this file's path.
  */
 class InsightsLogger(
     val logFile: Path = defaultLogFile(),
@@ -36,10 +41,12 @@ class InsightsLogger(
 
     fun info(message: String) {
         appendLine("INFO", message)
+        CiacolaLoggers.Insights.debug("Insights: {} (details in {})", summary(message), normalizedFile)
     }
 
     fun warn(message: String) {
         appendLine("WARN", message)
+        CiacolaLoggers.Insights.warn("Insights: {} (details in {})", summary(message), normalizedFile)
     }
 
     fun logCalibration(result: CalibrationResult) {
@@ -93,6 +100,17 @@ class InsightsLogger(
             )
         }
         appendRawBlock(if (result.passed) "INFO" else "WARN", sb.toString().trimEnd())
+        val appLog = CiacolaLoggers.Insights
+        val line = "Insights calibration {} for model {}: accuracy {} ({}/{}), details in {}"
+        val args = arrayOf<Any?>(
+            status,
+            result.resolvedModel ?: result.configuredModel.ifBlank { "<default>" },
+            formatPct(result.accuracy),
+            result.correctCount,
+            result.totalCount,
+            normalizedFile,
+        )
+        if (result.passed) appLog.info(line, *args) else appLog.warn(line, *args)
     }
 
     fun logAbstain(verdict: CalibratedVerdict, slideId: String? = null) {
@@ -150,6 +168,9 @@ class InsightsLogger(
 
         fun defaultLogFile(appPaths: CiacolaAppPaths = CiacolaAppPaths.current()): Path =
             appPaths.logDir.resolve(INSIGHTS_LOG_FILE_NAME)
+
+        /** The text before the first colon, which names what happened but leaves out details. */
+        private fun summary(message: String): String = message.substringBefore(':').take(160)
 
         internal fun redactSecrets(text: String): String =
             BEARER_REDACT_REGEX.replace(text, "$1<redacted>")

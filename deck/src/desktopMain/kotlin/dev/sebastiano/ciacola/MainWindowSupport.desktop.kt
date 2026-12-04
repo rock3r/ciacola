@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola
 
+import dev.sebastiano.ciacola.core.logging.ExportLogObserver
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -425,6 +426,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                         videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
                         holdDurationForState = renderPipelines.videoHoldDurationForState,
                         onRegisterExportActions = onRegisterExportActions,
+                        exportObserver = ExportLogObserver,
                         leadingMenus = { StudioMenus(studioWorkspace, studioCommands) },
                         fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
                         windowHost = { onClose, state, title, content ->

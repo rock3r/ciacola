@@ -69,7 +69,7 @@ class StoryboardPdfExporter(
 
     /** Asks for a target file and exports [storyboard] to it. Ignored while an export is running. */
     suspend fun export(storyboard: Storyboard) {
-        coordinator.runExclusive(failureMessage = ::failureMessage) { updateStatus ->
+        coordinator.runExclusive(kind = "PDF", failureMessage = ::failureMessage) { updateStatus ->
             val file = FileKit.openFileSaver(
                 suggestedName = storyboard.title,
                 defaultExtension = "pdf",
@@ -89,7 +89,7 @@ class StoryboardPdfExporter(
         storyboard: Storyboard,
         path: Path,
     ) {
-        coordinator.runExclusive(failureMessage = ::failureMessage) { updateStatus ->
+        coordinator.runExclusive(kind = "PDF", failureMessage = ::failureMessage) { updateStatus ->
             OffscreenSceneThread.run { exportAsPdfLocked(storyboard, path, updateStatus) }
         }
     }
@@ -110,6 +110,7 @@ class StoryboardPdfExporter(
             val frames = storyboard.indices
             val pageWidth = storyboard.format.size.width
             val pageHeight = storyboard.format.size.height
+            coordinator.reportStarted(path, "${frames.size} pages of ${pageWidth}x$pageHeight")
 
             for ((page, frame) in frames.withIndex()) {
                 updateStatus(

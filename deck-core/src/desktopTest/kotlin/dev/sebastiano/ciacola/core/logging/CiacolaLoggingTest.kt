@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.core.logging
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.util.ContextInitializer
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
@@ -128,6 +129,38 @@ class CiacolaLoggingTest {
         CiacolaLogging.shutdown()
 
         assertEquals(1, Regex("onceMarker").findAll(logFile.readText()).count())
+    }
+
+    @Test
+    fun `log level comes from the property, then the environment, then the default`() {
+        val property = CiacolaLogging.LEVEL_PROPERTY
+        val env = CiacolaLogging.LEVEL_ENV
+        fun resolve(props: Map<String, String>, envs: Map<String, String>) =
+            CiacolaLogging.resolveLevel(property = props::get, env = envs::get)
+
+        assertEquals(Level.INFO, resolve(emptyMap(), emptyMap()))
+        assertEquals(Level.DEBUG, resolve(mapOf(property to "debug"), mapOf(env to "WARN")))
+        assertEquals(Level.WARN, resolve(emptyMap(), mapOf(env to " warn ")))
+        assertEquals(Level.TRACE, resolve(mapOf(property to "loud"), mapOf(env to "TRACE")))
+        assertEquals(Level.INFO, resolve(mapOf(property to ""), mapOf(env to "nonsense")))
+    }
+
+    @Test
+    fun `a raised level writes debug lines and the default level does not`() {
+        val paths = appPaths(CiacolaAppPaths.LOG_DIR_PROPERTY to tempDir.resolve("logs").toString())
+        val logFile = assertNotNull(CiacolaLogging.install(paths, console = false, level = Level.DEBUG))
+        CiacolaLoggers.Present.debug("debugMarker {}", 1)
+        CiacolaLogging.shutdown()
+        assertTrue("debugMarker 1" in logFile.readText())
+
+        Files.delete(logFile)
+        CiacolaLogging.install(paths, console = false, level = CiacolaLogging.DEFAULT_LEVEL)
+        CiacolaLoggers.Present.debug("quietMarker {}", 2)
+        CiacolaLoggers.Present.info("infoMarker {}", 3)
+        CiacolaLogging.shutdown()
+        val text = logFile.readText()
+        assertFalse("quietMarker" in text, text)
+        assertTrue("infoMarker 3" in text, text)
     }
 
     @Test
