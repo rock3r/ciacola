@@ -3,16 +3,34 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.MatchedPair
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 
 /** The role of one entry in the Magic Move Root Transition Overlay. */
 internal enum class OverlayLayerRole { Matched, Exiting, Entering }
 
 /**
- * Stage bounds of a root node from its authored frame, or `null` when the frame is incomplete or
- * the node is rotated or scaled (the bounds are then unknown).
+ * True when everything [node] paints stays inside its frame. Leaf nodes paint inside their frame.
+ * A container proves it only when it has no children or clips them: with `clip`, or with a
+ * rounded surface, whose chrome clips to its shape. An unclipped child can paint anywhere.
+ */
+internal fun overlayPaintStaysInFrame(node: NodeSpec): Boolean {
+    if (node.children.isEmpty()) return true
+    val container = when (node.kind) {
+        NodeKind.Stack -> node.stack
+        NodeKind.Row -> node.row
+        NodeKind.Column -> node.column
+        else -> null
+    } ?: return false
+    return container.clip || (container.surface?.cornerRadius ?: 0.0) > 0.0
+}
+
+/**
+ * Stage bounds of a root node from its authored frame, or `null` when the frame is incomplete,
+ * the node is rotated or scaled, or its paint can escape the frame (the bounds are then unknown).
  */
 internal fun overlayRootStageBounds(node: NodeSpec): Rect? {
+    if (!overlayPaintStaysInFrame(node)) return null
     val f = node.frame ?: return null
     val x = f.x ?: return null
     val y = f.y ?: return null
@@ -27,11 +45,11 @@ internal fun overlayRootStageBounds(node: NodeSpec): Rect? {
 /**
  * Stage bounds of a node placed by the stage-space [affine] (ancestor-composed, from
  * [dev.sebastiano.ciacola.document.CrossSlideGeometry.computeDocumentTransform]), as the box
- * around its four mapped corners. Returns `null` when the geometry is not document-determined or
- * the node has no explicit size: the bounds are then unknown.
+ * around its four mapped corners. Returns `null` when the geometry is not document-determined, the
+ * node has no explicit size, or its paint can escape the frame: the bounds are then unknown.
  */
 internal fun overlayAffineStageBounds(node: NodeSpec, affine: Affine2D, isDocumentDetermined: Boolean): Rect? {
-    if (!isDocumentDetermined) return null
+    if (!isDocumentDetermined || !overlayPaintStaysInFrame(node)) return null
     val w = node.frame?.w ?: return null
     val h = node.frame?.h ?: return null
     val corners = listOf(affine.mapPoint(0.0, 0.0), affine.mapPoint(w, 0.0), affine.mapPoint(0.0, h), affine.mapPoint(w, h))

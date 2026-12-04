@@ -193,6 +193,42 @@ class MagicMoveOverlayLayeringTest {
         assertFalse(overlayBoundsOverlap(panel, overlayRootStageBounds(chip.fromNode)), "the parent-local frame would miss it")
     }
 
+    private fun stackWithChild(clip: Boolean = false, cornerRadius: Double? = null) = NodeSpec(
+        id = "exitStack",
+        frame = FrameSpec(0.0, 0.0, 100.0, 100.0),
+        stack = ContainerPayload(
+            clip = clip,
+            surface = cornerRadius?.let { SurfaceSpec(cornerRadius = it) },
+            children = listOf(NodeSpec(id = "far", frame = FrameSpec(150.0, 0.0, 50.0, 50.0), stack = ContainerPayload())),
+        ),
+    )
+
+    @Test
+    fun `an exiting container with an unclipped child keeps its source stacking`() {
+        // Source [matched, exitStack], destination [incoming, matched]. The stack's frame is x 0-100, but its
+        // unclipped child paints at x 150-200, over the matched node; the incoming panel spans x 0-200.
+        val exitStack = stackWithChild()
+        assertNull(overlayRootStageBounds(exitStack))
+        val order = layer(
+            Entry("in:panel", OverlayLayerRole.Entering, rect(0f, 0f, 200f, 100f)),
+            Entry("matched", OverlayLayerRole.Matched, rect(150f, 0f, 50f, 50f)),
+            Entry("out:stack", OverlayLayerRole.Exiting, overlayRootStageBounds(exitStack)),
+        )
+        assertEquals(listOf("in:panel", "matched", "out:stack"), order)
+    }
+
+    @Test
+    fun `a container keeps its frame bounds only when its children are clipped`() {
+        val frame = Rect(0f, 0f, 100f, 100f)
+        assertEquals(frame, overlayRootStageBounds(stackWithChild(clip = true)))
+        assertEquals(frame, overlayRootStageBounds(stackWithChild(cornerRadius = 12.0)))
+        assertNull(overlayRootStageBounds(stackWithChild(cornerRadius = 0.0)))
+        assertEquals(Rect(128f, 200f, 928f, 680f), overlayRootStageBounds(codePanel()), "leaf nodes keep their frame")
+        val unclipped = nestedChipPair().copy(fromNode = stackWithChild(), toNode = stackWithChild())
+        assertNull(unclipped.fromStageBounds())
+        assertNull(unclipped.toStageBounds())
+    }
+
     @Test
     fun `a matched node without document-determined geometry has unknown bounds`() {
         val chip = nestedChipPair().copy(isDocumentDetermined = false)
