@@ -60,6 +60,7 @@ private class RetainedAnimaticHolder(var current: Animatic? = null)
 @Composable
 fun rememberAnimatic(
     initialIndex: Storyboard.Index = Storyboard.Index(0, 0),
+    backwardNavigation: BackwardNavigation = BackwardNavigation.Instant,
     storyboard: () -> Storyboard,
 ): Animatic {
     val holder = remember { RetainedAnimaticHolder() }
@@ -93,6 +94,8 @@ fun rememberAnimatic(
             holder.current = next
         }
     }
+    // A plain property, not a key: changing the policy must not rebuild the animatic.
+    animatic.backwardNavigation = backwardNavigation
     LaunchedEffect(animatic) {
         animatic.restoreRetainedScrubIfNeeded()
     }
@@ -778,6 +781,8 @@ class Animatic internal constructor(
      * Pressing again while animating snaps the running advance to its target and continues (or
      * reverses it), exactly like the original navigation model. Segments are animated by seeking
      * (see [runSegmentBySeeking]), so presenting and timeline scrubbing render identical frames.
+     * Backward steps follow [backwardNavigation]: by default they rest on the previous beat at
+     * once instead of animating ([stepBackwardInstantly]).
      *
      * Every press counts, however fast presses come: a press records its step before it first
      * suspends, and a press that is still waiting for its turn when a newer one arrives only
@@ -788,8 +793,84 @@ class Animatic internal constructor(
     suspend fun advance(direction: AdvanceDirection): Boolean {
         navigationEpoch += 1
         return exclusive(undispatched = true) { superseded ->
-            advanceLocked(direction, registerOnly = superseded())
+            if (direction == AdvanceDirection.Backward && backwardNavigation == BackwardNavigation.Instant) {
+                stepBackwardInstantly(registerOnly = superseded())
+            } else {
+                advanceLocked(direction, registerOnly = superseded())
+            }
         } ?: true
+    }
+
+    /**
+     * How [advance] steps backward. Every navigation caller (keyboard, clicker, overlay and
+     * assistant buttons, the presenter, Studio's beat buttons) goes through [advance], so this one
+     * policy decides for all of them. [rememberAnimatic] sets it.
+     */
+    var backwardNavigation: BackwardNavigation = BackwardNavigation.Instant
+
+    /**
+     * One backward step under [BackwardNavigation.Instant]: rests directly on the previous beat
+     * with no reverse animation.
+     *
+     * The destination is one beat before the beat [advance] has recorded as reached: the previous
+     * beat when resting, or the beat a forward segment (or a scrub paused inside a segment)
+     * started from. Like [advanceLocked], the step is recorded in [currentState] and
+     * [targetState] before the first suspension, so bursts of presses each count.
+     *
+     * The snap itself cannot be cancelled: a newer press waits for it, so [transitionState]
+     * always rests on [currentState] when the next press starts.
+     */
+    private suspend fun stepBackwardInstantly(registerOnly: Boolean): Boolean {
+        val heading = toDirection(currentState.index, targetState.index)
+        val destination = when (heading) {
+            // A forward segment is playing (or a scrub paused inside one): undo it.
+            AdvanceDirection.Forward -> currentState
+            // Resting, or heading backward already: one beat before where it is going.
+            else -> nextValueState(targetState, AdvanceDirection.Backward)
+                // Already on the first beat: nothing to do unless the transition still has to land.
+                ?: if (transitionState.currentState == targetState && transitionState.targetState == targetState) {
+                    return false
+                } else {
+                    targetState
+                }
+        }
+        val changed = transitionState.currentState != destination || transitionState.targetState != destination
+        currentState = destination
+        targetState = destination
+        restingMidSegment = false
+        restedAtBoundaryBySeek = false
+        retainedScrubSegment = -1
+        sceneCleanlySettled = true
+        // A cancelled chained segment may have left the stage frozen for its successor; this step
+        // takes that freeze over and ends it.
+        val inheritedFreeze = frozenForChainedSegment
+        frozenForChainedSegment = false
+        val wasSettling = scrubSettling && !inheritedFreeze
+        withContext(NonCancellable) {
+            if (registerOnly) {
+                // The newer press steps on from here; keep the transition on the recorded beat.
+                if (inheritedFreeze) scrubSettling = false
+                transitionState.snapTo(destination)
+                needsRestFrame = true
+                liveFramePresented = false
+                return@withContext
+            }
+            try {
+                if (!changed) return@withContext
+                if (renderFrameClock != null) {
+                    // Keep the last presented frame up while the snap composes, so neither a
+                    // mid-segment frame nor a half-snapped one reaches the screen.
+                    freezePresentedFrame()
+                    snapTransitionCleanly(destination)
+                } else {
+                    transitionState.snapTo(destination)
+                }
+                needsRestFrame = true
+            } finally {
+                scrubSettling = wasSettling
+            }
+        }
+        return true
     }
 
     /**

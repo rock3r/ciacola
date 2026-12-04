@@ -54,6 +54,7 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
   - **Present on Display** menu / toolbar: route the audience stage to a secondary display
 - **Stage curtains (`B` or `.` / `W`):** toggle a solid blackout or whiteout screen over the audience stage. `Esc`, repeating the key, clicking the stage or advancing clears the curtain, and any other key without a modifier lifts it without moving on.
 - **Presenting with a clicker:** a presentation remote (a Logitech Spotlight or a generic clicker) works from whichever window has focus, the audience stage or Presenter View. Its start button sends **`F5`** or **`Shift+F5`**, which starts presenting from the current slide and, pressed again, stops. Next and previous send **`Page Down`** / **`Page Up`** (some clickers send the arrows, `Space`, `Enter` or `Backspace`), which step one build step at a time, across slide boundaries. Its blank-screen button sends **`B`** or **`.`**.
+- **Stepping back is instant:** going forward plays each build step and transition. Going back rests on the previous build step or slide at once, with no reverse animation, the way Keynote does. A back press while a step is still playing returns to where that step started.
 
 ---
 
@@ -224,7 +225,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 
 # Export CFR H.264 MP4 headlessly
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/out.mp4
-# The same, played backward from the last beat (checks backward transitions)
+# The same, played backward from the last beat. Live navigation steps back instantly;
+# this export plays every transition in reverse, to check how backward transitions look
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
 
 # Canonicalize or verify tracked *.deck.json files
