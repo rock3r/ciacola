@@ -41,7 +41,7 @@ class DeckCatalogDiscoveryTest {
             )
 
             val entries = DeckCatalog.discoverEntries(tmpDir)
-            assertTrue(entries.size >= 6, "Expected 4 built-ins + 2 discovered entries, got ${entries.map { it.id }}")
+            assertTrue(entries.size >= 7, "Expected all built-in decks + 2 discovered entries, got ${entries.map { it.id }}")
 
             val foundation = DeckCatalog.byId(DeckCatalog.FOUNDATION_ID, entries)
             assertEquals("Ciacola Foundation", foundation.title)

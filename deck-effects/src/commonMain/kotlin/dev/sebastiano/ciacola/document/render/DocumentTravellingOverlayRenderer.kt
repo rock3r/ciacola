@@ -316,8 +316,6 @@ internal fun DocumentMagicMoveOverlayLayer(
                             entries += RootOverlayEntry.Matched(pair)
                         }
                         // Named unmatched effects (zoom, moveIn, ...) can carry a node outside its frame.
-                        val exitEffect = transitionSpec.unmatchedExit.takeIf { transitionSpec.fadeUnmatched }
-                        val enterEffect = transitionSpec.unmatchedEnter.takeIf { transitionSpec.fadeUnmatched }
                         // Fading outgoing nodes draw below the incoming nodes they overlap.
                         val layered = lowerExitsBelowOverlappingEntrances(
                             entries = entries,
@@ -325,8 +323,8 @@ internal fun DocumentMagicMoveOverlayLayer(
                             boundsOf = {
                                 when (it) {
                                     is RootOverlayEntry.Matched -> it.pair.fromStageBounds()
-                                    is RootOverlayEntry.Exiting -> overlayUnmatchedStageBounds(it.node, exitEffect)
-                                    is RootOverlayEntry.Entering -> overlayUnmatchedStageBounds(it.node, enterEffect)
+                                    is RootOverlayEntry.Exiting -> overlayUnmatchedStageBounds(it.node, MagicMoveUnmatchedEffects.effectFor(transitionSpec, it.node, exiting = true))
+                                    is RootOverlayEntry.Entering -> overlayUnmatchedStageBounds(it.node, MagicMoveUnmatchedEffects.effectFor(transitionSpec, it.node, exiting = false))
                                 }
                             },
                         )
@@ -351,8 +349,12 @@ internal fun DocumentMagicMoveOverlayLayer(
                             val exitIdx = entries.indexOfFirst { it is RootOverlayEntry.Exiting && it.node.id == id }
                             val enterIdx = entries.indexOfFirst { it is RootOverlayEntry.Entering && it.node.id == id }
                             val exitNode = (entries[exitIdx] as RootOverlayEntry.Exiting).node
-                            val nodeBounds = overlayUnmatchedStageBounds(exitNode, exitEffect ?: enterEffect)
                             val enterEntry = entries[enterIdx] as RootOverlayEntry.Entering
+                            val nodeBounds = overlayUnmatchedStageBounds(
+                                exitNode,
+                                MagicMoveUnmatchedEffects.effectFor(transitionSpec, exitNode, exiting = true)
+                                    ?: MagicMoveUnmatchedEffects.effectFor(transitionSpec, enterEntry.node, exiting = false),
+                            )
                             collidingModes[id] = collidingCrossfadeMode(
                                 exitNode = exitNode,
                                 enterNode = enterEntry.node,
@@ -364,8 +366,8 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     when (it) {
                                         // A moving node counts with the whole area it sweeps.
                                         is RootOverlayEntry.Matched -> overlayBoundsOverlap(nodeBounds, it.pair.sweptStageBounds())
-                                        is RootOverlayEntry.Exiting -> overlayBoundsOverlap(nodeBounds, overlayUnmatchedStageBounds(it.node, exitEffect))
-                                        is RootOverlayEntry.Entering -> overlayBoundsOverlap(nodeBounds, overlayUnmatchedStageBounds(it.node, enterEffect))
+                                        is RootOverlayEntry.Exiting -> overlayBoundsOverlap(nodeBounds, overlayUnmatchedStageBounds(it.node, MagicMoveUnmatchedEffects.effectFor(transitionSpec, it.node, exiting = true)))
+                                        is RootOverlayEntry.Entering -> overlayBoundsOverlap(nodeBounds, overlayUnmatchedStageBounds(it.node, MagicMoveUnmatchedEffects.effectFor(transitionSpec, it.node, exiting = false)))
                                     }
                                 },
                                 // Cut transitions keep each copy on its own cut track.
@@ -708,6 +710,7 @@ internal class UnmatchedEffectsEvalCache(
                 lookaheadStore?.get(if (exiting) fromSlide.id else toSlide.id, id)
                     ?.let { Size(it.widthPx.toFloat(), it.heightPx.toFloat()) }
             },
+            nodeOnSide = { id, exiting -> (if (exiting) fromSlide else toSlide).findNodeDeep(id) },
         )
         lastT = tMs
         lastLookaheadVersion = lv
@@ -720,4 +723,15 @@ private fun overlayRoleOf(entry: RootOverlayEntry): OverlayLayerRole = when (ent
     is RootOverlayEntry.Matched -> OverlayLayerRole.Matched
     is RootOverlayEntry.Exiting -> OverlayLayerRole.Exiting
     is RootOverlayEntry.Entering -> OverlayLayerRole.Entering
+}
+
+private fun SlideSpec.findNodeDeep(id: String): NodeSpec? {
+    fun walk(nodes: List<NodeSpec>): NodeSpec? {
+        for (n in nodes) {
+            if (n.id == id) return n
+            walk(n.children)?.let { return it }
+        }
+        return null
+    }
+    return walk(nodes)
 }

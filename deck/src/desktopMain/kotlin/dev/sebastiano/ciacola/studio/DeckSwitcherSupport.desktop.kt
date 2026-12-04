@@ -585,7 +585,7 @@ fun DeckSwitcherDropdown(
 
 /**
  * Menu-only + decorator [EaselWindow] that installs:
- * 1. The macOS top-level `Deck` menu (`⌘⌥1..4`) globally across all Ciacola windows.
+ * 1. The macOS top-level `Deck` menu (`⌘⌥1..9`) globally across all Ciacola windows.
  * 2. The Story window's focus root: a fallback focus target with the window's keymap bindings
  *    (slide navigation, [shortcutBindings]), so they work whatever holds focus.
  */

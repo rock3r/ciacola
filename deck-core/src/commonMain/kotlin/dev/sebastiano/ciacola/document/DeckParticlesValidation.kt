@@ -35,7 +35,8 @@ internal object DeckParticlesValidation {
         particles.beatMs?.let { if (it <= 0) issues += loadError("PARTICLES_BAD_RANGE", addr, "beatMs must be > 0, got $it.") }
         particles.stillMs?.let { if (it < 0) issues += loadError("PARTICLES_BAD_RANGE", addr, "stillMs must be >= 0, got $it.") }
         validateLook(particles.look, "$addr/look", issues)
-        if (particles.emitters.isEmpty()) {
+        // A physics-only system (rigid bodies, no particles) still shows its bodies.
+        if (particles.emitters.isEmpty() && particles.physics?.bodies.isNullOrEmpty()) {
             issues += lintWarning("PARTICLES_NO_EMITTERS", addr, "Particle system has no emitters, so it never shows anything.")
         }
         val seen = hashSetOf<String>()

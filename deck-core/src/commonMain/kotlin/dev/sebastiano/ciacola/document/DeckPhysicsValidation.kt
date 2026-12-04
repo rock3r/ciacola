@@ -121,6 +121,14 @@ internal object DeckPhysicsValidation {
         }
         if (b.fill?.isBlank() == true) issues += loadError("PARTICLES_BAD_COLOR", addr, "A body's 'fill' must not be blank.")
         if (b.held && !b.dynamic) issues += lintWarning("PHYSICS_HELD_STATIC", addr, "A static body is never released, so 'held' does nothing.")
+        b.crop?.let { crop ->
+            if (b.shape != PhysicsBodyShapes.TEXT) {
+                issues += lintWarning("PHYSICS_CROP_IGNORED", addr, "'crop' only trims the pieces of a 'text' body.")
+            }
+            if (crop.w?.let { it > 0.0 } == false || crop.h?.let { it > 0.0 } == false) {
+                issues += loadError("PHYSICS_BAD_RANGE", addr, "crop 'w' and 'h' must be > 0.")
+            }
+        }
     }
 
     private fun isConvex(points: List<Vec2>): Boolean {

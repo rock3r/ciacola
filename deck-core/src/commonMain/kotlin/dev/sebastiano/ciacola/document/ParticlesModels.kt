@@ -204,6 +204,11 @@ data class PhysicsBodySpec(
     val text: String? = null,
     /** `text`: `character` (default), `word` or `line`. */
     val by: String? = null,
+    /**
+     * `text`: keeps only the part of each piece inside this rectangle, in the text node's own units
+     * (origin at its frame's top left). Omitted sides are unbounded; pieces left empty are dropped.
+     */
+    val crop: FrameSpec? = null,
     /** `node`: the top-level slide node whose frame becomes a static box collider. */
     val node: String? = null,
     val angle: Double = 0.0,

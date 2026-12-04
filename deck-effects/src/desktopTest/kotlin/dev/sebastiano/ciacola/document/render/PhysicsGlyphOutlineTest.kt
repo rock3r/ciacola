@@ -13,9 +13,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import org.jetbrains.skia.Rect
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PhysicsGlyphOutlineTest {
@@ -38,6 +40,19 @@ class PhysicsGlyphOutlineTest {
         // The O's counter is empty.
         assertFalse(outline.contains((ink.left + ink.right) / 2f, (ink.top + ink.bottom) / 2f))
         assertTrue(outline.contains(ink.left + ink.width * 0.06f, (ink.top + ink.bottom) / 2f))
+    }
+
+    @Test
+    fun croppedPiecesKeepOnlyThePartInsideTheCrop() {
+        val outline = assertNotNull(glyphOutline(layout("H"), 0..0, fontResolver = null))
+        val ink = outline.bounds
+        val cutX = ink.left + ink.width * 0.6f
+        val tail = assertNotNull(cropOutline(outline, Rect.makeLTRB(cutX, -1e6f, 1e6f, 1e6f))).bounds
+        // Sliced straight along the crop's left edge, the rest of the letter untouched.
+        assertTrue(abs(tail.left - cutX) < 0.5f, "cut at ${tail.left}, expected $cutX")
+        assertTrue(abs(tail.right - ink.right) < 0.5f && abs(tail.top - ink.top) < 0.5f)
+        // A crop beside the letter leaves nothing.
+        assertNull(cropOutline(outline, Rect.makeLTRB(ink.right + 10f, ink.top, ink.right + 40f, ink.bottom)))
     }
 
     @Test

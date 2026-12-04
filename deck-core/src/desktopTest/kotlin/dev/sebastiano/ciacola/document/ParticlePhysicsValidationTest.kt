@@ -192,6 +192,24 @@ class ParticlePhysicsValidationTest {
     }
 
     @Test
+    fun `a text body crop validates, and is ignored on other shapes`() {
+        val ok = """{ "bodies": [ { "id": "l", "shape": "text", "text": "title", "crop": { "x": 40, "w": 30 } } ] }"""
+        assertEquals(emptyList(), codes(ok))
+        val bad = codes("""{ "bodies": [ { "id": "l", "shape": "text", "text": "title", "crop": { "w": 0 } } ] }""")
+        assertTrue("PHYSICS_BAD_RANGE" in bad, "$bad")
+        val ignored = codes("""{ "bodies": [ { "id": "b", "w": 20, "h": 20, "crop": { "x": 4 } } ] }""")
+        assertEquals(listOf("PHYSICS_CROP_IGNORED"), ignored)
+    }
+
+    @Test
+    fun `a physics-only system without emitters is not warned about`() {
+        val physicsOnly = deck("""{ "bodies": [ { "id": "l", "shape": "text", "text": "title" } ] }""")
+            .replace(""""emitters": [ { "id": "a", "rate": 50 } ], """, "")
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(physicsOnly))
+        assertTrue(decoded.lintIssues.none { it.code == "PARTICLES_NO_EMITTERS" }, "${decoded.lintIssues}")
+    }
+
+    @Test
     fun `release builds need held bodies and a known target`() {
         val ok = """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 40 } ]"""
         assertEquals(emptyList(), codes(everyShape, ok))

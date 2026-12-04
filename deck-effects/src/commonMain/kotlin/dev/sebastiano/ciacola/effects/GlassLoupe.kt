@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
@@ -64,6 +65,7 @@ import dev.sebastiano.ciacola.inspector.ModifierLocalStageAlpha
 import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.LoupeStyle
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -415,6 +417,12 @@ fun GlassLoupeStage(
             // Flat and unzoomed (an emerge's first frame, a melt's last), the lens would only
             // redraw the slide over itself; skipping it keeps those frames exactly the slide.
             if (frame.zoomMix <= 0f && frame.thicknessScale <= 0f) return@Canvas
+            val resting = optics()
+            val thickness = resting.thickness * frame.thicknessScale
+            val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
+            // The same holds at rest for flat 1x glass (lift and thickness 0) whose fill matches
+            // the slide background: drawing it could only add rounding noise along its rim.
+            if (isGlassLensInvisible(geometry.zoom, thickness, activeLensBg, effectiveBg)) return@Canvas
             val lensPath = geometry.lensPath()
             // The lens is recorded into its own layer (lens plus room for the contact shadow) so
             // the glass shader runs on the already-magnified pixels of that region only.
@@ -428,35 +436,35 @@ fun GlassLoupeStage(
             )
             lensLayer.record(size = layerSize) {
                 translate(-origin.x, -origin.y) {
-                    clipPath(lensPath) {
-                        // Explicit bounds: the layer is lens-sized but drawn in stage coordinates.
-                        val lensTopLeft = geometry.lensRect.topLeft
-                        val lensSize = geometry.lensRect.size
-                        drawRect(color = effectiveBg, topLeft = lensTopLeft, size = lensSize)
-                        // The fill fades with the zoom, so an emerge starts (and a melt ends) on
-                        // exactly the plain slide.
-                        val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
-                        if (activeLensBg != Color.Unspecified && frame.zoomMix > 0f) {
-                            val fill = activeLensBg.copy(alpha = activeLensBg.alpha * frame.zoomMix)
-                            drawRect(color = fill, topLeft = lensTopLeft, size = lensSize)
-                        }
-                        withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
-                            drawLayer(specimenLayer)
-                            if (bitmapRegistry != null) {
-                                // Faded with the zoom too, so a flat lens leaves bitmaps as on the slide.
-                                drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords, frame.zoomMix)
-                            }
+                    // The whole lens view is composed first and cut to the lens shape once, at the
+                    // end. Clipping each draw to the anti-aliased outline instead would blend the
+                    // background and every layer separately along the rim, leaving a faint seam
+                    // there even when the lens shows exactly the slide beneath it.
+                    val layerTopLeft = origin
+                    val layerArea = layerSize.toSize()
+                    drawRect(color = effectiveBg, topLeft = layerTopLeft, size = layerArea)
+                    // The fill fades with the zoom, so an emerge starts (and a melt ends) on
+                    // exactly the plain slide.
+                    if (activeLensBg != Color.Unspecified && frame.zoomMix > 0f) {
+                        val fill = activeLensBg.copy(alpha = activeLensBg.alpha * frame.zoomMix)
+                        drawRect(color = fill, topLeft = layerTopLeft, size = layerArea)
+                    }
+                    withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
+                        drawLayer(specimenLayer)
+                        if (bitmapRegistry != null) {
+                            // Faded with the zoom too, so a flat lens leaves bitmaps as on the slide.
+                            drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords, frame.zoomMix)
                         }
                     }
+                    drawPath(lensPath, color = Color.Black, blendMode = BlendMode.DstIn)
                 }
             }
-            val resting = optics()
             lensLayer.renderEffect = lensEffects.effectFor(
                 glassLensUniforms(
                     geometry = geometry,
                     layerOrigin = origin,
                     layerSize = layerSize,
-                    optics = resting.copy(thickness = resting.thickness * frame.thicknessScale),
+                    optics = resting.copy(thickness = thickness),
                     meniscus = frame.meniscus,
                 ),
             )
@@ -528,6 +536,18 @@ private fun backOut(t: Float): Float {
     val u = t - 1f
     return 1f + u * u * ((GLASS_EMERGE_OVERSHOOT + 1f) * u + GLASS_EMERGE_OVERSHOOT)
 }
+
+/**
+ * Whether a resting glass lens would draw exactly the slide beneath it: unmagnified ([zoom] 1),
+ * flat ([thickness] 0, so no refraction, rim or shadow) and with no fill, or a fill matching the
+ * slide [background].
+ */
+internal fun isGlassLensInvisible(zoom: Float, thickness: Float, lensFill: Color, background: Color): Boolean =
+    abs(zoom - 1f) < GLASS_IDENTITY_ZOOM_EPSILON &&
+        thickness <= 0f &&
+        (lensFill == Color.Unspecified || lensFill.alpha <= 0f || lensFill == background)
+
+private const val GLASS_IDENTITY_ZOOM_EPSILON = 1e-4f
 
 /** Room around the lens layer for the contact shadow (its blur plus its drop at full lift). */
 internal val GLASS_LENS_SHADOW_MARGIN: Dp = 48.dp

@@ -11,11 +11,12 @@ import kotlin.test.assertTrue
 
 class FoundationDeckTest {
     @Test
-    fun catalogRegistersAllFourCanonicalDocumentDecks() {
+    fun catalogRegistersAllCanonicalDocumentDecks() {
         assertEquals("foundation", DeckCatalog.FOUNDATION_ID)
         assertEquals("shaders-quickie-2025", DeckCatalog.SHADERS_QUICKIE_ID)
         assertEquals("jewel-talk-2024", DeckCatalog.JEWEL_TALK_ID)
         assertEquals("not-just-plain-text-2024", DeckCatalog.NOT_JUST_PLAIN_TEXT_ID)
+        assertEquals("smooth-entrance", DeckCatalog.SMOOTH_ENTRANCE_ID)
         assertEquals(DeckCatalog.FOUNDATION_ID, DeckCatalog.defaultEntry.id)
         assertEquals("decks/foundation.deck.json", DeckCatalog.foundation.resourcePath)
         assertEquals("decks/foundation.assets", DeckCatalog.foundation.assetsResourceDir)

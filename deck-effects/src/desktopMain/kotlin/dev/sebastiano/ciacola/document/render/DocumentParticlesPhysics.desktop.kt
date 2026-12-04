@@ -29,6 +29,8 @@ import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.Path
 import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathOp
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.TextLine
 
 internal actual fun physicsTextPieces(
@@ -69,9 +71,21 @@ internal actual fun physicsTextPieces(
     val outlines = ArrayList<Any>()
     val colors = ArrayList<Int>()
     val fontResolver = ctx.fontResolverHandle as? DeckFontResolver
+    // The crop is authored in the text node's units; the layout starts inside its padding.
+    val crop = spec.crop?.let { c ->
+        val left = (c.x ?: Double.NEGATIVE_INFINITY) - (padding?.left ?: 0.0)
+        val top = (c.y ?: Double.NEGATIVE_INFINITY) - (padding?.top ?: 0.0)
+        Rect.makeLTRB(
+            left.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
+            top.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
+            c.w?.let { (left + it).toFloat() } ?: CROP_UNBOUNDED,
+            c.h?.let { (top + it).toFloat() } ?: CROP_UNBOUNDED,
+        )
+    }
     for (range in pieceRanges(layout, spec.by ?: "character")) {
-        val laidOut = glyphOutline(layout, range, fontResolver)
+        val uncropped = glyphOutline(layout, range, fontResolver)
             ?: layout.getPathForRange(range.first, range.last + 1).asSkiaPath()
+        val laidOut = if (crop == null) uncropped else cropOutline(uncropped, crop).also { uncropped.close() } ?: continue
         val b = laidOut.bounds
         // Pieces without ink (spaces, empty lines) would be zero-size bodies; skip them.
         if (b.width <= 0f || b.height <= 0f) continue
@@ -88,6 +102,24 @@ internal actual fun physicsTextPieces(
         colors += colorAt(layout, range.first) ?: fallback
     }
     return PhysicsTextPieces(boxes.toFloatArray(), outlines, colors.toIntArray())
+}
+
+/** Far enough to stand in for an unbounded crop side without overflowing Skia's path maths. */
+private const val CROP_UNBOUNDED = 1.0e6f
+
+/**
+ * The part of [outline] inside [crop] (both in layout coordinates), or `null` when nothing is left.
+ * The cut edges are straight, as if the letters were sliced along the rectangle.
+ */
+internal fun cropOutline(outline: Path, crop: Rect): Path? {
+    val result = PathBuilder().use { rect -> rect.addRect(crop).detach() }.use { rect ->
+        Path.makeCombining(outline, rect, PathOp.INTERSECT)
+    } ?: return null
+    if (result.bounds.width <= 0f || result.bounds.height <= 0f) {
+        result.close()
+        return null
+    }
+    return result
 }
 
 /**

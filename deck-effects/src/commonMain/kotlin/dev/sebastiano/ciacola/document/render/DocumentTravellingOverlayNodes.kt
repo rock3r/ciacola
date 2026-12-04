@@ -96,12 +96,21 @@ internal fun DocumentStaticRootOverlayNode(
             scaleX = t.scaleX.toFloat()
             scaleY = t.scaleY.toFloat()
             // A particles system fades itself (see LocalParticlesLayerAlpha), and a container that
-            // holds one fades in a layer without bounds (see unboundedFade).
-            alpha = if (node.particles != null || holdsNestedParticles) 1f else effectiveAlphaProvider()
+            // holds one fades in a layer without bounds (see unboundedFade). A node carried by an
+            // unmatched effect fades in the effect's own layer below: fading here would composite
+            // it offscreen at its resting bounds and clip the motion that carries it out of them.
+            alpha = if (node.particles != null || holdsNestedParticles || effectLayerProvider() != null) {
+                1f
+            } else {
+                effectiveAlphaProvider()
+            }
             overflow.applyTo(this)
         }
         .unboundedFade(holdsNestedParticles, effectiveAlphaProvider)
-        .applyDocumentLayerState(overflow = overflow) { effectLayerProvider() ?: LayerState.Identity }
+        .applyDocumentLayerState(overflow = overflow) {
+            val layer = effectLayerProvider() ?: return@applyDocumentLayerState LayerState.Identity
+            if (node.particles != null || holdsNestedParticles) layer else layer.copy(alpha = effectiveAlphaProvider())
+        }
         // An unmatched node keeps the copies of the beat it rests on while it fades.
         .let { if (node.kind != NodeKind.Loupe && node.repeat != null) it.documentRepeat(node.repeat, ctx.colorResolver) { null } else it }
         .then(stageHooksMod)
@@ -514,7 +523,9 @@ internal fun buildTravellingSpecimenTrackProgress(
         val fromVal = if (fromLastBeat >= fromBeat) 1f else 0f
         // At slide B's Start (before Entrance(B)), beat-0 and later tracks are at 0f.
         val toVal = if (toBeat < 0) 1f else 0f
-        fromVal + (toVal - fromVal) * p
+        // Hold slide A's settled state for the whole move and switch only when it lands: tweening
+        // fromVal -> toVal would play the specimen's one-shot animation backwards mid-move.
+        if (p >= 1f) toVal else fromVal
     }
 }
 

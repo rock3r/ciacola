@@ -262,6 +262,12 @@ class SimClock(
         // A beat whose transition takes no time (only sim builds) goes straight from rest to rest.
         val steppedForward = previous == SimSegment.Rest(beat - 1)
         val steppedBack = previous == SimSegment.Rest(beat + 1)
+        // A step that snaps back to its rest mid-flight without playing backward was cancelled (a
+        // video export, for one, starts a step, discards its first frames and starts it again).
+        // The audience last saw the moment the step began, not the beat's first arrival.
+        val cancelledStep = previous == SimSegment.Beat(beat) && forward
+        // Likewise a cancelled step to the next slide: the simulation just carries on.
+        val cancelledLeave = previous == SimSegment.Leaving(beat) && forward
         when {
             continuing -> Unit
             arrivedForward -> {
@@ -274,6 +280,8 @@ class SimClock(
                 restEntries[beat] = simMs
                 forgetAfter(beat, keepSegmentStartOf = beat)
             }
+            cancelledStep -> simMs = segmentStarts[beat + 1] ?: restEntryMs(beat)
+            cancelledLeave -> Unit
             arrivedBackward || steppedBack -> {
                 forward = true
                 simMs = restEntryMs(beat)

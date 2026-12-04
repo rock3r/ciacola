@@ -41,8 +41,8 @@ import kotlinx.coroutines.launch
 /**
  * Verifies document-deck catalog registration, [StudioSessionStore] persistence, and live switching
  * across decks via [DeckSwitcherDropdown] + [PresenterDashboard]:
- * - [DeckCatalog.entries] registers all 4 canonical document decks (`foundation`, `shaders-quickie-2025`,
- *   `jewel-talk-2024`, `not-just-plain-text-2024`).
+ * - [DeckCatalog.entries] registers all 5 canonical document decks (`foundation`, `shaders-quickie-2025`,
+ *   `jewel-talk-2024`, `not-just-plain-text-2024`, `smooth-entrance`).
  * - `-Dciacola.deck=<id>` takes precedence over `.storyboard/session.json`.
  * - Switching decks resets to `(0, 0)`, isolates per-deck [DeckDocumentStore]s, persists `session.json`,
  *   and updates the Presenter top bar deck title badge.
@@ -58,9 +58,10 @@ class DeckSwitcherTest {
                 DeckCatalog.SHADERS_QUICKIE_ID,
                 DeckCatalog.JEWEL_TALK_ID,
                 DeckCatalog.NOT_JUST_PLAIN_TEXT_ID,
+                DeckCatalog.SMOOTH_ENTRANCE_ID,
             ),
             DeckCatalog.entries.map { it.id },
-            "Built-in DeckCatalog must register all 4 canonical document decks",
+            "Built-in DeckCatalog must register all 5 canonical document decks",
         )
 
         val rootDir = Files.createTempDirectory("ciacola-deck-switch-unit-")
