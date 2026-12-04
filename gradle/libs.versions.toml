@@ -13,6 +13,8 @@ ktor = "3.5.2"
 collection = "1.6.0"
 annotations = "26.1.0"
 filekit = "0.15.0"
+slf4j = "2.0.20"
+logback = "1.6.8"
 
 [plugins]
 antlr-kotlin = { id = "com.strumenta.antlr-kotlin", version.ref = "antlr-kotlin" }
@@ -47,4 +49,6 @@ ktor-client-engine-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor
 ktor-client-engine-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-serialization-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version = "3.0.8" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 androidx-collection = { module = "androidx.collection:collection", version.ref = "collection" }

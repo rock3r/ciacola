@@ -1,0 +1,175 @@
+package dev.sebastiano.ciacola.core.logging
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.classic.encoder.PatternLayoutEncoder
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.ConsoleAppender
+import ch.qos.logback.core.rolling.FixedWindowRollingPolicy
+import ch.qos.logback.core.rolling.RollingFileAppender
+import ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy
+import ch.qos.logback.core.util.FileSize
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Collections
+import java.util.WeakHashMap
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+
+/**
+ * Ciacola's application log: `ciacola.log` in [CiacolaAppPaths.logDir], plus a copy on stderr.
+ *
+ * Only Studio calls [install]. The headless CLIs keep the fallback `logback.xml` (warnings and
+ * errors on stderr only), so their stdout output and exit behaviour do not change.
+ *
+ * Never log slide text, speaker notes, or API keys here: the file is meant to be attached to bug
+ * reports.
+ */
+object CiacolaLogging {
+    const val LOG_FILE_NAME: String = "ciacola.log"
+
+    /** The file rolls over when it grows past this size. */
+    const val MAX_FILE_SIZE: String = "5MB"
+
+    /** Rolled-over files kept next to [LOG_FILE_NAME] (`ciacola.1.log` to `ciacola.<n>.log`). */
+    const val MAX_ARCHIVED_FILES: Int = 5
+
+    private const val FILE_PATTERN = "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
+    private const val CONSOLE_PATTERN = "%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
+
+    private val logger: Logger by lazy { LoggerFactory.getLogger("dev.sebastiano.ciacola.Ciacola") }
+
+    /**
+     * Throwables already written with their stack trace, so that an exception which a window
+     * handler logs and then rethrows is not logged a second time by the uncaught-exception handler.
+     */
+    private val alreadyLogged: MutableSet<Throwable> = Collections.synchronizedSet(
+        Collections.newSetFromMap(WeakHashMap()),
+    )
+
+    /** The app log file for [appPaths]; it follows every [CiacolaAppPaths] override property. */
+    fun logFile(appPaths: CiacolaAppPaths = CiacolaAppPaths.current()): Path =
+        appPaths.logDir.resolve(LOG_FILE_NAME)
+
+    /**
+     * Replaces the Logback configuration with a rolling file appender writing to [logFile] and, when
+     * [console] is true, an stderr appender. Returns the log file, or `null` when the SLF4J backend
+     * is not Logback (the app then keeps running without a file log).
+     */
+    fun install(appPaths: CiacolaAppPaths = CiacolaAppPaths.current(), console: Boolean = true): Path? {
+        val context = LoggerFactory.getILoggerFactory() as? LoggerContext ?: return null
+        val logFile = logFile(appPaths)
+        context.reset()
+        // shutdown() stops the context; a later install (tests, relaunch in one JVM) restarts it.
+        if (!context.isStarted) context.start()
+
+        val root = context.getLogger(Logger.ROOT_LOGGER_NAME)
+        root.level = Level.INFO
+        if (console) {
+            root.addAppender(consoleAppender(context))
+        }
+        runCatching { Files.createDirectories(logFile.parent) }
+        root.addAppender(fileAppender(context, logFile))
+        return logFile
+    }
+
+    /** Flushes and closes every appender, for a clean exit. */
+    fun shutdown() {
+        (LoggerFactory.getILoggerFactory() as? LoggerContext)?.stop()
+    }
+
+    /**
+     * Installs a default handler that logs uncaught exceptions on any thread with their full stack
+     * trace, then passes them to the handler that was installed before (if any).
+     */
+    fun installUncaughtExceptionHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(uncaughtExceptionHandler(previous))
+    }
+
+    /** The handler [installUncaughtExceptionHandler] installs; exposed for tests. */
+    fun uncaughtExceptionHandler(previous: Thread.UncaughtExceptionHandler?): Thread.UncaughtExceptionHandler =
+        Thread.UncaughtExceptionHandler { thread, throwable ->
+            logUncaught("Uncaught exception in thread '${thread.name}'", throwable)
+            previous?.uncaughtException(thread, throwable)
+        }
+
+    /**
+     * Logs a crash with its full stack trace, unless the same throwable was already logged. Returns
+     * whether it wrote anything.
+     */
+    fun logUncaught(message: String, throwable: Throwable): Boolean {
+        if (!alreadyLogged.add(throwable)) return false
+        logger.error(message, throwable)
+        return true
+    }
+
+    /** Logs the app start with the app version, the OS, and the Java runtime. */
+    fun logStartup(logFile: Path?) {
+        val version = CiacolaLogging::class.java.`package`?.implementationVersion
+            ?: System.getProperty("jpackage.app-version")
+            ?: "development build"
+        logger.info(
+            "Ciacola {} starting on {} {} ({}), Java {} ({} {})",
+            version,
+            System.getProperty("os.name"),
+            System.getProperty("os.version"),
+            System.getProperty("os.arch"),
+            System.getProperty("java.runtime.version") ?: System.getProperty("java.version"),
+            System.getProperty("java.vm.vendor"),
+            System.getProperty("java.vm.name"),
+        )
+        if (logFile != null) logger.info("Writing the app log to {}", logFile)
+    }
+
+    /** Logs a normal app exit. */
+    fun logExit() {
+        logger.info("Ciacola exited normally")
+    }
+
+    private fun consoleAppender(context: LoggerContext): ConsoleAppender<ILoggingEvent> =
+        ConsoleAppender<ILoggingEvent>().apply {
+            this.context = context
+            name = "STDERR"
+            target = "System.err"
+            encoder = encoder(context, CONSOLE_PATTERN)
+            start()
+        }
+
+    private fun fileAppender(context: LoggerContext, logFile: Path): RollingFileAppender<ILoggingEvent> {
+        val appender = RollingFileAppender<ILoggingEvent>()
+        appender.context = context
+        appender.name = "FILE"
+        // Logback reads backslashes in file name patterns as escapes; forward slashes work on Windows.
+        appender.file = logFile.toString().replace('\\', '/')
+        appender.encoder = encoder(context, FILE_PATTERN)
+
+        val rollingPolicy = FixedWindowRollingPolicy().apply {
+            this.context = context
+            setParent(appender)
+            fileNamePattern = logFile.resolveSibling("ciacola.%i.log").toString().replace('\\', '/')
+            minIndex = 1
+            maxIndex = MAX_ARCHIVED_FILES
+        }
+        val triggeringPolicy = SizeBasedTriggeringPolicy<ILoggingEvent>().apply {
+            this.context = context
+            maxFileSize = FileSize.valueOf(MAX_FILE_SIZE)
+        }
+        appender.rollingPolicy = rollingPolicy
+        appender.triggeringPolicy = triggeringPolicy
+        rollingPolicy.start()
+        triggeringPolicy.start()
+        appender.start()
+        return appender
+    }
+
+    private fun encoder(context: LoggerContext, pattern: String): PatternLayoutEncoder =
+        PatternLayoutEncoder().apply {
+            this.context = context
+            this.pattern = pattern
+            charset = StandardCharsets.UTF_8
+            start()
+        }
+}
