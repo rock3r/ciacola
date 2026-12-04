@@ -14,14 +14,15 @@ Launch the desktop app from the repository root (Gradle automatically provisions
 ./gradlew :deck:run
 ```
 
-The app opens **Ciacola Foundation** (`foundation`) by default and remembers window geometry, open panels, and slide position in `.storyboard/`. Four canonical decks are included out of the box:
+The app opens **Ciacola Foundation** (`foundation`) by default and remembers window geometry, open panels, and slide position in `.storyboard/`. Five canonical decks are included out of the box:
 
 - `foundation` — 5-slide sandbox exercising core typography, shaders, code morphs, and transitions
 - `shaders-quickie-2025` — 45 slides with live interactive SkSL teaching shaders
 - `jewel-talk-2024` — 73 slides with live JetBrains Jewel UI & Swing Bridge specimens
 - `not-just-plain-text-2024` — 141 slides exploring typography morphs, text effects, and Markdown
+- `smooth-entrance` — 66-slide *Smooth Entrance: A New Text Rabbit Hole* (Ch. 0–4) deck
 
-Pass `-Pciacola.deck=<id>` (for example `./gradlew :deck:run -Pciacola.deck=shaders-quickie-2025`), use the App Bar switcher (`Open .deck.json…` for external files), or press `⌘⌥1`..`⌘⌥4` to switch decks.
+Pass `-Pciacola.deck=<id>` (for example `./gradlew :deck:run -Pciacola.deck=shaders-quickie-2025`), use the App Bar switcher (`Open .deck.json…` for external files), or press `⌘⌥1`..`⌘⌥5` to switch decks.
 
 For live Kotlin specimen editing without restarting the app:
 
@@ -115,7 +116,7 @@ CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
 | Module / Path | Role |
 |---|---|
 | [`syntax-highlight/`](syntax-highlight/) | Standalone zero-extra-dependency KMP ANTLR4 lexers (`commonMain`: JVM, JS, WasmJs) covering 32 languages, including 1-level sub-highlighting for Diff and Markdown |
-| [`deck/`](deck/) | Desktop application root (`Main.kt`, `DeckCatalog`, `AllDocumentDecks`), 4 tracked `.deck.json` talks + live `@Composable`/SkSL specimens, headless CLI (`lintDeck`, `verifyRewrite`, `insightsIgnore*`, `renderSlides`, `exportVideo`, `captureFrames`, `captureVideo`), and Spectre E2E tests |
+| [`deck/`](deck/) | Desktop application root (`Main.kt`, `DeckCatalog`, `AllDocumentDecks`), 5 tracked `.deck.json` talks + live `@Composable`/SkSL specimens, headless CLI (`lintDeck`, `verifyRewrite`, `insightsIgnore*`, `renderSlides`, `exportVideo`, `captureFrames`, `captureVideo`), and Spectre E2E tests |
 | [`deck-core/`](deck-core/) | `.deck.json` schema & validation, `CanonicalJson`, `DeckDocumentStore`, atomic file sync, analytical `SegmentPlanner`, `DeckClock`, `DeckTheme`, `DeckFontResolver` |
 | [`deck-effects/`](deck-effects/) | `MagicText v2` behind `DeckTextRenderer`, 3-tier animation effects & transitions, SkSL shaders, animated mesh backdrop, `WarpCodeAdapter`, Skia path trimming |
 | [`deck-presenter/`](deck-presenter/) | Jewel Presenter View window, speaker notes, timer, display routing, Quick Jump, and stage curtains |

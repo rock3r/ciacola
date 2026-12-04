@@ -15,6 +15,9 @@ package dev.sebastiano.ciacola.document
  * - `MATCH_KEY_AMBIGUOUS`: two nodes on one slide share a key; the first in document order pairs.
  * - `MATCH_KEY_UNPAIRED`: no node on a Magic Move neighbour carries the key, so the node never travels.
  * - `TRANSITION_FADE_UNMATCHED_IGNORED`: `fadeUnmatched` only applies to Magic Move.
+ * - `NODE_MAGIC_MOVE_UNKNOWN_EFFECT` / `NODE_MAGIC_MOVE_EFFECT_UNSUPPORTED` / `NODE_MAGIC_MOVE_IGNORED`:
+ *   a node's `magicMove.enter` / `exit` must name a layer enter/exit effect, on a slide that a Magic
+ *   Move enters (for `enter`) or leaves (for `exit`).
  */
 internal object TransitionValidation {
 
@@ -38,6 +41,35 @@ internal object TransitionValidation {
         }
 
         ZoomNavigationValidation.validate(document, issues)
+
+        for ((i, slide) in slides.withIndex()) {
+            val entersByMagicMove = slides.getOrNull(i - 1)?.let(::outgoingIsMagicMove) == true
+            val leavesByMagicMove = outgoingIsMagicMove(slide) && i + 1 < slides.size
+            walkNodes(slide.nodes) { node ->
+                val motion = node.magicMove ?: return@walkNodes
+                for ((side, spec, applies) in listOf(
+                    Triple("enter", motion.enter, entersByMagicMove),
+                    Triple("exit", motion.exit, leavesByMagicMove),
+                )) {
+                    if (spec == null) continue
+                    val addr = "${slide.id}/${node.id}/magicMove/$side"
+                    val decl = BuildEffectRegistry.Standard.find(spec.effect)
+                    when {
+                        decl == null -> issues += lintError("NODE_MAGIC_MOVE_UNKNOWN_EFFECT", "$addr/effect", "Unknown build effect '${spec.effect}'.")
+                        !decl.carriesUnmatchedObjects -> issues += lintWarning(
+                            "NODE_MAGIC_MOVE_EFFECT_UNSUPPORTED",
+                            "$addr/effect",
+                            "'${spec.effect}' cannot carry a whole unmatched object (only layer enter/exit effects can); it fades instead.",
+                        )
+                        !applies -> issues += lintWarning(
+                            "NODE_MAGIC_MOVE_IGNORED",
+                            addr,
+                            "No Magic Move ${if (side == "enter") "enters" else "leaves"} '${slide.id}', so this '$side' motion never plays.",
+                        )
+                    }
+                }
+            }
+        }
 
         val keysBySlide = slides.associate { it.id to keyedNodes(it) }
         for ((i, slide) in slides.withIndex()) {
@@ -127,6 +159,13 @@ internal object TransitionValidation {
             issues += lintWarning("TRANSITION_COUNT_IGNORED", "$addr/count", "'count' only applies to a 'wipe' with shape 'bars'.")
         } else if (count !in 2..40) {
             issues += lintWarning("TRANSITION_COUNT_RANGE", "$addr/count", "'count' must be 2..40 (got $count); it is clamped.")
+        }
+    }
+
+    private fun walkNodes(nodes: List<NodeSpec>, visit: (NodeSpec) -> Unit) {
+        for (node in nodes) {
+            visit(node)
+            walkNodes(node.children, visit)
         }
     }
 

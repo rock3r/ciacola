@@ -285,12 +285,12 @@ class DeckTextWrapAndArrowAuditTest {
         assertEquals(
             emptyList(),
             unintendedWraps.map { "${it.deckId}[${it.fontMode}]/${it.slideId}/${it.nodeId}: ${it.lineTexts}" },
-            "All unintended Skia soft-wraps across all 264 slides must be eliminated",
+            "All unintended Skia soft-wraps across all catalog slides must be eliminated",
         )
         assertEquals(
             emptyList(),
             uniqueArrows,
-            "All concatenated OPEN+TRI arrow shapes across all 4 decks must be converted to heads",
+            "All concatenated OPEN+TRI arrow shapes across all catalog decks must be converted to heads",
         )
         assertEquals(
             emptyList(),
@@ -298,7 +298,7 @@ class DeckTextWrapAndArrowAuditTest {
             "All dotted strokes (dash[0] <= 0.1) must specify cap",
         )
 
-        // Permanent audit: zero accidental MagicMove ID collisions across all 4 decks
+        // Permanent audit: zero accidental MagicMove ID collisions across all catalog decks
         val mmCollisions = mutableListOf<String>()
         for (entry in DeckCatalog.entries) {
             val doc = loadClasspathDeckDocument(entry)

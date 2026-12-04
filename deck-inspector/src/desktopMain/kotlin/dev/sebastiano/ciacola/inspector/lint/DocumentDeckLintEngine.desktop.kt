@@ -783,10 +783,13 @@ class DocumentDeckLintEngine(
                     val a = textEntries[i]
                     val b = textEntries[j]
                     if (a.node.id in b.ancestorIds || b.node.id in a.ancestorIds || a.node.hidesRepeatOriginal || b.node.hidesRepeatOriginal) continue
-                    val inter = a.bounds.intersect(b.bounds)
+                    // Compare what is drawn: a scaled node occupies its frame scaled about its origin.
+                    val aBounds = a.bounds.scaledAboutOrigin(a.node)
+                    val bBounds = b.bounds.scaledAboutOrigin(b.node)
+                    val inter = aBounds.intersect(bBounds)
                     if (inter.width > 1f && inter.height > 1f) {
                         val area = inter.width * inter.height
-                        val minArea = min(a.bounds.width * a.bounds.height, b.bounds.width * b.bounds.height).coerceAtLeast(1f)
+                        val minArea = min(aBounds.width * aBounds.height, bBounds.width * bBounds.height).coerceAtLeast(1f)
                         if (area / minArea >= OVERLAP_THRESHOLD_FRACTION) {
                             issues += DocumentLintIssue(
                                 id = "overlap:${slide.id}:$beat:${a.node.id}:${b.node.id}",
@@ -903,7 +906,7 @@ class DocumentDeckLintEngine(
                                 other.node.id !in entry.ancestorIds &&
                                 entry.node.id !in other.ancestorIds &&
                                 other.node.text == null &&
-                                rectsIntersectStrictly(other.bounds, sampleRect)
+                                DocumentDeckLintAssets.rectsIntersectStrictly(other.bounds, sampleRect)
                         }
                         .map { it.node.id }
                         .toSet()
@@ -998,9 +1001,6 @@ class DocumentDeckLintEngine(
 
     private fun resolveAssetPathOnDisk(deckId: String, src: String, deckDir: Path?, assetsDir: Path?): Path? =
         DocumentDeckLintAssets.resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir)
-
-    private fun rectsIntersectStrictly(a: Rect, b: Rect): Boolean =
-        DocumentDeckLintAssets.rectsIntersectStrictly(a, b)
 
     private fun checkBounds(
         slide: SlideSpec,

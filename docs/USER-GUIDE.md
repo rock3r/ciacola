@@ -16,7 +16,7 @@ Launch the desktop app from the repository root (Gradle auto-provisions JetBrain
 
 By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window (remembering window size, open tools, and slide position in `.storyboard/session.json`).
 
-Four canonical decks are included out of the box:
+Five canonical decks are included out of the box:
 
 | Deck ID | Slides | Summary |
 |---|---|---|
@@ -24,11 +24,12 @@ Four canonical decks are included out of the box:
 | `shaders-quickie-2025` | 45 | *Shaders Quickie* talk with interactive SkSL teaching shaders |
 | `jewel-talk-2024` | 73 | *Project Sparkles* talk with live Jewel Swing/Compose component specimens |
 | `not-just-plain-text-2024` | 141 | *Not Just Plain Text* talk with typography morphs, SkSL text effects, and Markdown specimens |
+| `smooth-entrance` | 66 | *Smooth Entrance: A New Text Rabbit Hole* (Ch. 0–4) with deterministic text-shaping, mask, and telemetry specimens |
 
 Switch decks at any time using any of these:
 - **Launch flag:** `./gradlew :deck:run -Pciacola.deck=<deck-id>` (e.g. `shaders-quickie-2025`)
 - **App Bar switcher:** click the leftmost deck selector in the Studio top bar (`Open .deck.json…` loads any external deck file)
-- **Menu bar / shortcuts:** **Deck** menu or `⌥⌘1`..`⌥⌘4` / `Ctrl+Alt+1`..`Ctrl+Alt+4` (up to `9` when additional `.deck.json` files are discovered in `-Dciacola.decks.dir=<path>`)
+- **Menu bar / shortcuts:** **Deck** menu or `⌥⌘1`..`⌥⌘5` / `Ctrl+Alt+1`..`Ctrl+Alt+5` (up to `9` when additional `.deck.json` files are discovered in `-Dciacola.decks.dir=<path>`)
 
 ### Compose Hot Reload
 

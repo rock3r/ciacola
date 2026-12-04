@@ -299,6 +299,111 @@
       ]
     },
     {
+      "id": "specimens-smooth-1",
+      "title": "Smooth specimens 1",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-1:aiChatAnswer", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.aiChatAnswer"}},
+        {"id": "specimens-smooth-1:attemptCounter", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.attemptCounter"}},
+        {"id": "specimens-smooth-1:bidiDragSelect", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.bidiDragSelect"}},
+        {"id": "specimens-smooth-1:bidiMemoryVsScreen", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.bidiMemoryVsScreen"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-2",
+      "title": "Smooth specimens 2",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-2:burstReplayStage", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.burstReplayStage"}},
+        {"id": "specimens-smooth-2:chatStream", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.chatStream"}},
+        {"id": "specimens-smooth-2:clipTailDemo", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.clipTailDemo"}},
+        {"id": "specimens-smooth-2:colorProducerSample", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.colorProducerSample"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-3",
+      "title": "Smooth specimens 3",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-3:devanagariAndAatWalls", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.devanagariAndAatWalls"}},
+        {"id": "specimens-smooth-3:dragSelectDemo", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.dragSelectDemo"}},
+        {"id": "specimens-smooth-3:fifteenScriptFlow", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.fifteenScriptFlow"}},
+        {"id": "specimens-smooth-3:fifteenScriptWall", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.fifteenScriptWall"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-4",
+      "title": "Smooth specimens 4",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-4:flowRowShapingTrap", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.flowRowShapingTrap"}},
+        {"id": "specimens-smooth-4:fourPassExploded", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.fourPassExploded"}},
+        {"id": "specimens-smooth-4:ghostCopySelection", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.ghostCopySelection"}},
+        {"id": "specimens-smooth-4:inflatingHeart", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.inflatingHeart"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-5",
+      "title": "Smooth specimens 5",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-5:inlineCodeChipDemo", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.inlineCodeChipDemo"}},
+        {"id": "specimens-smooth-5:lieMeltShader", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.lieMeltShader"}},
+        {"id": "specimens-smooth-5:linkHoverWipe", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.linkHoverWipe"}},
+        {"id": "specimens-smooth-5:mitosisSplit", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.mitosisSplit"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-6",
+      "title": "Smooth specimens 6",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-6:paintSplitHoverBench", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.paintSplitHoverBench"}},
+        {"id": "specimens-smooth-6:pipelineRippleStack", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.pipelineRippleStack"}},
+        {"id": "specimens-smooth-6:pixelDiffStage", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.pixelDiffStage"}},
+        {"id": "specimens-smooth-6:prefixTeleport", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.prefixTeleport"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-7",
+      "title": "Smooth specimens 7",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-7:rabbitHole", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.rabbitHole"}},
+        {"id": "specimens-smooth-7:rectMaskOverhang", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.rectMaskOverhang"}},
+        {"id": "specimens-smooth-7:rollingCounter", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.rollingCounter"}},
+        {"id": "specimens-smooth-7:scriptParityRow", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.scriptParityRow"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-8",
+      "title": "Smooth specimens 8",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-8:skParagraphRunBug", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.skParagraphRunBug"}},
+        {"id": "specimens-smooth-8:splitCaret", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.splitCaret"}},
+        {"id": "specimens-smooth-8:streamingPreview", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.streamingPreview"}},
+        {"id": "specimens-smooth-8:thaiIcuBreaker", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "smooth.thaiIcuBreaker"}}
+      ]
+    },
+    {
+      "id": "specimens-smooth-9",
+      "title": "Smooth specimens 9",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-smooth-9:wordFadeText", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "smooth.wordFadeText"}}
+      ]
+    },
+    {
       "id": "palette",
       "title": "Light palette",
       "palette": "paper",

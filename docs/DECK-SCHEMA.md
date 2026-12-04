@@ -63,6 +63,9 @@ Bundled families available in `deck/src/desktopMain/resources/fonts/`:
 - `Roboto` (variable `wdth`, `wght`)
 - `Nanum Pen Script` (weight 400)
 - `Noto Emoji` (variable `wght`, emoji role)
+- `Karla` (weights 400..800 normal; 400 & 700 italic)
+- `Newsreader` (weights 400..700, normal & italic)
+- `Zalando Sans SemiExpanded` (weights 400..900)
 
 ---
 
@@ -517,6 +520,7 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
 - `delayMs`, `durationMs`, `curve`, `phases` (`exit`, `move`, `enter`), `stagger`, `text` (`Map<String, TextMorphSpec>`)
 - `fadeUnmatched` (`magicMove` only, default `true`): `false` cuts objects without a partner instead of fading them, like Keynote's Fade Unmatched Objects turned off. Outgoing ones disappear as the transition starts and incoming ones appear once every matched object has finished moving. Lint `TRANSITION_FADE_UNMATCHED_IGNORED` on other types.
 - `unmatchedExit` / `unmatchedEnter` (`magicMove` only): layer build effect ids (for example `"zoom"`, `"pop"`, `"moveIn"`, `"flip"`, `"drum"`, `"rise"`) that unmatched objects leave and arrive with instead of a fade, like Keynote's object transitions (Object Push ≈ `moveIn`, Object Zoom ≈ `zoom`, Object Pop ≈ `pop`, Object Flip ≈ `flip`, Object Cube ≈ `drum`). Each object plays the effect on its own exit or enter track (the `exit` / `enter` phases, staggered like the fade), steered by the transition's `direction`, as a pure function of the transition's time. They need `fadeUnmatched` (cut wins) and fall back to the fade under reduced motion. Lint: `TRANSITION_UNKNOWN_EFFECT`, `TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED` (content, path and `keyboard` effects), `TRANSITION_UNMATCHED_EFFECT_IGNORED`.
+- Per-node override: a node can direct its own arrival or departure with `"magicMove": { "enter": { "effect": "fadeMove", "direction": "up", "args": { "distance": 120 } }, "exit": { "effect": "moveIn", "direction": "left" } }`. `enter` plays when a Magic Move into the node's slide finds no partner for it, `exit` when the Magic Move out of its slide does; each replaces the transition's `unmatchedEnter` / `unmatchedExit` and `direction` for that node only (`direction` falls back to the transition's), and `args` are the effect's own (for example `fadeMove`'s `distance`). Timing stays with the transition's phases and stagger, so a slide's newcomers can each come from a different side without ghost copies on the previous slide. Same rules as above: needs `fadeUnmatched`, falls back to the fade under reduced motion. Lint: `NODE_MAGIC_MOVE_UNKNOWN_EFFECT`, `NODE_MAGIC_MOVE_EFFECT_UNSUPPORTED`, `NODE_MAGIC_MOVE_IGNORED` (no Magic Move enters or leaves the slide).
 - **Magic Move pairing**: nodes pair across the two slides by `id`, or by an explicit `match` key on the node (`"match": "hero"`), whatever their ids. A keyed node only pairs with a node carrying the same key on the neighbouring slide and never with an unkeyed one, even of the same id (like PowerPoint Morph's `!!` names). Pairing is deterministic: when several nodes share a key, the first in document order on each slide pair and the rest fade (lint `MATCH_KEY_AMBIGUOUS`). Lint also warns `MATCH_KEY_UNPAIRED` (no node on a Magic Move neighbour has the key, or no Magic Move touches the slide) and errors on a blank key (`MATCH_KEY_BLANK`). Children inside a travelling container still pair by `id`, and a live specimen paired under different ids restarts rather than carrying its state through the move.
 
 ---
@@ -780,7 +784,7 @@ A worked example deck lives in [`docs/decks/text-effects.deck.json`](decks/text-
 
 ## 6. Registered Specimens (`AllDocumentDecks`)
 
-Custom and discovered decks have access to `AllDocumentDecks.allSpecimens` (38 registered specimens):
+Custom and discovered decks have access to `AllDocumentDecks.allSpecimens` (55 registered specimens):
 
 ### Foundation (`foundation.*`)
 - `foundation.ambientMesh` — Ambient Vertex Mesh (`loop("time", 6000 ms)`)
@@ -827,3 +831,37 @@ Custom and discovered decks have access to `AllDocumentDecks.allSpecimens` (38 r
 ### Not Just Plain Text 2024 (`njpt.*`)
 - `njpt.jewelMarkdownSplitDemo` (`14000 ms`)
 - `njpt.geminiDarkMarkdownChat` (`12000 ms`)
+
+### Smooth Entrance (`smooth.*`, 32 atomic specimens)
+- `smooth.wordFadeText` (`entrance` track `700 ms`, params `text: String`, `variant: Choice`, `textColor: Color`, `wordStaggerMs: Int`, `wordFadeMs: Int`)
+- `smooth.chatStream` (`8000 ms`, settled hold and 250 ms wrap fade inside the cycle, param `mode: Choice`)
+- `smooth.streamingPreview` (`8000 ms`, param `mode: Choice`)
+- `smooth.aiChatAnswer` (`8000 ms`, params `mode: Choice` (`shaderBrush`, `digitTrap`, `renderEffect`), `sizeSp: Float`, `marks: Float`, `freeze: Float`, `failure: Float` `2..4`, `chipMark: Float`, `bidiMark: Float`, `ghostMark: Float`; a question bubble and a streamed markdown answer, faded per phrase with the `0..9 # *` emoji guard marked, or by the paced `RenderEffect` tail mask with its chip, bidi and ghost-copy failure frames)
+- `smooth.pipelineRippleStack` (`stackIn` track `1400 ms`, params `cacheSpotlight: Float`, `basicTextHighlight: Float`, `cacheKeyReveal: Float`, `keyBust: Float`)
+- `smooth.flowRowShapingTrap` (`6000 ms`, param `mode: Choice`, `shatter` track `900 ms`)
+- `smooth.colorProducerSample` (`5000 ms`, param `hasBoldSpan: Boolean`)
+- `smooth.rollingCounter` (`roll` track `1200 ms`, params `text: String`, `fromText: String`, `sizeSp: Float`, `tone: Choice`, `align: Choice`)
+- `smooth.burstReplayStage` (`9000 ms`, `2000 ms` pause, `snapBurst` track `5200 ms`, `snapReplay` track `5400 ms`, `coalesceAnim` track `1100 ms`, `adaptiveReveal` track `1500 ms`, params `mode: Choice`, `boxAlpha: Float`, `astFix: Float`, `coalesceBug: Float`, `hugProgress: Float`)
+- `smooth.rectMaskOverhang` (params `highlightMix: Float`, `sliced: Float`, `sliceAnim` track `1100 ms`, `holePunch` track `650 ms`)
+- `smooth.dragSelectDemo` (`drag` track `2400 ms` on beat 1, params `reflected: Boolean`, `dragActive: Boolean`)
+- `smooth.clipTailDemo` (param `rtlMode: Boolean`)
+- `smooth.skParagraphRunBug` (param `fadeTriggered: Boolean`, `runFade` track `900 ms`)
+- `smooth.scriptParityRow` (params `script: Choice`, `diffOverlayAlpha: Float`)
+- `smooth.thaiIcuBreaker` (`3600 ms`, `icuReveal` track `950 ms`, params `sample: Choice`, `icuMix: Float`, `urlDefer: Float`)
+- `smooth.pixelDiffStage` (`4500 ms`, live SkSL official-vs-candidate pixel diff shader)
+- `smooth.devanagariAndAatWalls` (`interactive: "pointer"`, shared SkSL pixel-diff shader with draggable width handle, param `scriptMix: Float`)
+- `smooth.lieMeltShader` (`melt` track `4500 ms`, SkSL `RuntimeEffect` viscous downward melt shader with crisp `reducedMotion` fallback)
+- `smooth.fourPassExploded` (param `activePass: Float` `1..4`)
+- `smooth.fifteenScriptWall` (`9000 ms`, 15 scripts streaming simultaneously)
+- `smooth.inlineCodeChipDemo` (params `fixMix: Float`, `polishMix: Float`)
+- `smooth.bidiDragSelect` (`drag` track `1800 ms`, param `sample: Choice`; real `getOffsetForPosition()` hit test and `getPathForRange()` selection under a simulated pointer drag)
+- `smooth.bidiMemoryVsScreen` (params `reorder: Float`, `select: Float`, `islands: Float`; logical memory cells vs. the real visual order of the same paragraph)
+- `smooth.splitCaret` (params `platform: Choice`, `reveal: Float`, `query: Float`; live desktop `getHorizontalPosition()` at a bidi boundary vs. the Android-equivalent edge from the same glyph boxes)
+- `smooth.prefixTeleport` (`5200 ms`; prefix-only layout above the full-paragraph layout with a measured first-glyph offset)
+- `smooth.ghostCopySelection` (`drag` track `1800 ms`, params `dragDone: Float`, `clamp: Float`; drag selection across a paragraph whose tail is laid out at 0% alpha)
+- `smooth.linkHoverWipe` (`drag` track `1600 ms`, params `dragDone: Float`, `hover: Float`, `registrarFix: Float`; link hover restyle wipes the selection when `AnnotatedString`s differ)
+- `smooth.paintSplitHoverBench` (`sweep` track `4800 ms`, params `paintSplit: Float`, `sweepDone: Float`, `view: Choice`, `counterSizeSp: Float`, `counterAlign: Choice`; a paragraph with eight links hovered in turn, re-measured per hover in stock mode or painted over one cached layout in paint-split mode, or the matching relayout counter)
+- `smooth.mitosisSplit` (params `split: Float`, `fill: Color`; SkSL 1D-profile body that pinches, stretches a neck and divides into two daughters)
+- `smooth.inflatingHeart` (`play` track `2600 ms`, params `fill`/`shade`/`ink: Color`; SkSL heart that traces its outline, fills, inflates with lighting and a spring bulge, then beats once)
+- `smooth.attemptCounter` (`clonk` track `2600 ms`, params `text: String`, `fromText: String`, `fill: Color`, `ink: Color`; bottom-dock pill that pops in, rolls the changed characters from `fromText` to `text` with an overshoot and settle, then leaves)
+- `smooth.fifteenScriptFlow` (`flow` track `3600 ms`, param `sizeSp: Float`; the same 15 scripts as one flowing paragraph that streams in once and holds)

@@ -527,6 +527,12 @@ data class NodeSpec(
      * whatever their ids. A keyed node never pairs by id (like PowerPoint Morph's `!!` names).
      */
     val match: String? = null,
+    /**
+     * Magic Move: how this node arrives (`enter`, when the transition into its slide finds no partner
+     * for it) or leaves (`exit`, on the transition out of its slide), overriding the transition's
+     * `unmatchedEnter` / `unmatchedExit` and `direction` for this node only.
+     */
+    val magicMove: MagicMoveNodeMotion? = null,
     val frame: FrameSpec? = null,
     val align: String? = null,
     val weight: Double? = null,
@@ -583,6 +589,27 @@ data class NodeSpec(
             ?: loupe?.children
             ?: emptyList()
 }
+
+/** Per-node Magic Move motion for an unmatched object; see [NodeSpec.magicMove]. */
+@Immutable
+@Serializable
+data class MagicMoveNodeMotion(
+    val enter: UnmatchedMotion? = null,
+    val exit: UnmatchedMotion? = null,
+)
+
+/**
+ * A layer build effect (`fadeMove`, `moveIn`, `pop`, `zoom`, ...) that carries one unmatched object
+ * in or out of a Magic Move, with its own `direction` (falling back to the transition's) and `args`
+ * (e.g. `fadeMove`'s `distance`). Timing still comes from the transition's phases and stagger.
+ */
+@Immutable
+@Serializable
+data class UnmatchedMotion(
+    val effect: String,
+    val direction: String? = null,
+    val args: Map<String, JsonElement> = emptyMap(),
+)
 
 @Immutable
 @Serializable

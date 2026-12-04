@@ -1,7 +1,10 @@
 package dev.sebastiano.ciacola.decks
 
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.unit.Density
@@ -64,6 +67,11 @@ internal object DeckPlaybackPerformanceCli {
     private const val CONTINUOUS_LOOP_SAMPLE_FRAMES = 14
     private const val MAX_SEGMENT_FRAMES = 1_800
     private const val MAX_INITIAL_SETTLE_PASSES = 6
+    private const val WARMUP_MAX_SEGMENTS = 8
+    private const val WARMUP_MAX_FRAMES = 64
+    private const val WARMUP_SINGLE_BEAT_FRAMES = 6
+    private const val WARMUP_STEP_FPS = 8
+    private const val WARMUP_MAX_WALL_NANOS = 3_000_000_000L
 
     /**
      * Profiles the deck. All scene work, including the snapshot changes that drive playback, runs
@@ -135,7 +143,7 @@ internal object DeckPlaybackPerformanceCli {
         // Observable, like the live free-loop clock, so specimens that read it during composition
         // recompose on every simulated frame instead of rendering cached content.
         val simTimeMillis = mutableLongStateOf(0L)
-        val session = RenderSession.forPresent(
+        fun createSession(): RenderSession = RenderSession.forPresent(
             store = DeckDocumentStore(preparedDoc),
             freeClockMillis = { simTimeMillis.longValue },
             masterPlayheadMillis = { null },
@@ -167,9 +175,6 @@ internal object DeckPlaybackPerformanceCli {
             is DeckSource.File -> (source.assetsDir ?: source.file.toAbsolutePath().normalize().parent)?.toString()
             is DeckSource.Resource -> entry.assetsResourceDir
         }
-        // Probe clips like the renderer does, so single-frame GIF/WebP files and finished clips
-        // count as stills.
-        val playableClip = DocumentDeckPlaybackInsights.playableClipProbe(document.id, assetsRootDir, session)
         val lastBeatOf = DocumentDeckPlaybackInsights.lastBeatIn(preparedDoc)
         // A Present mount decodes clip frames in the background and shows a still until they are
         // ready, which could outlast a sampling window. Decode them all up front instead.
@@ -190,7 +195,13 @@ internal object DeckPlaybackPerformanceCli {
             keyboardController = null,
             stageDecorator = stageDecorator,
         )
-        val storyboard: Storyboard = buildDocumentStoryboard(session = session, config = config)
+        val warmupSession = createSession()
+        val warmupStoryboard: Storyboard = buildDocumentStoryboard(session = warmupSession, config = config)
+        val measuredSession = createSession()
+        val storyboard: Storyboard = buildDocumentStoryboard(session = measuredSession, config = config)
+        // Probe clips like the renderer does, so single-frame GIF/WebP files and finished clips
+        // count as stills.
+        val playableClip = DocumentDeckPlaybackInsights.playableClipProbe(document.id, assetsRootDir, measuredSession)
         val indices = storyboard.indices
         if (indices.isEmpty()) return empty
 
@@ -198,6 +209,8 @@ internal object DeckPlaybackPerformanceCli {
         val frameStepMillis = (1_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
         var clockNanos = 0L
         var animatic: Animatic? = null
+        val passIdState = mutableIntStateOf(0)
+        val activeStoryboardState = mutableStateOf(warmupStoryboard)
         val sceneScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
         val scale = minOf(
@@ -211,14 +224,76 @@ internal object DeckPlaybackPerformanceCli {
             heightPx = heightPx,
             density = Density(scale),
         ) {
-            val activeAnimatic = rememberAnimatic(
-                initialIndex = indices.first(),
-                storyboard = { storyboard },
-            )
-            animatic = activeAnimatic
-            Easel(activeAnimatic)
+            val currentPassId = passIdState.intValue
+            val currentStoryboard = activeStoryboardState.value
+            key(currentPassId) {
+                val activeAnimatic = rememberAnimatic(
+                    initialIndex = indices.first(),
+                    storyboard = { currentStoryboard },
+                )
+                animatic = activeAnimatic
+                Easel(activeAnimatic)
+            }
         }
         val scene = selection.renderer
+
+        fun settleInitialFrames() {
+            scene.renderFrame(clockNanos)
+            var settlePasses = 0
+            while (scene.hasInvalidations() && settlePasses < MAX_INITIAL_SETTLE_PASSES) {
+                clockNanos += frameDurationNanos
+                scene.renderFrame(clockNanos)
+                settlePasses++
+            }
+        }
+
+        fun runHiddenWarmupSweep() {
+            // Exercise JIT, font/glyph atlases, MagicMove overlays, connectors, and GPU shader
+            // pipelines on a disposable session before switching to the fresh measured session.
+            settleInitialFrames()
+            val warmupAnimatic = animatic ?: return
+            val warmupFrameNanos = (1_000_000_000L / WARMUP_STEP_FPS).coerceAtLeast(frameDurationNanos)
+            val warmupStepMillis = (1_000L / WARMUP_STEP_FPS).coerceAtLeast(frameStepMillis)
+            val deadlineNanos = System.nanoTime() + WARMUP_MAX_WALL_NANOS
+            var warmupFrames = 0
+
+            fun stepWarmupFrame() {
+                clockNanos += warmupFrameNanos
+                simTimeMillis.longValue += warmupStepMillis
+                Snapshot.sendApplyNotifications()
+                scene.renderFrame(clockNanos)
+                warmupFrames++
+            }
+
+            if (indices.size > 1) {
+                val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+                try {
+                    val segmentCount = minOf(indices.size - 1, WARMUP_MAX_SEGMENTS)
+                    for (segIdx in 1..segmentCount) {
+                        if (warmupFrames >= WARMUP_MAX_FRAMES || System.nanoTime() >= deadlineNanos) break
+                        val advanceJob = warmupScope.launch {
+                            warmupAnimatic.advance(AdvanceDirection.Forward)
+                        }
+                        try {
+                            while (!advanceJob.isCompleted &&
+                                warmupFrames < WARMUP_MAX_FRAMES &&
+                                System.nanoTime() < deadlineNanos
+                            ) {
+                                stepWarmupFrame()
+                            }
+                        } finally {
+                            advanceJob.cancel()
+                        }
+                    }
+                } finally {
+                    warmupScope.cancel()
+                }
+            } else {
+                while (warmupFrames < WARMUP_SINGLE_BEAT_FRAMES && System.nanoTime() < deadlineNanos) {
+                    stepWarmupFrame()
+                }
+            }
+        }
 
         fun renderAndRecord(
             isMotionActive: Boolean,
@@ -256,13 +331,19 @@ internal object DeckPlaybackPerformanceCli {
 
         try {
             val firstSlide = preparedDoc.slides.first { !it.skipped }
-            scene.renderFrame(clockNanos)
-            var settlePasses = 0
-            while (scene.hasInvalidations() && settlePasses < MAX_INITIAL_SETTLE_PASSES) {
-                clockNanos += frameDurationNanos
-                scene.renderFrame(clockNanos)
-                settlePasses++
-            }
+            runHiddenWarmupSweep()
+
+            // Mount a fresh session + storyboard for the measured sweep while keeping the warm
+            // Compose scene, font/glyph caches, and GPU context alive (monotonic clockNanos).
+            simTimeMillis.longValue = 0L
+            structuralClock = null
+            clockProvider = null
+            animatic = null
+            activeStoryboardState.value = storyboard
+            passIdState.intValue = 1
+            Snapshot.sendApplyNotifications()
+            clockNanos += frameDurationNanos
+            settleInitialFrames()
             val activeAnimatic = animatic ?: return empty
 
             // Sample continuous loops on Beat 0 only when the beat genuinely has active continuous motion.
@@ -270,7 +351,7 @@ internal object DeckPlaybackPerformanceCli {
                 slide = firstSlide,
                 beatIndex = indices[0].frameIndex,
                 specimens = entry.specimens,
-                session = session,
+                session = measuredSession,
                 reducedMotion = false,
                 ambientLoopsPaused = false,
                 isPlayableClip = playableClip,
@@ -324,7 +405,7 @@ internal object DeckPlaybackPerformanceCli {
                     slide = targetSlide,
                     beatIndex = targetIndex.frameIndex,
                     specimens = entry.specimens,
-                    session = session,
+                    session = measuredSession,
                     reducedMotion = false,
                     ambientLoopsPaused = false,
                     isPlayableClip = playableClip,

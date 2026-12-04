@@ -551,7 +551,7 @@ class StudioDogfoodCaptureSpectreTest {
                     cursor = storyCursor,
                 )
 
-                // PART A: Story Studio window across all 4 decks -> Fit -> Minimap -> track scroll -> Esc Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
+                // PART A: Story Studio window across the 4 dogfood decks -> Fit -> Minimap -> track scroll -> Esc Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
                 val partADurationSec = recordWindowMp4Cfr(
                     window = window,
                     outputMp4 = partAMp4,

@@ -11,9 +11,10 @@ documented by that history and summarized in the repository README.
 This repository also incorporates third-party open-source libraries, TextMate
 grammars, syntax color schemes, and unmodified SIL Open Font License 1.1 fonts
 (including Assistant, Fredoka, Google Sans, Hanken Grotesk, Inter, JetBrains
-Mono, Montserrat, Nanum Pen Script, Noto Emoji, Plus Jakarta Sans, and Roboto).
-Full copyright headers, Reserved Font Name notices, upstream URLs, and verbatim
-license texts are maintained in OPEN_SOURCE_LICENSES.md.
+Mono, Karla, Montserrat, Nanum Pen Script, Newsreader, Noto Emoji, Plus Jakarta
+Sans, Roboto, and Zalando Sans SemiExpanded). Full copyright headers, Reserved
+Font Name notices, upstream URLs, and verbatim license texts are maintained in
+OPEN_SOURCE_LICENSES.md.
 
 IntelliJ Platform Color Schemes (Apache-2.0):
 This software includes code from IntelliJ IDEA

@@ -18,7 +18,7 @@ primitive alongside the three full Keynote talk replications.
 | `:deck-review` | `SlideReviewWindow`, `ReviewStageCoordinator`, `ReviewCommentStore`, anchored popups & feed cards | `:deck-core` |
 | `:deck-timeline` | `DocumentTimelineWindow`, `DocumentTimelineStudioPanel`, `DocumentTimelineController`, `DocumentTimelinePlannerCache`, `scrubStepPolicy`, virtualized analytical track rows, stagger & fragment phase sculpting | `:deck-core` |
 | `:deck-inspector` | `DocumentElementInspectorUi`, `DocumentStageDirectEditOverlay` (drag/snap + inline text range provenance), `DocumentThemeInspectorUi`, `DocumentSyncBannerUi` (conflict/recovery/close-hold), and time-sliced `DocumentDeckLintController` (`F8`) | `:deck-core`, `:deck-effects` |
-| `:deck` | Composition root (`Main.kt`, `DeckCatalog.kt`, `AllDocumentDecks`, `DeckSource`, `StudioWorkspace.desktop.kt`), 39 live `@Composable` / SkSL specimens across 4 tracked `<deckId>.deck.json` decks, `:deck:formatDecks` & `:deck:verifyDecksCanonical`, and Spectre E2E suites | all `:deck-*` modules |
+| `:deck` | Composition root (`Main.kt`, `DeckCatalog.kt`, `AllDocumentDecks`, `DeckSource`, `StudioWorkspace.desktop.kt`), 51 live `@Composable` / SkSL specimens across 5 tracked `<deckId>.deck.json` decks, `:deck:formatDecks` & `:deck:verifyDecksCanonical`, and Spectre E2E suites | all `:deck-*` modules |
 
 ### Document-first model (`<deckId>.deck.json` + `deckSpecimens`)
 
@@ -52,7 +52,7 @@ launches should set `-Dciacola.home.dir` so they never touch host user directori
 written by earlier releases to the former lowercase `ciacola/recovery` location (directly under
 `%LOCALAPPDATA%` on Windows) stay in use until the new recovery directory exists.
 
-Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, `39` live specimens):
+Five canonical document decks ship in `DeckCatalog` (`303` slides, `588` beats, `51` live specimens):
 
 | Deck ID | Slides | Beats | Specimens | Summary |
 |---|---:|---:|---:|---|
@@ -60,6 +60,7 @@ Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, 
 | `shaders-quickie-2025` | 45 | 86 | 19 | Full replication of *Shaders Quickie* with live interactive SkSL teaching shaders, step graphs, UV visualizers, and `zoom` fly-past-camera transitions |
 | `jewel-talk-2024` | 73 | 122 | 6 | Full replication of *Jewel Talk* with live interactive Jewel Swing vs Compose theme showcases, Swing Bridge demos, and custom component specimens |
 | `not-just-plain-text-2024` | 141 | 294 | 13 | Full replication of *Not Just Plain Text* with `MagicText v2` character/word/line morphs, `keyboard` builds, `trace`/`sparkle`/`shimmer` SkSL content effects, and live rich-text/Markdown specimens |
+| `smooth-entrance` | 66 | 122 | 28 | Chapters 0–4 of *Smooth Entrance: A New Text Rabbit Hole* with deterministic text-shaping, mask, burst-replay, and telemetry specimens |
 
 ### Source resolution, file sync, and isolated `RenderSession`s
 
@@ -102,7 +103,7 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
 | `←` `↑` `PgUp` `Backspace` | Previous Build Step (rests on it at once, with no reverse animation) |
 | `B` / `W` | Toggle blackout / whiteout curtain in Show Mode (`Esc`, `B`/`W`, click, or advancing clears it) |
 | `⌘G` | Jump to slide (`1..N`) |
-| `⌘⌥1`..`⌘⌥4` | Switch active catalog deck (`foundation`, `shaders-quickie-2025`, `jewel-talk-2024`, `not-just-plain-text-2024`) |
+| `⌘⌥1`..`⌘⌥5` | Switch active catalog deck (`foundation`, `shaders-quickie-2025`, `jewel-talk-2024`, `not-just-plain-text-2024`, `smooth-entrance`) |
 | `Esc` | Exit interactive specimen capture, cancel active gesture transaction, dismiss popup/curtain, close docked Studio, or toggle Overview |
 | `⌥⌘P` | Toggle fullscreen |
 | `F2` | Presenter window (`T` start/pause timer, `R` reset, `⌘-` / `⌘=` zoom speaker notes) |
@@ -168,14 +169,15 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
   no source or assets were copied (`AnimatedMeshBackdrop.kt` is an original indexed-vertex-grid
   implementation).
 - Bundled open-source fonts under `deck/src/desktopMain/resources/fonts/` (`Inter`, `JetBrains Mono`,
-  `Hanken Grotesk`, `Plus Jakarta Sans`, `Roboto`, `Montserrat`, `Fredoka`, `Assistant`,
-  `Nanum Pen Script`, `Noto Emoji`) carry their full OFL-1.1 / Apache-2.0 license texts under
-  `licenses/fonts/` and attribution in `NOTICE`.
+  `Hanken Grotesk`, `Google Sans`, `Karla`, `Newsreader`, `Zalando Sans SemiExpanded`,
+  `Plus Jakarta Sans`, `Roboto`, `Montserrat`, `Fredoka`, `Assistant`,
+  `Nanum Pen Script`, `Noto Emoji`) carry their full OFL-1.1 / Apache-2.0 license texts in
+  `OPEN_SOURCE_LICENSES.md` and attribution in `NOTICE`.
 
 ## Verification record
 
 - `check --no-parallel -Pkotlin.daemon.jvmargs=-Xmx4g -x wasmJsBrowserTest`: passes `:ciacolaStaticCheck`,
-  `:deck:verifyDecksCanonical` across all 4 canonical `.deck.json` decks, all `:storyboard*` JVM/Wasm
+  `:deck:verifyDecksCanonical` across all 5 canonical `.deck.json` decks, all `:storyboard*` JVM/Wasm
   checks, and all `:deck*` desktop test suites (including `FoundationDocumentMigrationTest`
   and `LegacyAuthoringRemovalTest`).
 - `:deck:spectreTest`: passes all real-window Spectre E2E suites on JetBrains Runtime 25 (`QaStudio`,

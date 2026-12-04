@@ -940,6 +940,7 @@ object SegmentPlanner {
         for (entry in flatNodes) {
             val sp = entry.node.specimen ?: continue
             val decl = specimens.find(sp.ref) ?: continue
+            if (!isSpecimenPresentAtBeat(entry, beat)) continue
             for (trackDecl in decl.tracks) {
                 val override = sp.tracks[trackDecl.name]
                 val effectiveBeat = override?.beat ?: trackDecl.beat
