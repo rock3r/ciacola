@@ -59,7 +59,7 @@ import org.jetbrains.skia.ImageInfo
 /**
  * Headless CLI entry point for agentic `.deck.json` workflows backing `:deck:lintDeck`,
  * `:deck:verifyRewrite`, `:deck:insightsIgnore*`, `:deck:renderSlides`, `:deck:exportVideo`,
- * `:deck:reviewWait`, and `:deck:reviewExport`.
+ * `:deck:captureFrames`, `:deck:captureVideo`, `:deck:reviewWait`, and `:deck:reviewExport`.
  */
 object DeckAgentCli {
 
@@ -99,6 +99,9 @@ object DeckAgentCli {
     }
 
     fun runCli(args: Array<String>): Int {
+        if (DeckAgentCliCapture.handles(args)) {
+            return DeckAgentCliCapture.run(args)
+        }
         if ("--help" in args || "-h" in args || args.isEmpty()) {
             printAgentCliUsage()
             return if (args.isEmpty()) 1 else 0
@@ -189,7 +192,8 @@ object DeckAgentCli {
     private const val MISSING_MODE_MESSAGE =
         "Specify one mode: --lint, --verify-rewrite, --insights-ignore-list, --insights-ignore-add, " +
             "--insights-ignore-restore, --render-slides, --export-video, --review-wait, " +
-            "--review-export, --review-resolve=<commentId> or --style-guides"
+            "--review-export, --review-resolve=<commentId>, --style-guides, --capture-frames, " +
+            "--capture-video or --capture-request=<file.json>"
 
     private enum class CliMode {
         Lint,
@@ -885,7 +889,7 @@ object DeckAgentCli {
         return 0
     }
 
-    private fun buildHeadlessStoryboard(
+    internal fun buildHeadlessStoryboard(
         entry: DeckEntry,
         source: DeckSource,
         document: DeckDocument,

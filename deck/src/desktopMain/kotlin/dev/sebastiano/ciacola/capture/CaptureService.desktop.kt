@@ -1,0 +1,258 @@
+package dev.sebastiano.ciacola.capture
+
+import dev.bnorm.storyboard.easel.export.FfmpegVideoFrameSink
+import dev.bnorm.storyboard.easel.export.VideoFrameSink
+import dev.sebastiano.ciacola.decks.DeckAgentCli
+import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.timeline.DocumentTimelinePlannerCache
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+
+private const val MAX_VIDEO_FRAMES = 18_000
+private const val MAX_FPS = 120
+
+/** A [CaptureRequest] that cannot be served, with a message for the caller. */
+class CaptureException(message: String) : IllegalArgumentException(message)
+
+/**
+ * Runs [CaptureRequest]s: renders still frames and video clips of a deck headlessly and returns
+ * a [CaptureResult] with the absolute path of every file.
+ *
+ * The service keeps no state between calls. Each call loads the deck, builds its own renderer
+ * and closes it. Call it from any thread except the AWT event thread.
+ */
+class CaptureService(
+    private val sinkFactory: (path: Path, width: Int, height: Int, fps: Int) -> VideoFrameSink = ::FfmpegVideoFrameSink,
+) {
+
+    fun capture(request: CaptureRequest): CaptureResult {
+        validate(request)
+        val resolved = runCatching { DeckAgentCli.resolveAndDecodeDeck(request.deck, request.decksDir) }
+            .getOrElse { throw CaptureException(it.message ?: "Could not load deck '${request.deck}'") }
+        val doc = when (val dec = resolved.decodeResult) {
+            is DeckDecodeResult.Success -> dec.document
+            is DeckDecodeResult.ReadOnlyNewerFormat -> throw CaptureException(dec.message)
+            is DeckDecodeResult.Failure -> throw CaptureException(
+                "Deck '${request.deck}' has errors:\n" +
+                    dec.errors.joinToString("\n") { "  [${it.severity}] ${it.code} @ ${it.address}: ${it.message}" },
+            )
+        }
+        val slides = doc.slides.filterNot { it.skipped }
+        if (slides.isEmpty()) throw CaptureException("Deck '${doc.id}' has no slides that are not skipped")
+        val themeName = request.theme?.let { theme ->
+            runCatching { DeckAgentCli.resolveValidatedTheme(doc, theme) }
+                .getOrElse { throw CaptureException(it.message ?: "Unknown theme '$theme'") }
+        } ?: DocumentThemeResolver.resolveActiveThemeName(doc)
+
+        val snapshot = DocumentTimelinePlannerCache().buildSnapshot(
+            document = doc,
+            themeName = themeName,
+            reducedMotion = false,
+            specimens = resolved.entry.specimens,
+        ).snapshot
+        val timeline = CaptureTimeline(snapshot)
+        val plan = try {
+            CapturePlanner(doc, slides, timeline).plan(request)
+        } catch (e: IllegalArgumentException) {
+            throw e as? CaptureException ?: CaptureException(e.message ?: "The request does not fit this deck")
+        }
+
+        val outDir = (request.outDir?.let { Path.of(it) } ?: Files.createTempDirectory("ciacola-capture"))
+            .toAbsolutePath().normalize()
+        Files.createDirectories(outDir)
+
+        val storyboard = DeckAgentCli.buildHeadlessStoryboard(
+            entry = resolved.entry,
+            source = resolved.source,
+            document = doc,
+            themeName = themeName,
+            forVideo = true,
+            decksDir = resolved.decksDir,
+        )
+        val files = ArrayList<CaptureFile>()
+        CaptureRenderer(storyboard, request.width, request.height).use { renderer ->
+            for (still in plan.stills) {
+                val path = outDir.resolve(still.fileName)
+                Files.write(path, renderer.encodePng(renderer.captureRgba(still.seek, still.moment.loopMs)))
+                files += CaptureFile(kind = "png", path = path.toString(), start = still.moment)
+            }
+            for (clip in plan.clips) {
+                val path = outDir.resolve(clip.fileName)
+                writeClip(renderer, clip, path)
+                files += CaptureFile(
+                    kind = "mp4",
+                    path = path.toString(),
+                    start = clip.frames.first().moment,
+                    end = clip.frames.last().moment,
+                    fps = clip.fps,
+                    frameCount = clip.frames.size,
+                )
+            }
+        }
+
+        val manifest = outDir.resolve("capture.json")
+        val result = CaptureResult(
+            deckId = doc.id,
+            theme = themeName,
+            width = request.width,
+            height = request.height,
+            outDir = outDir.toString(),
+            manifest = manifest.toString(),
+            timelineDurationMs = timeline.totalDurationMs,
+            files = files,
+        )
+        Files.writeString(manifest, CaptureJson.encodeResult(result) + "\n", StandardCharsets.UTF_8)
+        return result
+    }
+
+    private fun writeClip(renderer: CaptureRenderer, clip: PlannedClip, path: Path) {
+        val sink = try {
+            sinkFactory(path, renderer.width, renderer.height, clip.fps)
+        } catch (e: IOException) {
+            throw CaptureException("MP4 capture needs ffmpeg on PATH (${e.message})")
+        }
+        var finished = false
+        try {
+            for (frame in clip.frames) {
+                val rgba = renderer.captureRgba(frame.seek, frame.moment.loopMs)
+                runBlocking { sink.writeFrame(rgba) }
+            }
+            runBlocking { sink.finish() }
+            finished = true
+        } finally {
+            if (!finished) sink.abort()
+        }
+    }
+
+    private fun validate(request: CaptureRequest) {
+        fun check(ok: Boolean, message: () -> String) {
+            if (!ok) throw CaptureException(message())
+        }
+        check(request.deck.isNotBlank()) { "The request names no deck" }
+        check(request.width > 0 && request.height > 0) { "Size must be positive, got ${request.width}x${request.height}" }
+        check(request.frames.isNotEmpty() || request.videos.isNotEmpty()) { "The request asks for no frames and no videos" }
+        for (f in request.frames) {
+            check((f.timeMs != null) != (f.slide != null)) { "Give each frame either a slide or a deck time, not both or neither" }
+            check(f.timeMs == null || (f.beat == null && f.atMs == null)) { "A beat or offset needs a slide, not a deck time" }
+            check(f.timeMs == null || f.timeMs >= 0) { "Deck time must be 0 or more, got ${f.timeMs}" }
+            check(f.atMs == null || f.atMs >= 0) { "The offset into a transition must be 0 or more, got ${f.atMs}" }
+            check(f.loopMs == null || f.loopMs >= 0) { "Loop time must be 0 or more, got ${f.loopMs}" }
+        }
+        for (v in request.videos) {
+            val forms = listOf(v.from != null || v.to != null, v.fromMs != null || v.toMs != null, v.loopAt != null)
+            check(forms.count { it } == 1) { "Give each video exactly one of: from/to, fromMs/toMs, or loopAt" }
+            check(v.fps in 1..MAX_FPS) { "fps must be between 1 and $MAX_FPS, got ${v.fps}" }
+            if (forms[0]) check(v.from != null && v.to != null) { "A beat range needs both from and to" }
+            if (forms[1]) check(v.fromMs != null && v.toMs != null) { "A time range needs both fromMs and toMs" }
+            if (forms[2]) check((v.loopDurationMs ?: 0) > 0) { "A loop video needs a positive loopDurationMs" }
+            check(v.loopDurationMs == null || forms[2]) { "loopDurationMs only works with loopAt" }
+        }
+    }
+
+    internal companion object {
+        const val MAX_FRAMES: Int = MAX_VIDEO_FRAMES
+    }
+}
+
+internal data class PlannedFrame(val seek: CaptureSeek, val moment: CaptureMoment)
+
+internal data class PlannedStill(val fileName: String, val seek: CaptureSeek, val moment: CaptureMoment)
+
+internal data class PlannedClip(val fileName: String, val fps: Int, val frames: List<PlannedFrame>)
+
+internal data class CapturePlan(val stills: List<PlannedStill>, val clips: List<PlannedClip>)
+
+/** Turns a [CaptureRequest] into exact deck times, seeks and file names, without rendering. */
+internal class CapturePlanner(
+    private val document: DeckDocument,
+    private val slides: List<SlideSpec>,
+    private val timeline: CaptureTimeline,
+) {
+    fun plan(request: CaptureRequest): CapturePlan {
+        val stills = request.frames.mapIndexed { i, target ->
+            val timeMs = target.timeMs ?: timeline.timeMsFor(sceneIndexOf(target.slide!!), target.beat ?: 0, target.atMs)
+            val frame = frameAt(timeMs, target.loopMs)
+            val m = frame.moment
+            val loopPart = if (target.loopMs != null) "-loop${m.loopMs}ms" else ""
+            val name = String.format(Locale.US, "frame-%02d-%s-b%d-%dms%s.png", i + 1, safe(m.slideId), m.beat, m.timeMs, loopPart)
+            PlannedStill(name, frame.seek, m)
+        }
+        val clips = request.videos.mapIndexed { i, v -> planClip(i, v) }
+        return CapturePlan(stills, clips)
+    }
+
+    private fun planClip(i: Int, v: VideoTarget): PlannedClip {
+        val frames: List<PlannedFrame>
+        val name: String
+        if (v.loopAt != null) {
+            val timeMs = timeline.timeMsFor(sceneIndexOf(v.loopAt.slide), v.loopAt.beat)
+            val count = frameCount(v.loopDurationMs!!, v.fps)
+            frames = List(count) { k -> frameAt(timeMs, k * 1_000L / v.fps) }
+            name = String.format(
+                Locale.US, "clip-%02d-%s-b%d-loop-%dms.mp4", i + 1, safe(frames[0].moment.slideId), v.loopAt.beat, v.loopDurationMs,
+            )
+        } else {
+            val fromMs = v.fromMs ?: timeline.timeMsFor(sceneIndexOf(v.from!!.slide), v.from.beat)
+            val toMs = (v.toMs ?: timeline.timeMsFor(sceneIndexOf(v.to!!.slide), v.to.beat))
+                .coerceAtMost(timeline.totalDurationMs)
+            if (fromMs < 0 || toMs <= fromMs) {
+                throw CaptureException("A video must end after it starts (from $fromMs ms to $toMs ms)")
+            }
+            // Frames every 1/fps from fromMs, plus a last frame exactly at toMs.
+            val steps = frameCount(toMs - fromMs, v.fps, roundUp = true)
+            frames = List(steps) { k -> frameAt(fromMs + (k * 1_000L / v.fps).toInt(), null) } + frameAt(toMs, null)
+            name = String.format(
+                Locale.US, "clip-%02d-%s-b%d-%dms-to-%dms.mp4",
+                i + 1, safe(frames[0].moment.slideId), frames[0].moment.beat, fromMs, toMs,
+            )
+        }
+        return PlannedClip(name, v.fps, frames)
+    }
+
+    private fun frameCount(durationMs: Int, fps: Int, roundUp: Boolean = false): Int {
+        val scaled = durationMs.toLong() * fps
+        val count = (if (roundUp) (scaled + 999L) / 1_000L else scaled / 1_000L).toInt().coerceAtLeast(1)
+        if (count > CaptureService.MAX_FRAMES) {
+            throw CaptureException("A video can have at most ${CaptureService.MAX_FRAMES} frames, this one needs $count")
+        }
+        return count
+    }
+
+    private fun frameAt(timeMs: Int, loopOverride: Long?): PlannedFrame {
+        val loc = timeline.locate(timeMs)
+        val slide = slides[loc.sceneIndex]
+        val moment = CaptureMoment(
+            slideNumber = loc.sceneIndex + 1,
+            slideId = slide.id,
+            beat = loc.beat,
+            phase = if (loc.inTransition) "transition" else "rest",
+            atMs = loc.atMs,
+            transitionMs = loc.transitionMs,
+            timeMs = loc.timeMs,
+            loopMs = loopOverride ?: timeline.loopMsFor(loc.timeMs, loc.sceneIndex),
+        )
+        return PlannedFrame(timeline.seekFor(loc.timeMs), moment)
+    }
+
+    /** Scene index of a slide given by ID, or by 1-based number among non-skipped slides. */
+    fun sceneIndexOf(slide: String): Int {
+        val trimmed = slide.trim()
+        val byId = slides.indexOfFirst { it.id == trimmed }
+        if (byId >= 0) return byId
+        val number = trimmed.toIntOrNull()
+        if (number != null && number in 1..slides.size) return number - 1
+        if (document.slides.any { it.id == trimmed && it.skipped }) {
+            throw CaptureException("Slide '$trimmed' is skipped, so it is not on the Timeline")
+        }
+        throw CaptureException("Unknown slide '$trimmed'. Use a slide ID or a number from 1 to ${slides.size}")
+    }
+
+    private fun safe(id: String): String = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+}

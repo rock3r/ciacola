@@ -246,10 +246,38 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 # this export plays every transition in reverse, to check how backward transitions look
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
 
+# Capture a frame at any moment. Times are in milliseconds on the Studio Timeline.
+# Beat 2 of slide "beats", 0 ms, 120 ms and 240 ms into the transition that leads into it:
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=beats -Pciacola.beat=2 -Pciacola.atMs=0,120,240
+# Deck times, and a loop sampled at 0 ms and 1000 ms after its slide started:
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.timeMs=3600,9000
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopMs=0,1000
+
+# Capture an MP4 of a range: beat to beat, a deck time range, or one beat's loops for a while
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.from=beats:1 -Pciacola.to=shared-move:0
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.fromMs=3000 -Pciacola.toMs=6000 -Pciacola.fps=60
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopDurationMs=4000
+
 # Canonicalize or verify tracked *.deck.json files
 ./gradlew :deck:formatDecks
 ./gradlew :deck:verifyDecksCanonical
 ```
+
+`captureFrames` and `captureVideo` print one JSON summary on stdout. It lists the absolute path
+of every file with the slide, beat and deck time it shows, and the same summary is saved as
+`capture.json` next to the files. Without `-Pciacola.out`, the files go into a new temporary
+directory.
+
+- A slide is its ID or its number among the slides that are not skipped. Beats count from 0.
+- `-Pciacola.atMs` is the offset into the transition that leads into the beat. For beat 0 of a
+  slide, that transition is the slide change plus the slide's entrance. Without it, the frame
+  shows the beat at rest. An offset past the end of the transition shows the beat at rest.
+- Deck time follows the Studio Timeline, including its 1.5-second click holds between beats.
+- The loop clock is the time since the slide started. It follows the deck time unless you set
+  `-Pciacola.loopMs`.
+- `-Pciacola.request=<file.json>` runs a JSON capture request instead, with any mix of frames and
+  videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+- `exportVideo` and `renderSlides` are unchanged. Videos need `ffmpeg` on `PATH`.
 
 ---
 
