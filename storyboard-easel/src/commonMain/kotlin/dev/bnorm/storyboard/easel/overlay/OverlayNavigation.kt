@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.Animatic
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -39,7 +38,6 @@ fun EaselOverlayScope.OverlayNavigation(
     alignment: Alignment = Alignment.BottomEnd,
 ) {
     val coroutineScope = rememberCoroutineScope()
-    var job by remember { mutableStateOf<Job?>(null) }
     val indices = animatic.storyboard.indices
     val colors = MaterialTheme.colors
     val isLight = colors.isLight || colors.surface.luminance() > 0.5f
@@ -75,10 +73,8 @@ fun EaselOverlayScope.OverlayNavigation(
                 tint = pillForeground,
                 enabled = animatic.targetIndex > indices.first(),
                 onClick = {
-                    job?.cancel()
-                    job = coroutineScope.launch {
+                    coroutineScope.launch {
                         animatic.advance(AdvanceDirection.Backward)
-                        job = null
                     }
                 }
             )
@@ -89,10 +85,8 @@ fun EaselOverlayScope.OverlayNavigation(
                 tint = pillForeground,
                 enabled = animatic.targetIndex < indices.last(),
                 onClick = {
-                    job?.cancel()
-                    job = coroutineScope.launch {
+                    coroutineScope.launch {
                         animatic.advance(AdvanceDirection.Forward)
-                        job = null
                     }
                 }
             )

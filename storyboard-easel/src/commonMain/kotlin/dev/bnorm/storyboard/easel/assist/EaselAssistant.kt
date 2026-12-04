@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.*
 import dev.bnorm.storyboard.easel.internal.QuarteredBox
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -74,7 +73,6 @@ private fun CurrentFramePreview(animatic: Animatic, modifier: Modifier = Modifie
 @Composable
 private fun NextFramePreview(animatic: Animatic, modifier: Modifier = Modifier) {
     val coroutineScope = rememberCoroutineScope()
-    var job by remember { mutableStateOf<Job?>(null) }
 
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Next Frame", style = MaterialTheme.typography.h5)
@@ -100,10 +98,8 @@ private fun NextFramePreview(animatic: Animatic, modifier: Modifier = Modifier) 
                         .clickable(
                             interactionSource = null, indication = null, // disable ripple effect
                             onClick = {
-                                job?.cancel()
-                                job = coroutineScope.launch {
+                                coroutineScope.launch {
                                     animatic.advance(AdvanceDirection.Forward)
-                                    job = null
                                 }
                             }
                         )
