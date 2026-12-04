@@ -366,6 +366,9 @@ class DocumentStudioInspectorTest {
 
             // Open recovery picker from sticky banner.
             onNodeWithTag(SyncUiTestTags.BTN_OPEN_RECOVERY).performClick()
+            // The picker opens once the recovery copies are listed on the sync's IO dispatcher, which
+            // waitForIdle() does not wait for (#288).
+            waitUntil(timeoutMillis = 10_000) { controller.recoveryPickerOpen }
             waitForIdle()
             onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).assertExists()
             onNodeWithText("Open recovery copy", substring = false).assertExists()
