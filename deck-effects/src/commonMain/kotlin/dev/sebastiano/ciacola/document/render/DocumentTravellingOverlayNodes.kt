@@ -88,7 +88,8 @@ internal fun DocumentStaticRootOverlayNode(
             rotationZ = t.rotationDeg.toFloat()
             scaleX = t.scaleX.toFloat()
             scaleY = t.scaleY.toFloat()
-            alpha = effectiveAlphaProvider()
+            // A particles system fades itself (see LocalParticlesLayerAlpha).
+            alpha = if (node.particles != null) 1f else effectiveAlphaProvider()
         }
         .applyDocumentLayerState { effectLayerProvider() ?: LayerState.Identity }
         .then(stageHooksMod)
@@ -114,6 +115,7 @@ internal fun DocumentStaticRootOverlayNode(
     CompositionLocalProvider(
         LocalSlidePalette provides ctx.slidePalette,
         LocalEffectiveBackgroundColor provides (ctx.effectiveSolidBg ?: ctx.theme.colors.background),
+        LocalParticlesLayerAlpha provides effectiveAlphaProvider.takeIf { node.particles != null },
     ) {
         RenderStaticOverlaySubtree(
             node = node,
@@ -184,7 +186,8 @@ internal fun DocumentTravellingOverlayNode(
             rotationZ = t.rotationDeg.toFloat()
             scaleX = t.scaleX.toFloat()
             scaleY = t.scaleY.toFloat()
-            alpha = eval.opacity
+            // A particles system fades itself (see LocalParticlesLayerAlpha).
+            alpha = if (baseNode.particles != null) 1f else eval.opacity
         }
         .then(stageHooksMod)
         .approachSlideConstraints(
@@ -441,13 +444,15 @@ internal fun DocumentTravellingOverlayNode(
                 rawToNode = pair.rawToNode,
             )
         }
-        NodeKind.Particles -> DocumentParticlesPayloadView(
-            rawNode = pair.rawToNode,
-            resolvedNode = baseNode,
-            payload = baseNode.particles!!,
-            ctx = ctx,
-            modifier = overlayTransformMod,
-        )
+        NodeKind.Particles -> CompositionLocalProvider(LocalParticlesLayerAlpha provides { evalProvider().opacity }) {
+            DocumentParticlesPayloadView(
+                rawNode = pair.rawToNode,
+                resolvedNode = baseNode,
+                payload = baseNode.particles!!,
+                ctx = ctx,
+                modifier = overlayTransformMod,
+            )
+        }
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = baseNode.zoom!!, ctx = ctx, modifier = overlayTransformMod)
         NodeKind.Chart -> DocumentChartPayloadView(rawNode = pair.rawToNode, payload = baseNode.chart!!, ctx = ctx, modifier = overlayTransformMod)
         null -> Unit
