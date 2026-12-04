@@ -94,7 +94,27 @@ internal fun StudioSelectionSyncEffect(
 
     // The whole stage selection, so Animate can show every selected element, not only the primary (#177).
     LaunchedEffect(element, timeline) {
-        snapshotFlow { element.editTargetIds() }.collect { timeline.stageSelectionIds = it }
+        snapshotFlow { element.editTargetIds() }.collect { ids ->
+            timeline.stageSelectionIds = ids
+            // The stage can change its selection without changing the primary element (Shift-click
+            // on a selected element, for example), which skips onSelectionChanged. Several selected
+            // rows must still follow it.
+            val slideId = latestSlideId ?: element.activeSlideId.takeIf { it.isNotBlank() }
+            val slide = element.activeSlide()
+            if (slideId != null && slide != null && !guard.applyingFromTimeline) {
+                guard.applyingFromStage = true
+                try {
+                    timeline.reconcileRowsWithStageSelection(
+                        slideId = slideId,
+                        stageNodeIds = ids.toSet(),
+                        primaryNodeId = element.selectedNodeId,
+                        isOnStage = { id -> DocumentThemeResolver.findNode(slide.nodes, id) != null },
+                    )
+                } finally {
+                    guard.applyingFromStage = false
+                }
+            }
+        }
     }
 
     DisposableEffect(element, timeline, guard) {
@@ -138,7 +158,18 @@ internal fun StudioSelectionSyncEffect(
         // Several timeline rows (⌘-click, Shift-click, ⌘A) select their elements on stage together;
         // going back to one row drops the others even when the primary element stays the same.
         timeline.onSelectedNodesChanged = { primaryId, nodeIds ->
-            if (!guard.applyingFromStage) {
+            if (!guard.applyingFromStage && nodeIds.isEmpty()) {
+                // The timeline explicitly selected no element (a whole-slide transition row, for
+                // example): clear the stage so Animate does not keep showing the old elements.
+                if (element.selectedNodeIds.isNotEmpty() || element.selectedNodeId != null) {
+                    guard.applyingFromTimeline = true
+                    try {
+                        element.selectNode(null)
+                    } finally {
+                        guard.applyingFromTimeline = false
+                    }
+                }
+            } else if (!guard.applyingFromStage) {
                 val slide = element.activeSlide()
                 val onSlide = nodeIds.filter { id -> slide != null && DocumentThemeResolver.findNode(slide.nodes, id) != null }
                 val primary = primaryId?.takeIf { it in onSlide } ?: onSlide.lastOrNull()

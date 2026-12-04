@@ -795,6 +795,27 @@ class DocumentTimelineController(
     fun selectedTrackRefs(): List<DocumentTimelineTrackRef> =
         selectedTrackIds.mapNotNull { snapshot.trackRefsByTrackId[it] }
 
+    /**
+     * Keeps several selected rows in step with the stage. When the stage selection on [slideId] no
+     * longer matches the elements of the selected rows (for example, the stage went from two
+     * elements to one and kept the same primary), the rows collapse to the row of [primaryNodeId].
+     * Only elements for which [isOnStage] is true take part in the comparison, so rows on other
+     * slides do not collapse the selection. Returns whether the selection changed.
+     */
+    fun reconcileRowsWithStageSelection(
+        slideId: String,
+        stageNodeIds: Set<String>,
+        primaryNodeId: String?,
+        isOnStage: (String) -> Boolean,
+    ): Boolean {
+        if (!hasMultiRowSelection) return false
+        val rowNodeIds = selectedTrackRefs().mapNotNull { it.referencedNodeId() }.filter(isOnStage).toSet()
+        if (rowNodeIds == stageNodeIds) return false
+        selectTracksForNode(slideId, primaryNodeId)
+        if (hasMultiRowSelection) clearNodeScopedSelection()
+        return true
+    }
+
     fun selectedTrackRef(): DocumentTimelineTrackRef? = when (val sel = selection) {
         is DocumentTimelineSelection.Track -> snapshot.trackRefsByTrackId[sel.trackId]
         is DocumentTimelineSelection.Loop -> snapshot.trackRefsByTrackId["doc:loop:${sel.loopId}"]
