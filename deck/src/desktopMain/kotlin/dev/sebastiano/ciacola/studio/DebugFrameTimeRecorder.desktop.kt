@@ -24,8 +24,8 @@ import org.slf4j.LoggerFactory
  *
  * - `-Dciacola.debug.frameTimes=true` logs frame-time statistics for every resting beat and every
  *   transition to the app log (`ciacola.log`).
- * - `-Dciacola.debug.autoAdvanceMs=<ms>` also enters Present mode after the deck loads and steps
- *   forward through the whole deck, resting `<ms>` on each beat so looping beats get measured.
+ * - `-Dciacola.debug.autoAdvanceMs=<ms>` also enters Present mode after the deck loads, jumps to
+ *   the first beat and steps forward through the whole deck, resting `<ms>` on each beat so looping beats get measured.
  * - `-Dciacola.debug.exitAfterAutoAdvance=true` quits the app when the automatic run ends.
  * - `-Dciacola.debug.frameBudgetMs=<ms>` sets the frame budget for counting dropped frames
  *   (default 16.67 ms, which is 60 Hz).
@@ -236,6 +236,8 @@ internal fun DebugFrameTimeRecorderEffect(
     LaunchedEffect(recorder, animatic) {
         delay(DebugFrameTimes.AUTO_ADVANCE_START_DELAY_MS)
         latestEnterPresent()
+        // The app restores the last viewed beat, so start the run from the first beat.
+        animatic.jumpTo(animatic.storyboard.indices.first())
         delay(dwellMs)
         val last = animatic.storyboard.indices.last()
         while (isActive && animatic.currentIndex != last) {
