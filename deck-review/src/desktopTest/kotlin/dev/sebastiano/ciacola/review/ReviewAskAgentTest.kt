@@ -33,6 +33,29 @@ class ReviewAskAgentTest {
     }
 
     @Test
+    fun aHiddenElementKeepsItsIdAndPinsAtTheSlideCentre() {
+        // A hidden or fully transparent element has no bounds; another element covers the slide.
+        val coordinator = coordinator().apply {
+            semanticsHitsSource = {
+                listOf(
+                    ReviewTargetHit(
+                        kind = "Text",
+                        label = "Other",
+                        bounds = StageRectDto.fromRect(Rect(0f, 0f, 1920f, 1080f)),
+                        nodeId = "s1:other",
+                    ),
+                )
+            }
+        }
+        runBlocking { assertTrue(coordinator.openComposerForElement(this, "s1:hidden")) }
+
+        val pending = assertNotNull(coordinator.pendingSelection)
+        assertEquals("s1:hidden", pending.target.nodeId, "the request targets the element asked about")
+        assertEquals(960f, pending.stageX)
+        assertEquals(540f, pending.stageY)
+    }
+
+    @Test
     fun anOpenPinPopupGivesWayButAnOpenComposerKeepsItsDraft() {
         val coordinator = coordinator()
         coordinator.selectedPinCommentId = "rc-1"
