@@ -1,9 +1,6 @@
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -17,6 +14,9 @@ import dev.bnorm.storyboard.layout.template.SceneEnter
 import dev.bnorm.storyboard.layout.template.SceneExit
 import dev.bnorm.storyboard.toValue
 import kotlin.math.roundToInt
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 fun StoryboardBuilder.AnimationScene() = scene(
     frameCount = 6,
@@ -31,7 +31,7 @@ fun StoryboardBuilder.AnimationScene() = scene(
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(16.dp)) {
         Header { Text("Animation") }
-        Divider(color = MaterialTheme.colors.primary)
+        ExampleDivider(color = ExampleTheme.colors.primary)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -44,7 +44,7 @@ fun StoryboardBuilder.AnimationScene() = scene(
             enter = direction.enter(start = { fadeIn(quick()) }, end = { fadeIn() }),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
-            content = { Text("Things can appear!", style = MaterialTheme.typography.h4) },
+            content = { Text("Things can appear!", style = ExampleTheme.typography.h4) },
         )
 
         // TODO there seems to be a Compose bug where the first time it goes through the animation
@@ -61,7 +61,7 @@ fun StoryboardBuilder.AnimationScene() = scene(
                 end = { slideOutHorizontally { halfWidth + it / 2 } },
             ),
             modifier = Modifier.align(Alignment.Center),
-            content = { Text("Things can move!", style = MaterialTheme.typography.h4) },
+            content = { Text("Things can move!", style = ExampleTheme.typography.h4) },
         )
 
         state.AnimatedVisibility(
@@ -81,7 +81,7 @@ fun StoryboardBuilder.AnimationScene() = scene(
             modifier = Modifier.align(Alignment.Center),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("All using Compose animation!", style = MaterialTheme.typography.h4)
+                Text("All using Compose animation!", style = ExampleTheme.typography.h4)
 
                 state.AnimatedVisibility(
                     visible = { it >= 4 },
@@ -89,14 +89,14 @@ fun StoryboardBuilder.AnimationScene() = scene(
                     exit = fadeOut() + shrinkVertically(),
                 ) {
                     Row {
-                        Text("With lots of configuration.", style = MaterialTheme.typography.h4)
+                        Text("With lots of configuration.", style = ExampleTheme.typography.h4)
 
                         state.AnimatedVisibility(
                             visible = { it >= 5 },
                             enter = fadeIn() + expandHorizontally(),
                             exit = fadeOut() + shrinkHorizontally(),
                         ) {
-                            Text(" Like, a lot.", style = MaterialTheme.typography.h4)
+                            Text(" Like, a lot.", style = ExampleTheme.typography.h4)
                         }
                     }
                 }

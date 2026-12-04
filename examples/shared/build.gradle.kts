@@ -26,7 +26,6 @@ kotlin {
                 implementation(project(":storyboard-layout"))
                 implementation(project(":storyboard-text"))
 
-                implementation(compose.material)
                 implementation(compose.components.resources)
             }
         }

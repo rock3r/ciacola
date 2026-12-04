@@ -1,10 +1,9 @@
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Typography
-import androidx.compose.material.lightColors
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.example.shared.ExampleSurface
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.example.shared.exampleLightColors
 
 fun createStoryboard(): Storyboard {
     return Storyboard.build(
@@ -17,10 +16,9 @@ fun createStoryboard(): Storyboard {
 }
 
 private val theme = ContentDecorator { content ->
-    val colors = lightColors()
-    val typography = Typography()
-    MaterialTheme(colors, typography) {
-        Surface {
+    val colors = exampleLightColors()
+    ExampleTheme(colors) {
+        ExampleSurface {
             content()
         }
     }

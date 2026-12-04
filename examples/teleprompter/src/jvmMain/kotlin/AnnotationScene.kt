@@ -4,10 +4,6 @@ import androidx.compose.animation.core.createChildTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +13,10 @@ import dev.bnorm.storyboard.layout.template.Body
 import dev.bnorm.storyboard.layout.template.Header
 import dev.bnorm.storyboard.toValue
 import kotlin.time.Duration.Companion.seconds
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleSurface
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 @OptIn(ExperimentalTransitionApi::class)
 fun StoryboardBuilder.AnnotationScene() {
@@ -31,7 +31,7 @@ fun StoryboardBuilder.AnnotationScene() {
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Header { Text("Highlighting") }
-                Divider(color = MaterialTheme.colors.primary, thickness = 4.dp)
+                ExampleDivider(color = ExampleTheme.colors.primary, thickness = 4.dp)
                 Body {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         with(state) {
@@ -57,11 +57,11 @@ fun StoryboardBuilder.AnnotationScene() {
 
 @Composable
 private fun Notes(state: Transition<Int>, modifier: Modifier) {
-    Surface(
+    ExampleSurface(
         shape = RoundedCornerShape(8.dp),
         elevation = 8.dp,
-        color = MaterialTheme.colors.surface,
-        border = BorderStroke(2.dp, MaterialTheme.colors.primaryVariant),
+        color = ExampleTheme.colors.surface,
+        border = BorderStroke(2.dp, ExampleTheme.colors.primaryVariant),
         modifier = modifier.width(256.dp),
     ) {
         Box(Modifier.padding(16.dp)) {

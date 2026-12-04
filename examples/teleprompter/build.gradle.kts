@@ -21,7 +21,6 @@ kotlin {
 
                 implementation(project(":examples:shared"))
 
-                implementation(compose.material)
                 implementation(compose.components.resources)
             }
         }

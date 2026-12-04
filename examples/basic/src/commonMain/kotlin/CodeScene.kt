@@ -4,10 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.ProvideTextStyle
-import androidx.compose.material.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,6 +25,10 @@ import dev.bnorm.storyboard.text.highlight.Language
 import dev.bnorm.storyboard.text.highlight.highlight
 import dev.bnorm.storyboard.text.magic.MagicText
 import dev.bnorm.storyboard.toValue
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.ProvideTextStyle
+import dev.bnorm.storyboard.text.Text
 
 data class CodeSceneState(
     val description: String,
@@ -84,7 +84,7 @@ fun StoryboardBuilder.CodeScene() = scene(
 ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Header { Text("Code Scene") }
-        Divider(color = MaterialTheme.colors.primary)
+        ExampleDivider(color = ExampleTheme.colors.primary)
         Body {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 val currentState = transition.currentState.toValue()

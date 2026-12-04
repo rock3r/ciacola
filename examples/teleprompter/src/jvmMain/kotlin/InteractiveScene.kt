@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,6 +18,11 @@ import dev.bnorm.storyboard.toValue
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlin.time.Duration.Companion.seconds
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleSurface
+import dev.bnorm.storyboard.example.shared.ExampleTextField
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 @OptIn(ExperimentalTransitionApi::class, FlowPreview::class)
 fun StoryboardBuilder.InteractiveScene() {
@@ -35,7 +39,7 @@ fun StoryboardBuilder.InteractiveScene() {
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Header { Text("Interactivity") }
-                Divider(color = MaterialTheme.colors.primary, thickness = 4.dp)
+                ExampleDivider(color = ExampleTheme.colors.primary, thickness = 4.dp)
                 Body {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         val input by snapshotFlow { textFieldState.text }
@@ -62,15 +66,15 @@ fun StoryboardBuilder.InteractiveScene() {
 
 @Composable
 private fun Input(state: TextFieldState, modifier: Modifier) {
-    Surface(
+    ExampleSurface(
         shape = RoundedCornerShape(8.dp),
         elevation = 8.dp,
-        color = MaterialTheme.colors.surface,
-        border = BorderStroke(2.dp, MaterialTheme.colors.primaryVariant),
+        color = ExampleTheme.colors.surface,
+        border = BorderStroke(2.dp, ExampleTheme.colors.primaryVariant),
         modifier = modifier.width(256.dp),
     ) {
         Box(Modifier.padding(16.dp)) {
-            TextField(state)
+            ExampleTextField(state)
         }
     }
 }

@@ -4,10 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
-import androidx.compose.material.TextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +31,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
+import dev.bnorm.storyboard.example.shared.ExampleDivider
+import dev.bnorm.storyboard.example.shared.ExampleTextField
+import dev.bnorm.storyboard.example.shared.ExampleTheme
+import dev.bnorm.storyboard.text.Text
 
 @OptIn(ExperimentalTransitionApi::class)
 fun StoryboardBuilder.HttpClientScene() {
@@ -90,7 +90,7 @@ fun StoryboardBuilder.HttpClientScene() {
         // !!!
         SceneCaption {
             Column {
-                TextField(repository, label = { Text("GitHub Repository") })
+                ExampleTextField(repository, label = { Text("GitHub Repository") })
                 if (error != null) {
                     Text(error.toString(), fontFamily = JetBrainsMono)
                 }
@@ -99,7 +99,7 @@ fun StoryboardBuilder.HttpClientScene() {
 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header { Text("HTTP Clients") }
-            Divider(color = MaterialTheme.colors.primary, thickness = 4.dp)
+            ExampleDivider(color = ExampleTheme.colors.primary, thickness = 4.dp)
             Body {
                 Column(
                     Modifier.padding(vertical = 16.dp, horizontal = 16.dp),

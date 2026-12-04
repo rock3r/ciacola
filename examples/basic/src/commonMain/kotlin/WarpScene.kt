@@ -1,9 +1,9 @@
-import androidx.compose.material.Text
 import dev.bnorm.storyboard.BasicCode
 import dev.bnorm.storyboard.Kotlin
 import dev.bnorm.storyboard.StoryboardBuilder
 import dev.bnorm.storyboard.ui.warp
 import org.intellij.lang.annotations.Language
+import dev.bnorm.storyboard.text.Text
 
 @Language("kotlin")
 val TRACING_SLIDES = listOf(
