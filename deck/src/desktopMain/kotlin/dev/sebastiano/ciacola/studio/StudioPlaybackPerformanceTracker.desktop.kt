@@ -51,8 +51,12 @@ import kotlinx.coroutines.isActive
 class StudioPlaybackPerformanceTracker(
     thresholds: PlaybackFrameBudgetThresholds = PlaybackFrameBudgetThresholds(),
     private val nanoTimeProvider: () -> Long = { System.nanoTime() },
+    logWarn: ((String) -> Unit)? = null,
 ) {
     private val sampler = PlaybackFrameBudgetSampler(thresholds)
+
+    /** App-log frame-budget warnings: on whenever a session is active, whatever the Insights level. */
+    internal val logWatcher = if (logWarn != null) FrameBudgetLogWatcher(thresholds, logWarn) else FrameBudgetLogWatcher(thresholds)
     private var lastSessionActive: Boolean = false
     private var lastDeckId: String? = null
     private var stageWidthPx: Int = 0
@@ -129,6 +133,9 @@ class StudioPlaybackPerformanceTracker(
         onPublishIssues: (List<DocumentLintIssue>) -> Unit,
     ) {
         currentInsightsEnabled = insightsEnabled
+        if (!sessionActive || (lastDeckId != null && lastDeckId != deckId)) {
+            logWatcher.flush()
+        }
         if (lastDeckId != null && lastDeckId != deckId) {
             sampler.resetAll()
             pendingPublish = emptyList()
@@ -194,7 +201,7 @@ class StudioPlaybackPerformanceTracker(
         // block reads so every produced frame is observed. Resting beats without continuous motion
         // never start the ticker, so idle slides stay at 0 Hz.
         val frameTick = remember { mutableLongStateOf(0L) }
-        val restingLoopCandidate = sessionActiveState.value && currentInsightsEnabled &&
+        val restingLoopCandidate = sessionActiveState.value &&
             structuralClock?.isActive != true &&
             DocumentDeckPlaybackInsights.activeLocationForSegment(structuralClock?.segment, 1f)?.let { loc ->
                 session.document.slides.firstOrNull { it.id == loc.slideId }?.let { slide ->
@@ -222,7 +229,7 @@ class StudioPlaybackPerformanceTracker(
                 frameTick.longValue
                 val clock = clockProvider?.invoke() ?: structuralClock
                 val activeRecording = sessionActiveState.value
-                if (!activeRecording || !currentInsightsEnabled) {
+                if (!activeRecording) {
                     drawContent()
                     return@drawWithContent
                 }
@@ -265,6 +272,18 @@ class StudioPlaybackPerformanceTracker(
                     isWindowMinimized = minimizedState.value,
                     isScrubSettling = animatic.scrubSettling,
                     timestampNanos = t1,
+                )
+                logWatcher.onFrame(
+                    slideId = beatLoc?.slideId,
+                    beatIndex = beatLoc?.beatIndex ?: 0,
+                    timestampNanos = t1,
+                    drawWorkNanos = (t1 - t0).coerceAtLeast(0L),
+                    isMotionActive = isMotionActive,
+                    isWindowFocused = isWindowFocused,
+                    isWindowMinimized = minimizedState.value,
+                    isScrubSettling = animatic.scrubSettling,
+                    stageWidthPx = size.width.toInt(),
+                    stageHeightPx = size.height.toInt(),
                 )
             },
         ) {
