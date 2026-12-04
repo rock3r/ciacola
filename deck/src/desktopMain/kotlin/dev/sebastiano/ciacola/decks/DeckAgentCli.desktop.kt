@@ -896,6 +896,7 @@ object DeckAgentCli {
         themeName: String,
         forVideo: Boolean,
         decksDir: Path?,
+        loopOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
     ): Storyboard {
         val hostTheme = resolveDeckTheme(document, themeName)
         val isDark = !hostTheme.isLight
@@ -919,7 +920,7 @@ object DeckAgentCli {
             is DeckSource.Resource -> decksDir?.toString()
         }
         val session = if (forVideo) {
-            RenderSession.forVideo(documentSnapshot = document)
+            RenderSession.forVideo(documentSnapshot = document, loopActivationOriginMillis = loopOriginMillis)
         } else {
             RenderSession.forStill(documentSnapshot = document)
         }

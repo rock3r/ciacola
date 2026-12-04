@@ -75,13 +75,14 @@ class CaptureService(
             themeName = themeName,
             forVideo = true,
             decksDir = resolved.decksDir,
+            loopOriginMillis = { loopId, clockMs -> timeline.loopOriginMs(loopId, clockMs) },
         )
         val files = ArrayList<CaptureFile>()
         CaptureRenderer(storyboard, request.width, request.height).use { renderer ->
             for (still in plan.stills) {
                 val path = outDir.resolve(still.fileName)
-                Files.write(path, renderer.encodePng(renderer.captureRgba(still.seek, still.moment.loopMs)))
-                files += CaptureFile(kind = "png", path = path.toString(), start = still.moment)
+                Files.write(path, renderer.encodePng(renderer.captureRgba(still.frame)))
+                files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment)
             }
             for (clip in plan.clips) {
                 val path = outDir.resolve(clip.fileName)
@@ -121,7 +122,7 @@ class CaptureService(
         var finished = false
         try {
             for (frame in clip.frames) {
-                val rgba = renderer.captureRgba(frame.seek, frame.moment.loopMs)
+                val rgba = renderer.captureRgba(frame)
                 runBlocking { sink.writeFrame(rgba) }
             }
             runBlocking { sink.finish() }
@@ -161,9 +162,18 @@ class CaptureService(
     }
 }
 
-internal data class PlannedFrame(val seek: CaptureSeek, val moment: CaptureMoment)
+/**
+ * One frame to render: where to seek, the deck clock while the scene mounts ([mountClockMs]) and
+ * when the frame is taken ([clockMs]). Loops count from their Timeline origin on that clock.
+ */
+internal data class PlannedFrame(
+    val seek: CaptureSeek,
+    val mountClockMs: Long,
+    val clockMs: Long,
+    val moment: CaptureMoment,
+)
 
-internal data class PlannedStill(val fileName: String, val seek: CaptureSeek, val moment: CaptureMoment)
+internal data class PlannedStill(val fileName: String, val frame: PlannedFrame)
 
 internal data class PlannedClip(val fileName: String, val fps: Int, val frames: List<PlannedFrame>)
 
@@ -178,11 +188,11 @@ internal class CapturePlanner(
     fun plan(request: CaptureRequest): CapturePlan {
         val stills = request.frames.mapIndexed { i, target ->
             val timeMs = target.timeMs ?: timeline.timeMsFor(sceneIndexOf(target.slide!!), target.beat ?: 0, target.atMs)
-            val frame = frameAt(timeMs, target.loopMs)
+            val frame = frameAt(timeMs, loopOverride = target.loopMs)
             val m = frame.moment
             val loopPart = if (target.loopMs != null) "-loop${m.loopMs}ms" else ""
             val name = String.format(Locale.US, "frame-%02d-%s-b%d-%dms%s.png", i + 1, safe(m.slideId), m.beat, m.timeMs, loopPart)
-            PlannedStill(name, frame.seek, m)
+            PlannedStill(name, frame)
         }
         val clips = request.videos.mapIndexed { i, v -> planClip(i, v) }
         return CapturePlan(stills, clips)
@@ -194,7 +204,8 @@ internal class CapturePlanner(
         if (v.loopAt != null) {
             val timeMs = timeline.timeMsFor(sceneIndexOf(v.loopAt.slide), v.loopAt.beat)
             val count = frameCount(v.loopDurationMs!!, v.fps)
-            frames = List(count) { k -> frameAt(timeMs, k * 1_000L / v.fps) }
+            // The stage holds still while the deck clock, and so every loop, keeps running.
+            frames = List(count) { k -> frameAt(timeMs, clockOffsetMs = k * 1_000L / v.fps) }
             name = String.format(
                 Locale.US, "clip-%02d-%s-b%d-loop-%dms.mp4", i + 1, safe(frames[0].moment.slideId), v.loopAt.beat, v.loopDurationMs,
             )
@@ -207,7 +218,7 @@ internal class CapturePlanner(
             }
             // Frames every 1/fps from fromMs, plus a last frame exactly at toMs.
             val steps = frameCount(toMs - fromMs, v.fps, roundUp = true)
-            frames = List(steps) { k -> frameAt(fromMs + (k * 1_000L / v.fps).toInt(), null) } + frameAt(toMs, null)
+            frames = List(steps) { k -> frameAt(fromMs + (k * 1_000L / v.fps).toInt()) } + frameAt(toMs)
             name = String.format(
                 Locale.US, "clip-%02d-%s-b%d-%dms-to-%dms.mp4",
                 i + 1, safe(frames[0].moment.slideId), frames[0].moment.beat, fromMs, toMs,
@@ -225,9 +236,21 @@ internal class CapturePlanner(
         return count
     }
 
-    private fun frameAt(timeMs: Int, loopOverride: Long?): PlannedFrame {
+    /**
+     * The frame at deck time [timeMs]. The deck clock that drives loops is [timeMs] plus
+     * [clockOffsetMs], or, with [loopOverride], that long after the shown slide started.
+     */
+    private fun frameAt(timeMs: Int, loopOverride: Long? = null, clockOffsetMs: Long = 0L): PlannedFrame {
         val loc = timeline.locate(timeMs)
         val slide = slides[loc.sceneIndex]
+        val clockMs = if (loopOverride != null) {
+            timeline.slideStartMs(loc.sceneIndex) + loopOverride
+        } else {
+            loc.timeMs + clockOffsetMs
+        }
+        // Mount on the clock value where the beat came to rest, so loops that only play while a
+        // beat is held count from then. In a transition, mount on the frame's own time.
+        val restEntryMs = if (loc.inTransition) loc.timeMs.toLong() else timeline.timeMsFor(loc.sceneIndex, loc.beat).toLong()
         val moment = CaptureMoment(
             slideNumber = loc.sceneIndex + 1,
             slideId = slide.id,
@@ -236,9 +259,9 @@ internal class CapturePlanner(
             atMs = loc.atMs,
             transitionMs = loc.transitionMs,
             timeMs = loc.timeMs,
-            loopMs = loopOverride ?: timeline.loopMsFor(loc.timeMs, loc.sceneIndex),
+            loopMs = timeline.loopMsFor(clockMs, loc.sceneIndex),
         )
-        return PlannedFrame(timeline.seekFor(loc.timeMs), moment)
+        return PlannedFrame(timeline.seekFor(loc.timeMs), minOf(restEntryMs, clockMs), clockMs, moment)
     }
 
     /** Scene index of a slide given by ID, or by 1-based number among non-skipped slides. */

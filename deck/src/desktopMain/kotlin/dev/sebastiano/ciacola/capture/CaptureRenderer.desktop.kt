@@ -36,8 +36,10 @@ private const val FRAME_STEP_NANOS = 16_000_000L
  * Each instance owns its own scene, so several renderers can live in one JVM. Scene work runs on
  * the AWT event thread (see [OffscreenSceneThread]); call this class from any other thread.
  *
- * The loop clock reuses the video-export clock: frame index `n` at 1000 fps is `n` milliseconds.
- * Positions are reached with [Animatic.seekToSegment], the same seek Studio's Timeline uses.
+ * Loops run on the video-export clock, set to deck time: frame index `n` at 1000 fps is `n`
+ * milliseconds. The render session gives each loop its origin on that clock, so a loop keeps its
+ * phase when a seek rebuilds the scene. Positions are reached with [Animatic.seekToSegment], the
+ * same seek Studio's Timeline uses.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 internal class CaptureRenderer(
@@ -46,7 +48,7 @@ internal class CaptureRenderer(
     val height: Int,
 ) : AutoCloseable {
 
-    private var loopClockMs by mutableLongStateOf(0L)
+    private var deckClockMs by mutableLongStateOf(0L)
     private lateinit var animatic: Animatic
     private lateinit var scope: CoroutineScope
     private val scene: ImageComposeScene
@@ -67,7 +69,7 @@ internal class CaptureRenderer(
                 val a = rememberAnimatic(storyboard = { storyboard })
                 animatic = a
                 CompositionLocalProvider(
-                    LocalExportEmittedFrameIndex provides loopClockMs,
+                    LocalExportEmittedFrameIndex provides deckClockMs,
                     LocalExportFps provides 1_000,
                 ) {
                     Easel(a, mode = SceneMode.Preview)
@@ -89,14 +91,14 @@ internal class CaptureRenderer(
     }
 
     /**
-     * Seeks to [seek] (when it differs from the last one), sets the loop clock to [loopMs], and
-     * returns the frame as RGBA bytes.
+     * Seeks to [PlannedFrame.seek] (when it differs from the last one) with the deck clock at
+     * [PlannedFrame.mountClockMs], moves the clock to [PlannedFrame.clockMs], and returns the
+     * frame as RGBA bytes.
      */
-    fun captureRgba(seek: CaptureSeek, loopMs: Long): ByteArray = OffscreenSceneThread.invokeAndWait {
+    fun captureRgba(frame: PlannedFrame): ByteArray = OffscreenSceneThread.invokeAndWait {
+        val seek = frame.seek
         if (seek != lastSeek) {
-            // Mount the target scene with the loop clock at 0, so every loop starts counting
-            // there; the clock then moves to loopMs and the loops show loopMs of play.
-            setLoopClock(0L)
+            setClock(frame.mountClockMs)
             val job = scope.launch { animatic.seekToSegment(seek.stateIndex, seek.fraction, rebuildScene = true) }
             var frames = 0
             while (!job.isCompleted && frames++ < MAX_SEEK_FRAMES) {
@@ -107,7 +109,7 @@ internal class CaptureRenderer(
             settle()
             lastSeek = seek
         }
-        setLoopClock(loopMs)
+        setClock(frame.clockMs)
         scene.render(nextNanos()).close()
         settle()
         val image = scene.render(nextNanos())
@@ -124,9 +126,9 @@ internal class CaptureRenderer(
             raster.encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("Could not encode the frame as PNG")
         }
 
-    private fun setLoopClock(ms: Long) {
-        if (loopClockMs != ms) {
-            loopClockMs = ms
+    private fun setClock(ms: Long) {
+        if (deckClockMs != ms) {
+            deckClockMs = ms
             Snapshot.sendApplyNotifications()
         }
     }

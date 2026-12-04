@@ -88,9 +88,23 @@ internal class CaptureTimeline(private val snapshot: DeckTimelineSnapshot) {
         return CaptureSeek(state, fraction)
     }
 
-    /** Default loop clock for deck time [timeMs]: time since the shown slide started. */
-    fun loopMsFor(timeMs: Int, sceneIndex: Int): Long {
-        val slideStart = snapshot.slides.firstOrNull { it.sceneIndex == sceneIndex }?.startMs ?: 0
-        return (timeMs - slideStart).coerceAtLeast(0).toLong()
+    /** Deck time where slide [sceneIndex] starts, including its incoming transition. */
+    fun slideStartMs(sceneIndex: Int): Int = snapshot.slides.firstOrNull { it.sceneIndex == sceneIndex }?.startMs ?: 0
+
+    /** Time since slide [sceneIndex] started, at deck time [timeMs]. */
+    fun loopMsFor(timeMs: Long, sceneIndex: Int): Long = (timeMs - slideStartMs(sceneIndex)).coerceAtLeast(0L)
+
+    /**
+     * Where loop [loopId] starts on the deck clock around deck time [clockMs], the same origin
+     * Studio's playhead uses: the start of the loop's Timeline bar. A slide's loop bar covers the
+     * slide and its incoming and outgoing transitions, so an outgoing slide's loop keeps its phase
+     * while the next slide comes in. `null` when the loop has no bar.
+     */
+    fun loopOriginMs(loopId: String, clockMs: Long): Long? {
+        val row = snapshot.tracks.firstOrNull { it.trackId == "doc:loop:$loopId" } ?: return null
+        val block = row.blocks.firstOrNull { clockMs in it.startMs.toLong()..(it.startMs + it.durationMs).toLong() }
+            ?: row.blocks.lastOrNull { it.startMs.toLong() <= clockMs }
+            ?: row.blocks.firstOrNull()
+        return block?.startMs?.toLong()
     }
 }
