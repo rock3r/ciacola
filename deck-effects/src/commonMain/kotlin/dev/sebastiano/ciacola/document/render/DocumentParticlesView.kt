@@ -237,8 +237,10 @@ private fun ParticlesCanvas(
                 else -> frameTick / 1_000_000.0
             }
             // Read in the draw scope, so scrubbing within a beat's hold redraws. While the playhead
-            // rests (Live), the timing only seeds the clock after a seek.
-            val timing = if (mode == SimClockMode.Playhead || mode == SimClockMode.Live) session.playheadSlideTiming(slide.id) else null
+            // rests (Live), the timing only seeds the clock after a seek. A reprise's own Timeline
+            // time runs on from its hub's settled state.
+            val timing = (if (mode == SimClockMode.Playhead || mode == SimClockMode.Live) session.playheadSlideTiming(slide.id) else null)
+                ?.let { if (settledBeat != null) runtime.clock.settledPlayheadTiming(it, settledBeat) else it }
             val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode, timing)
             runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
             runtime to runtime.simulation.stateAtMs(simMs)
