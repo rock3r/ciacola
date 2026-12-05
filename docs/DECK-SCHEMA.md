@@ -128,6 +128,7 @@ Common layout/transform properties on `NodeSpec`:
 - `scale`: `Double` (uniform) or `{ "x": 1.0, "y": 1.0 }`
 - `origin`: `{ "x": 0.5, "y": 0.5 }` (normalized pivot for `scale` and `rotation`, default center; it also holds while a `change` build animates them, so `{ "x": 0, "y": 0.5 }` shrinks left-aligned text towards its left edge, see [Recipes](#recipes-moving-off-stage-and-scaling-from-an-edge))
 - `interactive`: `String?` (e.g. `"keyboard"` for keyboard-captured specimens)
+- `repeat`: draws copies of the node behind it, in a line or a grid (see [Repeater copies](#repeater-copies-repeat))
 - `builds`: `List<Build>` (mutations/animations at beats `>= 1`)
 
 ### Shared Styling Types
@@ -335,6 +336,121 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 }
 ```
 
+### Repeater copies (`repeat`)
+
+A node's `repeat` draws the node's content again, many times, behind it. Each copy moves, scales,
+turns, fades and changes colour a little more than the one before. Any node can have a `repeat`
+except connectors and loupes. Two layouts exist:
+
+- **`line`** (default): copy `k` (from 1 to `count`) sits `k × step` from the original. A small
+  step and a colour ramp from the accent to a dark tone read as a solid 2D extrusion (a *depth
+  stack*).
+- **`grid`**: a field of `columns × rows` cells, centred on the original and `spacing` apart. When
+  `columns` and `rows` are both odd, the centre cell is the original itself and draws no copy.
+
+```json
+"repeat": {
+  "layout": "line",
+  "count": 30,
+  "step": { "x": 4, "y": 4 },
+  "colors": { "from": "accent", "to": "#1A1426" }
+}
+```
+
+| Field | Layout | Default | Meaning |
+|---|---|---|---|
+| `layout` | both | `"line"` | `"line"` or `"grid"` |
+| `count` | line | `30` | Number of copies |
+| `step` | line | `{ "x": 3, "y": 3 }` | Offset between two copies, in stage units |
+| `columns`, `rows` | grid | `7`, `5` | Size of the field |
+| `spacing` | grid | node size × 1.1 | Distance between cell centres, in stage units |
+| `scale` | both | none (`1`) | Ramp `{ "from", "to" }` of copy scale, about the content's centre |
+| `rotation` | both | none (`0`) | Ramp of copy rotation, in degrees |
+| `opacity` | both | none (`1`) | Ramp of copy opacity, `0..1` |
+| `colors` | both | none | Ramp `{ "from", "to" }` of hex colours or theme tokens. Each copy is drawn in one solid colour and keeps its own alpha. Without it, copies keep the content's colours. |
+| `phase` | both | none | Per-copy delay, in cycles, that `letterField` uses instead of its `phasePerCopy` arg |
+| `original` | both | `true` | `false` draws only the copies, not the original |
+
+Every ramp runs from `from` on the copy nearest the original to `to` on the farthest one (the last
+copy of a line, the corner cells of a grid). A missing ramp end uses the rest value. Copies draw
+farthest first, so nearer copies and the original sit on top. The layout is a pure function of the
+node size and the build progress, so previews, stills and video export always show the same frames.
+
+**Presets.** Two build presets animate a node's `repeat` (see the table in [§5](#5-build-effects-buildeffectregistrystandard)):
+
+- `depthStack` (emphasis) turns the direction of a `line` repeat through whole `turns`, or sways it
+  `swing` degrees back and forth `cycles` times. It ends where it starts, so `"repeat": "loop"`
+  turns the stack without a pause for as long as the beat is held. The motion is linear in time.
+- `letterField` (enter, exit or emphasis) brings a field in from the centre out (`spread` sets how
+  much later the edge starts than the centre), takes it out from the edge in, or runs a wave
+  through it. With `"mode": "ripple"` the wave travels out from the centre; with `"wave"` it
+  travels across the columns. The wave lifts each copy up to `lift` em, swells it by `swell`, tilts
+  it by `tilt` degrees, and dims it by up to `dim` at its trough.
+
+Both presets are whole-node builds (no `by` piece delivery) and keep the node at rest under reduced
+motion. On a node without `repeat` they draw their own default copies, built from their args
+(`count`, `distance`, `angle`, `nearColor`, `farColor` for `depthStack`; `columns`, `rows`,
+`farScale`, `farOpacity` for `letterField`). These copies fade in and out with the build, and lint
+warns `REPEAT_PRESET_WITHOUT_REPEAT`. To keep copies on screen after the build, give the node a
+`repeat`.
+
+```json
+{
+  "id": "title",
+  "frame": { "x": 160, "y": 380, "w": 1600, "h": 280 },
+  "text": { "value": "DEPTH", "size": 240, "weight": 800, "align": "center" },
+  "repeat": { "count": 30, "step": { "x": 4, "y": 4 }, "colors": { "from": "accent", "to": "#1A1426" } },
+  "builds": [
+    { "kind": "emphasis", "beat": 1, "effect": "depthStack", "args": { "turns": 1 }, "durationMs": 8000, "repeat": "loop" }
+  ]
+}
+```
+
+A letter field behind a title is a small, muted word with a `grid` repeat and `"original": false`,
+placed under the title node:
+
+```json
+{
+  "id": "field",
+  "frame": { "x": 830, "y": 500, "w": 260, "h": 80 },
+  "text": { "value": "LETTER", "size": 48, "weight": 700, "align": "center", "color": "muted" },
+  "repeat": {
+    "layout": "grid", "columns": 8, "rows": 13, "spacing": { "x": 250, "y": 86 },
+    "scale": { "from": 1, "to": 0.8 }, "opacity": { "from": 0.55, "to": 0.12 },
+    "colors": { "from": "accent", "to": "muted" }, "original": false
+  },
+  "builds": [
+    { "kind": "enter", "beat": 1, "effect": "letterField", "args": { "spread": 0.75 }, "durationMs": 1600 },
+    { "kind": "emphasis", "beat": 2, "effect": "letterField", "args": { "mode": "ripple" }, "durationMs": 3200, "repeat": "loop" }
+  ]
+}
+```
+
+**Performance.** The copy budget is 400 copies per node. Lint warns `REPEAT_OVER_BUDGET` above it,
+and the renderer never draws more than 2,000. The budget was measured with
+`RepeatRenderTest.frameBudget` at 1920×1080 on an Apple Silicon Mac (Metal), with p95 frame times
+of about 7 ms for a 30-copy depth stack turning every frame, 11 ms for the 104-copy sample letter
+field, and 13 ms for a 399-copy field whose cells do not overlap. Up to 47 copies replay the
+content as vectors, so a depth stack stays sharp at any size. From 48 copies on, the renderer
+draws the content once per frame into a bitmap at 2× stage resolution (sharp up to 4K output) and
+draws each copy from that bitmap. Copies that overlap a lot cost more than this budget suggests:
+a 399-copy field of large words packed on top of each other measured over 60 ms.
+
+The Design inspector has a **Repeat** section to turn copies on and off, pick the layout, and set
+the count, step or grid, the far scale, turn and opacity, the colour ramp (on or off; edit the ends
+in the deck file) and whether the original draws.
+
+Known limits: `repeat` fields do not tween. A `change` build that sets `repeat` is not tested. A
+node that travels in a Magic Move draws its copies before and after the move, but the travelling
+overlay does not draw them during it.
+
+Lint: `REPEAT_UNKNOWN_LAYOUT`, `REPEAT_BAD_RANGE` (a negative `count`, `columns` or `rows` below 1,
+a scale at or below 0, an opacity outside `0..1`, or a value that is not finite) and
+`REPEAT_BAD_COLOR` are errors; `REPEAT_OVER_BUDGET`, `REPEAT_FIELD_IGNORED` (a field the layout
+does not read) and `REPEAT_PRESET_WITHOUT_REPEAT` are warnings. Preset args outside their range
+report the usual `EFFECT_ARG_*` issues. A worked example lives in
+[`docs/decks/repeater.deck.json`](decks/repeater.deck.json).
+
 ### `Stagger` & `Timing`
 
 - `Stagger`: `{ "ms": 45, "order": "document"|"topToBottom"|"leftToRight"|"readingOrder", "reverse": false, "manual": { "<fragmentKey>": 120 }, "distribution": "linear"|"fromCenter"|"fromEdges"|"random", "curve": ..., "totalMs": 600, "seed": 1 }`
@@ -411,6 +527,8 @@ A worked example (a line of rising embers, a radial burst, a fountain started an
 | `spin` (emphasis) | Layer | All | Yes | — | `900 ms` | `turns` (whole turns, rounded so pieces land upright, `1`), `clockwise` (`true`) |
 | `shake` (emphasis) | Layer | All | Yes | — | `600 ms` | `amplitude` (em, `0.08`), `cycles` (`5`), `axis` (`horizontal`, `vertical`; default `horizontal`), `shape` (`sine`), `seed` (for the `noise` shape, `1`), `phasePerPiece` (`0`), `fade` (`0.1`) |
 | `colorPulse` (emphasis) | Layer | All | Yes | — | `800 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `cycles` (`1`) |
+| `depthStack` (emphasis) | Layer | All | No | — | `4000 ms` | `turns` (whole turns of the stack direction, `1`), `swing` (deg; above `0` sways instead of turning, `0`), `cycles` (swings per build, `1`), and for a node without `repeat`: `count` (`30`), `distance` (stage units per copy, `3`), `angle` (deg, `45`), `nearColor` (default the slide's accent), `farColor` (`#1A1426`). See [Repeater copies](#repeater-copies-repeat) |
+| `letterField` | Layer | All (+ emphasis) | No | — | `2400 ms` | `spread` (enter/exit, `0.7`), `mode` (`ripple`, `wave`), `lift` (em, `0.25`), `swell` (`0.15`), `tilt` (deg, `8`), `dim` (`0.5`), `cycles` (`1`), `phasePerCopy` (`0.12`), `fade` (`0.15`), and for a node without `repeat`: `columns` (`9`), `rows` (`7`), `farOpacity` (`0.2`), `farScale` (`0.7`). See [Repeater copies](#repeater-copies-repeat) |
 
 ### Recipes: moving off stage and scaling from an edge
 

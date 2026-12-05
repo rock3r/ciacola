@@ -343,6 +343,43 @@ object BuildEffects {
             ),
         ),
         EffectDeclaration(
+            id = MotionPresetDeclarations.DEPTH_STACK,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Emphasis),
+            supportedNodeKinds = allNodes,
+            params = listOf(
+                EffectParamSpec("turns", EffectParamType.Float, minValue = 0f, maxValue = 20f),
+                EffectParamSpec("swing", EffectParamType.Float, minValue = 0f, maxValue = 180f),
+                EffectParamSpec("cycles", EffectParamType.Float, minValue = 0f, maxValue = 50f),
+                EffectParamSpec("count", EffectParamType.Int, minValue = 1f, maxValue = 400f),
+                EffectParamSpec("distance", EffectParamType.Float, minValue = 0f, maxValue = 100f),
+                EffectParamSpec("angle", EffectParamType.Float, minValue = -180f, maxValue = 180f),
+                EffectParamSpec("nearColor", EffectParamType.Color),
+                EffectParamSpec("farColor", EffectParamType.Color),
+            ),
+        ),
+        EffectDeclaration(
+            id = MotionPresetDeclarations.LETTER_FIELD,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis),
+            supportedNodeKinds = allNodes,
+            params = listOf(
+                EffectParamSpec("mode", EffectParamType.String),
+                EffectParamSpec("lift", EffectParamType.Float, minValue = -3f, maxValue = 3f),
+                EffectParamSpec("swell", EffectParamType.Float, minValue = -1f, maxValue = 2f),
+                EffectParamSpec("tilt", EffectParamType.Float, minValue = -90f, maxValue = 90f),
+                EffectParamSpec("dim", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec("cycles", EffectParamType.Float, minValue = 0f, maxValue = 50f),
+                EffectParamSpec("phasePerCopy", EffectParamType.Float, minValue = -1f, maxValue = 1f),
+                EffectParamSpec("fade", EffectParamType.Float, minValue = 0f, maxValue = 0.5f),
+                EffectParamSpec("spread", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec("columns", EffectParamType.Int, minValue = 1f, maxValue = 60f),
+                EffectParamSpec("rows", EffectParamType.Int, minValue = 1f, maxValue = 60f),
+                EffectParamSpec("farOpacity", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec("farScale", EffectParamType.Float, minValue = 0.05f, maxValue = 4f),
+            ),
+        ),
+        EffectDeclaration(
             id = MotionPresetDeclarations.AXIS_WAVE,
             tier = EffectTier.Layer,
             supportedKinds = setOf(EffectBuildKind.Emphasis),
@@ -549,7 +586,9 @@ object BuildEffects {
             BLUR -> LayerEffects.evaluateBlur(kind, progress, context, args, curve)
             FROM_DARKNESS -> LayerEffects.evaluateFromDarkness(kind, progress, context, args, curve)
             JIGGLE -> LayerEffects.evaluateJiggle(kind, progress, context, args)
-            else -> if (MotionPresets.isPreset(effectiveId)) {
+            else -> if (RepeaterPresets.isRepeaterPreset(effectiveId)) {
+                RepeaterPresets.evaluate(effectiveId, kind, curve?.sample(progress) ?: progress, args, context.reducedMotion)
+            } else if (MotionPresets.isPreset(effectiveId)) {
                 MotionPresets.evaluateLayer(effectiveId, kind, progress, context, args, curve)
             } else {
                 LayerEffects.evaluateDissolve(kind, progress, curve)

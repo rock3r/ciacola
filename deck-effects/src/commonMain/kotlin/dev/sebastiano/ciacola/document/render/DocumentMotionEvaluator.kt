@@ -1068,6 +1068,7 @@ object DocumentMotionEvaluator {
             colorMatrix = b.colorMatrix ?: a.colorMatrix,
             clip = if (b.clip != EffectClip.None) b.clip else a.clip,
             perspective = b.perspective ?: a.perspective, distortion = b.distortion ?: a.distortion,
+            repeat = b.repeat ?: a.repeat,
         )
     }
 

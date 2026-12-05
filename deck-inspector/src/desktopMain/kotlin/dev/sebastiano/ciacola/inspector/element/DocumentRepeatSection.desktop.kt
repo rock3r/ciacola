@@ -1,0 +1,181 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RepeatColorRamp
+import dev.sebastiano.ciacola.document.RepeatDefaults
+import dev.sebastiano.ciacola.document.RepeatLayouts
+import dev.sebastiano.ciacola.document.RepeatRamp
+import dev.sebastiano.ciacola.document.RepeatSpec
+import dev.sebastiano.ciacola.document.RepeaterMath
+import dev.sebastiano.ciacola.document.Vec2
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
+import org.jetbrains.jewel.ui.component.CheckboxRow
+import org.jetbrains.jewel.ui.component.Text
+
+/** The repeat a node gets when the author turns it on: a 30-copy depth stack. */
+internal val DefaultRepeat: RepeatSpec = RepeatSpec(
+    count = RepeatDefaults.LINE_COUNT,
+    step = RepeatDefaults.LINE_STEP,
+    colors = RepeatColorRamp(from = "accent", to = "#1A1426"),
+)
+
+/**
+ * Rewrites the selected node's `repeat` with [transform] (`null` removes it), as one undo step or
+ * as part of the active slider gesture. The repeat belongs to the node, not to a beat: builds
+ * animate it through the repeater presets, so these edits always write the base node.
+ */
+internal fun DocumentElementInspectorController.editRepeat(
+    label: String,
+    useActiveGesture: Boolean = false,
+    transform: (RepeatSpec?) -> RepeatSpec?,
+): Boolean {
+    val slideId = activeSlide()?.id ?: return false
+    val nodeId = selectedNodeId ?: return false
+    return applyMutation(label, useActiveGesture) { doc ->
+        DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node -> node.copy(repeat = transform(node.repeat)) }
+    }
+}
+
+/**
+ * The `repeat` inspector: turn copies on or off, pick a line or a grid, and set how far, how many,
+ * and how the copies scale, turn and fade from the nearest to the farthest. Colour ramp ends are
+ * edited in the deck file; here the ramp is on (accent to a dark tone) or off.
+ */
+@Composable
+internal fun DocumentRepeatSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+    val repeat = node.repeat
+
+    @Composable
+    fun slider(
+        key: String,
+        label: String,
+        value: Double,
+        range: ClosedFloatingPointRange<Float>,
+        step: Float,
+        default: Double?,
+        onSet: (Double, RepeatSpec) -> RepeatSpec,
+    ) = DocumentSliderControl(
+        label = label,
+        value = value.toFloat(),
+        valueRange = range,
+        valueLabel = formatSteppedFloatLabel(value.toFloat(), step),
+        tagPrefix = "repeat-$key",
+        controller = controller,
+        step = step,
+        formatValue = { formatSteppedFloatLabel(it, step) },
+        onChanged = { v, inTx -> controller.editRepeat("Edit repeat $label", inTx) { it?.let { r -> onSet(v.toDouble(), r) } } },
+        onReset = default?.let { d -> fun() { controller.editRepeat("Reset repeat $label") { it?.let { r -> onSet(d, r) } } } },
+        onApplyAll = null,
+        modified = default != null && value != default,
+    )
+
+    InspectorSection(title = "Repeat", testTag = "ciacola-doc-repeat-section") {
+        RepeatCheckRow("Repeat copies", "enabled", repeat != null) { on ->
+            controller.editRepeat(if (on) "Add repeat" else "Remove repeat") { if (on) it ?: DefaultRepeat else null }
+        }
+        if (repeat == null) return@InspectorSection
+        val isGrid = repeat.layout == RepeatLayouts.GRID
+        InspectorLabeledRow("Layout") {
+            InspectorMenuComboBox(
+                labelContent = { Text(if (isGrid) "Grid" else "Line", style = inspectorBodyStyle()) },
+                enabled = LocalInspectorEnabled.current,
+                modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-repeat-layout"),
+                content = {
+                    selectableItem(selected = !isGrid, onClick = {
+                        controller.editRepeat("Set repeat layout") { it?.copy(layout = RepeatLayouts.LINE, columns = null, rows = null, spacing = null) }
+                    }) { Text("Line", style = inspectorBodyStyle()) }
+                    selectableItem(selected = isGrid, onClick = {
+                        controller.editRepeat("Set repeat layout") { it?.copy(layout = RepeatLayouts.GRID, count = null, step = null) }
+                    }) { Text("Grid", style = inspectorBodyStyle()) }
+                },
+            )
+        }
+        if (isGrid) {
+            val frame = node.frame
+            slider("columns", "Columns", (repeat.columns ?: RepeatDefaults.GRID_COLUMNS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_COLUMNS.toDouble()) { v, r ->
+                r.copy(columns = v.toInt())
+            }
+            slider("rows", "Rows", (repeat.rows ?: RepeatDefaults.GRID_ROWS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_ROWS.toDouble()) { v, r ->
+                r.copy(rows = v.toInt())
+            }
+            val pitchX = frame?.w?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
+            val pitchY = frame?.h?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
+            slider("spacingX", "Spacing X", repeat.spacing?.x ?: pitchX, 0f..1920f, 1f, null) { v, r ->
+                r.copy(spacing = Vec2(v, r.spacing?.y ?: pitchY))
+            }
+            slider("spacingY", "Spacing Y", repeat.spacing?.y ?: pitchY, 0f..1080f, 1f, null) { v, r ->
+                r.copy(spacing = Vec2(r.spacing?.x ?: pitchX, v))
+            }
+        } else {
+            slider("count", "Copies", (repeat.count ?: RepeatDefaults.LINE_COUNT).toDouble(), 0f..RepeatDefaults.COPY_BUDGET.toFloat(), 1f, RepeatDefaults.LINE_COUNT.toDouble()) { v, r ->
+                r.copy(count = v.toInt())
+            }
+            val step = repeat.step ?: RepeatDefaults.LINE_STEP
+            slider("stepX", "Step X", step.x, -100f..100f, 0.5f, RepeatDefaults.LINE_STEP.x) { v, r ->
+                r.copy(step = Vec2(v, (r.step ?: RepeatDefaults.LINE_STEP).y))
+            }
+            slider("stepY", "Step Y", step.y, -100f..100f, 0.5f, RepeatDefaults.LINE_STEP.y) { v, r ->
+                r.copy(step = Vec2((r.step ?: RepeatDefaults.LINE_STEP).x, v))
+            }
+        }
+        slider("scale", "Far scale", repeat.scale?.to ?: 1.0, 0.05f..3f, 0.01f, 1.0) { v, r ->
+            r.copy(scale = RepeatRamp(from = r.scale?.from, to = v))
+        }
+        slider("rotation", "Far turn", repeat.rotation?.to ?: 0.0, -180f..180f, 1f, 0.0) { v, r ->
+            r.copy(rotation = RepeatRamp(from = r.rotation?.from, to = v))
+        }
+        slider("opacity", "Far opacity", repeat.opacity?.to ?: 1.0, 0f..1f, 0.01f, 1.0) { v, r ->
+            r.copy(opacity = RepeatRamp(from = r.opacity?.from, to = v))
+        }
+        RepeatCheckRow("Colour ramp", "colors", repeat.colors != null) { on ->
+            controller.editRepeat("Toggle repeat colours") { it?.copy(colors = if (on) DefaultRepeat.colors else null) }
+        }
+        repeat.colors?.let { colors ->
+            Text(
+                "${colors.from} to ${colors.to}",
+                style = inspectorBodyStyle(),
+                color = inspectorSecondaryTextColor(),
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-repeat-colors-summary"),
+            )
+        }
+        RepeatCheckRow("Draw original", "original", repeat.original) { on ->
+            controller.editRepeat("Toggle repeat original") { it?.copy(original = on) }
+        }
+        val copies = RepeaterMath.copyCount(repeat)
+        Text(
+            if (copies > RepeatDefaults.COPY_BUDGET) "$copies copies: over the ${RepeatDefaults.COPY_BUDGET} copy budget" else "$copies copies",
+            style = inspectorBodyStyle(),
+            color = inspectorSecondaryTextColor(),
+            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-repeat-copy-count"),
+        )
+    }
+}
+
+@Composable
+private fun RepeatCheckRow(label: String, tag: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-repeat-$tag"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        CheckboxRow(text = label, checked = checked, onCheckedChange = onChange, textStyle = inspectorBodyStyle(), enabled = LocalInspectorEnabled.current)
+    }
+}

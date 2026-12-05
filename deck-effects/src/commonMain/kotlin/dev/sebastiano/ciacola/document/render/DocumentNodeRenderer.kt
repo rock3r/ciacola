@@ -556,6 +556,14 @@ internal fun DocumentNodeItem(
         }
     }
 
+    // Draw the node's `repeat` copies (and repeater preset motion) behind its content.
+    if (settledNode.kind != NodeKind.Loupe && usesRepeater(rawNode)) {
+        val staticMotion = if (desc.isAnimatedOnSegment) null else Snapshot.withoutReadObservation { evalProvider().layerState.repeat }
+        nodeModifier = nodeModifier.documentRepeat(settledNode.repeat ?: rawNode.repeat, ctx.colorResolver) {
+            if (desc.isAnimatedOnSegment) evalProvider().layerState.repeat else staticMotion
+        }
+    }
+
     // Apply Content-tier SkSL shader effect if active.
     // `emerge` and `melt` on a glass loupe are drawn by the lens itself (DocumentLoupeContainer).
     if (desc.canHaveContentEffect) {

@@ -515,6 +515,8 @@ data class NodeSpec(
     val particles: ParticlesPayload? = null,
     val zoom: ZoomPayload? = null,
     val chart: ChartPayload? = null,
+    /** Draws the node's content more times behind it, each copy ramped a little further (see [RepeatSpec]). */
+    val repeat: RepeatSpec? = null,
     val builds: List<Build> = emptyList(),
 ) {
     /** All non-null payload kinds declared on this node (valid nodes always have size == 1). */

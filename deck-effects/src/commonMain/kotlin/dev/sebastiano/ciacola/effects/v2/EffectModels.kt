@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import dev.sebastiano.ciacola.document.RepeatMotion
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -275,6 +276,11 @@ data class LayerState(
     val rotationX: Float = 0f,
     val rotationY: Float = 0f,
     val cameraDistance: Float = 0f,
+    /**
+     * Animation of the node's `repeat` copies from a repeater preset (`depthStack`, `letterField`),
+     * or `null`. Only the node repeater draws it; other layers ignore it.
+     */
+    val repeat: RepeatMotion? = null,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -291,7 +297,8 @@ data class LayerState(
             perspective == null &&
             distortion == null &&
             rotationX == 0f &&
-            rotationY == 0f
+            rotationY == 0f &&
+            repeat == null
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -312,7 +319,8 @@ data class LayerState(
             distortion == other.distortion &&
             rotationX == other.rotationX &&
             rotationY == other.rotationY &&
-            cameraDistance == other.cameraDistance
+            cameraDistance == other.cameraDistance &&
+            repeat == other.repeat
     }
 
     override fun hashCode(): Int {
@@ -333,6 +341,7 @@ data class LayerState(
         result = 31 * result + rotationX.hashCode()
         result = 31 * result + rotationY.hashCode()
         result = 31 * result + cameraDistance.hashCode()
+        result = 31 * result + (repeat?.hashCode() ?: 0)
         return result
     }
 

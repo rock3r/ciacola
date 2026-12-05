@@ -527,11 +527,19 @@ fun buildEffectArgs(
     return EffectArgs(out)
 }
 
-/** `colorPulse` without a `color` arg tints towards the slide's accent. */
+/**
+ * `colorPulse` without a `color` arg tints towards the slide's accent, and a `depthStack` without
+ * `nearColor` ramps its default copies towards it.
+ */
 internal fun EffectArgs.withThemeTint(effectId: String, colorResolver: DocumentColorResolver): EffectArgs {
-    if (effectId != MotionPresetDeclarations.COLOR_PULSE || values["color"] is Color) return this
+    val key = when (effectId) {
+        MotionPresetDeclarations.COLOR_PULSE -> "color"
+        MotionPresetDeclarations.DEPTH_STACK -> "nearColor"
+        else -> return this
+    }
+    if (values[key] is Color) return this
     val accent = colorResolver.resolveOrNull("accent") ?: return this
-    return EffectArgs(values + ("color" to accent))
+    return EffectArgs(values + (key to accent))
 }
 
 /** Converts a [GradientSpec] into a Compose [Brush] sized to [size]. */
