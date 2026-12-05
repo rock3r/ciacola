@@ -797,8 +797,12 @@ internal object DocumentTimelineMutationSupport {
         val toNode = findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)
         return updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
             val baseMorph = tr.text[ref.nodeId] ?: toNode?.text?.morph ?: fromNode?.text?.morph ?: TextMorphSpec()
+            // The same parent phases the planner used: an element's own duration or curve drops the
+            // shared move phase's, so writing them back here would retime the element.
+            val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
             val nextPhases = applyMorphPhaseDurations(
-                basePhases = baseMorph.phases ?: relativeTransitionParentPhases(tr.phases),
+                basePhases = baseMorph.phases
+                    ?: MagicMoveElementTiming.textParentPhases(element,relativeTransitionParentPhases(tr.phases)),
                 plan = plan,
             )
             val nextMap = LinkedHashMap(tr.text)

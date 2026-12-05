@@ -134,8 +134,21 @@ internal object TextMorphResizePlanner {
             editable.filter { ends.getValue(it) > targetSpanMs }
         }
         if (changed.isEmpty()) return null
+        // When shrinking, a phase that starts at or past the target cannot end there by trimming
+        // alone: it moves earlier by its overshoot (never before 0), then is trimmed to the target.
+        val movedDelays = if (targetSpanMs < currentSpanMs) {
+            changed.mapNotNull { phase ->
+                val timing = current.getValue(phase)
+                if (lastStart(phase, timing.delayMs) < targetSpanMs) return@mapNotNull null
+                val overshoot = endOf(phase, timing) - targetSpanMs
+                phase to (timing.delayMs - overshoot).coerceAtLeast(0)
+            }.toMap()
+        } else {
+            emptyMap()
+        }
+        fun delayOf(phase: SlotPhase) = movedDelays[phase] ?: current.getValue(phase).delayMs
         val durations = changed.associateWith { phase ->
-            (targetSpanMs - lastStart(phase, current.getValue(phase).delayMs)).coerceAtLeast(0)
+            (targetSpanMs - lastStart(phase, delayOf(phase))).coerceAtLeast(0)
         }
         val currentPhases = phasesForBase(currentBaseDurationMs)
         val pinnedDelays = present.filter { phase ->
@@ -147,7 +160,7 @@ internal object TextMorphResizePlanner {
         }.associateWith { current.getValue(it).delayMs }
         return DocumentTimelineMutationSupport.TextMorphResizePlan(
             morphPhaseDurations = durations,
-            morphPhaseDelays = pinnedDelays,
+            morphPhaseDelays = pinnedDelays + movedDelays,
         )
     }
 }
