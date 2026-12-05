@@ -61,8 +61,16 @@ creates the cache with a real run of the app:
 
 1. It copies the Roast payload (runtime, jar and config) to a scratch folder.
 2. It starts the app with the same class path and JVM options as the launcher.
-3. The app opens the `jewel-talk-2024` deck, enters Present mode, steps through every beat, and
-   quits. The JVM writes the cache when the app quits.
+3. The app opens the AOT coverage deck, enters Present mode, steps through every beat, and quits.
+   The JVM writes the cache when the app quits.
+
+The packaged app opens any deck, also decks the training never saw, so the training does not use a
+talk deck. The AOT coverage deck, [`docs/decks/aot-coverage.deck.json`](decks/aot-coverage.deck.json),
+plays every node kind, every build effect, every transition and every registered specimen. The
+`:deck:stageAotCoverageDeck` task copies it and its assets to `deck/build/aot/coverage-deck`, and
+the training run opens a scratch copy of that folder. `AotCoverageDeckTest` fails when a new node
+kind, build effect, transition or specimen is missing from the deck. Clip playback (animated GIF or
+WebP images) is not covered, because the repository holds no binary assets.
 
 macOS and Linux use `deck/packaging/train-aot-cache.sh`. Windows uses
 `deck/packaging/windows/train-aot-cache.ps1`, which does the same steps in PowerShell.
@@ -72,11 +80,11 @@ it under `xvfb-run`. Linux also needs the EGL and OpenGL libraries that Skiko lo
 `libgl1` and `libgl1-mesa-dri` on Ubuntu). GitHub's arm64 Ubuntu image does not include
 `libEGL.so.1`, so the workflows install these packages. The same libraries must be present on a
 Linux machine that runs the packaged app. It uses a scratch home folder (`-Dciacola.home.dir`), so it does not change
-the preferences, logs or recovery files of the machine that builds it. Use
-`-Pciacola.aot.deck=<deck id>` to train with a different bundled deck.
+the preferences, logs or recovery files of the machine that builds it.
 
 The training run fails the build if the app exits with an error, if it runs for more than ten
-minutes, or if it does not write the cache. A build never ships an old cache.
+minutes, if it does not load the coverage deck, or if it does not write the cache. A build never
+ships an old cache.
 
 If the cache does not match at startup, the JVM prints a warning and starts without it. The app
 still works, but it starts more slowly. The `:deck:verify<Target>Package` task catches this before
@@ -94,8 +102,31 @@ window (median of seven launches each, `deck/build/construo/verify` build):
 | Without the AOT cache (`-XX:AOTMode=off`) | 1.10 s |
 | With the AOT cache | 0.70 s |
 
-The other platforms were not measured. On macOS the cache adds about 130 MB to the app and about
-31 MB to the zip. The whole zip is about 150 MB.
+The other platforms were not measured. On macOS the cache trained on the coverage deck is 143 MB
+(137 MiB). The whole zip is about 157 MB.
+
+### First transitions with the coverage cache
+
+The cache matters most for the first time a deck plays a kind of transition: without it, the JVM
+loads, links and interprets that code inside one frame. This was measured with a deck that the
+coverage deck does not contain, the bundled `foundation` deck. Each run is a fresh launch of the
+packaged app (`deck/build/construo/verify/macosArm64`, Apple silicon, 120 Hz display) that steps
+through the deck in Present mode with `-Dciacola.debug.autoAdvanceMs=1500`. The frame times come
+from the app's frame-time log. Startup is the time from process start until the first stage frame.
+
+| Launch | Startup | Slowest frame, first transition | Transitions with a frame over 33 ms (of 13) | Dropped frames, all transitions |
+|---|---|---|---|---|
+| Without the cache (`-XX:AOTMode=off`), run 1 | 2.44 s | 91.6 ms | 5 | 18 |
+| Without the cache, run 2 | 1.53 s | 120.6 ms | 6 | 29 |
+| Without the cache, run 3 | 1.41 s | 74.0 ms | 4 | 11 |
+| With the cache (`-XX:AOTMode=on`), run 1 | 1.08 s | 80.3 ms | 4 | 19 |
+| With the cache, run 2 | 1.84 s | 38.7 ms | 1 | 6 |
+| With the cache, run 3 | 1.01 s | 39.7 ms | 1 | 3 |
+
+In every run the slowest frame was in the first transition. The medians drop from 1.53 s to 1.08 s
+for startup and from 91.6 ms to 39.7 ms for the slowest frame. The cache does not remove the first
+stutter completely: the first transition still has one frame of about 40 ms, and one run with the
+cache was as slow as a run without it.
 
 ## Build a package on your machine
 

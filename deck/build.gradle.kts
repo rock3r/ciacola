@@ -4,11 +4,8 @@ import org.gradle.jvm.toolchain.JvmVendorSpec
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
 import io.github.fourlastor.construo.task.windows.ReplaceWinIconTask
-import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.MessageDigest
-import java.time.Duration
-import kotlin.io.path.createTempDirectory
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
 plugins {
@@ -598,118 +595,23 @@ afterEvaluate {
 }
 
 // ---------------------------------------------------------------------------------------------
-// JDK AOT cache for `:deck:run`, like the cache the app packages ship with (see docs/RELEASING.md).
-//
-// Without a cache, the first time a run plays a kind of transition or specimen, the JVM loads,
-// links and interprets its code inside a single frame. That frame takes 30-100 ms, so the motion
-// visibly stutters. `:deck:trainRunAotCache` steps the app through a deck and writes
-// build/aot/run/ciacola.aot. `:deck:run` then uses that file when it exists. After a rebuild the
-// jars no longer match the cache: the JVM prints an error and starts without it, so train again.
+// The AOT coverage deck (docs/decks/aot-coverage.deck.json) trains the JDK AOT caches: the one the
+// app packages ship with (below) and the one for `:deck:run` (aot-run-cache.gradle.kts). It plays
+// every kind of node, build, transition and specimen, so a cache trained on it helps every deck.
 // ---------------------------------------------------------------------------------------------
 
-val runAotCacheFile: Provider<RegularFile> = layout.buildDirectory.file("aot/run/ciacola.aot")
-val runAotTrainingDeck: Provider<String> = providers.gradleProperty("ciacola.aot.deck")
-    .orElse(requestedDeckProp)
-    .orElse("jewel-talk-2024")
-
-afterEvaluate {
-    val runTask = tasks.named<JavaExec>("run")
-    runTask.configure {
-        val cache = runAotCacheFile.get().asFile
-        doFirst {
-            if (cache.isFile) {
-                jvmArgs("-XX:AOTCache=${cache.absolutePath}")
-                logger.lifecycle("Using the JDK AOT cache at $cache")
-            }
-        }
+val aotCoverageDeckId by extra("aot-coverage")
+val aotCoverageDeckDir by extra(layout.buildDirectory.dir("aot/coverage-deck"))
+val stageAotCoverageDeck = tasks.register<Sync>("stageAotCoverageDeck") {
+    description = "Copies the AOT coverage deck and its assets to a folder of their own for the training runs."
+    group = "distribution"
+    from(rootProject.layout.projectDirectory.dir("docs/decks")) {
+        include("$aotCoverageDeckId.deck.json", "$aotCoverageDeckId.assets/**")
     }
-
-    tasks.register<JavaExec>("trainRunAotCache") {
-        description = "Steps the :deck:run app through a deck to train the JDK AOT cache that :deck:run uses."
-        group = "application"
-        val run = runTask.get()
-        dependsOn(run.taskDependencies)
-        javaLauncher.set(run.javaLauncher)
-        classpath = run.classpath
-        mainClass.set(run.mainClass)
-        // The cache only loads when the JVM options match, so start from exactly the run task's
-        // options (this also drops the ones added to every JavaExec task, which run does not get).
-        jvmArgs = run.jvmArgs.orEmpty()
-        val cache = runAotCacheFile.get().asFile
-        val deck = runAotTrainingDeck.get()
-        inputs.property("deck", deck)
-        outputs.file(cache)
-        outputs.upToDateWhen { false }
-        timeout.set(Duration.ofMinutes(10))
-        var scratchDir: File? = null
-        // Same options as deck/packaging/train-aot-cache.sh. Adapter and stub caching stay off
-        // because JetBrains Runtime 25 prints link warnings for them on every launch.
-        jvmArgs(
-            "-XX:AOTCacheOutput=${cache.absolutePath}",
-            "-XX:+UnlockDiagnosticVMOptions",
-            "-XX:-AOTAdapterCaching",
-            "-XX:-AOTStubCaching",
-            "-Xlog:aot=warning",
-        )
-        systemProperty("ciacola.deck", deck)
-        systemProperty("ciacola.debug.autoAdvanceMs", "150")
-        systemProperty("ciacola.debug.exitAfterAutoAdvance", "true")
-        systemProperty("apple.awt.UIElement", "true")
-        val decksDir = File(decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath))
-        doFirst {
-            // The app opens the first deck when it cannot find the requested one, which would
-            // train the cache on the wrong deck. Fail instead. Like the app's deck discovery, match
-            // the top-level "id" of each *.deck.json file, or its file name when it has no id.
-            val deckFiles = decksDir.listFiles { file ->
-                file.isFile && !file.name.startsWith(".") && file.name.endsWith(".deck.json")
-            }.orEmpty()
-            val found = deckFiles.any { file ->
-                val id = runCatching { (JsonSlurper().parse(file) as? Map<*, *>)?.get("id") as? String }
-                    .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-                (id ?: file.name.removeSuffix(".deck.json")) == deck || file.name == "$deck.deck.json"
-            }
-            if (!found) {
-                throw GradleException(
-                    "No deck '$deck' in $decksDir. Pass -Pciacola.aot.deck=<id> and, for a deck " +
-                        "outside the repository, -Pciacola.decks.dir=<folder>.",
-                )
-            }
-            cache.delete()
-            cache.parentFile.mkdirs()
-            // Run from a scratch folder outside the repository, with a scratch home folder and a
-            // copy of the decks folder, so the run never reads or writes the workspace session,
-            // preferences, logs, recovery files or decks.
-            val scratch = createTempDirectory("ciacola-run-aot").toFile()
-            scratchDir = scratch
-            workingDir = scratch
-            val decksCopy = File(scratch, "decks")
-            decksDir.copyRecursively(decksCopy)
-            decksCopy.listFiles { file -> file.name.startsWith(".") }?.forEach { it.deleteRecursively() }
-            systemProperty("ciacola.decks.dir", decksCopy.absolutePath)
-            systemProperty("ciacola.home.dir", File(scratch, "home").absolutePath)
-            systemProperty("ciacola.log.dir", File(scratch, "logs").absolutePath)
-            // The check below needs the app's INFO "Loaded deck" line. This property wins over
-            // a CIACOLA_LOG_LEVEL set in the environment.
-            systemProperty("ciacola.log.level", "INFO")
-            logger.lifecycle("Training the JDK AOT cache with deck '$deck'")
-        }
-        doLast {
-            val scratch = checkNotNull(scratchDir)
-            val log = File(scratch, "logs/ciacola.log")
-            // Only the app's own "Loaded deck <id> (...)" line is read: deck id, slide count, path.
-            val marker = "Loaded deck $deck ("
-            val loaded = log.takeIf { it.isFile }?.useLines { lines -> lines.firstOrNull { marker in it } }
-            if (loaded == null) {
-                cache.delete()
-                throw GradleException("The training run did not load deck '$deck'. See $log.")
-            }
-            logger.lifecycle(loaded.substring(loaded.indexOf(marker)))
-            if (!cache.isFile) throw GradleException("The training run did not write $cache")
-            scratch.deleteRecursively()
-        }
-    }
+    into(aotCoverageDeckDir)
 }
 
+apply(from = "aot-run-cache.gradle.kts")
 
 // ---------------------------------------------------------------------------------------------
 // App packaging with Construo and Roast. See docs/RELEASING.md.
@@ -811,7 +713,6 @@ val linuxPackageFiles: Map<String, RegularFile> =
     )
 
 val macosSigningIdentity = providers.gradleProperty("ciacola.macos.signingIdentity")
-val aotTrainingDeck = providers.gradleProperty("ciacola.aot.deck").orElse("jewel-talk-2024")
 // The Compose plugin registers its uber jar task late, so look it up only when the value is read.
 val uberJarFile = provider { tasks.getByName<AbstractArchiveTask>("packageUberJarForCurrentOS").archiveFile.get() }
 
@@ -1041,22 +942,24 @@ packagingTargets.forEach { spec ->
     }
 
     val trainAotCache = tasks.register<Exec>("trainAotCache$cap") {
-        description = "Runs the packaged app through a deck to train the JDK AOT cache it ships with."
+        description = "Runs the packaged app through the AOT coverage deck to train the JDK AOT cache it ships with."
         group = "distribution"
-        dependsOn("roast$cap")
+        dependsOn("roast$cap", stageAotCoverageDeck)
         val script = when (spec.os) {
             PackagingOs.WINDOWS -> windowsPackagingDir.file("train-aot-cache.ps1")
             else -> packagingDir.file("train-aot-cache.sh")
         }
         inputs.dir(roastDir)
         inputs.file(script)
-        inputs.property("deck", aotTrainingDeck)
+        inputs.dir(aotCoverageDeckDir)
         outputs.file(spec.aotFile())
-        environment("CIACOLA_AOT_DECK", aotTrainingDeck.get())
+        // Always the coverage deck: the packaged app opens any deck, so its cache must not favour one.
+        environment("CIACOLA_AOT_DECK", aotCoverageDeckId)
         val arguments = listOf(
             roastDir.get().asFile.absolutePath,
             jdkDir.get().asFile.absolutePath,
             spec.aotFile().get().asFile.absolutePath,
+            aotCoverageDeckDir.get().asFile.absolutePath,
         )
         commandLine(powerShellOrScript(spec, script) + arguments)
     }

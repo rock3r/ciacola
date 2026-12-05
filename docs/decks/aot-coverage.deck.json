@@ -1,0 +1,784 @@
+{
+  "format": 1,
+  "id": "aot-coverage",
+  "title": "Renderer coverage",
+  "stage": {"width": 1920, "height": 1080},
+  "defaultTheme": "dark",
+  "themes": {"dark": {"preset": "stageDark", "codeScheme": "intellij-islands-dark", "motion": {"durationMs": 450, "curve": "easeInOut"}}},
+  "palettes": {"paper": {"canvas": "#F6F3EC", "ink": "#1B1D22", "mutedInk": "#5B606B", "accent": "#C2410C", "surface": "#FFFFFF", "border": "#D8D2C4"}},
+  "loopPeriodsMs": {"foundation.ambientMesh/time": 6000},
+  "fonts": [
+    {"family": "Inter", "src": "fonts/Inter-Thin.ttf", "weight": 100},
+    {"family": "Inter", "src": "fonts/Inter-ExtraLight.ttf", "weight": 200},
+    {"family": "Inter", "src": "fonts/Inter-Light.ttf", "weight": 300},
+    {"family": "Inter", "src": "fonts/Inter-Regular.ttf", "weight": 400},
+    {"family": "Inter", "src": "fonts/Inter-Medium.ttf", "weight": 500},
+    {"family": "Inter", "src": "fonts/Inter-SemiBold.ttf", "weight": 600},
+    {"family": "Inter", "src": "fonts/Inter-Bold.ttf", "weight": 700},
+    {"family": "Inter", "src": "fonts/Inter-ExtraBold.ttf", "weight": 800},
+    {"family": "Inter", "src": "fonts/Inter-Black.ttf", "weight": 900},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Thin.ttf", "weight": 100},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-ThinItalic.ttf", "weight": 100, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-ExtraLight.ttf", "weight": 200},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-ExtraLightItalic.ttf", "weight": 200, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Light.ttf", "weight": 300},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-LightItalic.ttf", "weight": 300, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Regular.ttf", "weight": 400},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Italic.ttf", "weight": 400, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Medium.ttf", "weight": 500},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-MediumItalic.ttf", "weight": 500, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-SemiBold.ttf", "weight": 600},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-SemiBoldItalic.ttf", "weight": 600, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-Bold.ttf", "weight": 700},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-BoldItalic.ttf", "weight": 700, "italic": true},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-ExtraBold.ttf", "weight": 800},
+    {"family": "JetBrains Mono", "src": "fonts/JetBrainsMono-ExtraBoldItalic.ttf", "weight": 800, "italic": true},
+    {"family": "Roboto", "src": "fonts/Roboto-VariableFont_wdth_wght.ttf", "variable": true},
+    {"family": "Fredoka", "src": "fonts/Fredoka-VariableFont_wdth_wght.ttf", "variable": true},
+    {"family": "Nanum Pen Script", "src": "fonts/NanumPenScript-Regular.ttf", "weight": 400}
+  ],
+  "slides": [
+    {
+      "id": "text",
+      "title": "Text",
+      "background": {"gradient": {"type": "linear", "angle": 135, "stops": [{"at": 0, "color": "#0B0D12"}, {"at": 1, "color": "#1A2236"}]}},
+      "beats": [{}, {}, {}],
+      "transition": {"type": "push", "direction": "left"},
+      "nodes": [
+        {"id": "text:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Runs, axes and typing", "style": "title"}},
+        {"id": "text:runs", "frame": {"x": 120, "y": 200, "w": 1680, "h": 140}, "text": {"value": [{"text": "Bold ", "weight": 700}, {"text": "italic ", "italic": true}, {"text": "underline ", "underline": true}, {"text": "strike ", "strike": true}, {"text": "marked ", "color": "accent", "background": "#33FF6B5E"}, {"text": "narrow", "font": "Roboto", "axes": {"wdth": 80, "wght": 800}}], "style": "heading", "lineHeight": 120}},
+        {"id": "text:typed", "frame": {"x": 120, "y": 380, "w": 1680, "h": 100}, "text": {"value": "Typed one character at a time", "style": "callout", "font": "Inter", "size": 56, "lineHeight": 72}, "builds": [{"kind": "enter", "beat": 1, "effect": "keyboard"}, {"kind": "exit", "beat": 2, "effect": "keyboard"}]},
+        {"id": "text:justify", "frame": {"x": 120, "y": 540, "w": 1680, "h": 260}, "text": {"value": "Justified body text wraps over several lines, so line breaking and paragraph layout both run here.", "style": "body", "align": "justify", "lineHeight": 80}},
+        {"id": "text:center", "frame": {"x": 120, "y": 840, "w": 1680, "h": 100}, "text": {"value": "Centered caption on a surface", "style": "caption", "align": "center", "size": 44, "lineHeight": 56, "surface": {"fill": "surface", "stroke": {"color": "border", "width": 2}, "cornerRadius": 16, "padding": 12}}}
+      ]
+    },
+    {
+      "id": "layer",
+      "title": "Layer effects",
+      "beats": [{}, {"stagger": {"ms": 40, "order": "topToBottom"}}, {}, {}],
+      "transition": {"type": "slide", "direction": "up"},
+      "nodes": [
+        {"id": "layer:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Layer effects", "style": "title"}},
+        {"id": "layer:appear", "frame": {"x": 120, "y": 200, "w": 540, "h": 160}, "text": {"value": "appear effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "appear", "by": "whole", "stagger": {"ms": 30, "order": "readingOrder"}}, {"kind": "emphasis", "beat": 2, "effect": "jiggle", "by": "whole"}, {"kind": "exit", "beat": 3, "effect": "appear", "by": "whole"}]},
+        {"id": "layer:dissolve", "frame": {"x": 700, "y": 200, "w": 540, "h": 160}, "text": {"value": "dissolve effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "dissolve", "by": "word", "stagger": {"ms": 30, "order": "readingOrder"}}, {"kind": "emphasis", "beat": 2, "effect": "pulse", "by": "word"}, {"kind": "exit", "beat": 3, "effect": "dissolve", "by": "word"}]},
+        {"id": "layer:fadeMove", "frame": {"x": 1280, "y": 200, "w": 540, "h": 160}, "text": {"value": "fadeMove effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "fadeMove", "by": "character", "stagger": {"ms": 30, "order": "readingOrder"}, "direction": "up"}, {"kind": "emphasis", "beat": 2, "effect": "shake", "by": "character"}, {"kind": "exit", "beat": 3, "effect": "fadeMove", "by": "character", "direction": "up"}]},
+        {"id": "layer:moveIn", "frame": {"x": 120, "y": 400, "w": 540, "h": 160}, "text": {"value": "moveIn effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "moveIn", "by": "whole", "stagger": {"ms": 30, "order": "readingOrder"}, "direction": "left"}, {"kind": "emphasis", "beat": 2, "effect": "jiggle", "by": "whole"}, {"kind": "exit", "beat": 3, "effect": "moveIn", "by": "whole", "direction": "left"}]},
+        {"id": "layer:wipe", "frame": {"x": 700, "y": 400, "w": 540, "h": 160}, "text": {"value": "wipe effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "wipe", "by": "word", "stagger": {"ms": 30, "order": "readingOrder"}, "direction": "right"}, {"kind": "emphasis", "beat": 2, "effect": "pulse", "by": "word"}, {"kind": "exit", "beat": 3, "effect": "wipe", "by": "word", "direction": "right"}]},
+        {"id": "layer:iris", "frame": {"x": 1280, "y": 400, "w": 540, "h": 160}, "text": {"value": "iris effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "iris", "by": "character", "stagger": {"ms": 30, "order": "readingOrder"}, "direction": "out"}, {"kind": "emphasis", "beat": 2, "effect": "shake", "by": "character"}, {"kind": "exit", "beat": 3, "effect": "iris", "by": "character", "direction": "out"}]},
+        {"id": "layer:zoom", "frame": {"x": 120, "y": 600, "w": 540, "h": 160}, "text": {"value": "zoom effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "zoom", "by": "whole", "stagger": {"ms": 30, "order": "readingOrder"}}, {"kind": "emphasis", "beat": 2, "effect": "jiggle", "by": "whole"}, {"kind": "exit", "beat": 3, "effect": "zoom", "by": "whole"}]},
+        {"id": "layer:pop", "frame": {"x": 700, "y": 600, "w": 540, "h": 160}, "text": {"value": "pop effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "pop", "by": "word", "stagger": {"ms": 30, "order": "readingOrder"}}, {"kind": "emphasis", "beat": 2, "effect": "pulse", "by": "word"}, {"kind": "exit", "beat": 3, "effect": "pop", "by": "word"}]},
+        {"id": "layer:blur", "frame": {"x": 1280, "y": 600, "w": 540, "h": 160}, "text": {"value": "blur effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "blur", "by": "character", "stagger": {"ms": 30, "order": "readingOrder"}}, {"kind": "emphasis", "beat": 2, "effect": "shake", "by": "character"}, {"kind": "exit", "beat": 3, "effect": "blur", "by": "character"}]},
+        {"id": "layer:fromDarkness", "frame": {"x": 120, "y": 800, "w": 540, "h": 160}, "text": {"value": "fromDarkness effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "fromDarkness", "by": "whole", "stagger": {"ms": 30, "order": "readingOrder"}}, {"kind": "emphasis", "beat": 2, "effect": "jiggle", "by": "whole"}, {"kind": "exit", "beat": 3, "effect": "fromDarkness", "by": "whole"}]},
+        {"id": "layer:rise", "frame": {"x": 700, "y": 800, "w": 540, "h": 160}, "text": {"value": "rise effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "rise", "by": "word", "stagger": {"ms": 30, "order": "readingOrder"}, "direction": "up"}, {"kind": "emphasis", "beat": 2, "effect": "pulse", "by": "word"}, {"kind": "exit", "beat": 3, "effect": "rise", "by": "word", "direction": "up"}]},
+        {"id": "layer:drum", "frame": {"x": 1280, "y": 800, "w": 540, "h": 160}, "text": {"value": "drum effect", "style": "cardTitle", "font": "Inter", "size": 48, "lineHeight": 60}, "builds": [{"kind": "enter", "beat": 1, "effect": "drum", "by": "character", "stagger": {"ms": 30, "order": "readingOrder"}, "direction": "up"}, {"kind": "emphasis", "beat": 2, "effect": "shake", "by": "character"}, {"kind": "exit", "beat": 3, "effect": "drum", "by": "character", "direction": "up"}]}
+      ]
+    },
+    {
+      "id": "shapes",
+      "title": "Shapes and connectors",
+      "beats": [{}, {}, {}],
+      "transition": {"type": "reveal", "direction": "right"},
+      "nodes": [
+        {"id": "shapes:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Shapes, connectors, content effects", "style": "title"}},
+        {"id": "shapes:rect", "frame": {"x": 120, "y": 220, "w": 360, "h": 220}, "shape": {"geometry": "rect", "fill": "surface", "cornerRadius": 24, "stroke": {"color": "border", "width": 3, "dash": [10, 6]}}, "builds": [{"kind": "enter", "beat": 1, "effect": "trace", "direction": "right"}]},
+        {"id": "shapes:ellipse", "frame": {"x": 780, "y": 220, "w": 360, "h": 220}, "shape": {"geometry": "ellipse", "fill": {"gradient": {"type": "radial", "center": {"x": 0.5, "y": 0.5}, "radius": 0.8, "stops": [{"at": 0, "color": "accent"}, {"at": 1, "color": "surface"}]}}}, "builds": [{"kind": "enter", "beat": 1, "effect": "sparkle", "direction": "up"}]},
+        {"id": "shapes:path", "frame": {"x": 1440, "y": 220, "w": 360, "h": 220}, "shape": {"geometry": {"path": "M 0 220 C 90 0 270 0 360 220 Z"}, "fill": {"gradient": {"type": "linear", "angle": 90, "stops": [{"at": 0, "color": "secondary"}, {"at": 1, "color": "positive"}]}}}, "builds": [{"kind": "enter", "beat": 1, "effect": "shimmer"}]},
+        {"id": "shapes:line", "frame": {"x": 120, "y": 560, "w": 1680, "h": 8}, "shape": {"geometry": "line", "stroke": {"color": "accent", "width": 6, "cap": "round"}, "heads": {"start": "open", "end": "filled"}}, "builds": [{"kind": "enter", "beat": 1, "effect": "lineDraw", "direction": "startToEnd"}]},
+        {"id": "shapes:a", "frame": {"x": 120, "y": 700, "w": 300, "h": 140}, "shape": {"geometry": "rect", "fill": "elevatedSurface", "cornerRadius": 12}},
+        {"id": "shapes:b", "frame": {"x": 810, "y": 880, "w": 300, "h": 140}, "shape": {"geometry": "rect", "fill": "elevatedSurface", "cornerRadius": 12}},
+        {"id": "shapes:c", "frame": {"x": 1500, "y": 700, "w": 300, "h": 140}, "shape": {"geometry": "ellipse", "fill": "chipBackground"}},
+        {"id": "shapes:arrow", "connector": {"from": "shapes:a", "to": "shapes:b", "style": "arrow"}, "builds": [{"kind": "enter", "beat": 2, "effect": "lineDraw"}]},
+        {"id": "shapes:curved", "connector": {"from": "shapes:b", "to": "shapes:c", "style": "curvedArrow", "stroke": {"color": "secondary", "width": 4, "dash": [8, 6]}}, "builds": [{"kind": "enter", "beat": 2, "effect": "lineDraw", "direction": "endToStart"}]},
+        {"id": "shapes:ortho", "connector": {"from": "shapes:a", "to": "shapes:c", "style": "orthogonal", "fromAnchor": "top", "toAnchor": "top"}},
+        {"id": "shapes:tree", "connector": {"from": "shapes:c", "to": "shapes:b", "style": "treeEdge"}},
+        {"id": "shapes:plain", "connector": {"from": "shapes:a", "to": "shapes:b", "style": "line", "fromAnchor": "bottom", "toAnchor": "left"}}
+      ]
+    },
+    {
+      "id": "containers",
+      "title": "Containers",
+      "beats": [{}, {}],
+      "transition": {"type": "wipe", "direction": "left"},
+      "nodes": [
+        {"id": "containers:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Rows, columns and stacks", "style": "title"}},
+        {"id": "containers:row", "frame": {"x": 120, "y": 220, "w": 1680, "h": 160}, "row": {"gap": 24, "padding": 24, "alignItems": "center", "justify": "spaceBetween", "children": [{"id": "containers:r1", "text": {"value": "Row item 1", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}}, {"id": "containers:r2", "text": {"value": "Row item 2", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}}, {"id": "containers:r3", "text": {"value": "Row item 3", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}}, {"id": "containers:r4", "text": {"value": "Row item 4", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "fadeMove", "direction": "up", "by": "child", "stagger": {"ms": 60, "order": "leftToRight"}}]},
+        {"id": "containers:column", "frame": {"x": 120, "y": 440, "w": 800, "h": 540}, "column": {"gap": 16, "padding": {"left": 32, "top": 24, "right": 32, "bottom": 24}, "alignItems": "stretch", "justify": "spaceEvenly", "clip": true, "surface": {"fill": "elevatedSurface", "cornerRadius": 32}, "children": [{"id": "containers:c1", "text": {"value": "Column item 1", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}, "weight": 1}, {"id": "containers:c2", "text": {"value": "Column item 2", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}, "weight": 1}, {"id": "containers:c3", "text": {"value": "Column item 3", "style": "cardBody", "font": "Inter", "size": 40, "lineHeight": 52}, "weight": 1}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "pop", "by": "child", "stagger": {"ms": 80, "distribution": "fromCenter"}}]},
+        {"id": "containers:stack", "frame": {"x": 1000, "y": 440, "w": 800, "h": 540}, "stack": {"padding": 24, "surface": {"fill": "surface", "cornerRadius": 32}, "children": [{"id": "containers:s1", "frame": {"x": 0, "y": 0, "w": 400, "h": 60}, "text": {"value": "top start", "style": "caption", "size": 40, "lineHeight": 52}}, {"id": "containers:s2", "align": "center", "text": {"value": "center", "style": "heading"}}, {"id": "containers:s3", "frame": {"x": 340, "y": 420, "w": 400, "h": 60}, "text": {"value": "bottom end", "style": "caption", "size": 40, "lineHeight": 52, "align": "end"}}]}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "colorPulse"}]}
+      ]
+    },
+    {
+      "id": "code",
+      "title": "Code",
+      "beats": [{}, {}, {}],
+      "transition": {"type": "magicMove", "durationMs": 700},
+      "nodes": [
+        {"id": "code:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Code cards", "style": "title"}},
+        {"id": "code:kotlin", "frame": {"x": 120, "y": 200, "w": 1100, "h": 420}, "code": {"value": "fun greet(name: String): String {\n    return \"Hello, $name\"\n}", "language": "kotlin", "fit": "fillWidth", "surface": {"fill": "codeBackground", "stroke": {"color": "border", "width": 2}, "cornerRadius": 24, "padding": 40}}, "builds": [{"kind": "change", "beat": 1, "set": {"code": {"highlightLines": [1]}}, "durationMs": 300}, {"kind": "change", "beat": 2, "set": {"code": {"value": "fun greet(name: String, excited: Boolean = false): String {\n    val mark = if (excited) \"!\" else \".\"\n    return \"Hello, $name$mark\"\n}", "highlightLines": []}}, "curve": {"spring": {"damping": 0.8, "stiffness": 380}}}]},
+        {"id": "code:json", "frame": {"x": 1280, "y": 200, "w": 520, "h": 300}, "code": {"value": "{\n  \"id\": \"deck\",\n  \"beats\": [1, 2]\n}", "language": "json", "fit": "compact"}},
+        {"id": "code:glsl", "frame": {"x": 1280, "y": 540, "w": 520, "h": 300}, "code": {"value": "uniform float t;\nhalf4 main(float2 p) {\n  return half4(t);\n}", "language": "sksl", "fit": "contain"}},
+        {"id": "code:words", "frame": {"x": 120, "y": 700, "w": 1100, "h": 120}, "text": {"value": "Text that morphs by word", "style": "callout", "size": 56, "lineHeight": 72, "morph": {"by": "word"}}, "builds": [{"kind": "change", "beat": 2, "set": {"text": {"value": "Text that morphs into new words"}}, "durationMs": 500}]}
+      ]
+    },
+    {
+      "id": "code-moved",
+      "title": "Code moved",
+      "beats": [{}],
+      "transition": {"type": "magicMove", "durationMs": 700, "text": {"code:words": {"by": "character"}}},
+      "nodes": [
+        {"id": "code:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Code cards", "style": "title"}},
+        {"id": "code:kotlin", "frame": {"x": 400, "y": 300, "w": 1400, "h": 520}, "code": {"value": "fun greet(name: String, excited: Boolean = false): String {\n    val mark = if (excited) \"!\" else \".\"\n    return \"Hello, $name$mark\"\n}\n\nfun main() = println(greet(\"deck\", true))", "language": "kotlin", "fit": "fillWidth", "highlightLines": [4], "surface": {"fill": "codeBackground", "stroke": {"color": "accent", "width": 2}, "cornerRadius": 24, "padding": 40}}},
+        {"id": "code:words", "frame": {"x": 120, "y": 880, "w": 1680, "h": 120}, "text": {"value": "Characters morph across slides", "style": "callout", "size": 56, "lineHeight": 72}}
+      ]
+    },
+    {
+      "id": "code-after",
+      "title": "After the move",
+      "beats": [{}],
+      "transition": {"type": "iris", "center": {"x": 0.3, "y": 0.4}},
+      "nodes": [
+        {"id": "code:words", "frame": {"x": 120, "y": 480, "w": 1680, "h": 120}, "text": {"value": "Characters morphed across slides", "style": "heading"}}
+      ]
+    },
+    {
+      "id": "charts",
+      "title": "Charts",
+      "beats": [{}, {}, {}, {}],
+      "transition": {"type": "fadeThroughColor", "color": "#000000"},
+      "nodes": [
+        {"id": "charts:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Charts", "style": "title"}},
+        {"id": "charts:bar", "frame": {"x": 120, "y": 200, "w": 820, "h": 380}, "chart": {"type": "bar", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "A", "values": [4, 7, 5, 9]}, {"name": "B", "values": [3, 5, 8, 6]}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "dissolve", "by": "elementInSeries"}, {"kind": "change", "beat": 2, "set": {"chart": {"series": [{"name": "A", "values": [6, 4, 7, 8]}, {"name": "B", "values": [2, 6, 9, 5]}]}}, "durationMs": 600}]},
+        {"id": "charts:stacked", "frame": {"x": 980, "y": 200, "w": 820, "h": 380}, "chart": {"type": "stackedBar", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "A", "values": [4, 7, 5, 9]}, {"name": "B", "values": [3, 5, 8, 6]}], "labelSize": 20}, "builds": [{"kind": "enter", "beat": 1, "effect": "rise", "by": "series", "perBeat": true}]},
+        {"id": "charts:line", "frame": {"x": 120, "y": 620, "w": 540, "h": 380}, "chart": {"type": "line", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "A", "values": [4, 7, 5, 9]}, {"name": "B", "values": [3, 5, 8, 6]}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "wipe", "direction": "right"}]},
+        {"id": "charts:area", "frame": {"x": 690, "y": 620, "w": 540, "h": 380}, "chart": {"type": "area", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "A", "values": [4, 7, 5, 9]}, {"name": "B", "values": [3, 5, 8, 6]}], "colors": ["secondary", "positive"]}, "builds": [{"kind": "enter", "beat": 3, "effect": "appear", "by": "series"}]},
+        {"id": "charts:pie", "frame": {"x": 1260, "y": 620, "w": 540, "h": 380}, "chart": {"type": "pie", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "A", "values": [4, 7, 5, 9]}]}, "builds": [{"kind": "enter", "beat": 3, "effect": "zoom", "by": "set"}]}
+      ]
+    },
+    {
+      "id": "loupes",
+      "title": "Loupes",
+      "beats": [{}, {}, {}, {}],
+      "transition": {"type": "split", "direction": "horizontalIn"},
+      "nodes": [
+        {"id": "loupes:callout", "frame": {"x": 80, "y": 180, "w": 1760, "h": 820}, "loupe": {"target": "loupes:target", "zoom": 2.5, "diameter": 360, "align": "centerEnd", "children": [{"id": "loupes:code", "frame": {"x": 0, "y": 40, "w": 1120, "h": 500}, "code": {"value": "fun greet(name: String, excited: Boolean = false): String {\n    val mark = if (excited) \"!\" else \".\"\n    return \"Hello, $name$mark\"\n}", "language": "kotlin", "fit": "fillWidth"}}, {"id": "loupes:target", "frame": {"x": 40, "y": 120, "w": 400, "h": 80}, "shape": {"geometry": "rect", "stroke": {"color": "accent", "width": 3}, "cornerRadius": 12}}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "iris", "direction": "out"}]},
+        {"id": "loupes:glass", "loupe": {"mode": "glass", "target": "loupes:mark", "maxZoom": 4, "lift": 0, "shape": "roundedRect", "cornerRadius": 40, "bitmapSampling": "nearest", "children": [{"id": "loupes:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Loupes and images", "style": "title"}}, {"id": "loupes:mark", "frame": {"x": 1240, "y": 640, "w": 400, "h": 300}, "image": {"src": "mark.svg", "fit": "contain"}}, {"id": "loupes:tinted", "frame": {"x": 1660, "y": 640, "w": 160, "h": 160}, "image": {"src": "mark.svg", "fit": "cover", "tint": "secondary"}}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "emerge"}, {"kind": "change", "beat": 2, "set": {"loupe": {"lift": 1, "anchor": {"x": 1400, "y": 760}}}, "durationMs": 600}, {"kind": "exit", "beat": 3, "effect": "melt"}]}
+      ]
+    },
+    {
+      "id": "specimens-1",
+      "title": "Specimens 1",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-1:ambientMesh", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "foundation.ambientMesh"}},
+        {"id": "specimens-1:dottedLeaderRow", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "foundation.dottedLeaderRow"}},
+        {"id": "specimens-1:axisBreath", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "typography.axisBreath"}},
+        {"id": "specimens-1:trippyKaleidoscope", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "shaders.trippyKaleidoscope"}}
+      ]
+    },
+    {
+      "id": "specimens-2",
+      "title": "Specimens 2",
+      "beats": [{}],
+      "transition": {"type": "cube", "direction": "up"},
+      "nodes": [
+        {"id": "specimens-2:journeyDunes", "frame": {"x": 60, "y": 60, "w": 1180, "h": 960}, "specimen": {"ref": "shaders.journeyDunes"}},
+        {"id": "specimens-2:hazeScrollHeader", "frame": {"x": 1280, "y": 60, "w": 580, "h": 460}, "specimen": {"ref": "shaders.hazeScrollHeader"}},
+        {"id": "specimens-2:liquidGlassLens", "frame": {"x": 1280, "y": 560, "w": 580, "h": 460}, "specimen": {"ref": "shaders.liquidGlassLens"}}
+      ]
+    },
+    {
+      "id": "specimens-3",
+      "title": "Specimens 3",
+      "beats": [{}],
+      "transition": {"type": "wipe", "shape": "circle"},
+      "nodes": [
+        {"id": "specimens-3:raindropsWindow", "frame": {"x": 60, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "shaders.raindropsWindow"}},
+        {"id": "specimens-3:colorEvolution", "frame": {"x": 670, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "shaders.colorEvolution"}},
+        {"id": "specimens-3:liveUvStatic", "frame": {"x": 1280, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "shaders.liveUvStatic"}}
+      ]
+    },
+    {
+      "id": "specimens-4",
+      "title": "Specimens 4",
+      "beats": [{}],
+      "transition": {"type": "wipe", "shape": "diamond", "center": {"x": 0.2, "y": 0.8}},
+      "nodes": [
+        {"id": "specimens-4:liveUvAnimated", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "shaders.liveUvAnimated"}},
+        {"id": "specimens-4:sdfGoalCircle", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "shaders.sdfGoalCircle"}},
+        {"id": "specimens-4:sdfRawDistance", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "shaders.sdfRawDistance"}},
+        {"id": "specimens-4:sdfStepCircle", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "shaders.sdfStepCircle"}}
+      ]
+    },
+    {
+      "id": "specimens-5",
+      "title": "Specimens 5",
+      "beats": [{}],
+      "transition": {"type": "wipe", "shape": "plus"},
+      "nodes": [
+        {"id": "specimens-5:sdfCsgSubtract", "frame": {"x": 60, "y": 60, "w": 1180, "h": 960}, "specimen": {"ref": "shaders.sdfCsgSubtract"}},
+        {"id": "specimens-5:sdfCsgUnionSubtract", "frame": {"x": 1280, "y": 60, "w": 580, "h": 460}, "specimen": {"ref": "shaders.sdfCsgUnionSubtract"}},
+        {"id": "specimens-5:plaidHyperspaceStarfield", "frame": {"x": 1280, "y": 560, "w": 580, "h": 460}, "specimen": {"ref": "shaders.plaidHyperspaceStarfield"}}
+      ]
+    },
+    {
+      "id": "specimens-6",
+      "title": "Specimens 6",
+      "beats": [{}],
+      "transition": {"type": "wipe", "shape": "bars", "direction": "down", "count": 12},
+      "nodes": [
+        {"id": "specimens-6:taskBasedProfilers", "frame": {"x": 60, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "jewel.taskBasedProfilers"}},
+        {"id": "specimens-6:addDeviceDialog", "frame": {"x": 670, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "jewel.addDeviceDialog"}},
+        {"id": "specimens-6:geminiAuthCard", "frame": {"x": 1280, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "jewel.geminiAuthCard"}}
+      ]
+    },
+    {
+      "id": "specimens-7",
+      "title": "Specimens 7",
+      "beats": [{}],
+      "transition": {"type": "scale", "direction": "out"},
+      "nodes": [
+        {"id": "specimens-7:geminiPromptInput", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "jewel.geminiPromptInput"}},
+        {"id": "specimens-7:geminiStreamingChat", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "jewel.geminiStreamingChat"}},
+        {"id": "specimens-7:geminiChatComposer", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "jewel.geminiChatComposer"}},
+        {"id": "specimens-7:referencesBouncyExpand", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "jewel.referencesBouncyExpand"}}
+      ]
+    },
+    {
+      "id": "specimens-8",
+      "title": "Specimens 8",
+      "beats": [{}, {}],
+      "transition": {"type": "split", "direction": "verticalOut"},
+      "nodes": [
+        {"id": "specimens-8:geminiToolWindowFull", "frame": {"x": 60, "y": 60, "w": 1180, "h": 960}, "specimen": {"ref": "jewel.geminiToolWindowFull"}},
+        {"id": "specimens-8:confettiPartyPopper", "frame": {"x": 1280, "y": 60, "w": 580, "h": 460}, "specimen": {"ref": "jewel.confettiPartyPopper", "params": {"mirrored": true}}, "builds": [{"kind": "enter", "beat": 1, "effect": "appear"}]},
+        {"id": "specimens-8:markdownStandaloneSample", "frame": {"x": 1280, "y": 560, "w": 580, "h": 460}, "specimen": {"ref": "jewel.markdownStandaloneSample"}, "interactive": "keyboard"}
+      ]
+    },
+    {
+      "id": "specimens-9",
+      "title": "Specimens 9",
+      "beats": [{}],
+      "transition": {"type": "none"},
+      "nodes": [
+        {"id": "specimens-9:swingComposeInterop", "frame": {"x": 60, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "jewel.swingComposeInterop"}},
+        {"id": "specimens-9:microinteractionScrollFab", "frame": {"x": 670, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "jewel.microinteractionScrollFab"}},
+        {"id": "specimens-9:microinteractionEnabledButton", "frame": {"x": 1280, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "jewel.microinteractionEnabledButton"}}
+      ]
+    },
+    {
+      "id": "specimens-10",
+      "title": "Specimens 10",
+      "beats": [{}],
+      "transition": {"type": "dissolve", "durationMs": 400, "curve": "keynote.easeInOut"},
+      "nodes": [
+        {"id": "specimens-10:adaptiveDemoWizard", "frame": {"x": 60, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "jewel.adaptiveDemoWizard"}},
+        {"id": "specimens-10:adaptiveWireframePanes", "frame": {"x": 980, "y": 60, "w": 880, "h": 460}, "specimen": {"ref": "jewel.adaptiveWireframePanes"}},
+        {"id": "specimens-10:m3ExpressiveShowcase", "frame": {"x": 60, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "jewel.m3ExpressiveShowcase"}},
+        {"id": "specimens-10:springTokenTree", "frame": {"x": 980, "y": 560, "w": 880, "h": 460}, "specimen": {"ref": "jewel.springTokenTree"}}
+      ]
+    },
+    {
+      "id": "specimens-11",
+      "title": "Specimens 11",
+      "beats": [{}],
+      "transition": {"type": "flip", "direction": "left"},
+      "nodes": [
+        {"id": "specimens-11:geminiLoadingChoreography", "frame": {"x": 60, "y": 60, "w": 1180, "h": 960}, "specimen": {"ref": "jewel.geminiLoadingChoreography"}},
+        {"id": "specimens-11:referencesBouncySpringV2", "frame": {"x": 1280, "y": 60, "w": 580, "h": 460}, "specimen": {"ref": "jewel.referencesBouncySpringV2"}},
+        {"id": "specimens-11:cohesionIdeShowcase", "frame": {"x": 1280, "y": 560, "w": 580, "h": 460}, "specimen": {"ref": "jewel.cohesionIdeShowcase"}}
+      ]
+    },
+    {
+      "id": "specimens-12",
+      "title": "Specimens 12",
+      "beats": [{}],
+      "transition": {"type": "cube", "direction": "up"},
+      "nodes": [
+        {"id": "specimens-12:jewelMarkdownSplitDemo", "frame": {"x": 60, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "njpt.jewelMarkdownSplitDemo"}},
+        {"id": "specimens-12:geminiDarkMarkdownChat", "frame": {"x": 670, "y": 200, "w": 580, "h": 680}, "specimen": {"ref": "njpt.geminiDarkMarkdownChat"}}
+      ]
+    },
+    {
+      "id": "palette",
+      "title": "Light palette",
+      "palette": "paper",
+      "beats": [{}, {}],
+      "transition": {"type": "cube", "direction": "right"},
+      "nodes": [
+        {"id": "palette:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "A light slide palette", "style": "title"}},
+        {"id": "palette:body", "frame": {"x": 120, "y": 260, "w": 1680, "h": 300}, "text": {"value": "Ink, accent and surface come from the slide palette.", "style": "body", "color": "@palette.ink"}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "spin", "by": "word", "repeat": 2, "autoReverse": true}]},
+        {"id": "palette:card", "frame": {"x": 120, "y": 620, "w": 800, "h": 300}, "shape": {"geometry": "rect", "fill": "@palette.surface", "cornerRadius": 32, "stroke": {"color": "@palette.border", "width": 2}}, "builds": [{"kind": "change", "beat": 1, "set": {"rotation": 4, "scale": 1.05, "frame": {"x": 160}}, "durationMs": 600, "path": "M 0 0 Q 20 -80 40 0", "curve": "fastOutSlowIn"}]}
+      ]
+    },
+    {
+      "id": "motion-presets.rise",
+      "title": "Rise",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Eyebrow, title and subtitle rise out of their lines."}, {"notes": "Title leaves upwards through its own line."}],
+      "nodes": [
+        {"id": "rise:eyebrow", "frame": {"x": 160, "y": 250, "w": 1600, "h": 60}, "text": {"value": "KEYNOTE · 2026", "font": "Inter", "style": "eyebrow", "color": "muted", "size": 40}, "builds": [{"kind": "enter", "beat": 1, "effect": "rise", "by": "character", "stagger": {"ms": 18}, "durationMs": 700}]},
+        {"id": "rise:title", "frame": {"x": 160, "y": 330, "w": 1600, "h": 300}, "text": {"value": "Ship it", "font": "Inter", "size": 240, "lineHeight": 280, "weight": 800}, "builds": [{"kind": "enter", "beat": 1, "effect": "rise", "args": {"distance": 1.1}, "channels": {"offsetY": {"curve": {"bezier": [0.2, 0.9, 0.1, 1.0]}}, "rotation": {"keyframes": [{"at": 0, "value": 6}, {"at": 1, "value": 0, "curve": "easeOut"}]}}, "by": "character", "stagger": {"ms": 45, "distribution": "fromCenter", "curve": "easeOut"}, "delayMs": 150, "durationMs": 900}, {"kind": "exit", "beat": 2, "effect": "rise", "by": "character", "stagger": {"ms": 30}, "durationMs": 600}]},
+        {"id": "rise:subtitle", "frame": {"x": 160, "y": 680, "w": 1600, "h": 80}, "text": {"value": "A short sentence that earns its place.", "font": "Inter", "style": "subheading", "color": "muted"}, "builds": [{"kind": "enter", "beat": 1, "effect": "rise", "args": {"distance": 0.6}, "by": "word", "stagger": {"ms": 60}, "delayMs": 600, "durationMs": 700}]}
+      ]
+    },
+    {
+      "id": "motion-presets.focus",
+      "title": "Focus pull",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Letters resolve from soft focus, one after another."}, {"notes": "The focal plane sweeps across the word and settles sharp."}],
+      "nodes": [
+        {"id": "focus:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "text": {"value": "Focus pull", "font": "Inter", "size": 220, "lineHeight": 260, "weight": 700, "align": "center"}, "builds": [{"kind": "enter", "beat": 1, "effect": "focusPull", "by": "character", "stagger": {"ms": 55}, "durationMs": 900}, {"kind": "emphasis", "beat": 2, "effect": "focusPull", "args": {"radius": 0.25, "focusWidth": 1.5, "focusFrom": -0.1, "focusTo": 1.1}, "by": "character", "durationMs": 2600}]}
+      ]
+    },
+    {
+      "id": "motion-presets.wave",
+      "title": "Wave",
+      "beats": [{"notes": "Base: the word at rest."}, {"notes": "A travelling lift with a slight tilt."}, {"notes": "Same preset, noise shape and a swell."}],
+      "nodes": [
+        {"id": "wave:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "text": {"value": "typography", "font": "Inter", "size": 200, "lineHeight": 240, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "wave", "args": {"amplitude": 0.22, "rotation": 6, "cycles": 2, "phasePerPiece": 0.09}, "by": "character", "durationMs": 2400}, {"kind": "emphasis", "beat": 2, "effect": "wave", "args": {"amplitude": 0.12, "scale": 0.12, "cycles": 3, "shape": "noise", "phasePerPiece": 0.3}, "by": "character", "durationMs": 3000}]}
+      ]
+    },
+    {
+      "id": "motion-presets.tracking",
+      "title": "Tracking breathe",
+      "beats": [{"notes": "Base: three lines at rest."}, {"notes": "Letter-spacing opens and closes, each line a little later."}],
+      "nodes": [
+        {"id": "tracking:lines", "frame": {"x": 160, "y": 260, "w": 1600, "h": 560}, "text": {"value": "TRACKING\nTRACKING\nTRACKING", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "trackingBreathe", "args": {"amplitude": 0.18, "cycles": 2, "phasePerLine": 0.2}, "by": "character", "durationMs": 4000}]}
+      ]
+    },
+    {
+      "id": "motion-presets.scramble",
+      "title": "Scramble",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Letters arrive as cycling glyphs and decode left to right."}, {"notes": "Each word flickers through binary and decodes again."}, {"notes": "The text scrambles into symbols and fades away."}],
+      "nodes": [
+        {"id": "scramble:text", "frame": {"x": 160, "y": 330, "w": 1600, "h": 420}, "text": {"value": "Decoding\nthe signal", "font": "Inter", "size": 170, "lineHeight": 200, "weight": 700, "align": "center"}, "builds": [{"kind": "enter", "beat": 1, "effect": "scramble", "by": "character", "stagger": {"ms": 35}, "durationMs": 1100}, {"kind": "emphasis", "beat": 2, "effect": "scramble", "args": {"charset": "binary", "swaps": 20}, "by": "word", "stagger": {"ms": 120}, "durationMs": 1400}, {"kind": "exit", "beat": 3, "effect": "scramble", "args": {"charset": "symbols", "lockAt": 0.7}, "by": "character", "stagger": {"ms": 20}, "durationMs": 700}]}
+      ]
+    },
+    {
+      "id": "motion-presets.font-cycle",
+      "title": "Font cycle",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Letters flick through other typefaces and settle on Inter, left to right."}, {"notes": "Every letter shuffles its typeface again and settles."}],
+      "nodes": [
+        {"id": "font-cycle:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "text": {"value": "Typeface", "font": "Inter", "size": 220, "lineHeight": 260, "weight": 700, "align": "center"}, "builds": [{"kind": "enter", "beat": 1, "effect": "fontCycle", "args": {"fonts": "JetBrains Mono, Fredoka, Nanum Pen Script", "swaps": 7}, "by": "character", "stagger": {"ms": 70}, "durationMs": 1300}, {"kind": "emphasis", "beat": 2, "effect": "fontCycle", "args": {"fonts": "JetBrains Mono, Fredoka, Nanum Pen Script", "swaps": 10, "lockAt": 0.9}, "by": "character", "stagger": {"ms": 40, "distribution": "fromCenter"}, "durationMs": 1800}]}
+      ]
+    },
+    {
+      "id": "motion-presets.turn",
+      "title": "Drum and flip",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Letters roll up into place on a drum, like slot machine reels."}, {"notes": "The second line flips in letter by letter."}, {"notes": "The drum spins every letter round once more."}, {"notes": "The second line flips away word by word."}],
+      "nodes": [
+        {"id": "turn:drum", "frame": {"x": 160, "y": 250, "w": 1600, "h": 240}, "text": {"value": "Roll the drum", "font": "Inter", "size": 170, "lineHeight": 200, "weight": 700, "align": "center"}, "builds": [{"kind": "enter", "beat": 1, "effect": "drum", "direction": "up", "by": "character", "stagger": {"ms": 45}, "durationMs": 1000}, {"kind": "emphasis", "beat": 3, "effect": "drum", "direction": "up", "by": "character", "stagger": {"ms": 35}, "durationMs": 1400}]},
+        {"id": "turn:flip", "frame": {"x": 160, "y": 580, "w": 1600, "h": 240}, "text": {"value": "Flip it over", "font": "Inter", "size": 170, "lineHeight": 200, "weight": 700, "align": "center"}, "builds": [{"kind": "enter", "beat": 2, "effect": "flip", "direction": "right", "by": "character", "stagger": {"ms": 50}, "durationMs": 800}, {"kind": "exit", "beat": 4, "effect": "flip", "direction": "up", "by": "word", "stagger": {"ms": 120}, "durationMs": 700}]}
+      ]
+    },
+    {
+      "id": "motion-presets.liquid",
+      "title": "Liquid",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Words surface through moving water and settle sharp."}, {"notes": "A ripple swells across the whole line and calms down."}, {"notes": "Letters dissolve back into the ripple."}],
+      "nodes": [
+        {"id": "liquid:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "text": {"value": "Still waters", "font": "Inter", "size": 200, "lineHeight": 240, "weight": 700, "align": "center"}, "builds": [{"kind": "enter", "beat": 1, "effect": "liquid", "by": "word", "stagger": {"ms": 180}, "durationMs": 1500}, {"kind": "emphasis", "beat": 2, "effect": "liquid", "args": {"amount": 0.12, "scale": 1.4, "flow": 2}, "durationMs": 2200}, {"kind": "exit", "beat": 3, "effect": "liquid", "args": {"amount": 0.3}, "by": "character", "stagger": {"ms": 30}, "durationMs": 1000}]}
+      ]
+    },
+    {
+      "id": "motion-presets.axis",
+      "title": "Axis motion",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Letters rise and settle from thin to bold."}, {"notes": "Weight swings through the word in a wave."}, {"notes": "Width narrows and recovers letter by letter."}, {"notes": "A change build eases the whole word to light and condensed."}],
+      "nodes": [
+        {"id": "axis:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "text": {"value": "Variable", "font": "Roboto", "size": 220, "lineHeight": 260, "weight": 700, "align": "center", "axes": {"wdth": 100, "wght": 700}}, "builds": [{"kind": "enter", "beat": 1, "effect": "axisRise", "args": {"axisFrom": -500}, "by": "character", "stagger": {"ms": 45}, "durationMs": 1000}, {"kind": "emphasis", "beat": 2, "effect": "axisWave", "args": {"amplitude": 250, "offset": -250, "cycles": 2, "phasePerPiece": 0.1}, "by": "character", "durationMs": 2400}, {"kind": "emphasis", "beat": 3, "effect": "axisWave", "args": {"axis": "wdth", "amplitude": 12, "offset": -12, "cycles": 1, "phasePerPiece": 0.12}, "by": "character", "durationMs": 2400}, {"kind": "change", "beat": 4, "set": {"text": {"axes": {"wdth": 75, "wght": 250}}}, "durationMs": 1200, "curve": "easeInOut"}]}
+      ]
+    },
+    {
+      "id": "motion-presets.axis-loop",
+      "title": "Axis loop",
+      "beats": [{"notes": "A specimen loops wght and wdth per character in a wave, on its own clock."}],
+      "nodes": [
+        {"id": "axis-loop:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "specimen": {"ref": "typography.axisBreath"}}
+      ]
+    },
+    {
+      "id": "motion-presets.emphasis",
+      "title": "Emphasis",
+      "beats": [{"notes": "Base: four lines at rest."}, {"notes": "Pulse, one word after another."}, {"notes": "Spin, letter by letter."}, {"notes": "Shake, seeded noise."}, {"notes": "Colour pulse towards the accent."}],
+      "nodes": [
+        {"id": "emphasis:pulse", "frame": {"x": 160, "y": 90, "w": 1600, "h": 200}, "text": {"value": "pulse every word", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "pulse", "args": {"amount": 0.12, "phasePerPiece": 0.2}, "by": "word", "durationMs": 900}]},
+        {"id": "emphasis:spin", "frame": {"x": 160, "y": 330, "w": 1600, "h": 200}, "text": {"value": "spin", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 2, "effect": "spin", "args": {"turns": 1, "clockwise": true}, "by": "character", "stagger": {"ms": 60}, "durationMs": 900}]},
+        {"id": "emphasis:shake", "frame": {"x": 160, "y": 570, "w": 1600, "h": 200}, "text": {"value": "shake", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 3, "effect": "shake", "args": {"amplitude": 0.06, "cycles": 6, "shape": "noise", "seed": 3}, "by": "character", "durationMs": 700}]},
+        {"id": "emphasis:color", "frame": {"x": 160, "y": 810, "w": 1600, "h": 200}, "text": {"value": "colour pulse", "font": "Inter", "size": 130, "lineHeight": 160, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 4, "effect": "colorPulse", "args": {"color": "accent", "strength": 1, "cycles": 1}, "by": "character", "stagger": {"ms": 40}, "durationMs": 800}]}
+      ]
+    },
+    {
+      "id": "motion-presets.repeat",
+      "title": "Repeat",
+      "beats": [{"notes": "Base: three lines at rest."}, {"notes": "Three pulses, word by word."}, {"notes": "Spin there and back, twice."}, {"notes": "Tracking breathes in a loop while this beat is held."}],
+      "nodes": [
+        {"id": "repeat:count", "frame": {"x": 160, "y": 120, "w": 1600, "h": 240}, "text": {"value": "three pulses", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "pulse", "args": {"amount": 0.12}, "by": "word", "stagger": {"ms": 120}, "durationMs": 500, "repeat": 3}]},
+        {"id": "repeat:reverse", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "there and back", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 2, "effect": "spin", "by": "character", "stagger": {"ms": 30}, "durationMs": 700, "repeat": 2, "autoReverse": true}]},
+        {"id": "repeat:loop", "frame": {"x": 160, "y": 720, "w": 1600, "h": 240}, "text": {"value": "BREATHE", "font": "Inter", "size": 150, "lineHeight": 180, "weight": 700, "align": "center"}, "builds": [{"kind": "emphasis", "beat": 3, "effect": "trackingBreathe", "args": {"amplitude": 0.16, "fade": 0}, "by": "character", "durationMs": 1600, "repeat": "loop", "autoReverse": true}]}
+      ]
+    },
+    {
+      "id": "motion-presets.path",
+      "title": "Align to path",
+      "beats": [{"notes": "Base: a word and an arrow at rest."}, {"notes": "The word rides an S-curve, pivoting with it."}, {"notes": "The arrow faces along its arc and holds the turned pose."}],
+      "nodes": [
+        {"id": "path:word", "frame": {"x": 160, "y": 640, "w": 480, "h": 160}, "text": {"value": "follow", "font": "Inter", "size": 120, "lineHeight": 150, "weight": 700, "align": "center"}, "builds": [{"kind": "change", "beat": 1, "set": {"frame": {"x": 1280, "y": 240}}, "path": "M 0 0 C 500 0 620 -400 1120 -400", "alignToPath": true, "durationMs": 1600, "curve": "easeInOut"}]},
+        {"id": "path:arrow", "frame": {"x": 1200, "y": 560, "w": 160, "h": 160}, "text": {"value": "→", "font": "Inter", "size": 120, "lineHeight": 150, "weight": 700, "align": "center"}, "builds": [{"kind": "change", "beat": 2, "set": {"frame": {"x": 1600, "y": 860}, "rotation": 90}, "path": "M 0 0 C 240 0 400 60 400 300", "alignToPath": true, "alignOffset": 0, "durationMs": 1400, "curve": "easeInOut"}]}
+      ]
+    },
+    {
+      "id": "motion-presets.pair-a",
+      "title": "Pairing keys",
+      "transition": {"type": "magicMove", "durationMs": 1200, "fadeUnmatched": false},
+      "beats": [{"notes": "Different node ids, one match key: the word travels; the rest cuts."}],
+      "nodes": [
+        {"id": "pair-a:word", "match": "hero", "frame": {"x": 160, "y": 160, "w": 700, "h": 200}, "text": {"value": "travel", "font": "Inter", "size": 140, "lineHeight": 170, "weight": 700, "align": "left"}},
+        {"id": "pair-a:note", "frame": {"x": 160, "y": 700, "w": 900, "h": 120}, "text": {"value": "leaves at once", "font": "Inter", "size": 72, "lineHeight": 90, "weight": 500, "align": "left"}}
+      ]
+    },
+    {
+      "id": "motion-presets.pair-b",
+      "title": "Pairing keys, after",
+      "beats": [{"notes": "The paired word has moved; the new line cut in when the move ended."}],
+      "nodes": [
+        {"id": "pair-b:headline", "match": "hero", "frame": {"x": 1000, "y": 560, "w": 760, "h": 260}, "text": {"value": "travel", "font": "Inter", "size": 200, "lineHeight": 240, "weight": 700, "align": "right"}},
+        {"id": "pair-b:note", "frame": {"x": 160, "y": 160, "w": 900, "h": 120}, "text": {"value": "arrives after", "font": "Inter", "size": 72, "lineHeight": 90, "weight": 500, "align": "left"}}
+      ]
+    },
+    {
+      "id": "motion-presets.mask-1",
+      "title": "Split out",
+      "background": "#1D4ED8",
+      "transition": {"type": "split", "direction": "verticalOut", "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next mask transition."}],
+      "nodes": [
+        {"id": "mask-1:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "split out", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.mask-2",
+      "title": "Split in",
+      "background": "#B91C1C",
+      "transition": {"type": "split", "direction": "horizontalIn", "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next mask transition."}],
+      "nodes": [
+        {"id": "mask-2:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "split in", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.mask-3",
+      "title": "Diamond",
+      "background": "#047857",
+      "transition": {"type": "wipe", "shape": "diamond", "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next mask transition."}],
+      "nodes": [
+        {"id": "mask-3:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "diamond", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.mask-4",
+      "title": "Bars",
+      "background": "#7C3AED",
+      "transition": {"type": "wipe", "shape": "bars", "count": 6, "direction": "right", "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next mask transition."}],
+      "nodes": [
+        {"id": "mask-4:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "bars", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.mask-5",
+      "title": "Plus",
+      "background": "#B45309",
+      "transition": {"type": "wipe", "shape": "plus", "center": {"x": 0.3, "y": 0.4}, "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next mask transition."}],
+      "nodes": [
+        {"id": "mask-5:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "plus", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.mask-6",
+      "title": "Circle",
+      "background": "#0F172A",
+      "beats": [{"notes": "Leaves by the next mask transition."}],
+      "nodes": [
+        {"id": "mask-6:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "circle", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.zoom-1",
+      "title": "Zoom in",
+      "background": "#0E7490",
+      "transition": {"type": "scale", "direction": "in", "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next scale transition."}],
+      "nodes": [
+        {"id": "zoom-1:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "zoom in", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.zoom-2",
+      "title": "Zoom out",
+      "background": "#9D174D",
+      "transition": {"type": "scale", "direction": "out", "center": {"x": 0.25, "y": 0.3}, "durationMs": 900},
+      "beats": [{"notes": "Leaves by the next scale transition."}],
+      "nodes": [
+        {"id": "zoom-2:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "zoom out", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.zoom-3",
+      "title": "Landed",
+      "background": "#1F2937",
+      "beats": [{"notes": "Leaves by the next scale transition."}],
+      "nodes": [
+        {"id": "zoom-3:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "landed", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.turn-1",
+      "title": "Flip",
+      "background": "#1E3A8A",
+      "transition": {"type": "flip", "direction": "left", "durationMs": 1000},
+      "beats": [{"notes": "Leaves by the next 3D transition."}],
+      "nodes": [
+        {"id": "turn-1:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "flip", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.turn-2",
+      "title": "Cube",
+      "background": "#7F1D1D",
+      "transition": {"type": "cube", "direction": "left", "durationMs": 1000},
+      "beats": [{"notes": "Leaves by the next 3D transition."}],
+      "nodes": [
+        {"id": "turn-2:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "cube", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.turn-3",
+      "title": "Cube up",
+      "background": "#14532D",
+      "transition": {"type": "cube", "direction": "up", "durationMs": 1000},
+      "beats": [{"notes": "Leaves by the next 3D transition."}],
+      "nodes": [
+        {"id": "turn-3:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "cube up", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.turn-4",
+      "title": "Settled",
+      "background": "#111827",
+      "beats": [{"notes": "Leaves by the next 3D transition."}],
+      "nodes": [
+        {"id": "turn-4:title", "frame": {"x": 160, "y": 420, "w": 1600, "h": 240}, "text": {"value": "settled", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 700, "align": "center"}}
+      ]
+    },
+    {
+      "id": "motion-presets.object-a",
+      "title": "Object Magic Move",
+      "transition": {"type": "magicMove", "durationMs": 1200, "unmatchedExit": "zoom", "unmatchedEnter": "moveIn", "direction": "left"},
+      "beats": [{"notes": "Unmatched objects zoom away and move in while the title travels."}],
+      "nodes": [
+        {"id": "object:title", "frame": {"x": 160, "y": 140, "w": 900, "h": 180}, "text": {"value": "objects", "font": "Inter", "size": 140, "lineHeight": 170, "weight": 700, "align": "left"}},
+        {"id": "object-a:left", "frame": {"x": 160, "y": 600, "w": 700, "h": 120}, "text": {"value": "zooms away", "font": "Inter", "size": 80, "lineHeight": 100, "weight": 600, "align": "left"}}
+      ]
+    },
+    {
+      "id": "motion-presets.object-b",
+      "title": "Object Magic Move, after",
+      "beats": [{"notes": "The new line moved in from the right."}],
+      "transition": {"type": "push", "direction": "down"},
+      "nodes": [
+        {"id": "object:title", "frame": {"x": 1000, "y": 140, "w": 760, "h": 180}, "text": {"value": "objects", "font": "Inter", "size": 140, "lineHeight": 170, "weight": 700, "align": "right"}},
+        {"id": "object-b:right", "frame": {"x": 1000, "y": 600, "w": 760, "h": 120}, "text": {"value": "moves in", "font": "Inter", "size": 80, "lineHeight": 100, "weight": 600, "align": "right"}}
+      ]
+    },
+    {
+      "id": "text-effects.outline",
+      "title": "Outline draw",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Each letter is traced by one stroke, then the fill fades in."}],
+      "nodes": [
+        {"id": "outline:title", "frame": {"x": 160, "y": 380, "w": 1600, "h": 260}, "text": {"value": "Outline draw", "font": "Inter", "size": 200, "lineHeight": 232, "weight": 800}, "builds": [{"kind": "enter", "beat": 1, "effect": "outlineDraw", "by": "character", "args": {"strokeWidth": 0.02, "trace": 0.7, "fillAt": 0.6}, "stagger": {"ms": 55}, "durationMs": 1600}]},
+        {"id": "outline:caption", "frame": {"x": 160, "y": 820, "w": 1600, "h": 60}, "text": {"value": "outlineDraw · by character · stagger 55 ms", "font": "Inter", "size": 36, "lineHeight": 44, "color": "muted"}}
+      ]
+    },
+    {
+      "id": "text-effects.aurora",
+      "title": "Aurora fill",
+      "beats": [{"notes": "Base: the title at rest."}, {"notes": "The glyphs open onto drifting colour light while the beat is held."}],
+      "nodes": [
+        {"id": "aurora:title", "frame": {"x": 160, "y": 380, "w": 1600, "h": 260}, "text": {"value": "Aurora fill", "font": "Inter", "size": 200, "lineHeight": 232, "weight": 800}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "auroraFill", "by": "paragraph", "args": {"colors": "accent, secondary, #7CE0C3", "speed": 1, "scale": 0.45, "fade": 0}, "repeat": "loop", "durationMs": 8000}]},
+        {"id": "aurora:caption", "frame": {"x": 160, "y": 820, "w": 1600, "h": 60}, "text": {"value": "auroraFill · emphasis · repeat loop", "font": "Inter", "size": 36, "lineHeight": 44, "color": "muted"}}
+      ]
+    },
+    {
+      "id": "text-effects.hairline",
+      "title": "Hairline build",
+      "beats": [{"notes": "Base: empty stage."}, {"notes": "Each line climbs out of its own line box; the rule draws in under the title."}],
+      "transition": {"type": "slide", "direction": "left"},
+      "nodes": [
+        {"id": "hairline:title", "frame": {"x": 160, "y": 250, "w": 1600, "h": 480}, "text": {"value": "Hairline\nbuild", "font": "Inter", "size": 200, "lineHeight": 232, "weight": 800}, "builds": [{"kind": "enter", "beat": 1, "effect": "hairlineBuild", "by": "paragraph", "stagger": {"ms": 140}, "durationMs": 900}]},
+        {"id": "hairline:rule", "frame": {"x": 160, "y": 760, "w": 1100, "h": 4}, "shape": {"geometry": "line", "stroke": {"color": "accent", "width": 3, "cap": "round"}}, "builds": [{"kind": "enter", "beat": 1, "effect": "lineDraw", "direction": "startToEnd", "delayMs": 250, "durationMs": 900, "curve": "easeOut"}]},
+        {"id": "hairline:caption", "frame": {"x": 160, "y": 820, "w": 1600, "h": 60}, "text": {"value": "hairlineBuild · by paragraph · with a lineDraw rule", "font": "Inter", "size": 36, "lineHeight": 44, "color": "muted"}}
+      ]
+    },
+    {
+      "id": "repeater.depth",
+      "title": "Layered depth stack",
+      "beats": [{"notes": "Base: the static depth stack. Thirty copies behind the word, each 4 units further down and right, ramping from the accent to a dark tone."}, {"notes": "The extrusion direction turns slowly round the word, looping while the beat is held."}],
+      "nodes": [
+        {"id": "depth:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 280}, "text": {"value": "DEPTH", "font": "Inter", "size": 240, "lineHeight": 280, "weight": 800, "align": "center"}, "repeat": {"count": 30, "step": {"x": 4, "y": 4}, "colors": {"from": "accent", "to": "#1A1426"}}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "depthStack", "args": {"turns": 1}, "durationMs": 8000, "repeat": "loop"}]}
+      ]
+    },
+    {
+      "id": "repeater.field",
+      "title": "Letter Field",
+      "beats": [{"notes": "Base: the title alone."}, {"notes": "The field of letters opens from the centre out behind the title."}, {"notes": "A ripple runs out through the field, looping while the beat is held."}],
+      "transition": {"type": "reveal", "direction": "up"},
+      "nodes": [
+        {"id": "field:letters", "frame": {"x": 830, "y": 500, "w": 260, "h": 80}, "text": {"value": "LETTER", "font": "Inter", "size": 48, "lineHeight": 64, "weight": 700, "align": "center", "color": "muted"}, "repeat": {"layout": "grid", "columns": 8, "rows": 13, "spacing": {"x": 250, "y": 86}, "scale": {"from": 1, "to": 0.8}, "opacity": {"from": 0.55, "to": 0.12}, "colors": {"from": "accent", "to": "muted"}, "original": false}, "builds": [{"kind": "enter", "beat": 1, "effect": "letterField", "args": {"spread": 0.75}, "durationMs": 1600}, {"kind": "emphasis", "beat": 2, "effect": "letterField", "args": {"mode": "ripple", "lift": 0.3, "swell": 0.2, "tilt": 6, "phasePerCopy": 0.14}, "durationMs": 3200, "repeat": "loop"}]},
+        {"id": "field:title", "frame": {"x": 160, "y": 430, "w": 1600, "h": 220}, "text": {"value": "Letter Field", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 800, "align": "center"}}
+      ]
+    },
+    {
+      "id": "particles.particles",
+      "title": "Particles",
+      "beats": [{"notes": "Embers drift up from the bottom edge."}, {"notes": "A burst of stars from the centre."}, {"notes": "A fountain starts under the title."}, {"notes": "Freeze: everything holds still."}, {"notes": "Resume, and the fountain stops."}],
+      "nodes": [
+        {"id": "particles:title", "frame": {"x": 120, "y": 70, "w": 1680, "h": 90}, "text": {"value": "Particles", "style": "title"}},
+        {"id": "particles:system", "frame": {"x": 0, "y": 0, "w": 1920, "h": 1080}, "particles": {"seed": 7, "maxParticles": 4000, "lifespanMs": 2400, "lifespanVariance": 0.3, "gravity": {"strength": 420, "direction": 90}, "drag": 0.6, "preRollMs": 3000, "look": {"kind": "dot", "blend": "add", "opacity": {"keyframes": [{"at": 0, "value": 0}, {"at": 0.1, "value": 1}, {"at": 0.7, "value": 0.8}, {"at": 1, "value": 0}]}, "scale": {"from": 1, "to": 0.3}}, "emitters": [{"id": "embers", "shape": "line", "at": {"x": 0, "y": 1090}, "to": {"x": 1920, "y": 1090}, "rate": 120, "speed": 520, "speedVariance": 0.4, "direction": -90, "spread": 30, "size": 5, "sizeVariance": 0.5, "colors": ["accent", "#FFB36B"]}, {"id": "stars", "shape": "ellipse", "at": {"x": 960, "y": 560}, "w": 40, "h": 40, "active": false, "radial": true, "speed": 700, "speedVariance": 0.5, "spread": 20, "size": 10, "sizeVariance": 0.4, "lifespanMs": 1800, "colors": ["#FFFFFF", "accent"]}, {"id": "fountain", "shape": "point", "at": {"x": 960, "y": 1000}, "active": false, "rate": 400, "speed": 1100, "speedVariance": 0.15, "direction": -90, "spread": 24, "size": 7, "colors": ["#7FE3FF", "accent"]}]}, "builds": [{"kind": "sim", "beat": 1, "action": "burst", "target": "stars", "count": 600}, {"kind": "sim", "beat": 2, "action": "start", "target": "fountain"}, {"kind": "sim", "beat": 3, "action": "freeze"}, {"kind": "sim", "beat": 4, "action": "resume"}, {"kind": "sim", "beat": 4, "action": "stop", "target": "fountain", "delayMs": 400}]}
+      ]
+    },
+    {
+      "id": "particles.fields",
+      "title": "Fields",
+      "beats": [{"notes": "A stream of particles follows a winding path."}, {"notes": "A vortex in the middle spins the stream."}, {"notes": "Turbulence breaks it up."}],
+      "nodes": [
+        {"id": "fields:stream", "frame": {"x": 0, "y": 0, "w": 1920, "h": 1080}, "particles": {"seed": 11, "maxParticles": 4000, "lifespanMs": 7000, "lifespanVariance": 0.2, "drag": 0.2, "preRollMs": 6000, "clip": true, "look": {"kind": "dot", "blend": "add", "alignToVelocity": false, "opacity": {"keyframes": [{"at": 0, "value": 0}, {"at": 0.08, "value": 1}, {"at": 0.85, "value": 1}, {"at": 1, "value": 0}]}, "color": [{"at": 0, "color": "#7FE3FF"}, {"at": 0.6, "color": "accent"}, {"at": 1, "color": "#FF6FB1"}]}, "emitters": [{"id": "source", "shape": "line", "at": {"x": 40, "y": 380}, "to": {"x": 40, "y": 700}, "rate": 450, "speed": 160, "speedVariance": 0.3, "direction": 0, "spread": 30, "size": 6, "sizeVariance": 0.4}], "fields": [{"id": "river", "kind": "path", "path": "M 0 540 C 400 140 700 940 1000 540 S 1600 140 1920 540", "capture": 260, "flow": 420, "captureMargin": 12, "flowMargin": 70, "flowVariance": 0.25, "damping": 3}, {"id": "whirl", "kind": "vortex", "at": {"x": 1000, "y": 540}, "radius": 360, "spiral": 900, "centripetal": 120, "strength": 0}, {"id": "swirl", "kind": "turbulence", "scale": 140, "force": 700, "evolution": 0.6, "strength": 0}, {"id": "limit", "kind": "speed", "maxSpeed": 700}], "stillMs": 1800}, "builds": [{"kind": "sim", "beat": 1, "action": "strength", "target": "whirl", "value": 1, "tweenMs": 1200, "ease": "easeInOut"}, {"kind": "sim", "beat": 2, "action": "strength", "target": "swirl", "value": 1, "tweenMs": 1500, "ease": "easeIn"}, {"kind": "sim", "beat": 2, "action": "strength", "target": "river", "value": 0.25, "tweenMs": 1500}]}
+      ]
+    },
+    {
+      "id": "particles.spell",
+      "title": "Assemble a word",
+      "beats": [{"notes": "Particles drift loosely."}, {"notes": "They fly into the letters of the word."}, {"notes": "And scatter again."}],
+      "nodes": [
+        {"id": "spell:word", "frame": {"x": 160, "y": 380, "w": 1600, "h": 320}, "opacity": 0, "text": {"value": "Ciacola", "size": 260, "weight": 800, "align": "center"}},
+        {"id": "spell:cloud", "frame": {"x": 0, "y": 0, "w": 1920, "h": 1080}, "particles": {"seed": 5, "maxParticles": 1800, "lifespanMs": 600000, "preRollMs": 2000, "drag": 0.6, "look": {"kind": "dot", "blend": "add"}, "emitters": [{"id": "cloud", "shape": "rect", "at": {"x": 960, "y": 540}, "w": 1800, "h": 980, "rate": 3000, "speed": 40, "spread": 360, "size": 7, "sizeVariance": 0.3, "colors": ["accent", "#FFE08A"]}], "fields": [{"id": "drift", "kind": "turbulence", "scale": 220, "force": 160, "evolution": 0.3}, {"id": "spell", "kind": "goal", "target": "spell:word", "spacing": 7, "force": 60, "damping": 14, "strength": 0}, {"id": "scatter", "kind": "vortex", "at": {"x": 960, "y": 540}, "radius": 1400, "spiral": 500, "centripetal": -900, "strength": 0}], "stillMs": 1800}, "builds": [{"kind": "sim", "beat": 1, "action": "stop", "target": "cloud"}, {"kind": "sim", "beat": 1, "action": "strength", "target": "spell", "value": 1, "tweenMs": 1500, "ease": "easeInOut"}, {"kind": "sim", "beat": 1, "action": "strength", "target": "drift", "value": 0, "tweenMs": 900}, {"kind": "sim", "beat": 2, "action": "strength", "target": "spell", "value": 0}, {"kind": "sim", "beat": 2, "action": "strength", "target": "scatter", "value": 1}, {"kind": "sim", "beat": 2, "action": "strength", "target": "scatter", "value": 0, "tweenMs": 400, "delayMs": 350}, {"kind": "sim", "beat": 2, "action": "strength", "target": "drift", "value": 1, "tweenMs": 1200}]}
+      ]
+    },
+    {
+      "id": "particles.fall",
+      "title": "Letters fall",
+      "beats": [{"notes": "The title holds."}, {"notes": "It falls apart letter by letter; each letter flashes as it first lands."}, {"notes": "A shower of sparks bounces off the pile."}],
+      "transition": {"type": "iris"},
+      "nodes": [
+        {"id": "fall:title", "frame": {"x": 160, "y": 300, "w": 1600, "h": 320}, "opacity": 0, "text": {"value": "Ciacola", "size": 260, "weight": 800, "align": "center"}},
+        {"id": "fall:world", "frame": {"x": 0, "y": 0, "w": 1920, "h": 1080}, "particles": {"seed": 11, "maxParticles": 2500, "lifespanMs": 3000, "lifespanVariance": 0.3, "gravity": {"strength": 1400, "direction": 90}, "look": {"kind": "dot", "blend": "add"}, "emitters": [{"id": "sparks", "shape": "line", "at": {"x": 360, "y": -20}, "to": {"x": 1560, "y": -20}, "active": false, "rate": 900, "speed": 60, "direction": 90, "spread": 20, "size": 6, "colors": ["accent", "#FFE08A"]}], "stillMs": 1800, "physics": {"ground": "edges", "groundFriction": 0.7, "particlesCollide": true, "particleBounce": 0.45, "bodies": [{"id": "letters", "shape": "text", "text": "fall:title", "held": true, "friction": 0.6, "bounce": 0.15, "velocity": {"x": 0, "y": -150}, "velocityVariance": 0.6, "spinVariance": 120, "onCollision": {"collisions": [0], "color": "accent", "fadeMs": 700}}, {"id": "ramp", "shape": "path", "path": "M0 820 L520 1000", "dynamic": false, "fill": "text"}]}}, "builds": [{"kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 90}, {"kind": "sim", "beat": 2, "action": "start", "target": "sparks"}, {"kind": "sim", "beat": 2, "action": "stop", "target": "sparks", "delayMs": 1500}]}
+      ]
+    },
+    {
+      "id": "charts.revenue",
+      "title": "Revenue by quarter",
+      "beats": [{}, {"notes": "The chart grows in."}, {"notes": "The data updates: matched bars move."}],
+      "nodes": [
+        {"id": "title", "frame": {"x": 120, "y": 80, "w": 1680, "h": 110}, "text": {"value": "Revenue by quarter", "style": "title", "size": 72, "color": "foreground"}},
+        {"id": "sales", "frame": {"x": 120, "y": 240, "w": 1680, "h": 740}, "chart": {"type": "bar", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "2025", "values": [12, 18, 15, 22]}, {"name": "2026", "values": [14, 21, 19, 27]}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "dissolve", "durationMs": 900}, {"kind": "change", "beat": 2, "durationMs": 900, "set": {"chart": {"series": [{"name": "2025", "values": [12, 18, 15, 22]}, {"name": "2026", "values": [16, 24, 23, 31]}]}}}]}
+      ]
+    },
+    {
+      "id": "charts.trend",
+      "title": "Trend and mix",
+      "nodes": [
+        {"id": "title2", "frame": {"x": 120, "y": 80, "w": 1680, "h": 110}, "text": {"value": "Trend and mix", "style": "title", "size": 72, "color": "foreground"}},
+        {"id": "trendLine", "frame": {"x": 120, "y": 240, "w": 1000, "h": 740}, "chart": {"type": "line", "categories": ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], "series": [{"name": "Signups", "values": [30, 42, 38, 55, 61, 72]}, {"name": "Churn", "values": [8, 9, 7, 10, 9, 8]}]}},
+        {"id": "mix", "frame": {"x": 1200, "y": 300, "w": 600, "h": 600}, "chart": {"type": "pie", "categories": ["Web", "iOS", "Android"], "series": [{"name": "Share", "values": [45, 30, 25]}]}}
+      ]
+    },
+    {
+      "id": "charts.delivery",
+      "title": "One series per beat",
+      "beats": [{}, {"notes": "The axes and the first year."}, {"notes": "The second year."}, {"notes": "The third year."}],
+      "transition": {"type": "flip", "direction": "down"},
+      "nodes": [
+        {"id": "title3", "frame": {"x": 120, "y": 80, "w": 1680, "h": 110}, "text": {"value": "One series per beat", "style": "title", "size": 72, "color": "foreground"}},
+        {"id": "years", "frame": {"x": 120, "y": 240, "w": 1680, "h": 740}, "chart": {"type": "bar", "categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "2024", "values": [9, 13, 12, 17]}, {"name": "2025", "values": [12, 18, 15, 22]}, {"name": "2026", "values": [14, 21, 19, 27]}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "rise", "by": "series", "perBeat": true, "durationMs": 800}]}
+      ]
+    },
+    {
+      "id": "glass-loupe.glass",
+      "title": "Glass loupe",
+      "beats": [{"notes": "The code and a screenshot at rest."}, {"notes": "The lens emerges out of the code."}, {"notes": "Lift halfway: the lens grows and zooms."}, {"notes": "Full lift: zoom reaches maxZoom."}, {"notes": "Zoom pinned at 1.6x on its own; size still follows lift as it drops to 0.6."}, {"notes": "The lens melts back into the slide."}],
+      "transition": {"type": "wipe", "direction": "upLeft"},
+      "nodes": [
+        {"id": "glass:lens", "loupe": {"mode": "glass", "target": "glass:code", "anchor": {"x": 520, "y": 520}, "baseSize": 360, "maxZoom": 4, "lift": 0, "children": [{"id": "glass:title", "frame": {"x": 120, "y": 70, "w": 1680, "h": 70}, "text": {"value": "Glass loupe", "style": "title"}}, {"id": "glass:code", "frame": {"x": 120, "y": 170, "w": 980, "h": 840}, "code": {"value": "@Composable\nfun GlassLoupeStage(\n    targetKey: Any,\n    progress: () -> Float,\n    modifier: Modifier = Modifier,\n    anchorInStage: () -> Offset? = { null },\n    lensWidth: () -> Dp,\n    zoom: () -> Float = { 2f },\n    optics: () -> GlassLensOptics,\n    emergence: () -> GlassLoupeEmergence,\n    content: @Composable DecorationScope.() \n) {\n    val specimenLayer = rememberGraphicsLaye\n    val lensLayer = rememberGraphicsLayer()\n    Box(modifier.onPlaced { stageCoords = it\n        DecorationLayout(Modifier.fillMaxSiz", "language": "kotlin", "fit": "compact"}}, {"id": "glass:caption", "frame": {"x": 1180, "y": 590, "w": 640, "h": 120}, "text": {"value": "Text and vectors are re-rendered at the lens zoom, so they stay sharp; the screenshot is pixels and softens.", "style": "body", "color": "muted"}}]}, "builds": [{"kind": "enter", "beat": 1, "effect": "emerge"}, {"kind": "change", "beat": 2, "set": {"loupe": {"lift": 0.5}}, "durationMs": 900}, {"kind": "change", "beat": 3, "set": {"loupe": {"lift": 1.0, "anchor": {"x": 600, "y": 640}}}, "durationMs": 900}, {"kind": "change", "beat": 4, "set": {"loupe": {"zoom": 1.6, "lift": 0.6}}, "durationMs": 700}, {"kind": "exit", "beat": 5, "effect": "melt"}]}
+      ]
+    },
+    {
+      "id": "zoom-navigation.hub",
+      "title": "Agenda",
+      "beats": [{"notes": "The hub: three sections, each a live thumbnail."}, {"notes": "The agenda line appears."}],
+      "transition": {"type": "zoom", "via": "toBasics", "durationMs": 900},
+      "nodes": [
+        {"id": "hub:title", "frame": {"x": 160, "y": 80, "w": 1600, "h": 140}, "text": {"value": "Agenda", "font": "Inter", "size": 110, "lineHeight": 132, "weight": 700, "align": "left"}},
+        {"id": "hub:line", "frame": {"x": 160, "y": 860, "w": 1600, "h": 100}, "text": {"value": "Basics, advanced, then an appendix", "font": "Inter", "size": 56, "lineHeight": 67, "weight": 500, "align": "center"}, "builds": [{"kind": "enter", "beat": 1, "effect": "dissolve"}]},
+        {"id": "toBasics", "frame": {"x": 160, "y": 380, "w": 480, "h": 270}, "zoom": {"target": "zoom-navigation.basics-1", "border": {"color": "border", "width": 2}}},
+        {"id": "toAdvanced", "frame": {"x": 720, "y": 380, "w": 480, "h": 270}, "zoom": {"target": "zoom-navigation.advanced", "border": {"color": "border", "width": 2}}},
+        {"id": "toAppendix", "frame": {"x": 1280, "y": 380, "w": 480, "h": 270}, "zoom": {"target": "zoom-navigation.appendix", "border": {"color": "border", "width": 2}, "beat": "last"}}
+      ]
+    },
+    {
+      "id": "zoom-navigation.basics-1",
+      "title": "Basics",
+      "background": "#1E3A8A",
+      "beats": [{"notes": "Basics."}],
+      "nodes": [
+        {"id": "basics-1:title", "frame": {"x": 160, "y": 160, "w": 1600, "h": 160}, "text": {"value": "Basics", "font": "Inter", "size": 120, "lineHeight": 144, "weight": 700, "align": "left"}},
+        {"id": "basics-1:body", "frame": {"x": 160, "y": 420, "w": 1600, "h": 300}, "text": {"value": "Zooming in flies through the thumbnail.", "font": "Inter", "size": 64, "lineHeight": 76, "weight": 500, "align": "left"}}
+      ]
+    },
+    {
+      "id": "zoom-navigation.basics-2",
+      "title": "Basics, part two",
+      "background": "#1E3A8A",
+      "beats": [{"notes": "Basics, part two."}],
+      "transition": {"type": "zoom", "direction": "out", "via": "toBasics", "durationMs": 900},
+      "nodes": [
+        {"id": "basics-2:title", "frame": {"x": 160, "y": 160, "w": 1600, "h": 160}, "text": {"value": "Basics, part two", "font": "Inter", "size": 120, "lineHeight": 144, "weight": 700, "align": "left"}},
+        {"id": "basics-2:body", "frame": {"x": 160, "y": 420, "w": 1600, "h": 300}, "text": {"value": "The section's last slide zooms back out.", "font": "Inter", "size": 64, "lineHeight": 76, "weight": 500, "align": "left"}}
+      ]
+    },
+    {
+      "id": "zoom-navigation.hub-2",
+      "title": "Agenda (return)",
+      "reprise": "zoom-navigation.hub",
+      "overrides": {"toBasics": {"opacity": 0.45}},
+      "beats": [{"notes": "Back on the hub; basics is dimmed as visited."}],
+      "transition": {"type": "zoom", "via": "toAdvanced", "durationMs": 900}
+    },
+    {
+      "id": "zoom-navigation.advanced",
+      "title": "Advanced",
+      "background": "#7F1D1D",
+      "beats": [{"notes": "Advanced."}],
+      "transition": {"type": "zoom", "direction": "out", "via": "toAdvanced", "durationMs": 900},
+      "nodes": [
+        {"id": "advanced:title", "frame": {"x": 160, "y": 160, "w": 1600, "h": 160}, "text": {"value": "Advanced", "font": "Inter", "size": 120, "lineHeight": 144, "weight": 700, "align": "left"}},
+        {"id": "advanced:body", "frame": {"x": 160, "y": 420, "w": 1600, "h": 300}, "text": {"value": "A one-slide section that also returns.", "font": "Inter", "size": 64, "lineHeight": 76, "weight": 500, "align": "left"}}
+      ]
+    },
+    {
+      "id": "zoom-navigation.hub-3",
+      "title": "Agenda (second return)",
+      "reprise": "zoom-navigation.hub",
+      "overrides": {"toBasics": {"opacity": 0.45}, "toAdvanced": {"opacity": 0.45}},
+      "beats": [{"notes": "Both visited sections are dimmed."}],
+      "transition": {"type": "zoom", "via": "toAppendix", "durationMs": 900}
+    },
+    {
+      "id": "zoom-navigation.appendix",
+      "title": "Appendix",
+      "background": "#14532D",
+      "beats": [{"notes": "Appendix."}],
+      "nodes": [
+        {"id": "appendix:title", "frame": {"x": 160, "y": 160, "w": 1600, "h": 160}, "text": {"value": "Appendix", "font": "Inter", "size": 120, "lineHeight": 144, "weight": 700, "align": "left"}},
+        {"id": "appendix:body", "frame": {"x": 160, "y": 420, "w": 1600, "h": 300}, "text": {"value": "No return: the show simply ends here.", "font": "Inter", "size": 64, "lineHeight": 76, "weight": 500, "align": "left"}}
+      ]
+    }
+  ]
+}
