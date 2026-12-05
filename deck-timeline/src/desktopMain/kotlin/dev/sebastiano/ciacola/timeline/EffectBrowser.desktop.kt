@@ -285,4 +285,3 @@ private val BROWSER_WIDTH = 340.dp
 private val LIST_MAX_HEIGHT = 440.dp
 private val PREVIEW_WIDTH = 96.dp
 private val PREVIEW_HEIGHT = 54.dp
-
