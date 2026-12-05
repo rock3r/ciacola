@@ -76,7 +76,19 @@ data class LoopStartSpec(
     val anchorBeat: Int?
         get() = if (after == LoopStartAnchor.Beat) (beat ?: 0).coerceAtLeast(0) else null
 
+    /**
+     * The delay every player uses: [delayMs] limited to `0..`[MAX_DELAY_MS]. Present, Studio and
+     * export all read the delay through this value, so they always agree.
+     */
+    val effectiveDelayMs: Long
+        get() = delayMs.coerceIn(0L, MAX_DELAY_MS)
+
     /** `true` when this start is the original timing, so it can be dropped. */
     val isDefault: Boolean
-        get() = after == LoopStartAnchor.Slide && delayMs <= 0L
+        get() = after == LoopStartAnchor.Slide && effectiveDelayMs <= 0L
+
+    companion object {
+        /** The longest allowed start delay (10 minutes). Validation rejects a longer delay. */
+        const val MAX_DELAY_MS: Long = 600_000L
+    }
 }

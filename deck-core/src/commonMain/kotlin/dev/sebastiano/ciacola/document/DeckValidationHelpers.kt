@@ -853,6 +853,12 @@ internal object DeckValidationHelpers {
                     "<root>/loopConfigs/$loopId/start/delayMs",
                     "Loop start delay for '$loopId' must be >= 0, got ${start.delayMs}.",
                 )
+            } else if (start.delayMs > LoopStartSpec.MAX_DELAY_MS) {
+                issues += loadError(
+                    "INVALID_LOOP_START",
+                    "<root>/loopConfigs/$loopId/start/delayMs",
+                    "Loop start delay for '$loopId' must be <= ${LoopStartSpec.MAX_DELAY_MS}, got ${start.delayMs}.",
+                )
             }
             val beat = start.beat
             if (beat != null && beat < 0) {

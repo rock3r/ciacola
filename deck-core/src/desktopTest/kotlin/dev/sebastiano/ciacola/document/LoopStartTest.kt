@@ -56,6 +56,12 @@ class LoopStartTest {
         val negative = doc(mapOf("demo/a" to LoopConfigSpec(start = LoopStartSpec(after = LoopStartAnchor.Beat, beat = -1, delayMs = -5L))))
         assertEquals(2, DeckDocumentCodec.validate(negative).count { it.code == "INVALID_LOOP_START" })
 
+        // The longest delay is allowed; one millisecond more is rejected.
+        fun delayIssues(delayMs: Long) = DeckDocumentCodec.validate(doc(mapOf("demo/a" to LoopConfigSpec(start = LoopStartSpec(delayMs = delayMs)))))
+            .count { it.code == "INVALID_LOOP_START" }
+        assertEquals(0, delayIssues(LoopStartSpec.MAX_DELAY_MS))
+        assertEquals(1, delayIssues(LoopStartSpec.MAX_DELAY_MS + 1L))
+
         // A deck without the field prints exactly as before.
         val legacy = doc(mapOf("demo/time" to LoopConfigSpec(pauseMs = 200L)))
         val legacyPrinted = CanonicalJson.print(legacy)
@@ -231,5 +237,17 @@ class LoopStartTest {
         assertEquals(0L, ms())
         freeMs = 7_750L
         assertEquals(150L, ms())
+
+        // At the longest delay, and past it (a deck that failed validation), the loop waits exactly
+        // LoopStartSpec.MAX_DELAY_MS: the same wait the Timeline bar shows.
+        for (delayMs in listOf(LoopStartSpec.MAX_DELAY_MS, LoopStartSpec.MAX_DELAY_MS * 3)) {
+            setStart(LoopStartSpec(after = LoopStartAnchor.Beat, beat = 1, delayMs = delayMs))
+            freeMs = 10_000L
+            assertEquals(0L, ms())
+            freeMs = 10_000L + LoopStartSpec.MAX_DELAY_MS
+            assertEquals(0L, ms(), "Still waiting at the end of the delay ($delayMs ms)")
+            freeMs = 10_000L + LoopStartSpec.MAX_DELAY_MS + 250L
+            assertEquals(250L, ms(), "Runs right after the longest delay ($delayMs ms)")
+        }
     }
 }

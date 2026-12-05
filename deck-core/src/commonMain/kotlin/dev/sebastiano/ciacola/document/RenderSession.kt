@@ -407,7 +407,7 @@ class RenderSession private constructor(
             } else {
                 existing
             }
-            return (rawMs - origin - (start?.delayMs ?: 0L)).coerceAtLeast(0L)
+            return (rawMs - origin - (start?.effectiveDelayMs ?: 0L)).coerceAtLeast(0L)
         }
         return rawMs
     }

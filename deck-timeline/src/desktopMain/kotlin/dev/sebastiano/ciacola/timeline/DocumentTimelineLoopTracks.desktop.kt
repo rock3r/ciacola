@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.LoopStartAnchor
+import dev.sebastiano.ciacola.document.LoopStartSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 
@@ -63,11 +64,11 @@ internal fun DeckDocument.loopRunStartMs(
         LoopStartAnchor.Beat ->
             beatStartsMs.getOrNull((start.anchorBeat ?: 0).coerceAtMost(beatStartsMs.lastIndex)) ?: transitionEndMs
     }
-    return anchorMs + start.delayMs.coerceIn(0L, MAX_LOOP_START_DELAY_MS).toInt()
+    return anchorMs + start.effectiveDelayMs.toInt()
 }
 
-/** Upper bound for a loop start delay, so Timeline arithmetic stays in `Int` range. */
-internal const val MAX_LOOP_START_DELAY_MS: Long = 600_000L
+/** Upper bound for a loop start delay; the same limit that validation and the player use. */
+internal const val MAX_LOOP_START_DELAY_MS: Long = LoopStartSpec.MAX_DELAY_MS
 
 /**
  * Start of the loop bar in [row] that gives the loop's origin at [timeMs]: the bar that contains

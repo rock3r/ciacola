@@ -123,6 +123,19 @@ class LoopStartTest {
     }
 
     @Test
+    fun `the bar waits the same longest delay as the player`() {
+        for (delayMs in listOf(LoopStartSpec.MAX_DELAY_MS, LoopStartSpec.MAX_DELAY_MS * 3)) {
+            val start = LoopStartSpec(delayMs = delayMs)
+            val (snapshot, row) = pulse(loopDeck(slideCount = 1, periodMs = 4_000L, start = start))
+            val slide = snapshot.snapshot.slides.single()
+            val bar = row.blocks.single()
+            // RenderSession subtracts start.effectiveDelayMs from the live loop clock.
+            assertEquals(LoopStartSpec.MAX_DELAY_MS, start.effectiveDelayMs)
+            assertEquals(slide.startMs + start.effectiveDelayMs.toInt(), bar.startMs, "Bar start for a $delayMs ms delay")
+        }
+    }
+
+    @Test
     fun `a shared loop measures its hold from its delayed start`() {
         val (snapshot, row) = pulse(loopDeck(slideCount = 2, periodMs = 5_000L, start = LoopStartSpec(delayMs = 500L)))
         val bar = row.blocks.single()

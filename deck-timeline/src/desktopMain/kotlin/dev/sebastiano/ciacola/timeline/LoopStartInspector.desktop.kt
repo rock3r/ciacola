@@ -19,7 +19,7 @@ internal object DocumentTimelineLoopStartEdits {
     /** Sets the loop's start; `null` or the original timing drops it, and a config left at defaults. */
     fun withLoopStart(doc: DeckDocument, loopId: String, start: LoopStartSpec?): DeckDocument {
         val normalized = start
-            ?.let { it.copy(delayMs = it.delayMs.coerceIn(0L, MAX_LOOP_START_DELAY_MS), beat = it.anchorBeat) }
+            ?.let { it.copy(delayMs = it.effectiveDelayMs, beat = it.anchorBeat) }
             ?.takeUnless { it.isDefault }
         val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
         if (prev.start == normalized) return doc
