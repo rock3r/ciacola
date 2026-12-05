@@ -555,7 +555,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
             return false
         }
         val formatSize = stageFormatSize
-        val targets = snapshotRegisteredTargets()
+        // A node off stage at the playhead gets no pin box, even when it is selected in Layers.
+        val offStage = offStageNodeIdsProvider()
+        val targets = snapshotRegisteredTargets().withoutOffStage(offStage) { it.nodeId }
         val registeredForNode = preferredNodeId?.let { id -> targets.firstOrNull { it.nodeId == id }?.stageBounds }
         val preferredBounds = registeredForNode ?: preferredNodeId?.let { fallbackNodeBoundsResolver?.invoke(it) }
         val hoverPt = hoverStagePoint?.takeUnless { isStagePointOverHud(it) || findVisiblePinAt(it) != null }
@@ -568,7 +570,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
             else -> {
                 val primaryTarget = targets.firstOrNull { !it.isContainer } ?: targets.firstOrNull()
                 primaryTarget?.stageBounds?.center
-                    ?: collectDesktopSemanticsHits().firstOrNull()?.bounds?.let {
+                    ?: collectDesktopSemanticsHits().withoutOffStage(offStage) { it.nodeId }.firstOrNull()?.bounds?.let {
                         Offset((it.left + it.right) / 2f, (it.top + it.bottom) / 2f)
                     }
                     ?: Offset(formatSize.width / 2f, formatSize.height / 2f)
@@ -818,6 +820,19 @@ private fun ReviewStageLayer(
     }
 }
 
+/**
+ * The hit under the hovering pointer. The off-stage set is read here, in composition, so the hover
+ * box follows a node that enters or exits under a pointer that does not move.
+ */
+@Composable
+internal fun rememberHoveredReviewHit(coordinator: ReviewStageCoordinator, isInspectActive: Boolean): ReviewTargetHit? {
+    val offStage = coordinator.offStageNodeIdsProvider()
+    return remember(coordinator.hoverStagePoint, isInspectActive, offStage) {
+        val pt = coordinator.hoverStagePoint
+        if (isInspectActive && pt != null && coordinator.dragStartStagePoint == null) coordinator.resolveHoverHit(pt) else null
+    }
+}
+
 @Composable
 private fun ReviewStageHighlightsAndPins(
     coordinator: ReviewStageCoordinator,
@@ -825,14 +840,7 @@ private fun ReviewStageHighlightsAndPins(
 ) {
     val statusPalette = rememberReviewStatusPalette()
     val borderOutline = JewelTheme.globalColors.panelBackground
-    val hoveredHit = remember(coordinator.hoverStagePoint, isInspectActive) {
-        val pt = coordinator.hoverStagePoint
-        if (isInspectActive && pt != null && coordinator.dragStartStagePoint == null) {
-            coordinator.resolveHoverHit(pt)
-        } else {
-            null
-        }
-    }
+    val hoveredHit = rememberHoveredReviewHit(coordinator, isInspectActive)
 
     Canvas(Modifier.fillMaxSize()) {
         val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
