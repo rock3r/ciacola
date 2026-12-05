@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.SpecimenTrackOverride
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.TextMorphPhaseDefaults
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TrackKind
@@ -24,6 +25,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.warpSchedule
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal const val SEGMENT_PLANNER_DEFAULT_DURATION_MS: Int = 500
 internal const val AUTO_CURRENT_SLIDE_TRACK_THRESHOLD: Int = 80
@@ -221,23 +223,29 @@ internal object DocumentTimelineMutationSupport {
             else -> null
         }.orEmpty()
 
-        fun resolvePhase(phase: SlotPhase, morphT: Timing?, parentT: Timing?): Timing {
+        // A word placed by hand keeps its own start, so it says nothing about the phase's delay.
+        val manualAddresses = morph?.stagger?.manual?.keys.orEmpty()
+
+        fun resolvePhase(phase: SlotPhase, morphT: Timing?, parentT: Timing?, defaultDelayMs: () -> Int): Timing {
             val phaseSlots = slots.filter { it.phase == phase }
-            val slotDelay = phaseSlots.minOfOrNull { it.startMs }
+            val slotDelay = phaseSlots.filter { it.address !in manualAddresses }.minOfOrNull { it.startMs }
             val slotDur = phaseSlots.firstOrNull()?.durationMs
             val slotCurve = phaseSlots.firstOrNull()?.curve
             // What plays wins; the explicit fields only fill in phases that have no pieces.
             return Timing(
-                delayMs = slotDelay ?: morphT?.delayMs ?: parentT?.delayMs ?: 0,
+                delayMs = slotDelay ?: morphT?.delayMs ?: parentT?.delayMs ?: defaultDelayMs(),
                 durationMs = slotDur ?: morphT?.durationMs ?: parentT?.durationMs ?: defaultDur,
                 curve = slotCurve ?: morphT?.curve ?: parentT?.curve ?: defaultCurve,
             )
         }
-        return ResolvedPhaseTimings(
-            exit = resolvePhase(SlotPhase.Exit, morph?.phases?.exit, parentPhases?.exit),
-            move = resolvePhase(SlotPhase.Move, morph?.phases?.move, parentPhases?.move),
-            enter = resolvePhase(SlotPhase.Enter, morph?.phases?.enter, parentPhases?.enter),
-        )
+        val exit = resolvePhase(SlotPhase.Exit, morph?.phases?.exit, parentPhases?.exit) { 0 }
+        val move = resolvePhase(SlotPhase.Move, morph?.phases?.move, parentPhases?.move) { 0 }
+        // With every entering word placed by hand, Enter keeps its default place in the sequence.
+        val enter = resolvePhase(SlotPhase.Enter, morph?.phases?.enter, parentPhases?.enter) {
+            (move.delayMs ?: 0) +
+                ((move.durationMs ?: 0) * TextMorphPhaseDefaults.ENTER_AFTER_MOVE_FRACTION).roundToInt()
+        }
+        return ResolvedPhaseTimings(exit = exit, move = move, enter = enter)
     }
 
     fun plannedNodeDelayMs(

@@ -8,11 +8,13 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextMorphSpec
+import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.TextPayload
@@ -148,6 +150,82 @@ class TextMorphSequencedPhasesTest {
         // A second resize still scales the whole sequence.
         assertTrue(controller.resizeTrackBarDuration(ref(), 600, useActiveGesture = false))
         assertEquals(600, ref().trackPlan.durationMs)
+    }
+
+    /** [doc] with the Change's morph set to [morph]. */
+    private fun docWithMorph(morph: TextMorphSpec): DeckDocument {
+        val base = doc()
+        val node = base.slides[0].nodes.single()
+        return base.copy(
+            slides = listOf(
+                base.slides[0].copy(
+                    nodes = listOf(node.copy(builds = listOf((node.builds.single() as Build.Change).copy(morph = morph)))),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun aHandPlacedWordIsNotThePhaseDelay() {
+        val probe = DocumentTimelineController(store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded))
+        val slots = probe.morphRef().trackPlan.pieces!!.slots
+        val exiting = slots.single { it.phase == SlotPhase.Exit }.address
+        val entering = slots.single { it.phase == SlotPhase.Enter }.address
+        // Every exiting and entering word is placed by hand; Exit also has an explicit delay of 0.
+        val morph = TextMorphSpec(
+            phases = Phases(exit = Timing(delayMs = 0)),
+            stagger = Stagger(manual = mapOf(exiting to 600, entering to 700)),
+        )
+        val store = DeckDocumentStore(docWithMorph(morph), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+
+        val phases = controller.resolvedTextMorphPhases(controller.morphRef())
+        assertEquals(0, phases.exit.delayMs, "The explicit exit delay, not the hand-placed word")
+        assertEquals(300, phases.enter.delayMs, "Enter keeps its default place in the sequence")
+
+        // The Animate pane writes the shown delay back with a duration edit: nothing else moves.
+        controller.updateTextMorphPhaseTiming(
+            controller.morphRef(),
+            SlotPhase.Exit,
+            delayMs = phases.exit.delayMs,
+            durationMs = 300,
+        )
+        val written = (store.document.slides[0].nodes.single().builds.single() as Build.Change).morph!!.phases!!
+        assertEquals(Timing(delayMs = 0, durationMs = 300), written.exit?.copy(curve = null))
+        assertNull(written.move, "The move phase stays on its default")
+        assertNull(written.enter, "The enter phase stays on its default")
+    }
+
+    @Test
+    fun resizingADefaultMagicMoveMorphPastTenSecondsKeepsTheRequestedLength() {
+        fun textNode(text: String) = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain(text)),
+        )
+        val deck = DeckDocument(
+            id = "mm-long",
+            title = "Long Magic Move",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(textNode("one two three")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 500),
+                ),
+                SlideSpec(id = "s2", nodes = listOf(textNode("one four three"))),
+            ),
+        )
+        val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun ref() = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
+
+        assertTrue(controller.resizeTrackBarDuration(ref(), 15_000, useActiveGesture = false))
+        assertEquals(15_000, store.document.slides[0].transition!!.durationMs)
+        assertEquals(15_000, ref().trackPlan.durationMs, "The bar is as long as requested")
     }
 
     @Test
