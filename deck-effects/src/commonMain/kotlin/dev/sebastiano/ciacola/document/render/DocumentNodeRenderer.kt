@@ -37,8 +37,6 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
-import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
-import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
@@ -50,13 +48,16 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
+import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
@@ -274,6 +275,7 @@ internal fun DocumentStackChildrenLayout(
 
             val childMaxW = when {
                 wPx != null -> wPx
+                resolvedNode.isWidthlessTextBox -> Constraints.Infinity
                 hasExplicitPos -> (boxW - xPx).coerceAtLeast(0)
                 else -> boxW
             }
@@ -640,7 +642,7 @@ internal fun DocumentNodeItem(
                     null
                 }
                 val maxWidthPxProvider: (() -> Int)? = if (desc.hasBeatChangeBuild) {
-                    remember(evalProvider, maxWidthPx) { { evalProvider().resolvedNode.frame?.w?.roundToInt() ?: maxWidthPx } }
+                    remember(evalProvider, maxWidthPx) { { evalProvider().resolvedNode.textMaxWidthPx(maxWidthPx) } }
                 } else {
                     null
                 }
@@ -656,7 +658,7 @@ internal fun DocumentNodeItem(
                         reducedMotion = ctx.reducedMotion,
                         deckId = ctx.document.id,
                         assetsRootDir = ctx.config.assetsRootDir,
-                        maxWidthPx = settledNode.frame?.w?.roundToInt() ?: maxWidthPx,
+                        maxWidthPx = settledNode.textMaxWidthPx(maxWidthPx),
                         modifier = nodeModifier,
                         surfaceProvider = surfaceProvider,
                         maxWidthPxProvider = maxWidthPxProvider,

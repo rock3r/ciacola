@@ -24,6 +24,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import kotlin.math.roundToInt
 
 internal sealed interface TravellingChildEntry {
@@ -288,12 +290,12 @@ internal fun RenderTravellingChildEntry(
             if (ctx.lookaheadStore == null) {
                 if (entry is TravellingChildEntry.Matched) {
                     m.layout { measurable, constraints ->
-                        val f = evalProvider!!.invoke().resolvedNode.frame
-                        val fwPx = f?.w?.roundToInt()?.coerceAtLeast(0)
-                        val fhPx = f?.h?.roundToInt()?.coerceAtLeast(0)
+                        val rn = evalProvider!!.invoke().resolvedNode
+                        val fwPx = rn.frame?.w?.roundToInt()?.coerceAtLeast(0)
+                        val fhPx = rn.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
                         val c = Constraints(
                             minWidth = fwPx ?: constraints.minWidth,
-                            maxWidth = fwPx ?: constraints.maxWidth,
+                            maxWidth = fwPx ?: if (rn.isWidthlessTextBox) Constraints.Infinity else constraints.maxWidth,
                             minHeight = fhPx ?: constraints.minHeight,
                             maxHeight = fhPx ?: constraints.maxHeight,
                         )
@@ -303,7 +305,7 @@ internal fun RenderTravellingChildEntry(
                 } else {
                     var sized = m
                     val fw = settledNode.frame?.w
-                    val fh = settledNode.frame?.h
+                    val fh = settledNode.layoutFrameHeight
                     if (fw != null) sized = sized.requiredWidth(fw.toStageDp(density))
                     if (fh != null) sized = sized.requiredHeight(fh.toStageDp(density))
                     sized
@@ -460,9 +462,10 @@ internal fun RenderTravellingChildEntry(
                         reducedMotion = ctx.reducedMotion,
                         deckId = ctx.document.id,
                         assetsRootDir = ctx.config.assetsRootDir,
-                        maxWidthPx = settledNode.frame?.w?.roundToInt() ?: maxWidthPx,
+                        maxWidthPx = settledNode.textMaxWidthPx(maxWidthPx),
                         modifier = childMod,
                         surfaceProvider = if (hasAnySurface) ({ ev().resolvedNode.text?.surface }) else null,
+                        verticalAlign = settledNode.text?.textAreaVerticalAlignment(),
                     )
                 }
                 NodeKind.Shape -> {

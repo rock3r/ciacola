@@ -360,6 +360,9 @@ data class TextPayload(
 /** The frame height layout uses for this node: `null` for a text box, whose height follows its text. */
 val NodeSpec.layoutFrameHeight: Double? get() = if (text?.isTextBox == true) null else frame?.h
 
+/** True for a text box without `frame.w`: it is one line, as wide as its text. */
+val NodeSpec.isWidthlessTextBox: Boolean get() = text?.isTextBox == true && frame?.w == null
+
 /** Values of [TextPayload.layout], named after Keynote's two kinds of text. */
 object TextLayouts {
     /** A text box: the height follows the text and `frame.w` is the wrap width. */

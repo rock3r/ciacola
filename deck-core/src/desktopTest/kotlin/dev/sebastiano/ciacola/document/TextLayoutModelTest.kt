@@ -58,4 +58,30 @@ class TextLayoutModelTest {
         val goodCodes = DeckDocumentCodec.validate(good).map { it.code }
         assertTrue(goodCodes.none { it.startsWith("INVALID_TEXT_") }, "$goodCodes")
     }
+
+    @Test
+    fun `a text box has no layout height and a widthless box never wraps at its parent`() {
+        fun slideWith(text: TextPayload, frame: FrameSpec) =
+            SlideSpec(id = "s", nodes = listOf(NodeSpec(id = "t", frame = frame, text = text)))
+        val box = TextPayload(value = RichTextValue.Plain("Box"), layout = TextLayouts.BOX)
+        val area = TextPayload(value = RichTextValue.Plain("Area"))
+
+        val widthlessBox = assertIs<DocumentTransformResult.Determined>(
+            CrossSlideGeometry.computeDocumentTransform(slideWith(box, FrameSpec(x = 10.0, y = 0.0, h = 200.0)), "t"),
+        )
+        assertEquals(Double.POSITIVE_INFINITY, widthlessBox.availableWidth)
+        assertEquals(null, widthlessBox.height, "a box ignores a stored height")
+
+        val widthlessArea = assertIs<DocumentTransformResult.Determined>(
+            CrossSlideGeometry.computeDocumentTransform(slideWith(area, FrameSpec(x = 10.0, y = 0.0, h = 200.0)), "t"),
+        )
+        assertEquals(StageSize().width - 10.0, widthlessArea.availableWidth, "an area still wraps at the parent width")
+        assertEquals(200.0, widthlessArea.height)
+
+        val nodeBox = NodeSpec(id = "b", frame = FrameSpec(x = 0.0, y = 0.0, h = 200.0), text = box)
+        assertTrue(nodeBox.isWidthlessTextBox)
+        assertEquals(null, nodeBox.layoutFrameHeight)
+        assertFalse(nodeBox.copy(frame = FrameSpec(w = 100.0)).isWidthlessTextBox)
+        assertFalse(nodeBox.copy(text = area).isWidthlessTextBox)
+    }
 }

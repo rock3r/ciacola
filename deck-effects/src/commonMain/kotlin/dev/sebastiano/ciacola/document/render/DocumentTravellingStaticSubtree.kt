@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
-import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
@@ -34,6 +33,9 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import kotlin.math.roundToInt
 
@@ -75,7 +77,7 @@ internal fun RenderStaticOverlaySubtree(
         val slotPool = LocalMovableSpecimenSlotPool.current
         val lastKnown = if (geo == null && node.kind == NodeKind.Specimen) slotPool?.lastKnownSize(slide.id, node.id) else null
         val rawW = if (suppressWidthAxis) null else (geo?.widthPx ?: lastKnown?.width ?: node.frame?.w?.roundToInt())
-        val rawH = if (suppressHeightAxis) null else (geo?.heightPx ?: lastKnown?.height ?: node.frame?.h?.roundToInt())
+        val rawH = if (suppressHeightAxis) null else (geo?.heightPx ?: lastKnown?.height ?: node.layoutFrameHeight?.roundToInt())
         val ghostW = if (rawW == 0 && node.frame?.w == null && containsUnsizedZeroSpecimen(node, slide.id, slotPool)) null else rawW
         val ghostH = if (rawH == 0 && node.frame?.h == null && containsUnsizedZeroSpecimen(node, slide.id, slotPool)) null else rawH
         var ghostMod = modifier
@@ -189,8 +191,9 @@ internal fun RenderStaticOverlaySubtree(
                 reducedMotion = ctx.reducedMotion,
                 deckId = ctx.document.id,
                 assetsRootDir = ctx.config.assetsRootDir,
-                maxWidthPx = node.frame?.w?.roundToInt() ?: maxWidthPx,
+                maxWidthPx = node.textMaxWidthPx(maxWidthPx),
                 modifier = effectiveMod,
+                verticalAlign = payload.textAreaVerticalAlignment(),
             )
         }
         NodeKind.Shape -> DocumentShapePayloadView(
@@ -511,9 +514,10 @@ private fun StaticOverlayStackChildren(
             val xPx = (frame?.x ?: 0.0).roundToInt()
             val yPx = (frame?.y ?: 0.0).roundToInt()
             val wPx = frame?.w?.roundToInt()?.coerceAtLeast(0)
-            val hPx = frame?.h?.roundToInt()?.coerceAtLeast(0)
+            val hPx = child.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
             val childMaxW = when {
                 wPx != null -> wPx
+                child.isWidthlessTextBox -> Constraints.Infinity
                 hasExplicitPos -> (boxW - xPx).coerceAtLeast(0)
                 else -> boxW
             }
@@ -571,7 +575,7 @@ private fun staticOverlayNodeModifier(
 ): Modifier {
     var mod = base
     val fw = node.frame?.w
-    val fh = node.frame?.h
+    val fh = node.layoutFrameHeight
     if (fw != null) mod = mod.requiredWidth(fw.toStageDp(density))
     if (fh != null) mod = mod.requiredHeight(fh.toStageDp(density))
     val scope = ctx.loupeDecorationScope

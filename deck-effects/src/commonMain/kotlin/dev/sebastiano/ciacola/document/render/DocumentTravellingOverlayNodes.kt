@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackHandle
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.theme.LocalSlidePalette
@@ -75,7 +76,7 @@ internal fun DocumentStaticRootOverlayNode(
                     x = node.frame?.x ?: 0.0,
                     y = node.frame?.y ?: 0.0,
                     w = node.frame?.w ?: 0.0,
-                    h = node.frame?.h ?: 0.0,
+                    h = node.layoutFrameHeight ?: 0.0,
                 ).decompose()
                 ?: DecomposedTransform(
                     tx = node.frame?.x ?: 0.0,
@@ -105,7 +106,7 @@ internal fun DocumentStaticRootOverlayNode(
         ) { _ ->
             val geo = lookaheadStore?.get(slideId, node.id)
             val rawW = geo?.widthPx ?: node.frame?.w?.roundToInt()
-            val rawH = geo?.heightPx ?: node.frame?.h?.roundToInt()
+            val rawH = geo?.heightPx ?: node.layoutFrameHeight?.roundToInt()
             val ignoreZeroW = rawW == 0 && node.frame?.w == null && containsUnsizedZeroSpecimen(node, slideId, slotPool)
             val ignoreZeroH = rawH == 0 && node.frame?.h == null && containsUnsizedZeroSpecimen(node, slideId, slotPool)
             val w = if (ignoreZeroW) null else rawW
@@ -226,9 +227,9 @@ internal fun DocumentTravellingOverlayNode(
             val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
             val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
             val rawFromW = fromGeo?.widthPx ?: pair.fromNode.frame?.w?.roundToInt()
-            val rawFromH = fromGeo?.heightPx ?: pair.fromNode.frame?.h?.roundToInt()
+            val rawFromH = fromGeo?.heightPx ?: pair.fromNode.layoutFrameHeight?.roundToInt()
             val rawToW = toGeo?.widthPx ?: pair.toNode.frame?.w?.roundToInt()
-            val rawToH = toGeo?.heightPx ?: pair.toNode.frame?.h?.roundToInt()
+            val rawToH = toGeo?.heightPx ?: pair.toNode.layoutFrameHeight?.roundToInt()
             val fromW = if (rawFromW == 0 && pair.fromNode.frame?.w == null && containsUnsizedZeroSpecimen(pair.fromNode, fromSlideId, slotPool)) null else rawFromW
             val fromH = if (rawFromH == 0 && pair.fromNode.frame?.h == null && containsUnsizedZeroSpecimen(pair.fromNode, fromSlideId, slotPool)) null else rawFromH
             val toW = if (rawToW == 0 && pair.toNode.frame?.w == null && containsUnsizedZeroSpecimen(pair.toNode, toSlideId, slotPool)) null else rawToW
@@ -298,6 +299,7 @@ internal fun DocumentTravellingOverlayNode(
                 assetsRootDir = ctx.config.assetsRootDir,
                 maxWidthPx = baseNode.frame?.w?.roundToInt() ?: Int.MAX_VALUE,
                 modifier = overlayTransformMod,
+                verticalAlign = (pair.toNode.text ?: pair.fromNode.text)?.textAreaVerticalAlignment(),
                 surfaceProvider = if (pair.fromNode.text?.surface != null || pair.toNode.text?.surface != null) {
                     { evalProvider().resolvedNode.text?.surface }
                 } else {

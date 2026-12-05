@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
@@ -304,6 +305,15 @@ internal fun resolveStackChildMaxWidthPx(node: NodeSpec, parentWidthPx: Int): In
     val fw = f?.w
     val fx = f?.x
     if (fw != null) return fw.roundToInt().coerceAtLeast(1)
+    // A text box without a width is one line as wide as its text, so the parent does not wrap it.
+    if (node.isWidthlessTextBox) return Int.MAX_VALUE
     if (fx != null) return (parentWidthPx - fx.roundToInt()).coerceAtLeast(1)
     return parentWidthPx
 }
+
+/**
+ * The width a text node wraps at: its `frame.w`, else unbounded for a text box without a width,
+ * else [fallbackPx] from the parent.
+ */
+internal fun NodeSpec.textMaxWidthPx(fallbackPx: Int): Int =
+    frame?.w?.roundToInt() ?: if (isWidthlessTextBox) Int.MAX_VALUE else fallbackPx
