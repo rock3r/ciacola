@@ -49,6 +49,11 @@ data class TimelineBlockBar(
     val defaultOffsetYDp: Float = 0f,
 )
 
+/**
+ * One timeline row. [label] is the full description (build or target slide, and element) for the
+ * tooltip and the search. The track list shows [name] (the element) followed by [kind] (`Enter`,
+ * `Change`, `Exit`, `Magic Move`, `Loop`) in the secondary text colour.
+ */
 data class TimelineTrackRow(
     val trackId: String,
     val label: String,
@@ -56,6 +61,8 @@ data class TimelineTrackRow(
     val sceneIndex: Int?,
     val indentLevel: Int = 0,
     val blocks: List<TimelineBlockBar>,
+    val name: String = label,
+    val kind: String? = null,
 )
 
 data class StateTimeSpan(

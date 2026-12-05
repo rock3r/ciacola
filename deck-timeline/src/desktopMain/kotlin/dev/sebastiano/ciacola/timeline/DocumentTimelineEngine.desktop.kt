@@ -245,6 +245,8 @@ class DocumentTimelinePlannerCache {
         val trackId: String
         val blockId: String
         val rowLabel: String
+        val rowName: String
+        val rowKind: String?
         val category: TrackCategory
         val trackPlan: TrackPlan
 
@@ -252,6 +254,8 @@ class DocumentTimelinePlannerCache {
             override val trackId: String,
             override val blockId: String,
             override val rowLabel: String,
+            override val rowName: String,
+            override val rowKind: String?,
             override val trackPlan: TrackPlan,
             val specimenRef: String,
             val trackName: String,
@@ -264,6 +268,8 @@ class DocumentTimelinePlannerCache {
             override val trackId: String,
             override val blockId: String,
             override val rowLabel: String,
+            override val rowName: String,
+            override val rowKind: String?,
             override val category: TrackCategory,
             override val trackPlan: TrackPlan,
             val nodeKind: NodeKind?,
@@ -294,6 +300,8 @@ class DocumentTimelinePlannerCache {
         val category: TrackCategory,
         val fixedLabel: String?,
         val labelSuffix: String,
+        val rowName: String,
+        val rowKind: String,
         val sharedKey: String?,
         val staggerCount: Int?,
     )
@@ -663,6 +671,8 @@ class DocumentTimelinePlannerCache {
                                 category = TrackCategory.Build,
                                 sceneIndex = sceneIdx,
                                 blocks = listOf(block),
+                                name = tpl.rowName,
+                                kind = tpl.rowKind,
                             )
                             trackRefsByTrackId[tpl.trackId] = ref
                         }
@@ -700,6 +710,8 @@ class DocumentTimelinePlannerCache {
                                 category = tpl.category,
                                 sceneIndex = sceneIdx,
                                 blocks = listOf(block),
+                                name = tpl.rowName,
+                                kind = tpl.rowKind,
                             )
                             trackRefsByTrackId[tpl.trackId] = ref
                         }
@@ -845,6 +857,8 @@ class DocumentTimelinePlannerCache {
                         category = tpl.category,
                         sceneIndex = sceneIdx,
                         blocks = listOf(block),
+                        name = tpl.rowName,
+                        kind = tpl.rowKind,
                     )
                     trackRefsByTrackId[tpl.trackId] = ref
                 }
@@ -925,6 +939,8 @@ class DocumentTimelinePlannerCache {
                     trackId = trackId,
                     blockId = "$trackId#0",
                     rowLabel = TimelineDisplayNames.specimenTrackLabel(beatIdx, node, trackPlan.nodeId, trackName, specimens),
+                    rowName = TimelineDisplayNames.nodeName(node, trackPlan.nodeId, specimens),
+                    rowKind = TimelineDisplayNames.humanizeId(trackName),
                     trackPlan = trackPlan,
                     specimenRef = node?.specimen?.ref.orEmpty(),
                     trackName = trackName,
@@ -942,6 +958,8 @@ class DocumentTimelinePlannerCache {
                     trackId = trackId,
                     blockId = "$trackId#0",
                     rowLabel = TimelineDisplayNames.buildTrackLabel(beatIdx, node, trackPlan.nodeId, specimens),
+                    rowName = TimelineDisplayNames.nodeName(node, trackPlan.nodeId, specimens),
+                    rowKind = TimelineDisplayNames.buildTypeName(build, trackPlan.kind),
                     category = category,
                     trackPlan = trackPlan,
                     nodeKind = node?.kind,
@@ -984,7 +1002,8 @@ class DocumentTimelinePlannerCache {
                 else -> TrackCategory.Build
             }
             val trackId = "doc:trans:${fromSlide.id}->${toSlide.id}:${trackPlan.nodeId}:$tIdx"
-            val labelSuffix = if (trackPlan.nodeId.startsWith("@transition") || trackPlan.kind == TrackKind.TransitionSlide) {
+            val isSlideTransition = trackPlan.nodeId.startsWith("@transition") || trackPlan.kind == TrackKind.TransitionSlide
+            val labelSuffix = if (isSlideTransition) {
                 TimelineDisplayNames.transitionTypeName(effectiveSpec.type)
             } else {
                 val phase = when (trackPlan.kind) {
@@ -1004,6 +1023,8 @@ class DocumentTimelinePlannerCache {
                 category = category,
                 fixedLabel = fixedTargetTitle?.let { "→ $it · $labelSuffix" },
                 labelSuffix = labelSuffix,
+                rowName = if (isSlideTransition) "Slide transition" else TimelineDisplayNames.nodeName(node, trackPlan.nodeId, specimens),
+                rowKind = TimelineDisplayNames.transitionTrackTypeName(trackPlan.kind, effectiveSpec.type, isSlideTransition),
                 sharedKey = if (trackPlan.kind == TrackKind.TransitionMove) trackPlan.nodeId else null,
                 staggerCount = trackPlan.pieces?.slots?.count { it.address != dev.sebastiano.ciacola.document.Slot.SIZE_ADDRESS },
             )

@@ -203,15 +203,8 @@ internal fun DocumentTrackRowItem(
                     )
                 }
             }
-            Tooltip(tooltip = { Text(row.label) }, modifier = Modifier.weight(1f)) {
-                Text(
-                    text = row.label,
-                    style = studioLabelStyle(),
-                    color = globalColors.text.normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("ciacola-doc-track-label-${row.trackId}"),
-                )
+            Tooltip(tooltip = { Text(trackRowTooltip(row)) }, modifier = Modifier.weight(1f)) {
+                TrackRowLabel(row)
             }
             if (hasManualDelay) {
                 Tooltip(tooltip = { Text("Manual stagger override active — click track to inspect or reset") }) {
@@ -735,4 +728,41 @@ internal fun hasManualStaggerOverride(
         ref.nodeId in slide?.transition?.stagger?.manual.orEmpty()
     }
     else -> false
+}
+
+/**
+ * A track row's label: the element's name, then the build type in the secondary text colour.
+ * Only the name is shortened, so the type always shows.
+ */
+@Composable
+private fun TrackRowLabel(row: TimelineTrackRow) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = row.name,
+            style = studioLabelStyle(),
+            color = JewelTheme.globalColors.text.normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).testTag("ciacola-doc-track-label-${row.trackId}"),
+        )
+        row.kind?.let { kind ->
+            Text(
+                text = kind,
+                style = studioLabelStyle(),
+                color = JewelTheme.globalColors.text.info,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("ciacola-doc-track-kind-${row.trackId}"),
+            )
+        }
+    }
+}
+
+/** The full description of [row] for its tooltip, ending with its type. */
+internal fun trackRowTooltip(row: TimelineTrackRow): String {
+    val kind = row.kind ?: return row.label
+    return if (row.label.endsWith(kind)) row.label else "${row.label} · $kind"
 }

@@ -115,6 +115,28 @@ internal object TimelineDisplayNames {
 
     private const val MOVE_IN = "moveIn"
 
+    /** The type of a build, as the track list shows it after the element: `Enter`, `Change`, `Exit`. */
+    fun buildTypeName(build: Build?, kind: TrackKind): String = when (build) {
+        is Build.Enter -> "Enter"
+        is Build.Exit -> "Exit"
+        is Build.Emphasis -> "Emphasis"
+        is Build.Change -> "Change"
+        is Build.Playback -> "Playback"
+        is Build.Sim -> "Particles"
+        null -> humanizeId(kind.name)
+    }
+
+    /**
+     * The type of a cross-slide track: the transition's name (`Magic Move`) for an element that
+     * moves and for the slide itself, `Exit` or `Enter` for an element that leaves or arrives.
+     */
+    fun transitionTrackTypeName(kind: TrackKind, type: TransitionType, isSlideTransition: Boolean): String = when {
+        isSlideTransition -> transitionTypeName(type)
+        kind == TrackKind.TransitionExit -> "Exit"
+        kind == TrackKind.TransitionEnter -> "Enter"
+        else -> transitionTypeName(type)
+    }
+
     /** Short build effect name (`Enter · Fade move`). */
     fun buildKindLabel(build: Build?, kind: TrackKind): String = when (build) {
         is Build.Enter -> "Enter · ${humanizeId(build.effect)}"

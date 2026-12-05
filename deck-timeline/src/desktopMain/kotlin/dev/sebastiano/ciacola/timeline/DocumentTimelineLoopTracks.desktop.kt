@@ -183,6 +183,8 @@ internal fun appendSlideLoopTracks(
             category = TrackCategory.LoopSubComp,
             sceneIndex = if (loop.perNode) sceneIdx else null,
             blocks = listOf(block),
+            name = loop.label,
+            kind = "Loop",
         )
         if (!loop.perNode) {
             sharedLoopRowIndices[loop.loopId] = rowIdx
