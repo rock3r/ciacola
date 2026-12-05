@@ -67,21 +67,49 @@ object ParticlesSimMapping {
 
     /**
      * When the node [nodeId] in [slideNodes] appears on its slide. A node (or a container of it)
-     * whose first `enter` or `exit` build is an `enter` is hidden until that build's beat (plus its
-     * `delayMs`); the node appears once it and all its containers are shown. A node shown from the
-     * start (even one that leaves and comes back later) appears with the slide.
+     * whose first `enter` or `exit` build is an `enter` is hidden until that build starts; the node
+     * appears once it and all its containers are shown. A node shown from the start (even one that
+     * leaves and comes back later) appears with the slide.
+     *
+     * [planForBeat] gives the planned segment of a beat. An `enter` starts at its planned track's
+     * `startMs`, which includes `after` sequencing, beat-phase delays and beat staggering; a
+     * container's `by: child` entrance adds the stagger slot of the child on the path to the node.
+     * This is the same start the motion evaluator draws. Without a plan (or a matching track) the
+     * build's own `delayMs` is used.
      */
-    fun appearance(slideNodes: List<NodeSpec>, nodeId: String): SimAppearance {
+    fun appearance(
+        slideNodes: List<NodeSpec>,
+        nodeId: String,
+        planForBeat: ((Int) -> SegmentPlan)? = null,
+    ): SimAppearance {
         val chain = pathTo(slideNodes, nodeId) ?: return SimAppearance.SLIDE_START
         var latest = SimAppearance.SLIDE_START
-        for (node in chain) {
-            val first = node.builds.filter { it is Build.Enter || it is Build.Exit }
-                .minWithOrNull(compareBy<Build> { it.beat }.thenBy { if (it is Build.Enter) 1 else 0 })
-            if (first !is Build.Enter) continue
-            val shown = SimAppearance(first.beat.coerceAtLeast(0), (first.delayMs ?: 0).coerceAtLeast(0))
+        for ((depth, node) in chain.withIndex()) {
+            val first = node.builds.withIndex().filter { it.value is Build.Enter || it.value is Build.Exit }
+                .minWithOrNull(compareBy<IndexedValue<Build>> { it.value.beat }.thenBy { if (it.value is Build.Enter) 1 else 0 })
+            val enter = first?.value as? Build.Enter ?: continue
+            val beat = enter.beat.coerceAtLeast(0)
+            val nextId = chain.getOrNull(depth + 1)?.id
+            val offsetMs = planForBeat?.let { plannedEnterStartMs(it(beat), node.id, enter, first.index, nextId) }
+                ?: (enter.delayMs ?: 0)
+            val shown = SimAppearance(beat, offsetMs.coerceAtLeast(0))
             if (shown.beat > latest.beat || (shown.beat == latest.beat && shown.delayMs > latest.delayMs)) latest = shown
         }
         return latest
+    }
+
+    /**
+     * The planned start of [enter] (build [buildIndex] of node [nodeId]) in [plan], matching the
+     * motion evaluator's track lookup (by build id, then by build index). For a `by: child`
+     * container, [childId] (the child on the path to the particle system) adds its stagger slot.
+     */
+    private fun plannedEnterStartMs(plan: SegmentPlan, nodeId: String, enter: Build.Enter, buildIndex: Int, childId: String?): Int? {
+        val tracks = plan.tracks.filter { it.nodeId == nodeId && it.kind == TrackKind.Enter }
+        val track = enter.id?.let { id -> tracks.firstOrNull { it.buildId == id } }
+            ?: tracks.firstOrNull { it.buildIndex == buildIndex }
+            ?: return null
+        val slotMs = if (enter.by == DeliveryBy.Child && childId != null) track.pieces?.slot(childId)?.startMs ?: 0 else 0
+        return track.startMs + slotMs
     }
 
     private fun pathTo(nodes: List<NodeSpec>, id: String): List<NodeSpec>? {
