@@ -34,14 +34,20 @@ class ReviewPopupAnchorLogTest {
         initialNote = "secret note",
     )
 
+    private var previousLevel: Level? = null
+
     @BeforeTest
     fun attach() {
         appender.start()
         logger.addAppender(appender)
+        // The app logs at INFO (CiacolaLogging.DEFAULT_LEVEL); the test classpath's root is WARN.
+        previousLevel = logger.level
+        logger.level = Level.INFO
     }
 
     @AfterTest
     fun detach() {
+        logger.level = previousLevel
         logger.detachAppender(appender)
         appender.stop()
     }
@@ -90,6 +96,61 @@ class ReviewPopupAnchorLogTest {
         val line = appender.list.single().formattedMessage
         assertTrue(line.startsWith("Review composer anchor was pinned to the top-left margin"), line)
         assertTrue("entry=Review-mode click" in line, line)
+    }
+
+    @Test
+    fun `the pin popup writes the same warning with no text`() {
+        val comment = SlideReviewComment(
+            id = "rc-secret",
+            sceneIndex = 4,
+            frameIndex = 0,
+            sceneCount = 9,
+            frameCount = 1,
+            sceneHeader = "secret header",
+            stageX = 100f,
+            stageY = 100f,
+            target = ReviewTargetHit(kind = "Text", label = "secret label", nodeId = "s5:title"),
+            note = "secret note",
+            createdAt = "2026-12-05T08:00:00Z",
+        )
+        ReviewPopupAnchorLog.reportPin(
+            comment = comment,
+            outerBoundsInRoot = null,
+            stageBoundsInRoot = null,
+            popupSizePx = Size(336f, 220f),
+            anchorPx = Offset(48f, 48f),
+            marginPx = 8f,
+            windowDensity = 2f,
+        )
+
+        val event = appender.list.single()
+        assertEquals(Level.WARN, event.level)
+        val line = event.formattedMessage
+        assertTrue(line.startsWith("Review pin popup anchor fell back to (48, 48)"), line)
+        assertTrue("slide=#5, build=1, node=s5:title" in line, line)
+        assertFalse("secret" in line, line)
+        assertFalse("rc-" in line, line)
+    }
+
+    @Test
+    fun `opening a popup writes one info line with the anchor and the densities`() {
+        ReviewPopupAnchorLog.opened(
+            kind = ReviewPopupKind.Pin,
+            sceneIndex = 4,
+            frameIndex = 1,
+            anchorPx = Offset(640.5f, 320f),
+            windowDensity = 1f,
+            popupDensity = 1f,
+            slideDensity = 2f,
+        )
+
+        val event = appender.list.single()
+        assertEquals(Level.INFO, event.level)
+        assertEquals(
+            "Review pin popup opened. slide=#5, build=2, anchorPx=(640.5, 320.0), windowDensity=1.0, " +
+                "popupDensity=1.0, slideDensity=2.0",
+            event.formattedMessage,
+        )
     }
 
     @Test

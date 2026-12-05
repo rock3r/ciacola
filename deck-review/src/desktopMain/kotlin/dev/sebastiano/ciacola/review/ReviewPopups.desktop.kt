@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
@@ -54,10 +55,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
+import dev.sebastiano.ciacola.ui.LocalHostWindowDensity
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
@@ -112,6 +117,7 @@ internal fun AnchoredCommentComposerPopup(
     onDismiss: (fromEscapeKey: Boolean) -> Unit,
     onSubmit: (SlideReviewComment, Boolean, ByteArray) -> Unit,
     entryPoint: ReviewComposerEntryPoint = ReviewComposerEntryPoint.Unknown,
+    slideDensity: Float? = null,
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { 12.dp.toPx() }
@@ -147,6 +153,7 @@ internal fun AnchoredCommentComposerPopup(
     }
 
     // Logging only: one line each time the anchor lands in the top-left corner through a fallback.
+    val windowDensity = LocalHostWindowDensity.current?.density ?: density.density
     val anchorFallback = ReviewPopupAnchorLog.fallbackFor(outerBoundsInRoot, stageBoundsInRoot, anchorPx, marginPx)
     LaunchedEffect(pending, anchorFallback) {
         ReviewPopupAnchorLog.report(
@@ -157,9 +164,10 @@ internal fun AnchoredCommentComposerPopup(
             popupSizePx = popupSizePx,
             anchorPx = anchorPx,
             marginPx = marginPx,
-            windowDensity = density.density,
+            windowDensity = windowDensity,
         )
     }
+    LogReviewPopupOpened(ReviewPopupKind.Composer, pending, pending.sceneIndex, pending.frameIndex, anchorPx, slideDensity)
 
     val pushAvailable = store.agentPushAvailable()
     val scope = rememberCoroutineScope()
@@ -258,14 +266,11 @@ internal fun AnchoredCommentComposerPopup(
         return false
     }
 
-    Box(
-        modifier = Modifier.offset {
-            IntOffset(anchorPx.x.roundToInt(), anchorPx.y.roundToInt())
-        },
-    ) {
+    ReviewPopupAnchorBox {
         PopupContainer(
             onDismissRequest = { onDismiss(false) },
             horizontalAlignment = Alignment.Start,
+            popupPositionProvider = rememberReviewPopupPositionProvider(anchorPx),
             popupProperties = PopupProperties(
                 focusable = true,
                 dismissOnBackPress = false,
@@ -574,6 +579,7 @@ internal fun AnchoredSelectedPinPopup(
     onRetry: () -> Unit,
     onConfigureAgent: () -> Unit = {},
     onCopyPrompt: (() -> Unit)? = null,
+    slideDensity: Float? = null,
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { 12.dp.toPx() }
@@ -611,6 +617,23 @@ internal fun AnchoredSelectedPinPopup(
     } else {
         pinCenterOuter
     }
+
+    // Logging only, as for the composer.
+    val windowDensity = LocalHostWindowDensity.current?.density ?: density.density
+    val anchorFallback = ReviewPopupAnchorLog.fallbackFor(outerBoundsInRoot, stageBoundsInRoot, anchorPx, marginPx)
+    LaunchedEffect(comment.id, anchorFallback) {
+        ReviewPopupAnchorLog.reportPin(
+            comment = comment,
+            outerBoundsInRoot = outerBoundsInRoot,
+            stageBoundsInRoot = stageBoundsInRoot,
+            popupSizePx = popupSizePx,
+            anchorPx = anchorPx,
+            marginPx = marginPx,
+            windowDensity = windowDensity,
+        )
+    }
+    LogReviewPopupOpened(ReviewPopupKind.Pin, comment.id, comment.sceneIndex, comment.frameIndex, anchorPx, slideDensity)
+
     val statusPalette: ReviewStatusPalette = rememberReviewStatusPalette()
     val globalColors = JewelTheme.globalColors
     val pinPopupFocusRequester = remember(comment.id) { FocusRequester() }
@@ -621,14 +644,11 @@ internal fun AnchoredSelectedPinPopup(
         runCatching { pinPopupFocusRequester.requestFocus() }
     }
 
-    Box(
-        modifier = Modifier.offset {
-            IntOffset(anchorPx.x.roundToInt(), anchorPx.y.roundToInt())
-        },
-    ) {
+    ReviewPopupAnchorBox {
         PopupContainer(
             onDismissRequest = { onClose(false) },
             horizontalAlignment = Alignment.Start,
+            popupPositionProvider = rememberReviewPopupPositionProvider(anchorPx),
             popupProperties = PopupProperties(
                 focusable = true,
                 dismissOnBackPress = false,
@@ -870,6 +890,55 @@ internal fun CopyPromptForAgentButton(
     )
 }
 
+
+/**
+ * Holds a review popup. It spans the review overlay, so the popup's anchor is the overlay itself.
+ *
+ * Studio's native popup renderer (Jewel's `JDialogRenderer`) anchors a popup to `boundsInRoot()` of
+ * its parent layout. Compose returns `Rect.Zero` for a layout with no width or height, so a popup in
+ * an empty box moved by `Modifier.offset` opened in the window's top-left corner.
+ */
+@Composable
+private fun ReviewPopupAnchorBox(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) { content() }
+}
+
+/** Places a review popup's top-left corner at [anchorPx], measured from the review overlay's corner. */
+@Composable
+private fun rememberReviewPopupPositionProvider(anchorPx: Offset): PopupPositionProvider {
+    val offset = IntOffset(anchorPx.x.roundToInt(), anchorPx.y.roundToInt())
+    return remember(offset) { ReviewPopupPositionProvider(offset) }
+}
+
+internal class ReviewPopupPositionProvider(private val offsetPx: IntOffset) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = anchorBounds.topLeft + offsetPx
+}
+
+/** Writes the INFO line of [ReviewPopupAnchorLog.opened] once per [openKey]. */
+@Composable
+private fun LogReviewPopupOpened(
+    kind: ReviewPopupKind,
+    openKey: Any,
+    sceneIndex: Int,
+    frameIndex: Int,
+    anchorPx: Offset,
+    slideDensity: Float?,
+) {
+    val popupDensity = LocalDensity.current.density
+    val windowDensity = LocalHostWindowDensity.current?.density ?: popupDensity
+    val latestAnchorPx by rememberUpdatedState(anchorPx)
+    LaunchedEffect(openKey) {
+        // Two frames: by then the popup has measured itself and the anchor has settled.
+        withFrameNanos {}
+        withFrameNanos {}
+        ReviewPopupAnchorLog.opened(kind, sceneIndex, frameIndex, latestAnchorPx, windowDensity, popupDensity, slideDensity)
+    }
+}
 
 internal fun stagePointToOuterOffsetPx(
     stageX: Float,
