@@ -896,8 +896,10 @@ internal object MagicTextV2Drawing {
                     is EffectClip.RestBounds -> Unit
                 }
 
-                val colorMatrix = state.colorMatrix
-                    ?.takeIf { paintOverride == null && state.blurRadiusPx <= 0.05f && state.distortion == null }
+                // The cached tint raster holds the plain glyphs, so glyph paint (outline, aurora) draws in a layer.
+                val colorMatrix = state.colorMatrix?.takeIf {
+                    paintOverride == null && state.glyphPaint == null && state.blurRadiusPx <= 0.05f && state.distortion == null
+                }
                 if (!needsLayer) {
                     if (paintOverride != null) {
                         paintOverride(native)

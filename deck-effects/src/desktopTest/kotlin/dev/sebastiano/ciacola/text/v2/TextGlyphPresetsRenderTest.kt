@@ -8,11 +8,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextTokenizer
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.text.v2.MagicTextV2Renderer.Companion.drawBuildFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -114,5 +116,38 @@ class TextGlyphPresetsRenderTest {
         assertDiffers(f.rest, mid, "rising frame")
         assertTrue(MagicTextV2TestSupport.countInkPixels(mid) < MagicTextV2TestSupport.countInkPixels(f.rest), "the mask hides the part still below the line")
         assertSame(f.rest, f.render(durationMs.toFloat()), "finished frame")
+    }
+
+    /**
+     * A steady `tint` override sends a piece through [PieceTint]'s cached raster once its transform
+     * holds. That raster holds the plain glyphs, so glyph paint must keep drawing in a layer.
+     */
+    private fun withSteadyTint(args: EffectArgs): EffectArgs =
+        EffectArgs(args.values + (MotionPresets.CHANNELS_ARG to mapOf("tint" to MotionChannelSpec(from = 0.5, to = 0.5))))
+
+    @Test
+    fun `outlineDraw keeps tracing under a tint override`() {
+        PieceTint.clearForTests()
+        val args = withSteadyTint(EffectArgs(mapOf("strokeWidth" to 0.04f)))
+        val f = frames(TextGlyphPresetDeclarations.OUTLINE_DRAW, EffectBuildKind.Enter, args)
+        val restInk = MagicTextV2TestSupport.countInkPixels(f.rest)
+        // Consecutive frames: the second and later ones would reach the tint cache.
+        val tracing = listOf(0.30f, 0.32f, 0.34f, 0.36f).map { f.render(durationMs * it) }
+        for ((i, frame) in tracing.withIndex()) {
+            assertDiffers(f.rest, frame, "tinted tracing frame $i")
+            assertTrue(MagicTextV2TestSupport.countInkPixels(frame) < restInk, "tinted frame $i is still an outline, not filled text")
+        }
+        assertDiffers(tracing[1], tracing[3], "the trace keeps growing")
+    }
+
+    @Test
+    fun `auroraFill keeps drifting under a tint override`() {
+        PieceTint.clearForTests()
+        val colors = listOf(Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFF0A84FF))
+        val args = withSteadyTint(EffectArgs(mapOf("colors" to colors, "speed" to 4f, "fade" to 0f)))
+        val f = frames(TextGlyphPresetDeclarations.AURORA_FILL, EffectBuildKind.Emphasis, args, by = DeliveryBy.Word)
+        val drifting = listOf(0.40f, 0.45f, 0.50f, 0.55f).map { f.render(durationMs * it) }
+        for ((i, frame) in drifting.withIndex()) assertDiffers(f.rest, frame, "tinted aurora frame $i")
+        for (i in 1 until drifting.size) assertDiffers(drifting[i - 1], drifting[i], "the lights move between frames ${i - 1} and $i")
     }
 }
