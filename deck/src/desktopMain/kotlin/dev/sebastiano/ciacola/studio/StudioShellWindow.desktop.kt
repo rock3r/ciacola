@@ -107,11 +107,24 @@ class StudioShellWindow(
     @Composable
     override fun MenuScope.Menu() {
         // Modes, Deck Theme and Issues live in the View menu (StudioMenus) with keymap accelerators.
+        InsightsSettingsItem()
+        Separator()
+        InspectorTabItems()
+    }
+
+    /** Opens or closes the Insights settings sheet. */
+    @Composable
+    fun MenuScope.InsightsSettingsItem() {
         val ws = workspace
         CheckboxItem(text = "Insights Settings…", checked = ws.insightsSettingsOpen) {
             if (ws.insightsSettingsOpen) ws.closeInsightsSettings() else ws.openInsightsSettings()
         }
-        Separator()
+    }
+
+    /** One radio item per inspector tab; choosing one opens the Studio on that tab. */
+    @Composable
+    fun MenuScope.InspectorTabItems() {
+        val ws = workspace
         for (tab in StudioInspectorTab.entries) {
             RadioButtonItem(
                 text = "${tab.label} Inspector",

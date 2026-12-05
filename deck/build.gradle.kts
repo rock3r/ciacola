@@ -118,6 +118,10 @@ compose.desktop {
     application {
         mainClass = "dev.sebastiano.ciacola.MainKt"
         javaHome = jbr25.get().metadata.installationPath.asFile.absolutePath
+        // Name the macOS application menu and Dock item "Ciacola", for `:deck:run` and the packaged app.
+        if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+            jvmArgs += listOf("-Xdock:name=Ciacola", "-Dapple.awt.application.name=Ciacola")
+        }
         // Debug-only frame-time logging (see DebugFrameTimes): forwarded to `:deck:run` only when
         // set on the Gradle command line, for example -Pciacola.debug.autoAdvanceMs=1500.
         listOf(
