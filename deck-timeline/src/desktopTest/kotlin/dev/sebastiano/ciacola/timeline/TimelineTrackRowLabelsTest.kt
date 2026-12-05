@@ -123,8 +123,9 @@ class TimelineTrackRowLabelsTest {
             }
         }
         waitForIdle()
-        val move = controller.row { it is DocumentTimelineTrackRef.TransitionTrackBar && it.nodeId == "title" }
-        onNodeWithTag("ciacola-doc-track-label-${move.trackId}", useUnmergedTree = true).assertTextEquals(move.name)
-        onNodeWithTag("ciacola-doc-track-kind-${move.trackId}", useUnmergedTree = true).assertTextEquals("Magic Move")
+        // The title's Change and its Magic Move share one row, which lists both types.
+        val change = controller.row { it is DocumentTimelineTrackRef.SlideBuildTrack && it.nodeId == "title" }
+        onNodeWithTag("ciacola-doc-track-label-${change.trackId}", useUnmergedTree = true).assertTextEquals("Alpha")
+        onNodeWithTag("ciacola-doc-track-kind-${change.trackId}", useUnmergedTree = true).assertTextEquals("Change · Magic Move")
     }
 }

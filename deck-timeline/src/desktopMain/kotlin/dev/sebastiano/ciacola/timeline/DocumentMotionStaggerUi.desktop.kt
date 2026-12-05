@@ -579,6 +579,8 @@ fun IntraTextFragmentStaggerEditor(
                             useActiveGesture = inGesture,
                         )
                     },
+                    selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackRef.trackId }?.second,
+                    onPhaseSelected = { phase -> controller.selectedMorphPhase = trackRef.trackId to phase },
                 )
             }
         }

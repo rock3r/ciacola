@@ -81,6 +81,9 @@ class DocumentTimelineController(
 
     var selectedFragmentAddress: String? by mutableStateOf(null)
 
+    /** The Exit, Move or Enter bar picked on a text morph (track id to phase): the timeline and Animate show the same one. */
+    var selectedMorphPhase: Pair<String, SlotPhase>? by mutableStateOf(null)
+
     private var playheadState by mutableIntStateOf(0)
 
     var playheadMs: Int
@@ -666,7 +669,8 @@ class DocumentTimelineController(
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Track(trackId, blockId)
         val ref = snapshot.trackRefsByTrackId[trackId]
-        expandedTextTrackId = if (isExpandableTextTrack(ref)) trackId else null
+        // The fragment rows open from the Animate pane; selecting a bar never adds rows.
+        expandedTextTrackId = null
         selectedFragmentAddress = null
         if (wasMulti || previous != selection) notifyNodeSelected(ref, fromMultiSelection = wasMulti)
     }
@@ -1044,11 +1048,9 @@ class DocumentTimelineController(
     fun setLoopIterations(loopId: String, iterations: Int?, useActiveGesture: Boolean = false): Boolean =
         DocumentTimelineTrackEdits.setLoopIterations(this, loopId, iterations, useActiveGesture)
 
-    fun resetLoopPeriodMs(loopId: String): Boolean =
-        DocumentTimelineTrackEdits.resetLoopPeriodMs(this, loopId)
+    fun resetLoopPeriodMs(loopId: String): Boolean = DocumentTimelineTrackEdits.resetLoopPeriodMs(this, loopId)
 
-    fun resetLoopConfig(loopId: String): Boolean =
-        DocumentTimelineTrackEdits.resetLoopConfig(this, loopId)
+    fun resetLoopConfig(loopId: String): Boolean = DocumentTimelineTrackEdits.resetLoopConfig(this, loopId)
 
     fun insertBeat(slideId: String, atBeat: Int): Boolean = insertBeatImpl(slideId, atBeat)
 
@@ -1090,11 +1092,5 @@ class DocumentTimelineController(
         isCommandDown: Boolean = false,
         isShiftDown: Boolean = false,
         textInputHasFocus: Boolean = false,
-    ): Boolean = handleTimelineShortcut(
-        controller = this,
-        key = key,
-        isCommandDown = isCommandDown,
-        isShiftDown = isShiftDown,
-        textInputHasFocus = textInputHasFocus,
-    )
+    ): Boolean = handleTimelineShortcut(this, key, isCommandDown, isShiftDown, textInputHasFocus)
 }

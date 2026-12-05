@@ -36,6 +36,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -186,7 +187,7 @@ class DocumentTimelinePointerDragTest {
     }
 
     @Test
-    fun inlineTextTrackExpansionShowsPhaseSubBarsAndDraggableFragmentTicks() = runComposeUiTest {
+    fun textMorphRowShowsPhaseBarsAndOnlyHandPlacedWordRows() = runComposeUiTest {
         val store = DeckDocumentStore()
         store.loadInitial(twoSlideDeck())
         val controller = DocumentTimelineController(store = store, specimens = testSpecimens())
@@ -204,15 +205,19 @@ class DocumentTimelinePointerDragTest {
         }
         waitForIdle()
 
-        // Clicking the text morph track row expands inline Exit/Move/Enter sub-bars & fragment ticks.
+        // The morph's row shows its Exit, Move and Enter bars inside it; a click adds no rows.
         onNodeWithTag("ciacola-doc-track-row-${morphRef.trackId}", useUnmergedTree = true).performClick()
         waitForIdle()
+        assertNull(controller.expandedTextTrackId)
+        onNodeWithTag("ciacola-timeline-expanded-text-${morphRef.trackId}", useUnmergedTree = true).assertDoesNotExist()
+        for (phase in listOf("exit", "move", "enter")) {
+            onNodeWithTag("ciacola-timeline-phase-bar-${morphRef.trackId}-$phase", useUnmergedTree = true).assertExists()
+        }
 
-        assertEquals(morphRef.trackId, controller.expandedTextTrackId)
+        // "Show fragment bars" in the Animate pane lists every word.
+        runOnIdle { controller.toggleExpandTextTrack(morphRef.trackId) }
+        waitForIdle()
         onNodeWithTag("ciacola-timeline-expanded-text-${morphRef.trackId}", useUnmergedTree = true).assertExists()
-        onNodeWithTag("ciacola-timeline-phase-subrow-${morphRef.trackId}-exit", useUnmergedTree = true).assertExists()
-        onNodeWithTag("ciacola-timeline-phase-subrow-${morphRef.trackId}-move", useUnmergedTree = true).assertExists()
-        onNodeWithTag("ciacola-timeline-phase-subrow-${morphRef.trackId}-enter", useUnmergedTree = true).assertExists()
 
         // Drag the inline fragment tick "function#0" right across the timeline!
         onNodeWithTag("ciacola-timeline-fragment-tick-function#0", useUnmergedTree = true)
@@ -228,6 +233,15 @@ class DocumentTimelinePointerDragTest {
         val manualMs = build.morph?.stagger?.manual?.get("function#0")
         assertNotNull(manualMs, "Dragging inline fragment tick must write morph.stagger.manual['function#0']")
         assertTrue(manualMs > 0)
+
+        // Hidden again, the row keeps only the word placed by hand.
+        runOnIdle { controller.toggleExpandTextTrack(morphRef.trackId) }
+        waitForIdle()
+        assertNull(controller.expandedTextTrackId)
+        onNodeWithTag("ciacola-timeline-fragment-tick-function#0", useUnmergedTree = true).assertExists()
+        val otherWord = controller.fragmentSlotsFor(controller.snapshot.trackRefsByTrackId.getValue(morphRef.trackId))
+            .first { it.address != "function#0" }
+        onNodeWithTag("ciacola-timeline-fragment-tick-${otherWord.address}", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
