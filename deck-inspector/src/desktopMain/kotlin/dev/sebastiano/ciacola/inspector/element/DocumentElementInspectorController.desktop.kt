@@ -76,11 +76,29 @@ class DocumentElementInspectorController(
     /** Wired by the Studio: text baselines, so smart guides can line text up by baseline. */
     var textBaselineMeasurer: DocumentTextBaselineMeasurer? = null
 
-    var activeSlideId: String by mutableStateOf(
+    private var activeSlideIdState: String by mutableStateOf(
         initialSlideId ?: store.document.slides.firstOrNull { !it.skipped }?.id.orEmpty(),
     )
 
-    var activeBeat: Int by mutableIntStateOf(initialBeat.coerceAtLeast(0))
+    /** The slide being edited. Moving to another slide puts [editAllBuilds] back to `All builds`. */
+    var activeSlideId: String
+        get() = activeSlideIdState
+        set(value) {
+            if (value == activeSlideIdState) return
+            activeSlideIdState = value
+            editAllBuilds = true
+        }
+
+    private var activeBeatState: Int by mutableIntStateOf(initialBeat.coerceAtLeast(0))
+
+    /** The build being edited. Moving to another build puts [editAllBuilds] back to `All builds`. */
+    var activeBeat: Int
+        get() = activeBeatState
+        set(value) {
+            if (value == activeBeatState) return
+            activeBeatState = value
+            editAllBuilds = true
+        }
 
     private var primarySelectionId: String? by mutableStateOf(null)
 
@@ -100,10 +118,14 @@ class DocumentElementInspectorController(
     var onNavigateToBeat: ((Int) -> Unit)? = null
 
     /**
-     * When `true` on a beat > 0, inspector edits apply to every build (`This build | All builds`
-     * toggle) instead of the current build's change patch.
+     * When `true` on a beat > 0, inspector edits, stage drags and arrow nudges apply to every build
+     * (`This build | All builds` toggle) instead of the current build's change patch.
+     *
+     * `All builds` is the default: moving an element never creates a per-build change unless the
+     * author picks `This build`. That choice lasts only for the current selection on the current
+     * build: a new selection, another build or another slide puts it back to `All builds`.
      */
-    var editAllBuilds: Boolean by mutableStateOf(false)
+    var editAllBuilds: Boolean by mutableStateOf(true)
 
     /** Fallback stage bounds for nodes without an explicit frame (fed by the stage overlay). */
     var stageBoundsProvider: ((String) -> Rect?)? = null
@@ -256,7 +278,11 @@ class DocumentElementInspectorController(
     private fun updateSelection(ids: Set<String>, primary: String?) {
         val normalized = LinkedHashSet(ids)
         val nextPrimary = primary?.takeIf { it in normalized } ?: normalized.lastOrNull()
-        if (normalized != selectedNodeIds) commitLiveTextEdit() // A live text edit stays on its own node.
+        if (normalized != selectedNodeIds) {
+            commitLiveTextEdit() // A live text edit stays on its own node.
+            // An earlier `This build` choice never carries over to another selection.
+            editAllBuilds = true
+        }
         val changed = nextPrimary != primarySelectionId
         selectedNodeIds = normalized
         primarySelectionId = nextPrimary

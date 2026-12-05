@@ -327,11 +327,7 @@ internal fun wireReviewAndWorkspaceCallbacks(
 ) {
     reviewStageCoordinator.isExternalTextInputActiveProvider = isAnyTextInputActive
     reviewStageCoordinator.documentRevisionProvider = documentRevision
-    // A stage press takes keyboard focus back (e.g. from the timeline) unless a text input or an
-    // entered interactive specimen owns the keyboard.
-    reviewStageCoordinator.claimFocusOnPressProvider = {
-        studioWorkspace.isStudioOpen && !isAnyTextInputActive() && studioWorkspace.keyboardController?.isCaptured != true
-    }
+    reviewStageCoordinator.claimFocusOnPressProvider = { stagePressTakesKeyboard(studioWorkspace, reviewStageCoordinator) }
     reviewStageCoordinator.isAudiencePresentingProvider = isAudiencePresentingProvider
     // In Edit, Ctrl (or ⌘) click adds to the selection, so holding Ctrl must not arm the comment pin.
     reviewStageCoordinator.holdToInspectAllowedProvider = {
@@ -370,3 +366,16 @@ internal fun wireReviewAndWorkspaceCallbacks(
     studioWorkspace.onEnterCleanShowMode = closeAuthoringChrome
     studioWorkspace.onRestoreStageFocus = restoreStageFocus
 }
+
+/**
+ * Whether a press on the stage takes the keyboard (in Studio): from the timeline, the Layers tree
+ * or an inspector field, which commits its value as it loses focus. So the arrows nudge, and Delete
+ * deletes, the element the press selects. Only what the stage itself shows keeps the keyboard: the
+ * inline text editor, the review composer or an open review pin, and an entered keyboard specimen.
+ */
+internal fun stagePressTakesKeyboard(workspace: StudioWorkspaceController, review: ReviewStageCoordinator): Boolean =
+    workspace.isStudioOpen &&
+        workspace.elementController.inlineEditingNodeId == null &&
+        review.pendingSelection == null &&
+        review.selectedPinCommentId == null &&
+        workspace.keyboardController?.isCaptured != true

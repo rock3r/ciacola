@@ -303,6 +303,7 @@ fun StudioWorkspaceSyncEffects(
                 onPickImageAsset = { workspace.pickImageAssetForInsert() },
                 onInsertImage = { stagePoint -> workspace.insertImageFromPicker(targetStagePoint = stagePoint) },
                 onAskAgent = workspace.reviewAgentRequester,
+                onRequestStageFocus = { workspace.onRestoreStageFocus?.invoke() },
             ),
         )
         onDispose {
