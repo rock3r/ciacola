@@ -11,6 +11,7 @@ import java.nio.file.Files
 import java.util.concurrent.CyclicBarrier
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -219,6 +220,149 @@ class ReviewStoreAgentRaceTest {
 
         assertTrue(ReviewClaims.readIds(claimsFile) {}.isEmpty())
         assertTrue(store.comments.isEmpty())
+    }
+
+    @Test
+    fun clearAppliedFromTheCommandLineDeletesOnlyAppliedCommentsAndPrintsACount() {
+        val dir = Files.createTempDirectory("review-cli-clear-applied")
+        val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
+        val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
+        val store = ReviewCommentStore(
+            storyboardDir = dir,
+            workspaceRoot = dir,
+            envProvider = { null },
+            systemPropertyProvider = { null },
+        )
+        runBlocking {
+            listOf("rc-done-1", "rc-done-2", "rc-open").forEach {
+                store.submitComment(comment(it), dispatchImmediate = false)
+            }
+        }
+        listOf("rc-done-1", "rc-done-2").forEach {
+            DeckReviewCli.runResolve(commentsFile = commentsFile, commentId = it, resolution = "done", out = {})
+        }
+        DeckReviewCli.claim(claimsFile, listOf("rc-open"))
+
+        val printed = mutableListOf<String>()
+        val exit = DeckReviewCli.runClearApplied(dir, out = { printed += it })
+
+        assertEquals(DeckReviewCli.EXIT_OK, exit)
+        assertEquals(listOf("Cleared 2 applied comments"), printed)
+        val onDisk = DeckReviewCli.readComments(commentsFile)
+        assertEquals(listOf("rc-open"), onDisk.map { it.id })
+        assertEquals(ReviewCommentStatus.Queued, onDisk.single().status)
+        assertEquals(setOf("rc-open"), ReviewClaims.readIds(claimsFile) {}, "the open comment keeps its claim")
+
+        printed.clear()
+        assertEquals(DeckReviewCli.EXIT_OK, DeckReviewCli.runClearApplied(dir, out = { printed += it }))
+        assertEquals(listOf("Cleared 0 applied comments"), printed)
+        runBlocking { store.closeAndAwait() }
+    }
+
+    @Test
+    fun clearAppliedOnADeckWithNoQueueLeavesNothingBehind() {
+        val root = Files.createTempDirectory("review-cli-clear-missing")
+        val dir = root.resolve("decks").resolve("no-such-deck")
+        val printed = mutableListOf<String>()
+
+        assertEquals(DeckReviewCli.EXIT_OK, DeckReviewCli.runClearApplied(dir, out = { printed += it }))
+
+        assertEquals(listOf("Cleared 0 applied comments"), printed)
+        assertTrue(Files.notExists(dir), "a read of nothing must not create the queue directory")
+    }
+
+    @Test
+    fun clearAppliedWhileTheDeckQueuesACommentLosesNeitherSide() {
+        repeat(10) { run ->
+            val dir = Files.createTempDirectory("review-cli-clear-race")
+            val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
+            // Stands in for Studio, which keeps its own store open on the same queue.
+            val studio = ReviewCommentStore(
+                storyboardDir = dir,
+                workspaceRoot = dir,
+                envProvider = { null },
+                systemPropertyProvider = { null },
+            )
+            runBlocking {
+                studio.submitComment(comment("rc-done"), dispatchImmediate = false)
+                studio.submitComment(comment("rc-open"), dispatchImmediate = false)
+            }
+            DeckReviewCli.runResolve(commentsFile = commentsFile, commentId = "rc-done", resolution = "done", out = {})
+
+            val bothRunning = CyclicBarrier(2)
+            var exit = -1
+            val cli = Thread {
+                bothRunning.await()
+                exit = DeckReviewCli.runClearApplied(dir, out = {})
+            }
+            cli.start()
+            bothRunning.await()
+            runBlocking { studio.submitComment(comment("rc-new-$run"), dispatchImmediate = false) }
+            cli.join()
+
+            assertEquals(DeckReviewCli.EXIT_OK, exit, "clear failed on run $run")
+            assertEquals(
+                setOf("rc-open", "rc-new-$run"),
+                DeckReviewCli.readComments(commentsFile).map { it.id }.toSet(),
+                "lost a comment, or kept the applied one, on run $run",
+            )
+            runBlocking { studio.closeAndAwait() }
+        }
+    }
+
+    @Test
+    fun aClearThatCannotBeWrittenIsReportedAsAFailureAndChangesNothing() {
+        val dir = Files.createTempDirectory("review-cli-clear-unwritable")
+        val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
+        val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
+        val studio = ReviewCommentStore(
+            storyboardDir = dir,
+            workspaceRoot = dir,
+            envProvider = { null },
+            systemPropertyProvider = { null },
+        )
+        runBlocking {
+            studio.submitComment(comment("rc-done"), dispatchImmediate = false)
+            studio.submitComment(comment("rc-open"), dispatchImmediate = false)
+        }
+        DeckReviewCli.runResolve(commentsFile = commentsFile, commentId = "rc-done", resolution = "done", out = {})
+        DeckReviewCli.claim(claimsFile, listOf("rc-done"))
+        val before = Files.readString(commentsFile)
+
+        // A folder nobody can create files in: the lock file already exists and still opens, but
+        // the atomic write needs a temporary file beside the queue and cannot make one.
+        val folder = dir.toFile()
+        check(folder.setWritable(false)) { "could not make the test folder read-only" }
+        try {
+            val printed = mutableListOf<String>()
+            val exit = DeckReviewCli.runClearApplied(dir, out = { printed += it })
+            assertEquals(DeckReviewCli.EXIT_IO, exit, "a failed write must not exit 0")
+            assertTrue(printed.none { it.startsWith("Cleared") }, "reported a clear that never happened: $printed")
+
+            // The button runs the same method; the window must not show a clear that was not saved.
+            val outcome = runBlocking {
+                studio.reloadFromDiskAsync()
+                studio.clearAppliedCommentsAsync()
+            }
+            assertEquals(dev.sebastiano.ciacola.review.ClearAppliedOutcome.WriteFailed, outcome)
+            assertEquals(setOf("rc-done", "rc-open"), studio.comments.map { it.id }.toSet())
+            assertTrue(studio.activityNotice?.title.orEmpty().isNotEmpty(), "the author has to be told")
+        } finally {
+            folder.setWritable(true)
+        }
+        assertEquals(before, Files.readString(commentsFile), "the queue must be left as it was")
+        assertEquals(setOf("rc-done"), ReviewClaims.readIds(claimsFile) {}, "claims must not move either")
+        runBlocking { studio.closeAndAwait() }
+    }
+
+    @Test
+    fun clearAppliedRefusesAQueueItCannotRead() {
+        val dir = Files.createTempDirectory("review-cli-clear-corrupt")
+        val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
+        Files.writeString(commentsFile, "{ not json")
+
+        assertFailsWith<ReviewQueueFile.Unreadable> { DeckReviewCli.runClearApplied(dir, out = {}) }
+        assertEquals("{ not json", Files.readString(commentsFile), "an unreadable queue must be left as it was")
     }
 
     @Test

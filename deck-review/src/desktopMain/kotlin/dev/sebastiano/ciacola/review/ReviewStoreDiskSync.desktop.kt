@@ -274,15 +274,20 @@ internal fun ReviewCommentStore.reloadFromDiskInternal(): Boolean {
  * Must be called inside an active queue transaction: it does not take the locks itself, so that
  * the caller can decide what else belongs in the same transaction — reading claims, say, which
  * has to be atomic with marking a comment `Applying` or two agents get the same note.
+ *
+ * Returns whether the write reached disk. When it did not, [updated] is still published unless
+ * [publishOnFailure] is false; a caller that reports the outcome to someone should pass false, so
+ * the window does not show a change that was never saved.
  */
 internal fun ReviewCommentStore.persistCommentsInternal(
     updated: List<SlideReviewComment>,
     updatedClaimedIds: List<String>? = null,
     trashedUpdate: (() -> Unit)? = null,
-) {
+    publishOnFailure: Boolean = true,
+): Boolean {
     val believed = comments.toList()
     var committed = updated
-    runCatching {
+    val written = runCatching {
         Files.createDirectories(storyboardDir)
         val raw = ReviewQueueFile.readTextOrNull(commentsFile)?.takeIf { it.isNotBlank() }
         val onDisk = if (raw == null) {
@@ -308,7 +313,8 @@ internal fun ReviewCommentStore.persistCommentsInternal(
         // Inside the lock: taken afterwards, a verdict committed in between would be recorded
         // as already seen, and the watcher/reconciler would never come back for it.
         lastObservedStat = TargetFileStat.readOrNull(commentsFile)
-    }
+    }.isSuccess
+    if (!written && !publishOnFailure) return false
     warmAgentMessagePathCacheInternal(committed)
     // Publish what was committed, not what was asked for, and publish claims/trash in the same
     // snapshot so Compose readers never observe a torn comments vs claimedIds state.
@@ -323,6 +329,7 @@ internal fun ReviewCommentStore.persistCommentsInternal(
             trashedUpdate?.invoke()
         }
     }
+    return written
 }
 
 internal fun ReviewCommentStore.readConfigUpdateIfChangedInternal(force: Boolean = false): ReviewConfig? {

@@ -818,16 +818,39 @@ class ReviewCommentStore(
         }
     }
 
-    suspend fun clearAppliedCommentsAsync() {
+    /**
+     * Deletes every applied comment and says what happened.
+     *
+     * The Review window's Clear applied button and `:deck:reviewClearApplied` both run this, so
+     * the two cannot drift apart. When the queue is busy or the write fails, nothing changes:
+     * not the file, not the claims and not the window. The author gets a notice either way.
+     */
+    suspend fun clearAppliedCommentsAsync(): ClearAppliedOutcome =
         inQueueTransactionOrNotify {
             val cleared = comments.filter { it.status == ReviewCommentStatus.Applied }
-            val updatedClaims = releaseClaimsInternal(cleared.map { it.id })
-            persistCommentsInternal(
+            if (cleared.isEmpty()) return@inQueueTransactionOrNotify ClearAppliedOutcome.Cleared(0)
+            val written = persistCommentsInternal(
                 updated = comments.filterNot { it.status == ReviewCommentStatus.Applied },
-                updatedClaimedIds = updatedClaims,
+                publishOnFailure = false,
             )
-        }
-    }
+            if (!written) {
+                postNotice(
+                    kind = ReviewNoticeKind.Failed,
+                    text = clearAppliedFailedNotice(),
+                    autoDismissMillis = STICKY_NOTICE_MILLIS,
+                )
+                return@inQueueTransactionOrNotify ClearAppliedOutcome.WriteFailed
+            }
+            // Only once the comments are gone from disk: a claim dropped for a comment that is
+            // still in the file would make it look unclaimed to the next wait.
+            releaseClaimsInternal(cleared.map { it.id })?.let { remaining ->
+                Snapshot.withMutableSnapshot {
+                    claimedIds.clear()
+                    claimedIds.addAll(remaining)
+                }
+            }
+            ClearAppliedOutcome.Cleared(cleared.size)
+        } ?: ClearAppliedOutcome.QueueBusy
 
     suspend fun retryComment(commentId: String) {
         val outcome = inQueueTransactionOrNotify {
@@ -897,3 +920,15 @@ class ReviewCommentStore(
  * parameter type keeps it to such sets: a plain `HashSet` has no such guarantee.
  */
 internal fun <T> snapshotOf(set: ConcurrentHashMap.KeySetView<T, Boolean>): List<T> = ArrayList(set)
+
+/** What [ReviewCommentStore.clearAppliedCommentsAsync] did. */
+sealed interface ClearAppliedOutcome {
+    /** [count] applied comments are gone from disk; zero when there were none. */
+    data class Cleared(val count: Int) : ClearAppliedOutcome
+
+    /** Another process held the queue lock for too long. Nothing changed. */
+    data object QueueBusy : ClearAppliedOutcome
+
+    /** The queue could not be written. Nothing changed. */
+    data object WriteFailed : ClearAppliedOutcome
+}

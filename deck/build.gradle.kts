@@ -554,6 +554,22 @@ tasks.register<JavaExec>("reviewResolve") {
     requestedStoryboardDirProp.orNull?.let { args("--storyboard-dir=$it") }
 }
 
+tasks.register<JavaExec>("reviewClearApplied") {
+    description =
+        "Deletes every applied review comment, like the Review window's Clear applied button, " +
+            "and prints how many it deleted (use -Pciacola.deck=<id>). Safe while the deck runs."
+    group = "verification"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--review-clear-applied")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedStoryboardDirProp.orNull?.let { args("--storyboard-dir=$it") }
+}
+
 tasks.named("check") {
     dependsOn(verifyDecksCanonical)
 }
