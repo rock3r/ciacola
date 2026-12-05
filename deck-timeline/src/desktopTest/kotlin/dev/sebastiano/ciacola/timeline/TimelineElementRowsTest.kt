@@ -4,14 +4,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -234,5 +239,110 @@ class TimelineElementRowsTest {
         assertTrue(enter.durationMs!! > enterBefore, "Enter lasts longer (${enter.durationMs} > $enterBefore)")
         assertNull(enter.delayMs, "Resizing a phase does not pin its start")
         assertEquals(move, afterResize.phases?.move, "The Move edit is untouched")
+    }
+
+    @Test
+    fun theRowMenuActsOnTheRightClickedAnimationOfAMergedRow() = runComposeUiTest {
+        // The card enters on the click and leaves 900 ms later: two builds in one row.
+        val base = deck()
+        val slide = base.slides[0]
+        val cardBuilds = listOf(
+            Build.Enter(beat = 1, effect = "fade", durationMs = 300),
+            Build.Exit(beat = 1, effect = "fade", delayMs = 900, durationMs = 300),
+        )
+        val doc = base.copy(
+            slides = listOf(
+                slide.copy(
+                    transition = null,
+                    nodes = slide.nodes.map { if (it.id == "card") it.copy(builds = cardBuilds) else it },
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = controller(store)
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 680.dp)) { DocumentTimelineStudioPanel(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val exit = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "card" && it.buildIndex == 1 }
+        assertTrue(
+            controller.slideRows().any { row -> row.blocks.size == 2 && exit.trackId in row.memberTrackIds() && row.trackId != exit.trackId },
+            "The exit is the second bar of the card's row",
+        )
+
+        onNodeWithTag("ciacola-doc-track-bar-${exit.trackId}", useUnmergedTree = true).performMouseInput { rightClick(center) }
+        waitForIdle()
+        onNodeWithTag("ciacola-track-menu-delete", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val left = store.document.slides[0].nodes.first { it.id == "card" }.builds
+        assertEquals(listOf<Build>(cardBuilds[0]), left, "Delete removed the exit, not the row's first animation")
+    }
+
+    @Test
+    fun modifierClicksTreatALaterSelectedBarAsItsRow() = runComposeUiTest {
+        val controller = controller()
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 680.dp)) { DocumentTimelineStudioPanel(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val rows = controller.slideRows()
+        val move = controller.moveRef().trackId
+        val titleRow = rows.single { move in it.memberTrackIds() }.trackId
+        val cardRow = rows.single { it.trackId != titleRow }.trackId
+        assertTrue(titleRow != move, "The Magic Move is a later bar of the title's row")
+
+        fun clickRow(rowId: String, key: Key) {
+            val node = onNodeWithTag("ciacola-doc-track-row-$rowId", useUnmergedTree = true)
+            node.performKeyInput { keyDown(key) }
+            node.performMouseInput { click(Offset(20f, height / 2f)) }
+            node.performKeyInput { keyUp(key) }
+            waitForIdle()
+        }
+
+        // Shift-click from the selected Magic Move: the range runs from the title's row.
+        onNodeWithTag("ciacola-doc-track-bar-$move", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(move, (controller.selection as DocumentTimelineSelection.Track).trackId)
+        clickRow(cardRow, Key.ShiftLeft)
+        assertEquals(listOf(titleRow, cardRow), controller.selectedTrackIds, "Shift-click keeps the Magic Move's row as its anchor")
+
+        // ⌘-click on the highlighted row deselects it instead of adding its first track.
+        onNodeWithTag("ciacola-doc-track-bar-$move", useUnmergedTree = true).performClick()
+        waitForIdle()
+        clickRow(titleRow, PrimaryModifierKey)
+        assertEquals(DocumentTimelineSelection.None, controller.selection, "⌘-click on the selected row deselects it")
+    }
+
+    @Test
+    fun aPhaseDragWithOneMoveCommitsThatMove() = runComposeUiTest {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = controller(store)
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 680.dp)) { DocumentTimelineStudioPanel(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val change = controller.changeRef().trackId
+        val moveBefore = controller.resolvedTextMorphPhases(controller.changeRef()).move.delayMs!!
+
+        // Press, one move past the drag threshold, release: that move is the edit.
+        onNodeWithTag("ciacola-timeline-phase-bar-$change-move", useUnmergedTree = true).performTouchInput {
+            down(Offset(width * 0.3f, height / 2f))
+            moveBy(Offset(40f, 0f))
+            up()
+        }
+        waitForIdle()
+        val morph = (store.document.slides[0].nodes.first { it.id == "title" }.builds.single() as Build.Change).morph
+        val move = assertNotNull(morph?.phases?.move, "The single move was written")
+        assertTrue(move.delayMs!! > moveBefore, "Move starts later (${move.delayMs} > $moveBefore)")
+        assertTrue(!store.hasOpenTransaction, "The drag commits its edit")
     }
 }

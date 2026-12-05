@@ -38,11 +38,14 @@ internal fun PointerKeyboardModifiers.isMultiSelectClick(): Boolean = isPrimaryM
  * Windows) toggles the row, `Shift`-click selects the range from the anchor row. Both take the
  * whole click on the initial pass, so the row's plain click (single selection) and the bar's drag
  * do not also run. Apply it before the row's `clickable`.
+ *
+ * [orderedRows] are the rows the panel shows, in order. A selected bar of a merged row counts as
+ * that row, so it can be the `Shift` anchor and a `⌘`-click on its row deselects it.
  */
 internal fun Modifier.timelineRowMultiSelectClicks(
     controller: DocumentTimelineController,
     trackId: String,
-    orderedRowIds: () -> List<String>,
+    orderedRows: () -> List<TimelineTrackRow>,
 ): Modifier = pointerInput(controller, trackId) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -58,10 +61,13 @@ internal fun Modifier.timelineRowMultiSelectClicks(
             change.consume()
             if (!change.pressed) break
         }
+        val rows = orderedRows()
+        val rowIds = rows.map { it.trackId }
+        val rowOf = { id: String -> rows.rowIdShowing(id) }
         if (range) {
-            controller.selectTrackRange(trackId, orderedRowIds())
+            controller.selectTrackRange(trackId, rowIds, rowOf)
         } else {
-            controller.toggleTrackInSelection(trackId, orderedRowIds())
+            controller.toggleTrackInSelection(trackId, rowIds, rowOf)
         }
         controller.onPointerSelection?.invoke()
     }

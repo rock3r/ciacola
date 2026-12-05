@@ -54,6 +54,22 @@ internal fun TimelineTrackRow.memberTrackIds(): List<String> =
 internal fun List<TimelineTrackRow>.indexOfRowShowing(trackId: String): Int =
     indexOfFirst { row -> row.trackId == trackId || row.blocks.any { it.trackId == trackId } }
 
+/** The id of the row in [this] list that shows [trackId], or `null` when no row shows it. */
+internal fun List<TimelineTrackRow>.rowIdShowing(trackId: String): String? =
+    getOrNull(indexOfRowShowing(trackId))?.trackId
+
+/**
+ * The track a right-click on [this] row acts on. In a merged row each bar is its own build or move,
+ * so the menu targets the bar under the pointer ([clickedTrackId]). Without one (a click on the
+ * row's label) it targets the row's selected bar, else the row's first track.
+ */
+internal fun TimelineTrackRow.menuTargetTrackId(clickedTrackId: String?, selectedIds: Collection<String>): String {
+    val members = memberTrackIds()
+    return clickedTrackId?.takeIf { it in members }
+        ?: members.firstOrNull { it in selectedIds }
+        ?: trackId
+}
+
 /** The element name for a merged row, from the slide the track belongs to. */
 internal fun timelineElementName(
     document: DeckDocument,

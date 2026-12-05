@@ -591,7 +591,7 @@ fun DocumentTimelineStudioPanel(
                                     document = currentDoc,
                                     surface = surface,
                                     onActiveDragCursorChange = { activeDragCursor = it },
-                                    orderedRowIds = { filteredTracks.map { it.trackId } },
+                                    orderedRows = { filteredTracks },
                                 )
                                 // Per-word rows: the words placed by hand, or every word while the
                                 // Animate pane shows the fragment bars.

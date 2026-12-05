@@ -149,6 +149,7 @@ internal fun TextMorphPhaseLanes(
                             }
 
                             var started = false
+                            var startX = down.position.x
                             while (!started) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                                 change.consume()
@@ -156,36 +157,51 @@ internal fun TextMorphPhaseLanes(
                                     select()
                                     return@awaitEachGesture
                                 }
-                                started = abs(change.position.x - down.position.x) >= dragSlopPx
+                                startX = change.position.x
+                                started = abs(startX - down.position.x) >= dragSlopPx
                             }
                             select()
                             if (!controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
+
+                            /** Writes the phase timing for the pointer at [x]; `false` when the track is gone. */
+                            fun applyAt(x: Float): Boolean {
+                                val deltaMs = ((x - down.position.x) / controller.viewport.pxPerMs(surface)).roundToInt()
+                                val current = controller.snapshot.trackRefsByTrackId[trackId] ?: return false
+                                if (resize) {
+                                    controller.updateTextMorphPhaseTiming(
+                                        ref = current,
+                                        phase = phase,
+                                        durationMs = (baseDuration + deltaMs).coerceAtLeast(0),
+                                        useActiveGesture = true,
+                                    )
+                                } else {
+                                    controller.updateTextMorphPhaseTiming(
+                                        ref = current,
+                                        phase = phase,
+                                        delayMs = (baseDelay + deltaMs).coerceAtLeast(0),
+                                        useActiveGesture = true,
+                                    )
+                                }
+                                return true
+                            }
+
                             var completed = false
                             try {
-                                while (true) {
-                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                    change.consume()
-                                    if (!change.pressed) {
-                                        completed = true
-                                        break
-                                    }
-                                    val deltaMs = ((change.position.x - down.position.x) /
-                                        controller.viewport.pxPerMs(surface)).roundToInt()
-                                    val current = controller.snapshot.trackRefsByTrackId[trackId] ?: break
-                                    if (resize) {
-                                        controller.updateTextMorphPhaseTiming(
-                                            ref = current,
-                                            phase = phase,
-                                            durationMs = (baseDuration + deltaMs).coerceAtLeast(0),
-                                            useActiveGesture = true,
-                                        )
-                                    } else {
-                                        controller.updateTextMorphPhaseTiming(
-                                            ref = current,
-                                            phase = phase,
-                                            delayMs = (baseDelay + deltaMs).coerceAtLeast(0),
-                                            useActiveGesture = true,
-                                        )
+                                // The move that crossed the drag threshold already counts.
+                                var lastX = startX
+                                if (applyAt(lastX)) {
+                                    while (true) {
+                                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                        change.consume()
+                                        // The release can carry the last bit of movement: apply it before committing.
+                                        if (change.position.x != lastX) {
+                                            lastX = change.position.x
+                                            if (!applyAt(lastX)) break
+                                        }
+                                        if (!change.pressed) {
+                                            completed = true
+                                            break
+                                        }
                                     }
                                 }
                             } finally {

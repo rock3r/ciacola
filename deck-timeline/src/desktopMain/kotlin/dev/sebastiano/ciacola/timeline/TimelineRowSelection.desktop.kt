@@ -53,9 +53,16 @@ private fun DocumentTimelineController.primarySelectedRowId(): String? = when (v
  * `⌘`-click (`Ctrl`-click on Linux and Windows): adds [trackId] to the row selection, or removes
  * it when it is already selected. [orderedRowIds] are the rows the panel shows, in order; the
  * selection keeps that order. Removing the last row clears the selection.
+ *
+ * [rowOf] maps a selected track to the row that shows it. In a merged row a later bar can be the
+ * selected track; it counts as its row, so `⌘`-clicking that row deselects it.
  */
-fun DocumentTimelineController.toggleTrackInSelection(trackId: String, orderedRowIds: List<String>) {
-    val current = selectedTrackIds
+fun DocumentTimelineController.toggleTrackInSelection(
+    trackId: String,
+    orderedRowIds: List<String>,
+    rowOf: (String) -> String? = { null },
+) {
+    val current = selectedTrackIds.map { rowOf(it) ?: it }.distinct()
     if (trackId in current) {
         val remaining = current - trackId
         if (remaining.isEmpty()) {
@@ -72,9 +79,16 @@ fun DocumentTimelineController.toggleTrackInSelection(trackId: String, orderedRo
 /**
  * `Shift`-click: selects every row of [orderedRowIds] from the anchor (the row last clicked
  * without `Shift`) to [trackId]. Without an anchor in [orderedRowIds] it selects [trackId] alone.
+ * [rowOf] maps the anchor track to the row that shows it, as in [toggleTrackInSelection].
  */
-fun DocumentTimelineController.selectTrackRange(trackId: String, orderedRowIds: List<String>) {
-    val anchor = (rowSelection.anchor ?: primarySelectedRowId())?.takeIf { it in orderedRowIds }
+fun DocumentTimelineController.selectTrackRange(
+    trackId: String,
+    orderedRowIds: List<String>,
+    rowOf: (String) -> String? = { null },
+) {
+    val anchor = (rowSelection.anchor ?: primarySelectedRowId())
+        ?.let { rowOf(it) ?: it }
+        ?.takeIf { it in orderedRowIds }
     val to = orderedRowIds.indexOf(trackId)
     if (anchor == null || to < 0) {
         selectRow(trackId)

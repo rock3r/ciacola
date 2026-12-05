@@ -50,8 +50,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,7 +110,7 @@ internal fun DocumentTrackRowItem(
     surface: TimelineSurface,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
     /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
-    orderedRowIds: () -> List<String> = { listOf(row.trackId) },
+    orderedRows: () -> List<TimelineTrackRow> = { listOf(row) },
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -125,7 +127,9 @@ internal fun DocumentTrackRowItem(
     val accent = studioAccentColor()
     val isNodeHighlighted = !isSelected && controller.highlightedNodeId != null &&
         ref?.referencedNodeId() == controller.highlightedNodeId
-    val latestOrderedRowIds by rememberUpdatedState(orderedRowIds)
+    val latestOrderedRows by rememberUpdatedState(orderedRows)
+    // The bar under the last right-click: a merged row's menu acts on that build, not the row's first.
+    var menuBarTrackId by remember(row.trackId) { mutableStateOf<String?>(null) }
     // No Material ripple: the row shows hover, selection and keyboard focus itself, like a Jewel list.
     val rowInteraction = remember(row.trackId) { MutableInteractionSource() }
     val rowFocused by rowInteraction.collectIsFocusedAsState()
@@ -133,7 +137,10 @@ internal fun DocumentTrackRowItem(
     val focusRingColor = rememberAccessibleFocusRingColor()
 
     CiacolaContextMenuArea(
-        entries = { trackRowMenuEntries(controller, ref) },
+        entries = {
+            val target = row.menuTargetTrackId(menuBarTrackId, controller.selectedTrackIds)
+            trackRowMenuEntries(controller, refs[target] ?: ref)
+        },
     ) {
     Row(
         modifier = Modifier
@@ -148,12 +155,16 @@ internal fun DocumentTrackRowItem(
                 },
             )
             .accessibleFocusRing(rowFocused, focusRingColor, cornerRadius = 0.dp, strokeWidth = 1.dp)
+            // Runs before the lane's handler below, which sets the bar when the click is on one.
+            .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) {
+                if (it.buttons.isSecondaryPressed) menuBarTrackId = null
+            }
             .onPointerEvent(PointerEventType.Enter) { controller.hoveredTrackId = row.trackId }
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
             .trackRowSpaceBinding(controller)
-            .timelineRowMultiSelectClicks(controller, row.trackId) { latestOrderedRowIds() }
+            .timelineRowMultiSelectClicks(controller, row.trackId) { latestOrderedRows() }
             .semantics { selected = isSelected }
             .then(
                 if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
@@ -257,6 +268,12 @@ internal fun DocumentTrackRowItem(
                     },
                     overrideDescendants = activeDragMode != 0,
                 )
+                .onPointerEvent(PointerEventType.Press) { event ->
+                    if (event.buttons.isSecondaryPressed) {
+                        val x = event.changes.firstOrNull()?.position?.x ?: return@onPointerEvent
+                        menuBarTrackId = latestRow.hitBar(controller, surface, x)?.first?.trackId
+                    }
+                }
                 .pointerInput(row.trackId, surface) {
                     var gestureOpen = false
                     try {
@@ -350,13 +367,13 @@ internal fun DocumentTrackRowItem(
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                     ?: event.changes.firstOrNull()
                                     ?: break
+                                change.consume()
+                                // The release can carry the last bit of movement: apply it before committing.
+                                applyAt(change.position.x)
                                 if (!change.pressed) {
-                                    change.consume()
                                     completed = true
                                     break
                                 }
-                                change.consume()
-                                applyAt(change.position.x)
                             }
                             activeDragMode = 0
                             latestOnDragCursorChange(null)
