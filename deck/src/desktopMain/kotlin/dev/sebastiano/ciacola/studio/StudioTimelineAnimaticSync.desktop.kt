@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.timeline.ScrubStepEndpoint
+import dev.sebastiano.ciacola.timeline.loopBarOriginMs
 import dev.sebastiano.ciacola.timeline.scrubStepPolicy
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -665,8 +666,5 @@ internal fun timelineLoopActivationOriginMillis(
     if (isLiveLoopPreviewActive(isStudioOpen, timelineController)) return null
     if (!isStudioOpen && !timelineController.hasActiveGesture) return null
     val row = timelineController.snapshot.snapshot.tracks.firstOrNull { it.trackId == "doc:loop:$loopId" } ?: return null
-    val block = row.blocks.firstOrNull { rawMs in it.startMs.toLong()..(it.startMs + it.durationMs).toLong() }
-        ?: row.blocks.lastOrNull { it.startMs.toLong() <= rawMs }
-        ?: row.blocks.firstOrNull()
-    return block?.startMs?.toLong()
+    return loopBarOriginMs(row, rawMs)
 }

@@ -92,6 +92,7 @@ class RenderSession private constructor(
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()
     private val mountedLoopCounts = HashMap<String, Int>()
     private val mountedLoopOrigins = HashMap<String, Long>()
+    private val mountedLoopOriginSlides = HashMap<String, String>()
     private var lastPresentClockDomain: PresentClockDomain? = null
 
     private enum class PresentClockDomain {
@@ -341,6 +342,7 @@ class RenderSession private constructor(
         if (next <= 0) {
             mountedLoopCounts.remove(loopId)
             mountedLoopOrigins.remove(loopId)
+            mountedLoopOriginSlides.remove(loopId)
         } else {
             mountedLoopCounts[loopId] = next
         }
@@ -358,6 +360,7 @@ class RenderSession private constructor(
         if (lastPresentClockDomain != null && lastPresentClockDomain != domain) {
             // Do not carry mounted-loop timestamps across incompatible clock domains.
             mountedLoopOrigins.clear()
+            mountedLoopOriginSlides.clear()
         }
         lastPresentClockDomain = domain
         return masterMs ?: freeClockMillis()
@@ -369,14 +372,29 @@ class RenderSession private constructor(
             return (rawMs - explicitOrigin).coerceAtLeast(0L)
         }
         if ((mountedLoopCounts[loopId] ?: 0) > 0) {
+            val start = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }
+            var startSlideId: String? = null
+            if (start != null) {
+                val segment = currentStructuralClock().segment
+                startSlideId = segment.loopStartSlideId()
+                // A loop carried over from an earlier slide keeps running; a loop that starts on this
+                // slide holds its first frame (and drops its origin, for a step back) until its start.
+                val startsHere = mountedLoopOrigins[loopId] == null || mountedLoopOriginSlides[loopId] == startSlideId
+                if (startsHere && !start.isReached(segment, document.slides)) {
+                    mountedLoopOrigins.remove(loopId)
+                    mountedLoopOriginSlides.remove(loopId)
+                    return 0L
+                }
+            }
             val existing = mountedLoopOrigins[loopId]
             val origin = if (existing == null || rawMs < existing) {
                 mountedLoopOrigins[loopId] = rawMs
+                if (startSlideId != null) mountedLoopOriginSlides[loopId] = startSlideId
                 rawMs
             } else {
                 existing
             }
-            return (rawMs - origin).coerceAtLeast(0L)
+            return (rawMs - origin - (start?.delayMs ?: 0L)).coerceAtLeast(0L)
         }
         return rawMs
     }

@@ -1,5 +1,5 @@
 DeckDocument: format, id, title, stage, themes, defaultTheme, fonts, palettes, loopPeriodsMs, loopConfigs, slides
-LoopConfigSpec: pauseMs, iterations
+LoopConfigSpec: pauseMs, iterations, start
 StageSize: width, height
 DeckThemeSpec: preset, codeScheme, customCodeScheme, colors, typography, motion
 CodeSchemeSpec: id, name, appearance, background, foreground, selectionBackground, lineHighlightBackground, lineNumberForeground, diffInserted, diffDeleted, diffChanged, tokens, source

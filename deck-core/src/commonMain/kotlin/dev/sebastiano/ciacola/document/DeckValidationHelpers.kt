@@ -846,6 +846,22 @@ internal object DeckValidationHelpers {
                     "Loop iterations for '$loopId' must be >= 1, 0 for explicit infinite, or omitted to inherit default, got $iterations.",
                 )
             }
+            val start = cfg.start ?: continue
+            if (start.delayMs < 0L) {
+                issues += loadError(
+                    "INVALID_LOOP_START",
+                    "<root>/loopConfigs/$loopId/start/delayMs",
+                    "Loop start delay for '$loopId' must be >= 0, got ${start.delayMs}.",
+                )
+            }
+            val beat = start.beat
+            if (beat != null && beat < 0) {
+                issues += loadError(
+                    "INVALID_LOOP_START",
+                    "<root>/loopConfigs/$loopId/start/beat",
+                    "Loop start beat for '$loopId' must be >= 0, got $beat.",
+                )
+            }
         }
     }
 

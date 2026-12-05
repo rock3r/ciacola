@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.capture
 
 import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.StateTimeSpan
+import dev.sebastiano.ciacola.timeline.loopBarOriginMs
 
 /** Where a deck time falls: a beat at rest, or a point in the transition that leads into a beat. */
 internal data class CaptureLocation(
@@ -106,10 +107,7 @@ internal class CaptureTimeline(private val snapshot: DeckTimelineSnapshot) {
      */
     fun loopOriginMs(loopId: String, stageTimeMs: Long): Long? {
         val row = snapshot.tracks.firstOrNull { it.trackId == "doc:loop:$loopId" } ?: return null
-        val block = row.blocks.firstOrNull { stageTimeMs in it.startMs.toLong()..(it.startMs + it.durationMs).toLong() }
-            ?: row.blocks.lastOrNull { it.startMs.toLong() <= stageTimeMs }
-            ?: row.blocks.firstOrNull()
-        return block?.startMs?.toLong()
+        return loopBarOriginMs(row, stageTimeMs)
     }
 
     /** [loopOriginMs] for the stage position of [frame]; the loop clock never picks the bar. */
