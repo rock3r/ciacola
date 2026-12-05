@@ -90,18 +90,20 @@ actual fun DocumentTextPayloadView(
     autofitHeight: Double?,
     autofitHeightProvider: (() -> Double?)?,
 ) {
+    val fontResolver = fontResolverHandle as? DeckFontResolver
+    val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
+    val themeTypography = colorResolver.themeSpec?.typography ?: activeThemeSpec?.typography.orEmpty()
     val fittedRenderState = rememberAutofitRenderState(
         renderState = renderState,
-        document = document,
+        theme = theme,
+        themeTypography = themeTypography,
+        colorResolver = colorResolver,
         fontResolverHandle = fontResolverHandle,
         maxWidthPx = maxWidthPx,
         autofitHeight = autofitHeight,
         maxWidthPxProvider = maxWidthPxProvider,
         autofitHeightProvider = autofitHeightProvider,
     )
-    val fontResolver = fontResolverHandle as? DeckFontResolver
-    val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
-    val themeTypography = colorResolver.themeSpec?.typography ?: activeThemeSpec?.typography.orEmpty()
 
     val surfaceHorizontalPadPx = surface?.padding?.let { (it.left + it.right).roundToInt() } ?: 0
     LocalLookaheadTextMetricsHolder.current?.surfaceHorizontalPadPx = surfaceHorizontalPadPx

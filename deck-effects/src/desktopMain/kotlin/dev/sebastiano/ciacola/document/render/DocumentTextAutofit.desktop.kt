@@ -12,6 +12,8 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.theme.DeckTheme
 import kotlin.math.roundToInt
 
 /**
@@ -35,10 +37,23 @@ const val MIN_AUTOFIT_SCALE = 0.05
  * [documentTextHeightMeasurer]. It searches the font scale with a fixed number of halving steps,
  * so the cost per fit is bounded, and it remembers the last answer for each input.
  */
-fun documentTextFitter(document: DeckDocument, fontResolverHandle: Any?): DocumentTextFitter {
-    val themeSpec = resolveActiveThemeSpec(document)
-    val theme = resolveDeckTheme(document)
+fun documentTextFitter(document: DeckDocument, fontResolverHandle: Any?, themeName: String? = null): DocumentTextFitter {
+    val themeSpec = resolveActiveThemeSpec(document, themeName)
+    val theme = resolveDeckTheme(document, themeName)
     val colorResolver = DocumentColorResolver(themeSpec = themeSpec, baseTheme = theme, fontResolverHandle = fontResolverHandle)
+    return documentTextFitter(theme, themeSpec?.typography.orEmpty(), colorResolver, fontResolverHandle)
+}
+
+/**
+ * A [DocumentTextFitter] that styles text with the given [theme], [themeTypography] and
+ * [colorResolver]: the ones the text is drawn with, so the fit measures the text that renders.
+ */
+internal fun documentTextFitter(
+    theme: DeckTheme,
+    themeTypography: Map<String, TextStyleOverride>,
+    colorResolver: DocumentColorResolver,
+    fontResolverHandle: Any?,
+): DocumentTextFitter {
     val density = Density(DocumentRenderConfig().baseDensity)
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val textMeasurer = TextMeasurer(
@@ -49,7 +64,7 @@ fun documentTextFitter(document: DeckDocument, fontResolverHandle: Any?): Docume
     fun styled(payload: TextPayload, innerWidth: Int) = buildStyledTextV2(
         payload = payload,
         theme = theme,
-        themeTypography = themeSpec?.typography.orEmpty(),
+        themeTypography = themeTypography,
         colorResolver = colorResolver,
         fontResolver = fontResolver,
         density = density,
@@ -142,7 +157,9 @@ internal fun TextPayload.scaledForFit(scale: Double, base: BaseMetrics): TextPay
 @Composable
 internal fun rememberAutofitRenderState(
     renderState: () -> DocumentTextRenderState,
-    document: DeckDocument,
+    theme: DeckTheme,
+    themeTypography: Map<String, TextStyleOverride>,
+    colorResolver: DocumentColorResolver,
     fontResolverHandle: Any?,
     maxWidthPx: Int,
     autofitHeight: Double?,
@@ -150,8 +167,9 @@ internal fun rememberAutofitRenderState(
     autofitHeightProvider: (() -> Double?)? = null,
 ): () -> DocumentTextRenderState {
     if (autofitHeightProvider == null && (autofitHeight == null || maxWidthPx == Int.MAX_VALUE)) return renderState
-    val fitter = remember(document.themes, document.defaultTheme, fontResolverHandle) {
-        documentTextFitter(document, fontResolverHandle)
+    // The fit styles the text with the theme it renders with, not the document's default theme.
+    val fitter = remember(theme, themeTypography, colorResolver, fontResolverHandle) {
+        documentTextFitter(theme, themeTypography, colorResolver, fontResolverHandle)
     }
     return remember(renderState, fitter, maxWidthPx, autofitHeight, maxWidthPxProvider, autofitHeightProvider) {
         {

@@ -65,6 +65,18 @@ class TextAutofitTest {
     }
 
     @Test
+    fun `the fit measures with the theme the text renders with, not the default theme`() = runComposeUiTest {
+        setContent {}
+        val twoThemes = doc.copy(
+            defaultTheme = "small",
+            themes = doc.themes + ("small" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 10.0)))),
+        )
+        assertSame(long, documentTextFitter(twoThemes, fontResolverHandle = null).fit(long, 400.0, 240.0), "small body text fits")
+        val fitted = documentTextFitter(twoThemes, fontResolverHandle = null, themeName = "dark").fit(long, 400.0, 240.0)
+        assertTrue(checkNotNull(fitted.size) < 60.0, "the active theme's 60-unit body text shrinks, was ${fitted.size}")
+    }
+
+    @Test
     fun `text that already fits keeps its authored size`() = runComposeUiTest {
         setContent {}
         val fitter = documentTextFitter(doc, fontResolverHandle = null)

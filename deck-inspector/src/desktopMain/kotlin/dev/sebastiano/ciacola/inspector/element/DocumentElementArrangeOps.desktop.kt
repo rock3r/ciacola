@@ -600,8 +600,11 @@ object DocumentElementArrangeOps {
         val chains = frames.keys.associateWith { findAncestorChain(slide.nodes, it) }
         val flowChildren = frames.keys.filterTo(HashSet()) { id -> chains[id]?.let(::isFlowChild) == true }
         // A text box hugs its text and stores no height, so a group resize only changes its width.
+        // A change build can switch the layout, so it is read at the active build.
         val textBoxes = frames.keys.filterTo(HashSet()) { id ->
-            DocumentThemeResolver.findNode(slide.nodes, id)?.text?.isTextBox == true
+            DocumentThemeResolver.findNode(slide.nodes, id)
+                ?.let { JsonMergePatch.resolveNodeAtBeat(it, controller.activeBeat) }
+                ?.text?.isTextBox == true
         }
         val preParentOrigins = frames.keys.associateWith { id ->
             chains[id]?.let { parentContentStageOrigin(it, controller.activeBeat, controller.stageBoundsProvider) } ?: Offset.Zero
