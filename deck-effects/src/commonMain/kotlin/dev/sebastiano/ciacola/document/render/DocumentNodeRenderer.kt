@@ -560,8 +560,7 @@ internal fun DocumentNodeItem(
     // Draw the node's `repeat` copies (and repeater preset motion) behind its content.
     if (settledNode.kind != NodeKind.Loupe && usesRepeater(rawNode)) {
         val staticMotion = if (desc.isAnimatedOnSegment) null else Snapshot.withoutReadObservation { evalProvider().layerState.repeat }
-        val bounded = hasBoundedContent(settledNode) && hasBoundedContent(rawNode)
-        nodeModifier = nodeModifier.documentRepeat(settledNode.repeat ?: rawNode.repeat, ctx.colorResolver, bounded) {
+        nodeModifier = nodeModifier.documentRepeat(settledNode.repeat ?: rawNode.repeat, ctx.colorResolver) {
             if (desc.isAnimatedOnSegment) evalProvider().layerState.repeat else staticMotion
         }
     }

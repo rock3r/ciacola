@@ -1,0 +1,157 @@
+package dev.sebastiano.ciacola.document.render
+
+import dev.bnorm.storyboard.AdvanceDirection
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RepeatSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.Vec2
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * One copy drawn from the bitmap (48 copies or more) matches the same copy drawn as vectors (fewer
+ * copies), for content that draws far past its node frame. The bitmap is sized from what the
+ * content actually draws, so it keeps the overflow, as the original and the vector copies do.
+ *
+ * The path copy is compared pixel by pixel and must match exactly. Text is compared pixel by pixel
+ * too, but the bitmap is drawn at 2× and filtered back down, so a few antialiased glyph edges can
+ * differ: the text check allows those, and also compares the mean of every 8×8 block, where a part
+ * that was cut off would show as a large difference.
+ *
+ * Copy 1 sits [STEP] to the right of the node; copy 2 and later are off the stage, so the right half
+ * of the stage shows copy 1 alone in both renders.
+ */
+class RepeatSpriteBoundsTest {
+
+    private fun doc(node: NodeSpec, beats: Int = 1) = DeckDocument(
+        id = "repeat-sprite-bounds",
+        stage = compactStage(STAGE_W, STAGE_H),
+        slides = listOf(
+            SlideSpec(id = "a", background = Fill.Solid("#000000"), beats = List(beats) { BeatSpec() }, nodes = listOf(node)),
+        ),
+    )
+
+    private fun repeat(count: Int) = RepeatSpec(count = count, step = Vec2(STEP, 0.0))
+
+    /** Pixels of the right half of the stage (copy 1) that differ by more than [tolerance]. */
+    private fun differingCopyPixels(a: RenderedFrame, b: RenderedFrame, tolerance: Int = 6): Int {
+        var count = 0
+        for (y in 0 until STAGE_H) {
+            for (x in STAGE_W / 2 until STAGE_W) {
+                val pa = a.pixelRgba(x, y)
+                val pb = b.pixelRgba(x, y)
+                if ((0..2).any { abs(pa[it] - pb[it]) > tolerance }) count++
+            }
+        }
+        return count
+    }
+
+    /** The largest difference, over every 8×8 block of the right half, of the blocks' mean red. */
+    private fun maxBlockDelta(a: RenderedFrame, b: RenderedFrame): Int {
+        var worst = 0
+        for (by in 0 until STAGE_H step BLOCK) {
+            for (bx in STAGE_W / 2 until STAGE_W step BLOCK) {
+                var sa = 0
+                var sb = 0
+                var n = 0
+                for (y in by until minOf(by + BLOCK, STAGE_H)) {
+                    for (x in bx until minOf(bx + BLOCK, STAGE_W)) {
+                        sa += a.pixelRgba(x, y)[0]
+                        sb += b.pixelRgba(x, y)[0]
+                        n++
+                    }
+                }
+                worst = maxOf(worst, abs(sa - sb) / n)
+            }
+        }
+        return worst
+    }
+
+    private fun ink(frame: RenderedFrame, xs: IntRange, ys: IntRange = 0 until STAGE_H): Int {
+        var count = 0
+        for (y in ys) for (x in xs) if (frame.pixelRgba(x, y)[0] > 128) count++
+        return count
+    }
+
+    private fun assertTextCopiesMatch(sprite: RenderedFrame, vector: RenderedFrame, what: String) {
+        val inkPixels = ink(vector, STAGE_W / 2 until STAGE_W)
+        val edges = differingCopyPixels(sprite, vector, tolerance = 128)
+        assertTrue(edges * 50 <= inkPixels, "$what: $edges of $inkPixels ink pixels differ by more than half")
+        val block = maxBlockDelta(sprite, vector)
+        assertTrue(block <= 24, "$what: an 8x8 block differs by $block on average")
+    }
+
+    @Test
+    fun `a path that leaves its frame looks the same on a bitmap copy as on a vector copy`() {
+        // A 100x100 node at x=20 whose filled path reaches x=300: 200 units past the frame.
+        fun node(count: Int) = NodeSpec(
+            id = "wide",
+            frame = FrameSpec(20.0, 40.0, 100.0, 100.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Path("M0 0 L300 0 L300 100 L0 100 Z"), fill = Fill.Solid("#FFFFFF")),
+            repeat = repeat(count),
+        )
+        val before = RepeatSpriteStats.rasters
+        val sprite = DocumentStageHarness(doc(node(48))).use { it.settle(4) }
+        assertTrue(RepeatSpriteStats.rasters > before, "48 copies draw from the bitmap")
+        val vector = DocumentStageHarness(doc(node(2))).use { it.settle(4) }
+        // Copy 1 spans x = 20 + 480 .. 300 + 480: the part past the frame is x > 600.
+        assertTrue(ink(vector, 700..770) > 5_000, "the vector copy keeps the path past its frame")
+        assertEquals(0, differingCopyPixels(sprite, vector), "the bitmap copy matches the vector copy pixel by pixel")
+    }
+
+    @Test
+    fun `an outline drawing on overflowing text looks the same on a bitmap copy as on a vector copy`() {
+        // The words wrap to lines far below the 40-unit frame, and the thick outline reaches past the glyphs.
+        fun node(count: Int) = NodeSpec(
+            id = "word",
+            frame = FrameSpec(20.0, 60.0, 120.0, 40.0),
+            text = TextPayload(RichTextValue.Plain("Overflowing words"), size = 56.0, color = "#FFFFFF"),
+            repeat = repeat(count),
+            builds = listOf(
+                Build.Enter(
+                    beat = 1,
+                    effect = TextGlyphPresetDeclarations.OUTLINE_DRAW,
+                    by = DeliveryBy.Word,
+                    args = mapOf("strokeColor" to JsonPrimitive("#FFFFFF"), "strokeWidth" to JsonPrimitive(0.12)),
+                    durationMs = 1_000,
+                ),
+            ),
+        )
+
+        /** The frame 40% into the outline drawing, and the frame at rest after it. */
+        fun capture(count: Int): Pair<RenderedFrame, RenderedFrame> = DocumentStageHarness(doc(node(count), beats = 2)).use { h ->
+            h.settle(2)
+            val mid = h.advanceAndCaptureAt(AdvanceDirection.Forward, 0.4f).first
+            mid to h.settle(4)
+        }
+        val before = RepeatSpriteStats.rasters
+        val (sprite, spriteRest) = capture(48)
+        assertTrue(RepeatSpriteStats.rasters > before, "48 copies draw from the bitmap")
+        val (vector, vectorRest) = capture(2)
+        // Copy 1's frame ends at y = 100; the wrapped lines and their outline go far below it.
+        assertTrue(ink(vector, STAGE_W / 2 until STAGE_W, 140 until STAGE_H) > 500, "the vector copy keeps the text past its frame")
+        assertTextCopiesMatch(sprite, vector, "mid-build")
+        assertTextCopiesMatch(spriteRest, vectorRest, "at rest")
+    }
+
+    private companion object {
+        const val STAGE_W = 950
+        const val STAGE_H = 480
+        const val STEP = 480.0
+        const val BLOCK = 8
+    }
+}

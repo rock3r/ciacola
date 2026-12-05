@@ -443,8 +443,11 @@ size. Each translucent copy (a copy below full opacity, or one whose ramp colour
 then draws in its own offscreen layer, so overlapping copies blend one by one; this is why a faded
 depth stack costs about twice an opaque one. From 48 copies on, the renderer draws the content once
 per frame into a bitmap at 2× stage resolution (sharp up to 4K output) and draws each copy from that
-bitmap. A container, or a particles node, always keeps the vector path, because its children can
-draw outside its frame and a bitmap of the frame would cut them off. Copies that overlap a lot cost
+bitmap. The renderer sizes this bitmap, and every offscreen layer, from what the content actually
+draws on that frame, not from the node frame. A path, a stroke, a shadow, text that overflows its
+box, glyph effects and a container's children can all reach past the frame, and the copies keep all
+of it. When the renderer cannot measure those bounds, the copies keep the vector path and each
+layer is as large as the clip, so nothing is cut off. Copies that overlap a lot cost
 more than this budget suggests: a 399-copy field of large words packed on top of each other measured
 over 60 ms.
 

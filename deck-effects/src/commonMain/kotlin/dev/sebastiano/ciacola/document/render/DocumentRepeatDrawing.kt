@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RepeaterMath
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -46,11 +47,8 @@ internal fun usesRepeater(node: NodeSpec): Boolean =
         effect in MotionPresetDeclarations.REPEATER_PRESETS
     }
 
-/**
- * True when everything [node] draws stays near its frame: it has no children and is not a particles
- * system. Only such a node may draw its copies from a bitmap of the frame (see [documentRepeat]).
- */
-internal fun hasBoundedContent(node: NodeSpec): Boolean = node.children.isEmpty() && node.particles == null
+/** Margin around the measured ink bounds, for antialiasing. */
+private const val AA_MARGIN: Float = 2f
 
 /**
  * True when [node] or a node inside it draws repeat copies. Copies land outside the node frame, so a
@@ -80,14 +78,15 @@ internal fun containsRepeater(node: NodeSpec): Boolean = usesRepeater(node) || n
  * [nodeRepeat] and [motion] are read at draw time, so an animating repeat redraws without
  * recomposing. Nodes without a repeat never get this modifier, so their drawing is unchanged.
  *
- * The bitmap covers the node frame plus a fixed padding for glyph overhang. Pass [boundedContent]
- * false when the content can draw further out (a container with children, which may overflow or
- * carry their own copies, or particles): such a node always keeps the vector path.
+ * The bitmap and every offscreen layer cover what the content actually draws on this frame
+ * ([measuredInkBounds]), not the node frame: a path, a stroke, a shadow, overflowing text or glyph
+ * paint can all reach past the frame, and the copies keep all of it, as the original does. When
+ * those bounds cannot be measured, the copies take the vector path and each offscreen layer is as
+ * large as the clip, so nothing is cut off.
  */
 internal fun Modifier.documentRepeat(
     nodeRepeat: RepeatSpec?,
     colorResolver: DocumentColorResolver,
-    boundedContent: Boolean = true,
     motion: () -> RepeatMotion?,
 ): Modifier = this.drawWithCache {
     val content = obtainGraphicsLayer()
@@ -113,17 +112,18 @@ internal fun Modifier.documentRepeat(
             colorsFor = spec
         }
         content.record { this@onDrawWithContent.drawContent() }
-        if (boundedContent && copies.size >= SPRITE_MIN_COPIES && sprite.fits(size)) {
-            sprite.raster(this, content)
+        val ink = measuredInkBounds { this@onDrawWithContent.drawContent() }?.inflate(AA_MARGIN)
+        if (ink != null && copies.size >= SPRITE_MIN_COPIES && sprite.fits(ink)) {
+            sprite.raster(this, content, ink)
             for (copy in copies) sprite.drawCopy(this, copy, fromColor, toColor)
         } else {
-            drawCopies(content, copies, fromColor, toColor, layerPaint)
+            drawCopies(content, copies, fromColor, toColor, layerPaint, ink)
         }
         if (spec.original) {
             val originalAlpha = (effective?.originalAlpha ?: 1f).coerceIn(0f, 1f)
             when {
                 originalAlpha >= 0.999f -> drawLayer(content)
-                originalAlpha > 0.001f -> withPaintLayer(inkBounds(listOf(IDENTITY_COPY)), layerPaint.also {
+                originalAlpha > 0.001f -> withPaintLayer(inkBounds(listOf(IDENTITY_COPY), ink), layerPaint.also {
                     it.alpha = originalAlpha
                     it.colorFilter = null
                 }) { drawLayer(content) }
@@ -147,7 +147,14 @@ private val IDENTITY_COPY = RepeatCopy(0f, 0f, 1f, 0f, 1f, Float.NaN)
  * one would not blend where they overlap. Each translucent copy therefore gets its own layer with
  * its exact opacity, as on the bitmap path.
  */
-private fun DrawScope.drawCopies(content: GraphicsLayer, copies: List<RepeatCopy>, from: Color, to: Color, paint: Paint) {
+private fun DrawScope.drawCopies(
+    content: GraphicsLayer,
+    copies: List<RepeatCopy>,
+    from: Color,
+    to: Color,
+    paint: Paint,
+    ink: Rect?,
+) {
     var i = 0
     val n = copies.size
     while (i < n) {
@@ -162,7 +169,7 @@ private fun DrawScope.drawCopies(content: GraphicsLayer, copies: List<RepeatCopy
         if (alpha < OPAQUE || (tint != null && tint.alpha < OPAQUE)) {
             paint.alpha = alpha
             paint.colorFilter = tint?.let { ColorFilter.tint(it, BlendMode.SrcIn) }
-            withPaintLayer(inkBounds(copies.subList(i, i + 1)), paint) { drawCopy(content, first) }
+            withPaintLayer(inkBounds(copies.subList(i, i + 1), ink), paint) { drawCopy(content, first) }
             i++
             continue
         }
@@ -174,7 +181,7 @@ private fun DrawScope.drawCopies(content: GraphicsLayer, copies: List<RepeatCopy
             // Opaque copies with an opaque tint can share a layer: the pixels are the same either way.
             paint.alpha = 1f
             paint.colorFilter = ColorFilter.tint(tint, BlendMode.SrcIn)
-            withPaintLayer(inkBounds(copies.subList(i, j)), paint) {
+            withPaintLayer(inkBounds(copies.subList(i, j), ink), paint) {
                 for (k in i until j) drawCopy(content, copies[k])
             }
         }
@@ -196,10 +203,20 @@ private fun DrawScope.drawCopy(content: GraphicsLayer, copy: RepeatCopy) {
     }
 }
 
-/** Bounds that hold every copy in [copies] whatever its turn, padded for glyph overhang. */
-private fun DrawScope.inkBounds(copies: List<RepeatCopy>): Rect {
-    val half = hypot(size.width, size.height) / 2f
-    val pad = max(size.height * 0.35f, 8f)
+/**
+ * Bounds that hold every copy in [copies] whatever its turn, given the content's measured [ink]
+ * bounds. Without measured bounds the layer is unbounded, so it covers the whole clip.
+ */
+private fun DrawScope.inkBounds(copies: List<RepeatCopy>, ink: Rect?): Rect {
+    if (ink == null) return UNBOUNDED
+    // The farthest ink corner from the centre the copies turn and scale about.
+    val c = center
+    val reach = maxOf(
+        hypot(ink.left - c.x, ink.top - c.y),
+        hypot(ink.right - c.x, ink.top - c.y),
+        hypot(ink.left - c.x, ink.bottom - c.y),
+        hypot(ink.right - c.x, ink.bottom - c.y),
+    )
     var l = Float.POSITIVE_INFINITY
     var t = Float.POSITIVE_INFINITY
     var r = Float.NEGATIVE_INFINITY
@@ -207,7 +224,7 @@ private fun DrawScope.inkBounds(copies: List<RepeatCopy>): Rect {
     for (copy in copies) {
         val cx = center.x + copy.dx
         val cy = center.y + copy.dy
-        val radius = half * copy.scale + pad
+        val radius = reach * copy.scale
         l = min(l, cx - radius)
         t = min(t, cy - radius)
         r = max(r, cx + radius)
@@ -215,6 +232,9 @@ private fun DrawScope.inkBounds(copies: List<RepeatCopy>): Rect {
     }
     return Rect(Offset(l, t), Offset(r, b))
 }
+
+/** A layer rectangle larger than any stage: the canvas clips it to the visible area. */
+private val UNBOUNDED = Rect(-1e7f, -1e7f, 1e7f, 1e7f)
 
 private inline fun DrawScope.withPaintLayer(bounds: Rect, paint: Paint, block: DrawScope.() -> Unit) {
     val canvas = drawContext.canvas
@@ -224,6 +244,11 @@ private inline fun DrawScope.withPaintLayer(bounds: Rect, paint: Paint, block: D
     } finally {
         canvas.restore()
     }
+}
+
+/** Counts bitmap draws, so tests can tell which path drew the copies. */
+internal object RepeatSpriteStats {
+    var rasters: Int = 0
 }
 
 /** Copies from which the repeater draws a bitmap of the content instead of replaying it as vectors. */
@@ -239,27 +264,32 @@ private const val SPRITE_MAX_PIXELS: Long = 4_000_000L
 private class RepeatSprite {
     private val scope = CanvasDrawScope()
     private var image: ImageBitmap? = null
-    private var pad = 0f
+    private var originX = 0f
+    private var originY = 0f
     private var dstSize = IntSize.Zero
 
-    fun fits(size: Size): Boolean {
-        val p = padFor(size)
-        val w = ceil(size.width + 2 * p).toLong() * SPRITE_SCALE
-        val h = ceil(size.height + 2 * p).toLong() * SPRITE_SCALE
+    /** True when a bitmap of [ink] (local units) stays within [SPRITE_MAX_PIXELS]. */
+    fun fits(ink: Rect): Boolean {
+        val w = ceil(ink.width).toLong() * SPRITE_SCALE
+        val h = ceil(ink.height).toLong() * SPRITE_SCALE
         return w * h in 1..SPRITE_MAX_PIXELS
     }
 
-    fun raster(target: DrawScope, content: GraphicsLayer) {
-        pad = padFor(target.size)
-        dstSize = IntSize(ceil(target.size.width + 2 * pad).toInt(), ceil(target.size.height + 2 * pad).toInt())
+    /** Draws [content] into the bitmap, which covers [ink] in the node's local units. */
+    fun raster(target: DrawScope, content: GraphicsLayer, ink: Rect) {
+        RepeatSpriteStats.rasters++
+        originX = floor(ink.left)
+        originY = floor(ink.top)
+        dstSize = IntSize(ceil(ink.right - originX).toInt(), ceil(ink.bottom - originY).toInt())
         val w = dstSize.width * SPRITE_SCALE
         val h = dstSize.height * SPRITE_SCALE
         val bitmap = image?.takeIf { it.width == w && it.height == h } ?: ImageBitmap(w, h).also { image = it }
-        val p = pad
+        val ox = originX
+        val oy = originY
         scope.draw(target, target.layoutDirection, Canvas(bitmap), Size(w.toFloat(), h.toFloat())) {
             drawRect(Color.Transparent, blendMode = BlendMode.Clear)
             scale(SPRITE_SCALE.toFloat(), SPRITE_SCALE.toFloat(), pivot = Offset.Zero) {
-                translate(p, p) { drawLayer(content) }
+                translate(-ox, -oy) { drawLayer(content) }
             }
         }
     }
@@ -273,7 +303,7 @@ private class RepeatSprite {
             translate(copy.dx, copy.dy)
             if (copy.rotationDeg != 0f) rotate(copy.rotationDeg, c)
             if (copy.scale != 1f) scale(copy.scale, copy.scale, c)
-            translate(-pad, -pad)
+            translate(originX, originY)
         }) {
             drawImage(
                 bitmap,
@@ -301,5 +331,4 @@ private class RepeatSprite {
         return tints[band] ?: ColorFilter.tint(lerp(from, to, band / (COLOR_BANDS - 1f)), BlendMode.SrcIn).also { tints[band] = it }
     }
 
-    private fun padFor(size: Size): Float = max(size.height * 0.35f, 8f)
 }
