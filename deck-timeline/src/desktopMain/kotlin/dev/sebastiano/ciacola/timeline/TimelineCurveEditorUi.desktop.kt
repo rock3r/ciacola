@@ -55,9 +55,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.CurvePresetCatalog
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
+import dev.sebastiano.ciacola.ui.InspectorFieldGrid
+import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -86,70 +89,6 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isAltPressed
-
-internal data class DocumentCurvePreset(
-    val id: String,
-    val displayName: String,
-    val tooltip: String,
-    val curve: Curve,
-)
-
-internal val DOCUMENT_CURVE_PRESETS: List<DocumentCurvePreset> = listOf(
-    DocumentCurvePreset(
-        id = "ease",
-        displayName = "Ease",
-        tooltip = "Standard Ease (0.25, 0.10, 0.25, 1.00)",
-        curve = Curve.Preset("ease"),
-    ),
-    DocumentCurvePreset(
-        id = "easeIn",
-        displayName = "Ease in",
-        tooltip = "Accelerating entrance (0.42, 0.00, 1.00, 1.00)",
-        curve = Curve.Preset("easeIn"),
-    ),
-    DocumentCurvePreset(
-        id = "easeOut",
-        displayName = "Ease out",
-        tooltip = "Decelerating settle (0.00, 0.00, 0.58, 1.00)",
-        curve = Curve.Preset("easeOut"),
-    ),
-    DocumentCurvePreset(
-        id = "easeInOut",
-        displayName = "Ease in-out",
-        tooltip = "Symmetric S-curve (0.42, 0.00, 0.58, 1.00)",
-        curve = Curve.Preset("easeInOut"),
-    ),
-    DocumentCurvePreset(
-        id = "fastOutSlowIn",
-        displayName = "Standard",
-        tooltip = "Material FastOutSlowIn (0.40, 0.00, 0.20, 1.00)",
-        curve = Curve.Preset("fastOutSlowIn"),
-    ),
-    DocumentCurvePreset(
-        id = "keynote.magicMove",
-        displayName = "Keynote · Magic move",
-        tooltip = "Keynote Magic Move (0.40, 0.00, 0.20, 1.00)",
-        curve = Curve.Preset("keynote.magicMove"),
-    ),
-    DocumentCurvePreset(
-        id = "keynote.pop",
-        displayName = "Keynote · Pop",
-        tooltip = "Keynote Pop overshoot (0.17, 1.32, 0.32, 1.00)",
-        curve = Curve.Preset("keynote.pop"),
-    ),
-    DocumentCurvePreset(
-        id = "linear",
-        displayName = "Linear",
-        tooltip = "Linear constant speed (0.00, 0.00, 1.00, 1.00)",
-        curve = Curve.Preset("linear"),
-    ),
-    DocumentCurvePreset(
-        id = "spring",
-        displayName = "Spring",
-        tooltip = "Analytical spring physics interpolation",
-        curve = Curve.Spring(damping = 0.72, stiffness = 380.0),
-    ),
-)
 
 internal fun resolveBezierCoordinates(curve: Curve): Curve.Bezier = when (curve) {
     is Curve.Bezier -> curve
@@ -191,23 +130,16 @@ fun DocumentTimelineCurveEditor(
             modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
         )
 
-        val quickIds = remember { listOf("easeInOut", "linear", "keynote.pop", "spring") }
-        val quickPresets = quickIds.map { id -> DOCUMENT_CURVE_PRESETS.first { it.id == id } }
-        fun isQuickSelected(index: Int): Boolean {
-            val preset = quickPresets[index]
-            return when {
-                preset.curve is Curve.Spring -> curve is Curve.Spring
-                curve is Curve.Preset -> curve.name == preset.id
-                else -> false
-            }
+        // Short labels for the quick buttons; the entries come from the one preset catalog.
+        val quickLabels = remember {
+            listOf("easeInOut" to "Ease", "linear" to "Linear", "keynote.pop" to "Pop", CurvePresetCatalog.SPRING_ID to "Spring")
         }
+        val quickPresets = quickLabels.map { (id, _) -> CurvePresetCatalog.find(id) ?: error("No curve preset $id") }
+        val currentEntry = CurvePresetCatalog.entryFor(curve)
+        fun isQuickSelected(index: Int): Boolean = quickPresets[index] == currentEntry
         // The quick curves are one Tab stop (#182): the arrows move, Space or Enter applies.
         val quickRoving = rememberRovingFocusState()
-        fun quickLabel(index: Int): String = when (quickPresets[index].id) {
-            "easeInOut" -> "Ease"
-            "keynote.pop" -> "Pop"
-            else -> quickPresets[index].displayName
-        }
+        fun quickLabel(index: Int): String = quickLabels[index].second
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -226,7 +158,7 @@ fun DocumentTimelineCurveEditor(
             quickPresets.forEachIndexed { index, preset ->
                 CurveQuickButton(
                     label = quickLabel(index),
-                    tooltip = preset.tooltip,
+                    tooltip = "${preset.description} · ${TimelineDisplayNames.curveDetail(preset.curve)}",
                     selected = isQuickSelected(index),
                     modifier = Modifier.weight(1f),
                     chipModifier = Modifier.rovingFocusItem(quickRoving, index, focusRingColor),
@@ -241,7 +173,9 @@ fun DocumentTimelineCurveEditor(
             InspectorMenuComboBox(
                 labelContent = {
                 Text(
-                    text = displayNameForDocumentCurve(curve),
+                    // The same name the selected menu item shows, so the field never names a
+                    // curve that is not in the list.
+                    text = CurvePresetCatalog.nameFor(curve),
                     style = JewelTheme.typography.small,
                     maxLines = 1,
                 )
@@ -251,21 +185,7 @@ fun DocumentTimelineCurveEditor(
                     .weight(1f)
                     .studioActivatableFocus(focusRingColor)
                     .testTag("ciacola-inspector-curve-preset-dropdown"),
-                content = {
-                    for (preset in DOCUMENT_CURVE_PRESETS) {
-                        val isSelected = when {
-                            preset.curve is Curve.Spring -> curve is Curve.Spring
-                            curve is Curve.Preset -> curve.name == preset.id
-                            else -> false
-                        }
-                        selectableItem(
-                            selected = isSelected,
-                            onClick = { onCurveChanged(preset.curve, false) },
-                        ) {
-                            Text(preset.displayName, style = JewelTheme.typography.small)
-                        }
-                    }
-                },
+                content = { curvePresetItems(curve) { picked -> onCurveChanged(picked, false) } },
             )
         }
 
@@ -622,36 +542,40 @@ private fun DocumentBezierNumericInputsRow(
     onCommitGesture: () -> Unit,
     onBezierChanged: (Curve.Bezier, inGesture: Boolean) -> Unit,
 ) {
-    @Composable
-    fun RowScope.coord(name: String, value: Double, range: ClosedFloatingPointRange<Double>, update: (Double) -> Curve.Bezier) =
+    val cellWidth = InspectorFieldGridDefaults.cellWidth(
+        InspectorFieldGridDefaults.ShortLabelWidth,
+        InspectorFieldGridDefaults.DecimalFieldWidth,
+    )
+    // In reading order: x1 y1 x2 y2, so two columns keep each control point on its own row.
+    InspectorFieldGrid(cellCount = 4, cellWidth = cellWidth, tag = "ciacola-bezier-grid") { index ->
+        val name = listOf("x1", "y1", "x2", "y2")[index]
+        val value = when (index) { 0 -> bezier.x1; 1 -> bezier.y1; 2 -> bezier.x2; else -> bezier.y2 }
         InspectorNumberField(
             label = name,
-            labelWidth = BEZIER_LABEL_WIDTH,
+            labelWidth = InspectorFieldGridDefaults.ShortLabelWidth,
             value = value,
-            onValueChange = { next, inGesture -> onBezierChanged(update(next), inGesture) },
+            onValueChange = { next, inGesture ->
+                val updated = when (index) {
+                    0 -> bezier.copy(x1 = next)
+                    1 -> bezier.copy(y1 = next)
+                    2 -> bezier.copy(x2 = next)
+                    else -> bezier.copy(y2 = next)
+                }
+                onBezierChanged(updated, inGesture)
+            },
             tag = "bezier-$name",
-            range = range,
+            range = if (index % 2 == 0) BEZIER_X_RANGE else BEZIER_Y_RANGE,
             step = 0.01,
             decimals = 2,
             onBeginGesture = onBeginGesture,
             onCommitGesture = onCommitGesture,
             textInputModifier = Modifier.studioTextInputFocus(),
-            modifier = Modifier.weight(1f),
+            leading = null,
+            modifier = Modifier.width(cellWidth),
         )
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            coord("x1", bezier.x1, BEZIER_X_RANGE) { bezier.copy(x1 = it) }
-            coord("y1", bezier.y1, BEZIER_Y_RANGE) { bezier.copy(y1 = it) }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            coord("x2", bezier.x2, BEZIER_X_RANGE) { bezier.copy(x2 = it) }
-            coord("y2", bezier.y2, BEZIER_Y_RANGE) { bezier.copy(y2 = it) }
-        }
     }
 }
 
-private val BEZIER_LABEL_WIDTH = 18.dp
 private val BEZIER_X_RANGE = 0.0..1.0
 private val BEZIER_Y_RANGE = -0.6..1.6
 

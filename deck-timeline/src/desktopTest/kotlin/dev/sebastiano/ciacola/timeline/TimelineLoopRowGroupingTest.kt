@@ -88,7 +88,7 @@ class TimelineLoopRowGroupingTest {
         showAll(scene = 2)
         val header = onNodeWithTag("ciacola-doc-timeline-slide-group-2", useUnmergedTree = true)
         header.assertIsDisplayed()
-        val loopRow = onNodeWithText("Loop · Wave drift", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val loopRow = onNodeWithText("Wave drift", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(loopRow.top > header.fetchSemanticsNode().boundsInRoot.top, "the drift loop is listed under Slide 3, not Slide 2")
     }
 
@@ -116,7 +116,7 @@ class TimelineLoopRowGroupingTest {
         onNodeWithTag("ciacola-doc-timeline-no-tracks-clear-search", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals("", controller.trackSearchQuery)
-        onNodeWithText("Build 1 · Body of t2", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("Body of t2", substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** Saves light and dark shots of the All-scope list on slides 3 and 4 when `CIACOLA_SHOTS_DIR` is set. */

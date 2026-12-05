@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -25,14 +26,18 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.ParamRowEditor
@@ -51,6 +56,10 @@ import org.jetbrains.jewel.ui.component.Text
 internal fun BuildEffectInspectorSection(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack) {
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
+    if (build is Build.Change) {
+        BuildChangeInspectorSection(controller, ref, node, build)
+        return
+    }
     val kind = BuildEffectEdits.kindOf(build) ?: return
     val effect = DocumentTimelineAxisEdits.effectOf(build) ?: return
     val decl = controller.effects.find(effect)
@@ -112,6 +121,86 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
             }
             BuildStartRow(controller, ref)
         }
+    }
+}
+
+/**
+ * A Change build's Effect section. A Change has no effect to pick: it moves the element from one
+ * state to the next. The section names what changes, offers the one choice a text change has (the
+ * unit that Magic Move matches between the old and the new text), and the build's start.
+ */
+@Composable
+private fun BuildChangeInspectorSection(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+    node: NodeSpec,
+    build: Build.Change,
+) {
+    InspectorSection(title = "Effect", testTag = "ciacola-animate-section-track-effect") {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            InspectorRow("Effect", labelStyle = studioLabelStyle()) {
+                Text(
+                    text = TimelineDisplayNames.changeLabel(build),
+                    style = studioLabelStyle(),
+                    modifier = Modifier.testTag("ciacola-track-change-summary"),
+                )
+            }
+            if (ref.isTextMorph) {
+                val morph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
+                InspectorRow("Match by", labelStyle = studioLabelStyle()) {
+                    ChoiceRow(
+                        options = MorphBy.entries,
+                        selected = morph.by,
+                        label = BuildChangeEdits::matchLabel,
+                        description = BuildChangeEdits::matchLabel,
+                        tag = { "ciacola-track-match-by-${it.name.lowercase()}" },
+                        controlTag = "ciacola-track-match-by",
+                    ) { by ->
+                        if (by != morph.by) {
+                            controller.applyDocumentMutation("Match by ${BuildChangeEdits.matchLabel(by).lowercase()}", useActiveGesture = false) { doc ->
+                                DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) {
+                                    BuildChangeEdits.withMorphBy(it, ref.buildIndex, by)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            BuildStartRow(controller, ref)
+        }
+    }
+}
+
+/** Edits and names for a Change build's options. */
+internal object BuildChangeEdits {
+    fun matchLabel(by: MorphBy): String = when (by) {
+        MorphBy.Word -> "Word"
+        MorphBy.Character -> "Letter"
+        MorphBy.Line -> "Line"
+        MorphBy.Paragraph -> "Paragraph"
+    }
+
+    /**
+     * The morph that build [buildIndex] of [node] plays with, resolved exactly as
+     * `SegmentPlanner` resolves it: the build's own morph, else the node's morph after the build
+     * (which includes a `set.text.morph` patch and earlier builds), else the node's morph before it.
+     */
+    fun effectiveMorph(node: NodeSpec, buildIndex: Int): TextMorphSpec {
+        val build = node.builds.getOrNull(buildIndex) as? Build.Change
+        return build?.morph
+            ?: JsonMergePatch.resolveNodeAfterBuild(node, buildIndex).text?.morph
+            ?: JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).text?.morph
+            ?: TextMorphSpec()
+    }
+
+    /**
+     * [node] with build [buildIndex] matching by [by]. The build's morph becomes the effective
+     * morph with only the unit changed, so inherited phases, stagger and stopwords still apply.
+     */
+    fun withMorphBy(node: NodeSpec, buildIndex: Int, by: MorphBy): NodeSpec {
+        val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return node
+        val updated = build.copy(morph = effectiveMorph(node, buildIndex).copy(by = by))
+        return node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = updated })
     }
 }
 
@@ -267,11 +356,20 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
 
 /** `Delay`: the build's `delayMs`, its wait after its trigger. */
 @Composable
-internal fun BuildDelayField(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack, nodeName: String) {
+internal fun BuildDelayField(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+    nodeName: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    labelWidth: Dp = InspectorRowDefaults.LabelWidth,
+    leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
+) {
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     InspectorNumberField(
         label = "Delay",
+        labelWidth = labelWidth,
+        leading = leading,
         value = build.delayMs ?: 0,
         tag = "track-delay",
         editTarget = ref.trackId,
@@ -281,7 +379,7 @@ internal fun BuildDelayField(controller: DocumentTimelineController, ref: Docume
         onBeginGesture = { controller.beginGesture("Set delay of $nodeName") },
         onCommitGesture = { controller.commitActiveGesture() },
         suffix = "ms",
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         textInputModifier = Modifier.studioTextInputFocus(),
     )
 }

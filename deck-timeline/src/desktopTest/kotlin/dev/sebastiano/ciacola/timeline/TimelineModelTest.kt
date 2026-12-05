@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurvePresetCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -322,13 +323,17 @@ class TimelineModelTest {
         assertEquals("Linear", TimelineDisplayNames.curveName(Curve.Bezier(0.0, 0.0, 1.0, 1.0)))
         assertEquals("Spring", TimelineDisplayNames.curveName(Curve.Spring(0.7, 380.0)))
         assertEquals("Custom", TimelineDisplayNames.curveName(Curve.Bezier(0.11, 0.7, 0.3, 0.93)))
-        assertEquals("Keynote · Pop", TimelineDisplayNames.curveName(Curve.Preset("keynote.pop")))
+        assertEquals("Pop: overshoot", TimelineDisplayNames.curveName(Curve.Preset("keynote.pop")))
+        assertEquals("Fade and move: leave", TimelineDisplayNames.curveName(Curve.Preset("keynote.fadeMoveExit")))
         assertEquals("Custom", TimelineDisplayNames.curveName(Curve.Preset("not-a-preset")))
         assertEquals(curveShortLabel(Curve.Bezier(0.2, 0.0, 0.0, 1.0)), "Standard")
-        for ((label, _) in TIMELINE_CURVE_CHOICES) assertFalse(label.contains("Bezier("))
+        for (entry in CurvePresetCatalog.entries) {
+            assertFalse(entry.name.contains("Bezier("))
+            assertEquals(entry.name, TimelineDisplayNames.curveName(entry.curve), "Label and picker disagree on ${entry.id}")
+        }
         assertEquals(
-            listOf("Standard", "Ease in-out", "Ease out", "Ease in", "Linear", "Spring"),
-            TIMELINE_CURVE_CHOICES.take(6).map { it.first },
+            listOf("Standard", "Ease in-out", "Ease out", "Ease in", "Ease", "Linear", "Spring"),
+            CurvePresetCatalog.entries.take(7).map { it.name },
         )
     }
 

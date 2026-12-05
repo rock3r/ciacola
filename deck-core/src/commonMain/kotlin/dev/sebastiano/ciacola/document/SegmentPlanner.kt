@@ -1073,14 +1073,14 @@ object SegmentPlanner {
         return "value" in codeObj || "highlightLines" in codeObj
     }
 
-    private fun defaultTransitionCurve(type: TransitionType): Curve = when (type) {
+    internal fun defaultTransitionCurve(type: TransitionType): Curve = when (type) {
         TransitionType.Push -> Curve.Preset("keynote.push")
         TransitionType.Slide -> Curve.Preset("keynote.slide")
         TransitionType.Reveal -> Curve.Preset("keynote.reveal")
         else -> Curve.EaseInOut
     }
 
-    private fun defaultBuildEffectDisplayCurve(effectId: String, build: Build): Curve = when (effectId) {
+    internal fun defaultBuildEffectDisplayCurve(effectId: String, build: Build): Curve = when (effectId) {
         "appear" -> Curve.Linear
         "fadeMove" -> if (build is Build.Exit) Curve.Preset("keynote.fadeMoveExit") else Curve.Preset("keynote.fadeMovePos")
         "moveIn" -> if (build is Build.Exit) Curve.Preset("keynote.moveOut") else Curve.Preset("keynote.moveIn")

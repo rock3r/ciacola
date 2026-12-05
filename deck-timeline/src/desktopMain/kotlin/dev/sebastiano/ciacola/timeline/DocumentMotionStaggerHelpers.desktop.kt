@@ -518,14 +518,7 @@ private fun PhaseTimingGrid(
                     },
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
                     content = {
-                        for ((label, curve) in TIMELINE_CURVE_CHOICES) {
-                            selectableItem(
-                                selected = timing.curve == curve,
-                                onClick = { onPhaseUpdated(phase, delayMs, durationMs, curve, false) },
-                            ) {
-                                Text(label, style = studioLabelStyle())
-                            }
-                        }
+                        curvePresetItems(timing.curve) { curve -> onPhaseUpdated(phase, delayMs, durationMs, curve, false) }
                     },
                 )
             }
