@@ -157,7 +157,7 @@ fun interface SimCollider {
  * @property drag Cavalry's Drag Force: per-second exponential velocity decay, divided by [mass].
  * @property mass divides field forces and drag ("a Particle with a higher mass will accelerate more
  *   slowly").
- * @property preRollMs simulation already run when the slide appears (Cavalry's Start Frame).
+ * @property preRollMs simulation already run when the node appears (pre-warm; Cavalry's Start Frame).
  * @property rigid rigid bodies sharing the system's gravity and steps (Forge Dynamics).
  * @property particlesCollide whether particles bounce off the rigid bodies and ground walls, with
  *   [particleBounce] restitution and [particleFriction] (`0..1`, tangential speed lost per hit).

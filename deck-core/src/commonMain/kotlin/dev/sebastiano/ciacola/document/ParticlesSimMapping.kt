@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.sim.EmitterConfig
 import dev.sebastiano.ciacola.sim.EmitterShape
 import dev.sebastiano.ciacola.sim.GoalField
 import dev.sebastiano.ciacola.sim.PathField
+import dev.sebastiano.ciacola.sim.SimAppearance
 import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SimConfig
 import dev.sebastiano.ciacola.sim.SimEvent
@@ -50,7 +51,7 @@ object ParticlesSimMapping {
             gravityY = gravity.second,
             drag = payload.drag.toFloat().coerceAtLeast(0f),
             mass = payload.mass.toFloat().takeIf { it > 0f } ?: 1f,
-            preRollMs = payload.preRollMs.coerceAtLeast(0).toDouble(),
+            preRollMs = preRollMs(payload).toDouble(),
             emitters = payload.emitters.map { emitter(it, frameW, frameH, colorOf, defaultColor) },
             forces = fields,
             initialForceStrengths = payload.fields.map { it.strength.toFloat() },
@@ -59,6 +60,66 @@ object ParticlesSimMapping {
             particleBounce = (payload.physics?.particleBounce ?: 0.3).toFloat().coerceIn(0f, 1f),
             particleFriction = (payload.physics?.particleFriction ?: 0.1).toFloat().coerceIn(0f, 1f),
         )
+    }
+
+    /** [payload]'s pre-warm in milliseconds, clamped to `0..`[ParticlesDefaults.MAX_PRE_ROLL_MS]. */
+    fun preRollMs(payload: ParticlesPayload): Int = payload.preRollMs.coerceIn(0, ParticlesDefaults.MAX_PRE_ROLL_MS)
+
+    /**
+     * When the node [nodeId] in [slideNodes] appears on its slide. Like the renderer, a node (or a
+     * container of it) with an `enter` build is hidden until its first `enter` starts (on one beat,
+     * builds run in declaration order); the node appears once it and all its containers are shown.
+     * A node without `enter` builds appears with the slide.
+     *
+     * [planForBeat] gives the planned segment of a beat. An `enter` starts at its planned track's
+     * `startMs`, which includes `after` sequencing, beat-phase delays and beat staggering; a
+     * container's `by: child` entrance adds the stagger slot of the child on the path to the node.
+     * This is the same start the motion evaluator draws. Without a plan (or a matching track) the
+     * build's own `delayMs` is used.
+     */
+    fun appearance(
+        slideNodes: List<NodeSpec>,
+        nodeId: String,
+        planForBeat: ((Int) -> SegmentPlan)? = null,
+    ): SimAppearance {
+        val chain = pathTo(slideNodes, nodeId) ?: return SimAppearance.SLIDE_START
+        var latest = SimAppearance.SLIDE_START
+        for ((depth, node) in chain.withIndex()) {
+            // Like the renderer, a node with an `enter` is hidden until its first one, whatever
+            // exits come before it; on one beat, builds run in declaration order.
+            val first = node.builds.withIndex().filter { it.value is Build.Enter }
+                .minWithOrNull(compareBy<IndexedValue<Build>>({ it.value.beat }, { it.index }))
+            val enter = first?.value as? Build.Enter ?: continue
+            val beat = enter.beat.coerceAtLeast(0)
+            val nextId = chain.getOrNull(depth + 1)?.id
+            val offsetMs = planForBeat?.let { plannedEnterStartMs(it(beat), node.id, enter, first.index, nextId) }
+                ?: (enter.delayMs ?: 0)
+            val shown = SimAppearance(beat, offsetMs.coerceAtLeast(0))
+            if (shown.beat > latest.beat || (shown.beat == latest.beat && shown.delayMs > latest.delayMs)) latest = shown
+        }
+        return latest
+    }
+
+    /**
+     * The planned start of [enter] (build [buildIndex] of node [nodeId]) in [plan], matching the
+     * motion evaluator's track lookup (by build id, then by build index). For a `by: child`
+     * container, [childId] (the child on the path to the particle system) adds its stagger slot.
+     */
+    private fun plannedEnterStartMs(plan: SegmentPlan, nodeId: String, enter: Build.Enter, buildIndex: Int, childId: String?): Int? {
+        val tracks = plan.tracks.filter { it.nodeId == nodeId && it.kind == TrackKind.Enter }
+        val track = enter.id?.let { id -> tracks.firstOrNull { it.buildId == id } }
+            ?: tracks.firstOrNull { it.buildIndex == buildIndex }
+            ?: return null
+        val slotMs = if (enter.by == DeliveryBy.Child && childId != null) track.pieces?.slot(childId)?.startMs ?: 0 else 0
+        return track.startMs + slotMs
+    }
+
+    private fun pathTo(nodes: List<NodeSpec>, id: String): List<NodeSpec>? {
+        for (node in nodes) {
+            if (node.id == id) return listOf(node)
+            pathTo(node.children, id)?.let { return listOf(node) + it }
+        }
+        return null
     }
 
     /** A clock using [payload]'s canonical beat and still timings. */

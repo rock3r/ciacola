@@ -24,6 +24,13 @@ internal object DeckParticlesValidation {
         if (!(particles.mass > 0.0)) issues += loadError("PARTICLES_BAD_RANGE", addr, "mass must be > 0, got ${particles.mass}.")
         if (particles.preRollMs < 0) {
             issues += loadError("PARTICLES_BAD_RANGE", addr, "preRollMs must be >= 0, got ${particles.preRollMs}.")
+        } else if (particles.preRollMs > ParticlesDefaults.MAX_PRE_ROLL_MS) {
+            issues += lintWarning(
+                "PARTICLES_PRE_ROLL_CLAMPED",
+                addr,
+                "preRollMs ${particles.preRollMs} is over the ${ParticlesDefaults.MAX_PRE_ROLL_MS} ms pre-warm limit; " +
+                    "the system appears ${ParticlesDefaults.MAX_PRE_ROLL_MS} ms warm.",
+            )
         }
         particles.beatMs?.let { if (it <= 0) issues += loadError("PARTICLES_BAD_RANGE", addr, "beatMs must be > 0, got $it.") }
         particles.stillMs?.let { if (it < 0) issues += loadError("PARTICLES_BAD_RANGE", addr, "stillMs must be >= 0, got $it.") }

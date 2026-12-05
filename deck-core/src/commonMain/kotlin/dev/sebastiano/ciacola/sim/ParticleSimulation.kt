@@ -128,10 +128,10 @@ class ParticleSimulation(
     }
 
     /**
-     * The state at slide time [slideMs] (milliseconds since the slide appeared); the configured
-     * pre-roll is added first.
+     * The state [localMs] milliseconds after the node appeared (see [SimAppearance]); the
+     * configured pre-roll is added first.
      */
-    fun stateAtMs(slideMs: Double): SimState = stateAt(SimTime.ticksAt(slideMs + config.preRollMs))
+    fun stateAtMs(localMs: Double): SimState = stateAt(SimTime.ticksAt(localMs + config.preRollMs))
 
     private fun freshState(): SimState = SimState(config).also { it.bodies = world?.initialState() }
 

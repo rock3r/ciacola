@@ -34,9 +34,12 @@ import dev.sebastiano.ciacola.document.ParticlesSimMapping
 import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SimulationSegments
 import dev.sebastiano.ciacola.sim.BeatSimEvent
 import dev.sebastiano.ciacola.sim.ParticleSimulation
+import dev.sebastiano.ciacola.sim.SimAppearance
 import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SimClockMode
 import dev.sebastiano.ciacola.sim.SimSegment
@@ -59,7 +62,15 @@ internal class ParticleRuntime(
     val clockTimings: Pair<Int?, Int?>,
     /** How the `physics` block's bodies are drawn, or `null` without one. */
     val physics: PhysicsVisuals?,
-)
+    /** When the node appears on its slide: the simulation clock starts then. */
+    val appearance: SimAppearance,
+) {
+    /** The simulation state at slide time [slideMs], [clock] having just been updated to it. */
+    fun stateAtSlideMs(slideMs: Double): SimState {
+        simulation.schedule = SimScript.schedule(events, clock, preRollMs, appearance.originMs(clock))
+        return simulation.stateAtMs(appearance.localMs(clock, slideMs))
+    }
+}
 
 /** Particle look resolved once per payload: colours, and over-life lookup tables. */
 internal class ResolvedParticleLook(
@@ -212,14 +223,30 @@ private fun ParticlesCanvas(
     } else {
         (goalTexts.map { it.id } + rawNode.id).map { slideOrigin(slide.nodes, it) }
     }
-    val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts, goalOrigins)
+    // The simulation clock starts when the node (or a container of it) enters, at the start the
+    // segment plan gives that entrance (the same start the motion evaluator draws).
+    val renderCache = LocalDocumentRenderCache.current
+    val planForBeat: (Int) -> SegmentPlan = { beat ->
+        renderCache?.segmentPlan(slide.id, beat) ?: SegmentPlanner.planSegment(
+            document = ctx.document,
+            slideId = slide.id,
+            beat = beat,
+            reducedMotion = ctx.reducedMotion,
+            specimens = ctx.config.specimens,
+            themeName = ctx.config.themeName ?: ctx.document.defaultTheme,
+        )
+    }
+    val appearance = remember(ctx.document, slide, rawNode.id, renderCache, ctx.reducedMotion) {
+        ParticlesSimMapping.appearance(slide.nodes, rawNode.id, planForBeat)
+    }
+    val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts, goalOrigins, appearance)
     // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
     val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }
     val fontFamilyResolver = LocalFontFamilyResolver.current
     val runtime = remember(session, retainKey, configKey, rawNode.builds) {
         val textTargets = { field: ParticleFieldSpec -> particleTextTargets(field, rawNode, ctx, fontFamilyResolver) }
         val textPieces = { spec: PhysicsBodySpec -> physicsTextPieces(spec, rawNode, ctx, fontFamilyResolver) }
-        obtainRuntime(session, retainKey, configKey, payload, rawNode, slide.nodes, frameW, frameH, colorResolver, defaultColor, textTargets, textPieces)
+        obtainRuntime(session, retainKey, configKey, payload, rawNode, slide.nodes, frameW, frameH, colorResolver, defaultColor, textTargets, textPieces, appearance)
     }
     val look = remember(payload.look, colorResolver) { resolveLook(payload.look, colorResolver) }
     val cache = remember { ParticleDrawCache() }
@@ -258,7 +285,7 @@ private fun ParticlesCanvas(
         val frameTick = frameNanos.longValue
         val source = mirrorSource?.particleRuntimeOrNull(retainKey)
         val shown = if (source != null) {
-            source to source.simulation.stateAtMs(source.clock.simMs)
+            source to source.simulation.stateAtMs(source.appearance.localMs(source.clock, source.clock.simMs))
         } else {
             val clock = clockProvider()
             val segment = SimulationSegments.of(clock, slide.id, lastBeat)
@@ -275,8 +302,7 @@ private fun ParticlesCanvas(
             val timing = (if (mode == SimClockMode.Playhead || mode == SimClockMode.Live) session.playheadSlideTiming(slide.id) else null)
                 ?.let { if (settledBeat != null) runtime.clock.settledPlayheadTiming(it, settledBeat) else it }
             val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode, timing)
-            runtime.simulation.schedule = SimScript.schedule(runtime.events, runtime.clock, runtime.preRollMs)
-            runtime to runtime.simulation.stateAtMs(simMs)
+            runtime to runtime.stateAtSlideMs(simMs)
         }
         val (owner, state) = shown
         val layerAlpha = layerAlphaProvider?.invoke()?.coerceIn(0f, 1f) ?: 1f
@@ -333,6 +359,7 @@ private fun obtainRuntime(
     defaultColor: Int,
     textTargets: (ParticleFieldSpec) -> FloatArray?,
     textPieces: (PhysicsBodySpec) -> PhysicsTextPieces?,
+    appearance: SimAppearance,
 ): ParticleRuntime {
     val existing = session.retainedOrNull<ParticleRuntimeHolder>(retainKey)
     val current = existing?.runtime
@@ -352,7 +379,7 @@ private fun obtainRuntime(
     // canonical; new beat or still timings need a new clock.
     val timings = payload.beatMs to payload.stillMs
     val clock = current?.takeIf { it.clockTimings == timings }?.clock ?: ParticlesSimMapping.clock(payload)
-    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics)
+    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics, appearance)
     val holder = session.getOrPutRetained(retainKey) { ParticleRuntimeHolder() }
     holder.runtime = runtime
     holder.builds = rawNode.builds

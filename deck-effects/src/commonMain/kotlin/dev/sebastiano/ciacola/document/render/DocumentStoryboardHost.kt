@@ -231,7 +231,7 @@ internal class DocumentRenderCache(
         }
 }
 
-private val LocalDocumentRenderCache =
+internal val LocalDocumentRenderCache =
     androidx.compose.runtime.compositionLocalOf<DocumentRenderCache?> { null }
 
 /**
