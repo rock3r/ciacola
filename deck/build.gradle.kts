@@ -638,21 +638,45 @@ afterEvaluate {
         systemProperty("ciacola.debug.autoAdvanceMs", "150")
         systemProperty("ciacola.debug.exitAfterAutoAdvance", "true")
         systemProperty("apple.awt.UIElement", "true")
+        val decksDir = File(decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath))
         doFirst {
+            // The app opens the first deck when it cannot find the requested one, which would
+            // train the cache on the wrong deck. Fail instead.
+            if (!File(decksDir, "$deck.deck.json").isFile) {
+                throw GradleException(
+                    "No deck '$deck' in $decksDir. Pass -Pciacola.aot.deck=<id> and, for a deck " +
+                        "outside the repository, -Pciacola.decks.dir=<folder>.",
+                )
+            }
             cache.delete()
             cache.parentFile.mkdirs()
-            // Run from a scratch folder outside the repository, with a scratch home folder, so the
-            // run never reads or writes the workspace session, preferences, logs or recovery files.
-            // No decks folder is set, so the deck opens read-only from the app resources.
+            // Run from a scratch folder outside the repository, with a scratch home folder and a
+            // copy of the decks folder, so the run never reads or writes the workspace session,
+            // preferences, logs, recovery files or decks.
             val scratch = createTempDirectory("ciacola-run-aot").toFile()
             scratchDir = scratch
             workingDir = scratch
+            val decksCopy = File(scratch, "decks")
+            decksDir.copyRecursively(decksCopy)
+            decksCopy.listFiles { file -> file.name.startsWith(".") }?.forEach { it.deleteRecursively() }
+            systemProperty("ciacola.decks.dir", decksCopy.absolutePath)
             systemProperty("ciacola.home.dir", File(scratch, "home").absolutePath)
+            systemProperty("ciacola.log.dir", File(scratch, "logs").absolutePath)
             logger.lifecycle("Training the JDK AOT cache with deck '$deck'")
         }
         doLast {
+            val scratch = checkNotNull(scratchDir)
+            val log = File(scratch, "logs/ciacola.log")
+            // Only the app's own "Loaded deck <id> (...)" line is read: deck id, slide count, path.
+            val marker = "Loaded deck $deck ("
+            val loaded = log.takeIf { it.isFile }?.useLines { lines -> lines.firstOrNull { marker in it } }
+            if (loaded == null) {
+                cache.delete()
+                throw GradleException("The training run did not load deck '$deck'. See $log.")
+            }
+            logger.lifecycle(loaded.substring(loaded.indexOf(marker)))
             if (!cache.isFile) throw GradleException("The training run did not write $cache")
-            scratchDir?.deleteRecursively()
+            scratch.deleteRecursively()
         }
     }
 }

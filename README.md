@@ -43,6 +43,8 @@ with, removes most of this work. Train one with the deck you will present, then 
 
 The training run takes a few minutes and opens a window. Train again after you change code: when
 the cache no longer matches the jars, the JVM prints an error about it and starts without it.
+For a deck outside the repository, add `-Pciacola.decks.dir=<folder>`. The training run works on a
+copy of that folder, and it fails if it cannot find or load the deck.
 
 ### App log
 
