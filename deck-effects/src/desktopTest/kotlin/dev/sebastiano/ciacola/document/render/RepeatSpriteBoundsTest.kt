@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RepeatRamp
 import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -146,6 +147,66 @@ class RepeatSpriteBoundsTest {
         assertTrue(ink(vector, STAGE_W / 2 until STAGE_W, 140 until STAGE_H) > 500, "the vector copy keeps the text past its frame")
         assertTextCopiesMatch(sprite, vector, "mid-build")
         assertTextCopiesMatch(spriteRest, vectorRest, "at rest")
+    }
+
+    @Test
+    fun `a dimmed copy at scale -1 draws mirrored on both paths`() {
+        // A right triangle in the top-left corner of its frame. Scale -1 about the centre mirrors it on
+        // both axes, so the copy is the triangle in the bottom-right corner.
+        fun node(count: Int) = NodeSpec(
+            id = "flip",
+            frame = FrameSpec(20.0, 40.0, 100.0, 100.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Path("M0 0 L100 0 L0 100 Z"), fill = Fill.Solid("#FFFFFF")),
+            repeat = repeat(count).copy(
+                scale = RepeatRamp(-1.0, -1.0),
+                opacity = RepeatRamp(0.5, 0.5),
+            ),
+        )
+        // The reference: the mirrored triangle drawn directly where copy 1 lands, at the same opacity.
+        val reference = DocumentStageHarness(
+            doc(
+                NodeSpec(
+                    id = "mirrored",
+                    frame = FrameSpec(20.0 + STEP, 40.0, 100.0, 100.0),
+                    opacity = 0.5,
+                    shape = ShapePayload(geometry = ShapeGeometry.Path("M100 100 L0 100 L100 0 Z"), fill = Fill.Solid("#FFFFFF")),
+                ),
+            ),
+        ).use { it.settle(4) }
+        val vector = DocumentStageHarness(doc(node(1))).use { it.settle(4) }
+        val before = RepeatSpriteStats.rasters
+        val sprite = DocumentStageHarness(doc(node(48))).use { it.settle(4) }
+        assertTrue(RepeatSpriteStats.rasters > before, "48 copies draw from the bitmap")
+
+        // Copy 1's frame spans x 500..600, y 40..140. The mirrored triangle fills its bottom-right half.
+        for ((frame, what) in listOf(vector to "vector", sprite to "bitmap")) {
+            val dim = frame.pixelRgba(580, 120)[0]
+            assertTrue(dim in 100..156, "$what: the mirrored corner is drawn at half opacity, got $dim")
+            assertEquals(0, frame.pixelRgba(520, 60)[0], "$what: the unmirrored corner stays empty")
+        }
+        assertEquals(0, differingCopyPixels(vector, reference), "the vector copy matches the mirrored reference pixel by pixel")
+        val edges = differingCopyPixels(sprite, reference)
+        assertTrue(edges <= 300, "the bitmap copy matches the mirrored reference except along the diagonal edge: $edges pixels")
+        val block = maxBlockDelta(sprite, reference)
+        assertTrue(block <= 12, "the bitmap copy matches the mirrored reference: an 8x8 block differs by $block")
+    }
+
+    @Test
+    fun `a copy at scale 0 draws nothing and does not throw`() {
+        fun node(count: Int) = NodeSpec(
+            id = "point",
+            frame = FrameSpec(20.0, 40.0, 100.0, 100.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Path("M0 0 L100 0 L100 100 L0 100 Z"), fill = Fill.Solid("#FFFFFF")),
+            repeat = repeat(count).copy(scale = RepeatRamp(0.0, 0.0), opacity = RepeatRamp(0.5, 0.5)),
+        )
+        for (count in listOf(1, 48)) {
+            val frame = DocumentStageHarness(doc(node(count))).use { it.settle(4) }
+            assertEquals(0, ink(frame, STAGE_W / 2 until STAGE_W, 0 until STAGE_H), "$count copies: nothing is drawn")
+            var lit = 0
+            for (y in 0 until STAGE_H) for (x in STAGE_W / 2 until STAGE_W) if (frame.pixelRgba(x, y)[0] > 0) lit++
+            assertEquals(0, lit, "$count copies: not even a faint pixel")
+            assertTrue(ink(frame, 20 until 120, 40 until 140) > 9_000, "$count copies: the original still draws")
+        }
     }
 
     private companion object {

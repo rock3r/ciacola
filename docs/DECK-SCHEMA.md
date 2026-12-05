@@ -391,7 +391,10 @@ node size and the build progress, so previews, stills and video export always sh
   travels across the columns from left to right. The wave lifts each copy up to `lift` em, swells
   it by `swell`, tilts it by `tilt` degrees, and dims it by up to `dim` at its trough. The wave
   fades in and out over the first and last `fade` share of the build, at least `0.02`, so it always
-  ends at rest.
+  ends at rest. A copy's scale is multiplied by `1 + swell × wave`, so with `swell` above 1 the
+  scale passes through zero and turns negative near the trough. This is allowed, as for the `wave`
+  preset's `scale`: a copy at zero scale is not drawn, and a copy at a negative scale is drawn
+  mirrored about its centre.
 
 Both presets are whole-node builds (no `by` piece delivery) and keep the node at rest under reduced
 motion. On a node without `repeat` they draw their own default copies, built from their args

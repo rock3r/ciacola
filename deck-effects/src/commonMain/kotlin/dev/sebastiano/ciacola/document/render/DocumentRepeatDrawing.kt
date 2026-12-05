@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.RepeatMotion
 import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RepeaterMath
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -162,7 +163,7 @@ private fun DrawScope.drawCopies(
         val band = colorBand(first)
         val tint = if (band >= 0) lerp(from, to, band / (COLOR_BANDS - 1f)) else null
         val alpha = first.alpha.coerceIn(0f, 1f)
-        if (alpha <= 0.001f) {
+        if (alpha <= 0.001f || !first.drawsInk()) {
             i++
             continue
         }
@@ -192,7 +193,18 @@ private fun DrawScope.drawCopies(
 private fun colorBand(copy: RepeatCopy): Int =
     if (copy.colorT.isNaN()) -1 else (copy.colorT.coerceIn(0f, 1f) * (COLOR_BANDS - 1)).roundToInt()
 
+/**
+ * False for a copy that would draw nothing: its scale is zero (it has shrunk to a point while a wave
+ * passes through zero) or not a finite number. Such a copy is skipped, not drawn with a degenerate
+ * transform. A negative scale is drawn: it mirrors the copy about its centre.
+ */
+private fun RepeatCopy.drawsInk(): Boolean = scale.isFinite() && abs(scale) >= MIN_SCALE
+
+/** Below this scale magnitude a copy is smaller than a pixel of any stage and is skipped. */
+private const val MIN_SCALE: Float = 1e-4f
+
 private fun DrawScope.drawCopy(content: GraphicsLayer, copy: RepeatCopy) {
+    if (!copy.drawsInk()) return
     val c = center
     withTransform({
         translate(copy.dx, copy.dy)
@@ -224,7 +236,8 @@ private fun DrawScope.inkBounds(copies: List<RepeatCopy>, ink: Rect?): Rect {
     for (copy in copies) {
         val cx = center.x + copy.dx
         val cy = center.y + copy.dy
-        val radius = reach * copy.scale
+        // A negative scale mirrors the copy about the centre; it reaches as far as its magnitude.
+        val radius = reach * abs(copy.scale)
         l = min(l, cx - radius)
         t = min(t, cy - radius)
         r = max(r, cx + radius)
@@ -296,7 +309,7 @@ private class RepeatSprite {
 
     fun drawCopy(target: DrawScope, copy: RepeatCopy, from: Color, to: Color) {
         val bitmap = image ?: return
-        if (copy.alpha <= 0.001f) return
+        if (copy.alpha <= 0.001f || !copy.drawsInk()) return
         val tint = if (copy.colorT.isNaN()) null else tintFor(copy.colorT, from, to)
         val c = target.center
         target.withTransform({
