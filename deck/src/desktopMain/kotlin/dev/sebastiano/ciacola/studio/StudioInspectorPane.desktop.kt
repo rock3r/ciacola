@@ -121,6 +121,17 @@ fun StudioUnifiedInspectorPane(
                 }
             }
         }
+
+        // Speaker notes for the slide and beat on the stage, under both tabs.
+        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+        CompositionLocalProvider(LocalInspectorSectionState provides workspace.inspectorSections) {
+            val element = workspace.elementController
+            StudioSpeakerNotesPanel(
+                store = element.store,
+                slideId = element.activeSlideId,
+                beatIndex = element.activeBeat,
+            )
+        }
     }
 }
 

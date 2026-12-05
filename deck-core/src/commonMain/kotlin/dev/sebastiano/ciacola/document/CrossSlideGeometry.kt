@@ -288,6 +288,15 @@ object CrossSlideGeometry {
     }
 
     /**
+     * Whether [from] and [to] can travel as one Magic Move pair: they have the same payload kind,
+     * and specimens also have the same specimen ref.
+     */
+    private fun canPair(from: NodeSpec, to: NodeSpec): Boolean {
+        val kind = from.kind ?: return false
+        return kind == to.kind && (kind != NodeKind.Specimen || from.specimen?.ref == to.specimen?.ref)
+    }
+
+    /**
      * Purely determines all travelling [MatchedPair]s between [fromSlide] (at its last beat) and
      * [toSlide] (at beat 0, before any beat-0 `enter` builds).
      *
@@ -300,9 +309,9 @@ object CrossSlideGeometry {
         stage: StageSize = StageSize(),
         shearTolerance: Double = Affine2D.DEFAULT_SHEAR_TOLERANCE,
     ): CrossSlideMatchResult {
-        val fromBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
-        val fromPresent = collectEndpointNodes(fromSlide.nodes, beat = fromBeat, isStartEndpoint = false)
-        val toPresent = collectEndpointNodes(toSlide.nodes, beat = 0, isStartEndpoint = true)
+        val fromBeat = endpointBeat(fromSlide, isStartEndpoint = false)
+        val fromPresent = endpointEntries(fromSlide, isStartEndpoint = false)
+        val toPresent = endpointEntries(toSlide, isStartEndpoint = true)
 
         val pairs = mutableListOf<MatchedPair>()
         val lintIssues = mutableListOf<DocumentIssue>()
@@ -332,12 +341,10 @@ object CrossSlideGeometry {
                     val toNode = toEntry.resolved
                     val fromKind = fromNode.kind
                     val toKind = toNode.kind
-                    val sameKind = fromKind != null && fromKind == toKind
-                    val sameSpecimenRef = fromKind != NodeKind.Specimen || fromNode.specimen?.ref == toNode.specimen?.ref
                     val crossesLoupeBoundary = fromEntry.nearestLoupeId != toEntry.nearestLoupeId ||
                         fromEntry.nearestLoupeId != null
 
-                    if (sameKind && sameSpecimenRef && !crossesLoupeBoundary) {
+                    if (canPair(fromNode, toNode) && !crossesLoupeBoundary) {
                         val addr = "${fromSlide.id}->${toSlide.id}/$id"
                         when {
                             // Code and connector nodes stay on the scene cross-fade path;
@@ -400,7 +407,7 @@ object CrossSlideGeometry {
                                 } else {
                                     pairs += MatchedPair(
                                         nodeId = id,
-                                        kind = fromKind,
+                                        kind = fromKind!!, // canPair checked that the kind is not null.
                                         fromNode = fromNode,
                                         toNode = toNode,
                                         fromAffine = fromAffine,
@@ -608,6 +615,13 @@ object CrossSlideGeometry {
         val nearestLoupeId: String?,
     )
 
+    /** The beat [matchCrossSlidePairs] reads [slide] at: its last beat when left, beat 0 when entered. */
+    private fun endpointBeat(slide: SlideSpec, isStartEndpoint: Boolean): Int =
+        if (isStartEndpoint) 0 else slide.beats.lastIndex.coerceAtLeast(0)
+
+    private fun endpointEntries(slide: SlideSpec, isStartEndpoint: Boolean): LinkedHashMap<String, EndpointNodeEntry> =
+        collectEndpointNodes(slide.nodes, beat = endpointBeat(slide, isStartEndpoint), isStartEndpoint = isStartEndpoint)
+
     private fun collectEndpointNodes(
         nodes: List<NodeSpec>,
         beat: Int,
@@ -639,6 +653,19 @@ object CrossSlideGeometry {
      * and unkeyed nodes do not pair), otherwise the node id.
      */
     fun pairingKey(node: NodeSpec): String = node.match?.let { "match:$it" } ?: "id:${node.id}"
+
+    /*
+     * Match keys compare exactly as written: spaces and case are part of the key. Trimming here would
+     * make existing decks whose keys differ only by spaces start to pair. Text typed by an author is
+     * trimmed once, where it is typed; a key copied from another element is kept as written.
+     * Every comparison of match keys goes through [pairingKey], [pairsWith] or [hasMatchKey].
+     */
+
+    /** Whether Magic Move pairs [a] with [b] by key (see [pairingKey]). */
+    fun pairsWith(a: NodeSpec, b: NodeSpec): Boolean = pairingKey(a) == pairingKey(b)
+
+    /** Whether [node] has exactly the `match` key [key]. */
+    fun hasMatchKey(node: NodeSpec, key: String): Boolean = node.match == key
 
     private fun findNodeChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
         for (node in nodes) {

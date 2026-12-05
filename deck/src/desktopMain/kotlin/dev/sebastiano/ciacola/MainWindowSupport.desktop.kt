@@ -85,6 +85,7 @@ import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
@@ -408,6 +409,8 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     CompositionLocalProvider(
         LocalAmbientLoopsPaused provides ambientLoopsPaused,
         LocalAuthoringTextInputTracker provides textInputTracker,
+        // Fields holding typed text register here, so leaving the deck flushes them first.
+        LocalPendingTextEdits provides studioWorkspace.pendingTextEdits,
         LocalStageDragPreview provides stageDragPreview,
         LocalStageInspectionRegistry provides stageInspectionRegistry,
         LocalStageInteractiveRegistry provides stageInteractiveRegistry,

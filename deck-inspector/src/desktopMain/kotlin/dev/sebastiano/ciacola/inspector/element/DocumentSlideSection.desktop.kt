@@ -114,6 +114,7 @@ private fun SlideTitleRow(controller: DocumentElementInspectorController, slide:
     InspectorLabeledRow("Title") {
         TextField(
             state = edit.state,
+            readOnly = edit.readOnly,
             enabled = LocalInspectorEnabled.current,
             outline = if (edit.invalid) Outline.Error else Outline.None,
             textStyle = inspectorBodyStyle(),
@@ -254,6 +255,7 @@ private fun ImageRows(
     InspectorLabeledRow("Source") {
         TextField(
             state = edit.state,
+            readOnly = edit.readOnly,
             enabled = LocalInspectorEnabled.current,
             outline = if (edit.invalid || image.src.isBlank()) Outline.Error else Outline.None,
             textStyle = inspectorBodyStyle(),

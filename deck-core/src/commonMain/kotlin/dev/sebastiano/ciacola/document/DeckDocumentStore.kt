@@ -10,6 +10,9 @@ import androidx.compose.runtime.snapshots.Snapshot
 
 internal expect fun <T> withDocumentLock(lock: Any, block: () -> T): T
 
+/** Writes one app-log line for an edit the store refused, naming only its error codes (never slide text). */
+internal expect fun logRejectedEdit(errors: List<DocumentIssue>)
+
 /**
  * First-load lifecycle state for a deck document.
  */
@@ -148,7 +151,19 @@ class DeckDocumentStore(
     var lintIssues: List<DocumentIssue> by mutableStateOf(emptyList())
         private set
 
+    /**
+     * The load errors of the last edit the store refused, because its result would not load. Studio
+     * shows them in a banner until the next accepted edit, undo or redo, or [dismissRejectedEdit].
+     */
     var lastRejectedEditErrors: List<DocumentIssue> by mutableStateOf(emptyList())
+        private set
+
+    /** The label of the edit that produced [lastRejectedEditErrors], or `null` when there is none. */
+    var lastRejectedEditLabel: String? by mutableStateOf(null)
+        private set
+
+    /** Counts refused edits, so a second identical refusal still reads as a new one. */
+    var rejectedEditCount: Long by mutableLongStateOf(0L)
         private set
 
     var revision: Long by mutableLongStateOf(0L)
@@ -265,6 +280,14 @@ class DeckDocumentStore(
         }
     }
 
+    /** Clears [lastRejectedEditErrors], when the author dismisses the banner that shows them. */
+    fun dismissRejectedEdit() {
+        mutateState {
+            lastRejectedEditErrors = emptyList()
+            lastRejectedEditLabel = null
+        }
+    }
+
     /**
      * Runs on the UI thread before every [edit] and [begin], outside the state lock. The Studio sets
      * it to save an open stage text session first, so that session's open transaction does not refuse
@@ -339,6 +362,7 @@ class DeckDocumentStore(
             previewDocumentState = null
             lintIssues = issues
             lastRejectedEditErrors = emptyList()
+            lastRejectedEditLabel = null
             revision++
             committedPair = committedDocumentState to revision
             updateDirtySyncAfterCommit()
@@ -362,6 +386,7 @@ class DeckDocumentStore(
             previewDocumentState = null
             lintIssues = issues
             lastRejectedEditErrors = emptyList()
+            lastRejectedEditLabel = null
             revision++
             committedPair = committedDocumentState to revision
             updateDirtySyncAfterCommit()
@@ -387,6 +412,7 @@ class DeckDocumentStore(
             previewDocumentState = null
             lintIssues = resolvedIssues
             lastRejectedEditErrors = emptyList()
+            lastRejectedEditLabel = null
             load = DeckLoadState.Loaded
             revision = 0L
             savedRevision = 0L
@@ -474,6 +500,7 @@ class DeckDocumentStore(
             redoStack.clear()
             committedDocumentState = newDocument
             lastRejectedEditErrors = emptyList()
+            lastRejectedEditLabel = null
             revision++
             committedPair = committedDocumentState to revision
         }
@@ -610,6 +637,7 @@ class DeckDocumentStore(
                     activeTransaction = null
                     previewDocumentState = null
                     lastRejectedEditErrors = emptyList()
+                    lastRejectedEditLabel = null
                     refreshHistoryFlags()
                     true
                 }
@@ -617,17 +645,22 @@ class DeckDocumentStore(
 
             val issues = validateDocument(candidate)
             val loadErrors = issues.filter { it.severity == IssueSeverity.LoadError }
-            return mutateState {
+            var rejected = false
+            val committed = mutateState {
                 if (!isActive) return@mutateState false
                 isActive = false
                 activeTransaction = null
                 previewDocumentState = null
                 if (loadErrors.isNotEmpty()) {
                     lastRejectedEditErrors = loadErrors
+                    lastRejectedEditLabel = label
+                    rejectedEditCount++
+                    rejected = true
                     refreshHistoryFlags()
                     return@mutateState false
                 }
                 lastRejectedEditErrors = emptyList()
+                lastRejectedEditLabel = null
                 pushCapped(undoStack, HistoryEntry(label, snapshotAtBegin))
                 redoStack.clear()
                 committedDocumentState = candidate
@@ -638,6 +671,8 @@ class DeckDocumentStore(
                 refreshHistoryFlags()
                 true
             }
+            if (rejected) logRejectedEdit(loadErrors)
+            return committed
         }
 
         override fun cancel() {

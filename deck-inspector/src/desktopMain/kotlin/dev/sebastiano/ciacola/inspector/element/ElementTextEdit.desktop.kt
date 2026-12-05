@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 
 /**
@@ -27,6 +28,13 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 @Stable
 internal class ElementTextEdit(val state: TextFieldState, private val save: (String) -> Boolean) {
     var focused by mutableStateOf(false)
+        internal set
+
+    /**
+     * Whether Studio is leaving the deck: the field is read-only, its text already flushed. Set on
+     * every composition by [rememberElementTextEdit], which reads the leave state in the caller's scope.
+     */
+    var readOnly: Boolean = false
         internal set
 
     /** The last entry [save] refused (not a valid value); cleared by the next edit or the document. */
@@ -69,6 +77,8 @@ internal fun rememberElementTextEdit(documentText: String, save: (String) -> Boo
         }
     }
     DisposableEffect(edit) { onDispose { edit.commit() } }
+    // Quitting or switching decks neither blurs nor disposes the field before the save: it flushes it.
+    edit.readOnly = RegisterPendingTextEdit { edit.commit() }
     return edit
 }
 

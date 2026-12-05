@@ -282,9 +282,10 @@ class DocumentElementInspectorController(
         val tx = activeTx ?: return
         activeTx = null
         gestureStartDocument = null
-        tx.commit()
+        val committed = tx.commit()
         val endsStageEdit = liveTextOwner == LiveTextOwner.Stage // e.g. a sibling pane's gesture
-        liveTextEdit?.let { if (it.notices.isNotEmpty()) remapNotices = remapNotices + it.notices }
+        // A refused commit changed nothing, so its fragment-delay notices are not true.
+        if (committed) liveTextEdit?.let { if (it.notices.isNotEmpty()) remapNotices = remapNotices + it.notices }
         liveTextEdit = null
         if (endsStageEdit) cancelInlineTextEdit() // Committed: closes the editor, nothing left to roll back.
     }

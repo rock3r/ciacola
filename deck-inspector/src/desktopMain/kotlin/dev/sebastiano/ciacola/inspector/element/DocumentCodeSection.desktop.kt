@@ -173,6 +173,7 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
     val edit = rememberElementTextEdit(code.value) { text -> controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId) }
     TextArea(
         state = edit.state,
+        readOnly = edit.readOnly,
         enabled = enabled && LocalInspectorEnabled.current,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 10),
         textStyle = inspectorBodyStyle().copy(fontFamily = FontFamily.Monospace),
@@ -211,6 +212,7 @@ private fun HighlightLinesField(
     }
     TextField(
         state = edit.state,
+        readOnly = edit.readOnly,
         enabled = enabled && LocalInspectorEnabled.current,
         outline = if (edit.invalid) Outline.Error else Outline.None,
         placeholder = { Text("e.g. 2, 4-6", style = inspectorBodyStyle()) },
