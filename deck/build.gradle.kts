@@ -392,6 +392,70 @@ tasks.register<JavaExec>("exportVideo") {
     }
 }
 
+val requestedBeatProp = ciacolaArgProp("ciacola.beat")
+val requestedAtMsProp = ciacolaArgProp("ciacola.atMs")
+val requestedTimeMsProp = ciacolaArgProp("ciacola.timeMs")
+val requestedLoopMsProp = ciacolaArgProp("ciacola.loopMs")
+val requestedFromProp = ciacolaArgProp("ciacola.from")
+val requestedToProp = ciacolaArgProp("ciacola.to")
+val requestedFromMsProp = ciacolaArgProp("ciacola.fromMs")
+val requestedToMsProp = ciacolaArgProp("ciacola.toMs")
+val requestedLoopDurationMsProp = ciacolaArgProp("ciacola.loopDurationMs")
+val requestedCaptureRequestProp = ciacolaArgProp("ciacola.request")
+
+fun JavaExec.captureArgs(modeFlag: String) {
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    val requestFile = requestedCaptureRequestProp.orNull
+    if (requestFile != null) {
+        // A JSON request file carries everything; the other properties do not apply.
+        args("--capture-request=$requestFile")
+        return
+    }
+    args(modeFlag, "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedSlideProp.orNull?.let { args("--slide=$it") }
+    requestedBeatProp.orNull?.let { args("--beat=$it") }
+    requestedOutProp.orNull?.let { args("--out=$it") }
+    requestedSizeProp.orNull?.let { args("--size=$it") }
+    requestedThemeProp.orNull?.let { args("--theme=$it") }
+}
+
+tasks.register<JavaExec>("captureFrames") {
+    description =
+        "Headlessly renders PNG frames at any moment and prints a JSON summary " +
+            "(use -Pciacola.deck=<id|path> with -Pciacola.slide=<id|n> [-Pciacola.beat=<n>] " +
+            "[-Pciacola.atMs=<ms,...>] and/or -Pciacola.timeMs=<ms,...>; [-Pciacola.loopMs=<ms,...>])."
+    group = "verification"
+    captureArgs("--capture-frames")
+    if (requestedCaptureRequestProp.orNull == null) {
+        requestedAtMsProp.orNull?.let { args("--at-ms=$it") }
+        requestedTimeMsProp.orNull?.let { args("--time-ms=$it") }
+        requestedLoopMsProp.orNull?.let { args("--loop-ms=$it") }
+    }
+}
+
+tasks.register<JavaExec>("captureVideo") {
+    description =
+        "Headlessly renders an MP4 of a range and prints a JSON summary (use -Pciacola.deck=<id|path> with " +
+            "-Pciacola.from=<slide[:beat]> -Pciacola.to=<slide[:beat]>, or -Pciacola.fromMs/-Pciacola.toMs, " +
+            "or -Pciacola.slide=<id|n> [-Pciacola.beat=<n>] -Pciacola.loopDurationMs=<ms>; [-Pciacola.fps=<n>])."
+    group = "distribution"
+    captureArgs("--capture-video")
+    if (requestedCaptureRequestProp.orNull == null) {
+        requestedFromProp.orNull?.let { args("--from=$it") }
+        requestedToProp.orNull?.let { args("--to=$it") }
+        requestedFromMsProp.orNull?.let { args("--from-ms=$it") }
+        requestedToMsProp.orNull?.let { args("--to-ms=$it") }
+        requestedLoopDurationMsProp.orNull?.let { args("--loop-duration-ms=$it") }
+        requestedFpsProp.orNull?.let { args("--fps=$it") }
+    }
+}
+
 val requestedTimeoutProp = ciacolaArgProp("ciacola.timeout")
 val requestedStoryboardDirProp = ciacolaArgProp("ciacola.storyboardDir")
 val requestedIncludeTakenProp = ciacolaArgProp("ciacola.includeTaken")

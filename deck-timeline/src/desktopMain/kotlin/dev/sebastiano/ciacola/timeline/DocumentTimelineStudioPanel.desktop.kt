@@ -182,7 +182,8 @@ fun DocumentTimelineStudioPanel(
         val restored = controller.consumeScopeZoomRestored()
         if (onlyScopeChanged && restored) return@LaunchedEffect
 
-        val skipAutoFrameFromScrub = controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub
+        val skipAutoFrameFromScrub = controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub ||
+            controller.isPlaybackFollowOptedOut
         when (controller.trackFilterMode) {
             TimelineTrackFilterMode.CurrentSlide -> {
                 if (filteredTracks.isNotEmpty()) listState.scrollToItem(0)
@@ -655,7 +656,11 @@ fun DocumentTimelineCollapsedBar(
         val onlyScopeChanged = previous != null && previous.first == syncKey.first && previous.second != syncKey.second
         val restored = controller.consumeScopeZoomRestored()
         if (onlyScopeChanged && restored) return@LaunchedEffect
-        if (controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub) return@LaunchedEffect
+        if (controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub ||
+            controller.isPlaybackFollowOptedOut
+        ) {
+            return@LaunchedEffect
+        }
 
         if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
             controller.activeSlideTimeRange()?.let { (s, e) ->

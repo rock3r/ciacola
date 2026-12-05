@@ -75,6 +75,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ### Timeline & Issues Dock (`F9` / `F6` / `F8`) & Insights
 - **`Timeline Tracks` (`F9`):** the App Bar's **Tracks** button. It expands the bottom Timeline from its collapsed transport bar into the full track editor, and collapses it again (switch between **`Timeline`** and **`Issues`** tabs in the bottom header). Detach the Timeline into its own window with **`F6`**. With the Timeline focused (docked, detached, or inside a loop), **`Space`** or **`K`** plays and pauses, **`J`** / **`L`** step to the previous / next build step, **`Home`** / **`End`** go to the start / end, **`=`** / **`-`** zoom and **`0`** fits the view, **`Delete`** / **`Backspace`** delete the selected animation or build step, **`↓`** / **`↑`** select the next or previous track, **`Esc`** cancels a drag, leaves a loop and then clears the selection, and the arrow keys move a focused curve handle (`⇧` for fine steps).
+- **Playback keeps the playhead in view:** when you press Play and the playhead is off screen, the Timeline scrolls to show it. While it plays, the Timeline jumps forward by about one screen each time the playhead nears the right edge. Zoom never changes. If you scroll or zoom the Timeline yourself during playback, it stops following until the next Play.
 - **`Issues` (`F8`):** runs live and full-deck checks for schema/asset/font issues, text clipping or overflow, safe-area violations, overlapping text, WCAG contrast across dark and light themes, and enabled Insights. Filter by **`All`**, **`Errors`**, **`Warnings`**, or **`Insights`**. When some Insights are hidden, the **`Show Hidden (N)`** toggle in the toolbar lists them again as dimmed rows with an **`Unhide`** button. Clicking a row jumps to the slide, Build Step, and element, while hovering/selecting a row reveals **`Fix`** (when available) and **`⋯`** (also via right-click) with **`Send to Review`** (click to queue directly with a slide screenshot, or `Alt`/`Option`-click to pre-fill the anchored composer) and **`Hide`** (on Insights). `Hide` removes the finding from the list at once, with no dialog. Studio saves the hide rule for that element, or for the slide when the finding has no element, to `<deckId>.insights-ignores.json`. Rules written by earlier versions, including slide-wide and deck-wide ones, still load and hide the findings they match. `Unhide` removes every rule that hides that finding.
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
 - **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, and logs under `CiacolaAppPaths.configDir/insights.json`.
@@ -116,7 +117,7 @@ The menu bar shows each command with its shortcut. The menus are, in order:
 | Menu | What it holds |
 |---|---|
 | **File** | Open a deck, and **Export ▸ PDF…** / **Video (MP4)…** |
-| **Edit** | Undo, Redo, Add Build Step, Ask Agent… |
+| **Edit** | Undo, Redo, Add Build Step, Add Animation…, Ask Agent… |
 | **View** | Edit, Review and Present modes; the Timeline, Inspector, Deck Theme, Issues and Overview panels; Fullscreen and Scale; Reduced Motion and Pause Ambient Loops |
 | **Deck** | Switch decks, Insights Settings…, and the **Theme**, **Linter** and **Review Comments** submenus |
 | **Show** | Presenter View, Build Step navigation, Jump to Slide…, the screen curtains, displays and Clean Show Mode |
@@ -258,10 +259,38 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 # this export plays every transition in reverse, to check how backward transitions look
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
 
+# Capture a frame at any moment. Times are in milliseconds on the Studio Timeline.
+# Beat 2 of slide "beats", 0 ms, 120 ms and 240 ms into the transition that leads into it:
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=beats -Pciacola.beat=2 -Pciacola.atMs=0,120,240
+# Deck times, and a loop sampled at 0 ms and 1000 ms after its slide started:
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.timeMs=3600,9000
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopMs=0,1000
+
+# Capture an MP4 of a range: beat to beat, a deck time range, or one beat's loops for a while
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.from=beats:1 -Pciacola.to=shared-move:0
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.fromMs=3000 -Pciacola.toMs=6000 -Pciacola.fps=60
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopDurationMs=4000
+
 # Canonicalize or verify tracked *.deck.json files
 ./gradlew :deck:formatDecks
 ./gradlew :deck:verifyDecksCanonical
 ```
+
+`captureFrames` and `captureVideo` print one JSON summary on stdout. It lists the absolute path
+of every file with the slide, beat and deck time it shows, and the same summary is saved as
+`capture.json` next to the files. Without `-Pciacola.out`, the files go into a new temporary
+directory.
+
+- A slide is its ID or its number among the slides that are not skipped. Beats count from 0.
+- `-Pciacola.atMs` is the offset into the transition that leads into the beat. For beat 0 of a
+  slide, that transition is the slide change plus the slide's entrance. Without it, the frame
+  shows the beat at rest. An offset past the end of the transition shows the beat at rest.
+- Deck time follows the Studio Timeline, including its 1.5-second click holds between beats.
+- The loop clock is the time since the slide started. It follows the deck time unless you set
+  `-Pciacola.loopMs`.
+- `-Pciacola.request=<file.json>` runs a JSON capture request instead, with any mix of frames and
+  videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+- `exportVideo` and `renderSlides` are unchanged. Videos need `ffmpeg` on `PATH`.
 
 ---
 

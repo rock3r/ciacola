@@ -133,6 +133,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
     internal var stageRootCoordinates: LayoutCoordinates? = null
     internal var stageBoundsInRoot by mutableStateOf<Rect?>(null)
     internal var stageFormatSize by mutableStateOf(IntSize(1920, 1080))
+
+    /** The slide's own density (Storyboard's scene density), for the popup anchor log only. */
+    internal var stageDensity: Float? = null
     internal var activeGraphicsLayer: GraphicsLayer? = null
 
     /** Where the open comment composer came from. Used only by [ReviewPopupAnchorLog]. */
@@ -608,6 +611,7 @@ private fun ReviewStageLayer(
     val storyboard: Storyboard? = LocalStoryboard.current
     val formatSize = storyboard?.format?.size ?: IntSize(1920, 1080)
     coordinator.stageFormatSize = formatSize
+    coordinator.stageDensity = storyboard?.format?.density?.density
 
     val cleanStageGraphicsLayer = rememberGraphicsLayer()
     coordinator.activeGraphicsLayer = cleanStageGraphicsLayer

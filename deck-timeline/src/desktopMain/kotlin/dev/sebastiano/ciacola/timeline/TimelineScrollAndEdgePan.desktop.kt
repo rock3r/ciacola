@@ -221,7 +221,7 @@ internal suspend fun runTimelineEdgeAutoPanLoop(
             rawDeltaPx
         }
         if (clampedDeltaPx != 0f) {
-            val moved = controller.viewport.scrollHorizontallyBy(clampedDeltaPx, surface)
+            val moved = controller.viewport.userScrollHorizontallyBy(clampedDeltaPx, surface)
             if (moved != 0f) {
                 seekAtClampedPointerX(controller, surface, px, width)
             }
@@ -298,7 +298,7 @@ internal fun handleTimelineScrollDelta(
             return TimelineScrollResult(consumed = false, axisState = nextState)
         }
         viewport.markSurfaceActive(surface)
-        viewport.scrollHorizontallyBy(steps * panStepPx, surface)
+        viewport.userScrollHorizontallyBy(steps * panStepPx, surface)
         return TimelineScrollResult(
             consumed = true,
             axisState = axisState.copy(lastHorizontalAbs = mag, lastHorizontalUptimeMs = uptimeMillis),
@@ -315,7 +315,7 @@ internal fun handleTimelineScrollDelta(
         }
         viewport.markSurfaceActive(surface)
         val steps = delta.x.coerceIn(-3f, 3f)
-        viewport.scrollHorizontallyBy(steps * panStepPx, surface)
+        viewport.userScrollHorizontallyBy(steps * panStepPx, surface)
         val consume = onHeaderOrRuler || delta.y == 0f || dxAbs > dyAbs * 1.2f
         val nextState = axisState.copy(
             lastHorizontalAbs = dxAbs,

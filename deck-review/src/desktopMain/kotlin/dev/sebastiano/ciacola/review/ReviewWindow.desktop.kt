@@ -470,6 +470,7 @@ private fun ReviewOuterWindowOverlay(
                 AnchoredCommentComposerPopup(
                     pending = pending,
                     entryPoint = coordinator.composerEntryPoint,
+                    slideDensity = coordinator.stageDensity,
                     store = store,
                     themePresetName = preset.name,
                     outerBoundsInRoot = outerBoundsInRoot,
@@ -523,6 +524,7 @@ private fun ReviewOuterWindowOverlay(
                     outerBoundsInRoot = outerBoundsInRoot,
                     stageBoundsInRoot = coordinator.stageBoundsInRoot,
                     stageFormatSize = coordinator.stageFormatSize,
+                    slideDensity = coordinator.stageDensity,
                     agentConfigured = agentConfigured,
                     pushAvailable = pushAvailable,
                     delivering = activePinComment.id in store.deliveringIds,

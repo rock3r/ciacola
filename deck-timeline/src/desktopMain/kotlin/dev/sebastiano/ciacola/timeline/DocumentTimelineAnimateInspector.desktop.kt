@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
-import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
@@ -301,6 +300,7 @@ private fun ElementAnimationsSection(
                         slideId = slideId,
                         nodeId = nodeId,
                         nodeKind = node.kind,
+                        nodeText = node.text?.value?.plainText,
                         nodeOpacity = node.opacity,
                         beatCount = slide?.beats?.size ?: 1,
                         horizontalAlignment = Alignment.End,
@@ -333,6 +333,7 @@ private fun ElementAnimationsSection(
                                 slideId = slideId,
                                 nodeId = nodeId,
                                 nodeKind = node.kind,
+                                nodeText = node.text?.value?.plainText,
                                 nodeOpacity = node.opacity,
                                 beatCount = slide?.beats?.size ?: 1,
                                 horizontalAlignment = Alignment.Start,
@@ -558,17 +559,12 @@ private fun AddAnimationPopupMenu(
     slideId: String,
     nodeId: String,
     nodeKind: NodeKind?,
+    nodeText: String?,
     nodeOpacity: Double,
     beatCount: Int,
     horizontalAlignment: Alignment.Horizontal = Alignment.End,
     onDismiss: () -> Unit,
 ) {
-    val allEffects = controller.effects.all
-    val compatible = allEffects.filter { nodeKind == null || nodeKind in it.supportedNodeKinds }
-    val enterEffects = compatible.filter { !it.isEmphasis && it.id != LoupeGlass.MELT }
-    val emphasisEffects = compatible.filter { it.isEmphasis }
-    val exitEffects = compatible.filter { !it.isEmphasis && it.id != LoupeGlass.EMERGE }
-
     val sameSlide = controller.currentPresentedSlideId == slideId
     val enterBeat = if (sameSlide) {
         controller.currentPresentedBeatIndex.coerceIn(0, (beatCount - 1).coerceAtLeast(0))
@@ -581,22 +577,21 @@ private fun AddAnimationPopupMenu(
         1
     }
 
-    fun addEffectBuild(category: String, decl: BuildEffectDeclaration) {
-        onDismiss()
-        val build = when (category) {
-            "Enter" -> Build.Enter(
+    fun addEffectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration) {
+        val build = when (kind) {
+            BuildEffectEdits.Kind.Enter -> Build.Enter(
                 beat = enterBeat,
                 effect = decl.id,
                 durationMs = decl.defaultDurationMs,
                 curve = decl.defaultCurve,
             )
-            "Emphasis" -> Build.Emphasis(
+            BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(
                 beat = nonEnterBeat,
                 effect = decl.id,
                 durationMs = decl.defaultDurationMs,
                 curve = decl.defaultCurve,
             )
-            else -> Build.Exit(
+            BuildEffectEdits.Kind.Exit -> Build.Exit(
                 beat = nonEnterBeat,
                 effect = decl.id,
                 durationMs = decl.defaultDurationMs,
@@ -607,96 +602,42 @@ private fun AddAnimationPopupMenu(
             slideId = slideId,
             nodeId = nodeId,
             build = build,
-            insertBeatIfNeeded = category != "Enter",
+            insertBeatIfNeeded = kind != BuildEffectEdits.Kind.Enter,
         )
     }
 
-    PopupMenu(
-        onDismissRequest = {
-            onDismiss()
-            true
-        },
+    EffectBrowserPopup(
+        controller = controller,
+        nodeKind = nodeKind,
+        nodeText = nodeText,
+        initialKind = BuildEffectEdits.Kind.Enter,
+        currentEffect = null,
+        tagPrefix = "ciacola-add-anim",
+        rootTag = "ciacola-animate-add-menu",
         horizontalAlignment = horizontalAlignment,
-        popupProperties = PopupProperties(focusable = true),
-        modifier = Modifier.widthIn(min = 180.dp).testTag("ciacola-animate-add-menu"),
-    ) {
-        submenu(
-            enabled = enterEffects.isNotEmpty(),
-            submenu = {
-                for (decl in enterEffects) {
-                    selectableItem(
-                        selected = false,
-                        onClick = { addEffectBuild("Enter", decl) },
-                    ) {
-                        Text(
-                            text = TimelineDisplayNames.humanizeId(decl.id),
-                            style = studioLabelStyle(),
-                            modifier = Modifier.testTag("ciacola-add-anim-enter-${decl.id}"),
-                        )
-                    }
-                }
-            },
-        ) {
-            Text("Enter", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-add-anim-group-enter"))
-        }
-        submenu(
-            enabled = emphasisEffects.isNotEmpty(),
-            submenu = {
-                for (decl in emphasisEffects) {
-                    selectableItem(
-                        selected = false,
-                        onClick = { addEffectBuild("Emphasis", decl) },
-                    ) {
-                        Text(
-                            text = TimelineDisplayNames.humanizeId(decl.id),
-                            style = studioLabelStyle(),
-                            modifier = Modifier.testTag("ciacola-add-anim-emphasis-${decl.id}"),
-                        )
-                    }
-                }
-            },
-        ) {
-            Text("Emphasis", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-add-anim-group-emphasis"))
-        }
-        submenu(
-            enabled = exitEffects.isNotEmpty(),
-            submenu = {
-                for (decl in exitEffects) {
-                    selectableItem(
-                        selected = false,
-                        onClick = { addEffectBuild("Exit", decl) },
-                    ) {
-                        Text(
-                            text = TimelineDisplayNames.effectName(decl.id, exit = true),
-                            style = studioLabelStyle(),
-                            modifier = Modifier.testTag("ciacola-add-anim-exit-${decl.id}"),
-                        )
-                    }
-                }
-            },
-        ) {
-            Text("Exit", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-add-anim-group-exit"))
-        }
-        separator()
-        selectableItem(
-            selected = false,
-            onClick = {
-                onDismiss()
-                controller.addBuild(
-                    slideId = slideId,
-                    nodeId = nodeId,
-                    build = Build.Change(
-                        beat = nonEnterBeat,
-                        set = buildJsonObject { put("opacity", nodeOpacity) },
-                        durationMs = 500,
-                    ),
-                    insertBeatIfNeeded = true,
-                )
-            },
-        ) {
-            Text("Change", style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-add-anim-change"))
-        }
-    }
+        onPick = ::addEffectBuild,
+        onDismiss = onDismiss,
+        footer = {
+            // A property change is not an effect, so it is offered beside the list rather than in it.
+            Link(
+                text = "Add a Change animation instead",
+                onClick = {
+                    onDismiss()
+                    controller.addBuild(
+                        slideId = slideId,
+                        nodeId = nodeId,
+                        build = Build.Change(
+                            beat = nonEnterBeat,
+                            set = buildJsonObject { put("opacity", nodeOpacity) },
+                            durationMs = 500,
+                        ),
+                        insertBeatIfNeeded = true,
+                    )
+                },
+                modifier = Modifier.testTag("ciacola-add-anim-change"),
+            )
+        },
+    )
 }
 
 /**
