@@ -50,11 +50,11 @@ class MagicMoveSectionTest {
         builds = if (after != null) listOf(Build.Enter(beat = 1, effect = "dissolve", after = after)) else emptyList(),
     )
 
-    private fun setup(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+    private fun setup(titleMatch: String = "hero"): Pair<DeckDocumentStore, DocumentElementInspectorController> {
         val doc = DeckDocument(
             id = "mm",
             slides = listOf(
-                SlideSpec(id = "a", nodes = listOf(box("logo"), box("title", match = "hero")), transition = TransitionSpec(type = TransitionType.MagicMove)),
+                SlideSpec(id = "a", nodes = listOf(box("logo"), box("title", match = titleMatch)), transition = TransitionSpec(type = TransitionType.MagicMove)),
                 SlideSpec(
                     id = "b",
                     beats = listOf(dev.sebastiano.ciacola.document.BeatSpec(), dev.sebastiano.ciacola.document.BeatSpec()),
@@ -136,6 +136,23 @@ class MagicMoveSectionTest {
         field.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(null, store.node("b", "card")!!.match)
+    }
+
+    @Test
+    fun aPairedKeyWithSpacesSurvivesConfirmingTheUnchangedMatchField() = runComposeUiTest {
+        val (store, c) = setup(titleMatch = " hero ")
+        val suggestion = c.matchSuggestionsFor("card").single { it.nodeId == "title" }
+        assertTrue(c.pairNodeWith("b", "card", suggestion))
+        assertEquals(" hero ", store.node("b", "card")!!.match)
+        show(c)
+        val field = onNodeWithTag(MagicMoveSectionTags.MATCH_FIELD, useUnmergedTree = true)
+        field.performClick()
+        waitForIdle()
+        onNodeWithTag(MagicMoveSectionTags.MATCH_ERROR, useUnmergedTree = true).assertDoesNotExist()
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(" hero ", store.node("b", "card")!!.match)
+        assertEquals(listOf("Pair for Magic Move"), store.undoHistoryLabels())
     }
 
     @Test

@@ -647,6 +647,19 @@ object CrossSlideGeometry {
      */
     fun pairingKey(node: NodeSpec): String = node.match?.let { "match:$it" } ?: "id:${node.id}"
 
+    /*
+     * Match keys compare exactly as written: spaces and case are part of the key. Trimming here would
+     * make existing decks whose keys differ only by spaces start to pair. Text typed by an author is
+     * trimmed once, where it is typed; a key copied from another element is kept as written.
+     * Every comparison of match keys goes through [pairingKey], [pairsWith] or [hasMatchKey].
+     */
+
+    /** Whether Magic Move pairs [a] with [b] by key (see [pairingKey]). */
+    fun pairsWith(a: NodeSpec, b: NodeSpec): Boolean = pairingKey(a) == pairingKey(b)
+
+    /** Whether [node] has exactly the `match` key [key]. */
+    fun hasMatchKey(node: NodeSpec, key: String): Boolean = node.match == key
+
     private fun findNodeChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
         for (node in nodes) {
             if (node.id == targetId) return listOf(node)

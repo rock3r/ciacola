@@ -72,11 +72,12 @@ fun DocumentElementInspectorController.renameNodeId(slideId: String, nodeId: Str
 }
 
 /**
- * Sets (or, when blank, removes) the Magic Move `match` key of [nodeId] on [slideId]. Returns `false`
- * and changes nothing when another element on the slide already has the key.
+ * Sets (or, when blank, removes) the Magic Move `match` key of [nodeId] on [slideId] from typed text,
+ * trimmed first (see [NodeKeyEdits.typedMatchKey]). Returns `false` and changes nothing when another
+ * element on the slide already has the key.
  */
 fun DocumentElementInspectorController.setNodeMatchKey(slideId: String, nodeId: String, key: String?): Boolean {
-    val wanted = key?.trim()?.takeIf { it.isNotEmpty() }
+    val wanted = NodeKeyEdits.typedMatchKey(key)
     if (wanted != null && NodeKeyEdits.isMatchKeyTaken(store.document, slideId, nodeId, wanted)) return false
     return applyMutation("Edit Magic Move match key", useActiveGesture = false) { doc ->
         NodeKeyEdits.setMatchKey(doc, slideId, nodeId, wanted)
@@ -167,12 +168,14 @@ private fun NodeIdField(controller: DocumentElementInspectorController, slideId:
 @Composable
 private fun NodeMatchField(controller: DocumentElementInspectorController, slideId: String, node: NodeSpec) {
     val nodeId = node.id
+    // A key copied by Pair with may keep spaces; text left as it is must not trim it and break the pair.
     val edit = rememberElementTextEdit(node.match.orEmpty()) { text ->
-        val wanted = text.trim().takeIf { it.isNotEmpty() }
-        wanted == node.match || controller.setNodeMatchKey(slideId, nodeId, wanted)
+        val wanted = NodeKeyEdits.typedMatchKey(text)
+        text == node.match.orEmpty() || wanted == node.match || controller.setNodeMatchKey(slideId, nodeId, wanted)
     }
-    val typed = edit.state.text.toString().trim()
-    val taken = typed.isNotEmpty() && typed != node.match &&
+    val text = edit.state.text.toString()
+    val typed = NodeKeyEdits.typedMatchKey(text)
+    val taken = typed != null && text != node.match && typed != node.match &&
         NodeKeyEdits.isMatchKeyTaken(controller.store.document, slideId, nodeId, typed)
     InspectorLabeledRow("Match") {
         TextField(

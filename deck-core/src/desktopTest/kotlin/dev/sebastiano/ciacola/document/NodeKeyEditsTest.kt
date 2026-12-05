@@ -465,6 +465,40 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `a suggested key with spaces is copied exactly, so picking it really pairs`() {
+        // "title" on a keys by " hero " (spaces included); "card" on b pairs with "logo" on a by "prev".
+        // "badge" on b has the trimmed key "hero", which is a different key and does not block " hero ".
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "spaced",
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    nodes = listOf(box("logo", match = "prev"), box("title", match = " hero ")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove),
+                ),
+                SlideSpec(id = "b", nodes = listOf(box("card", match = "prev"), box("badge", match = "hero"))),
+            ),
+        )
+        fun pairs(d: DeckDocument) = CrossSlideGeometry.matchCrossSlidePairs(d.slides[0], d.slides[1]).pairs.map { it.fromNodeId to it.nodeId }.toSet()
+        // Keys compare exactly: " hero " and "hero" do not pair.
+        assertEquals(setOf("logo" to "card"), pairs(doc))
+
+        val suggestion = NodeKeyEdits.matchSuggestions(doc, "b", "card").single { it.slideId == "a" && it.nodeId == "title" }
+        assertEquals(" hero ", suggestion.key)
+        val picked = NodeKeyEdits.pairWith(doc, "b", "card", suggestion)
+        assertEquals(" hero ", picked.slides[1].nodes.first { it.id == "card" }.match)
+        assertEquals(setOf("title" to "card"), pairs(picked))
+
+        // Text typed in the Match field is trimmed, as before.
+        assertEquals("hero", NodeKeyEdits.typedMatchKey(" hero "))
+        assertNull(NodeKeyEdits.typedMatchKey("   "))
+        // " hero " is taken on a by "title" exactly; its trimmed form is not.
+        assertTrue(NodeKeyEdits.isMatchKeyTaken(doc, "a", "logo", " hero "))
+        assertFalse(NodeKeyEdits.isMatchKeyTaken(doc, "a", "logo", "hero"))
+    }
+
+    @Test
     fun `rename reads the zoom direction trimmed and without case`() {
         for (direction in listOf("OUT", " out ")) {
             val doc = referenceDeck().let { d ->

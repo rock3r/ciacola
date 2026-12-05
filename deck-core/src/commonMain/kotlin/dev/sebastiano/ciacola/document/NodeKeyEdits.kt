@@ -115,7 +115,7 @@ object NodeKeyEdits {
                 // A stagger key names the arriving node only when no other node here could own it: this
                 // slide has no node of that id, or that node pairs with the renamed one by a match key.
                 val sourceOld = shownNodes(slide).firstOrNull { it.id == oldId }
-                val staggerMeansIncoming = sourceOld == null || (sourceOld.match != null && sourceOld.match == renamed.match)
+                val staggerMeansIncoming = sourceOld == null || (sourceOld.match != null && CrossSlideGeometry.pairsWith(sourceOld, renamed))
                 s = s.copy(transition = s.transition?.renameIncomingKeys(oldId, newId, renameStagger = staggerMeansIncoming))
             }
             s
@@ -140,35 +140,47 @@ object NodeKeyEdits {
     fun isMatchKeyTaken(document: DeckDocument, slideId: String, nodeId: String, key: String): Boolean {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return false
         val shown = ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
-        return flatten(shown.nodes).any { it.id != nodeId && it.match == key }
+        return flatten(shown.nodes).any { it.id != nodeId && CrossSlideGeometry.hasMatchKey(it, key) }
     }
 
     /**
-     * Sets (or, for a blank [key], removes) the `match` key of [nodeId] on [slideId]. Returns
-     * [document] unchanged when another element on the slide already has the key (see [isMatchKeyTaken]).
+     * The match key an author means by [text] typed in the Match field: the text without leading and
+     * trailing spaces, or `null` (no key) when nothing is left. Only typed text is trimmed; keys are
+     * compared exactly as written (see [CrossSlideGeometry.pairingKey]).
      */
-    fun setMatchKey(document: DeckDocument, slideId: String, nodeId: String, key: String?): DeckDocument {
-        val normalized = key?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalized != null && isMatchKeyTaken(document, slideId, nodeId, normalized)) return document
-        return updateNode(document, slideId, nodeId) { it.copy(match = normalized) }
+    fun typedMatchKey(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Sets (or, for a blank [key], removes) the `match` key of [nodeId] on [slideId] from text the
+     * author typed, so [key] is trimmed first (see [typedMatchKey]). Returns [document] unchanged when
+     * another element on the slide already has the key (see [isMatchKeyTaken]).
+     */
+    fun setMatchKey(document: DeckDocument, slideId: String, nodeId: String, key: String?): DeckDocument =
+        storeMatchKey(document, slideId, nodeId, typedMatchKey(key))
+
+    /** Stores [key] exactly as given, so it pairs with the element it was copied from. */
+    private fun storeMatchKey(document: DeckDocument, slideId: String, nodeId: String, key: String?): DeckDocument {
+        if (key != null && isMatchKeyTaken(document, slideId, nodeId, key)) return document
+        return updateNode(document, slideId, nodeId) { it.copy(match = key) }
     }
 
     /**
      * Pairs [nodeId] on [slideId] with the neighbour node of [suggestion] in one step: this node
      * takes the suggestion's key, and an unkeyed neighbour takes it too, because a keyed node never
-     * pairs with an unkeyed one.
+     * pairs with an unkeyed one. The key is copied exactly as the neighbour has it, spaces included,
+     * because Magic Move compares keys exactly.
      */
     fun pairWith(document: DeckDocument, slideId: String, nodeId: String, suggestion: MatchSuggestion): DeckDocument {
         // Neither side may take a key that another element on its slide already has.
         if (isMatchKeyTaken(document, slideId, nodeId, suggestion.key)) return document
-        if (suggestion.keyed) return setMatchKey(document, slideId, nodeId, suggestion.key)
+        if (suggestion.keyed) return storeMatchKey(document, slideId, nodeId, suggestion.key)
         if (isMatchKeyTaken(document, suggestion.slideId, suggestion.nodeId, suggestion.key)) return document
         // An unkeyed neighbour must take the key too. When it cannot (it is not among the neighbour's
         // own nodes, for example on a reprise), change nothing rather than break an id pair.
         val neighbour = document.slides.firstOrNull { it.id == suggestion.slideId } ?: return document
         if (suggestion.nodeId !in allIds(neighbour.nodes)) return document
-        val withKey = setMatchKey(document, slideId, nodeId, suggestion.key)
-        return setMatchKey(withKey, suggestion.slideId, suggestion.nodeId, suggestion.key)
+        val withKey = storeMatchKey(document, slideId, nodeId, suggestion.key)
+        return storeMatchKey(withKey, suggestion.slideId, suggestion.nodeId, suggestion.key)
     }
 
     /**
@@ -184,7 +196,6 @@ object NodeKeyEdits {
         if (index < 0) return emptyList()
         val slide = active[index]
         val node = findNode(slide.nodes, nodeId) ?: return emptyList()
-        val ownKey = node.match ?: node.id
         val slidesById = document.slides.associateBy { it.id }
         val takenHere = flatten(ZoomNavigation.resolveReprise(slide, slidesById).nodes)
             .filter { it.id != nodeId }
@@ -205,11 +216,11 @@ object NodeKeyEdits {
                 val key = n.match ?: n.id
                 if (key.isBlank() || !seen.add(key)) continue
                 // Already paired: same key, and keyed on both sides or on neither.
-                if (key == ownKey && (n.match != null) == (node.match != null)) continue
+                if (CrossSlideGeometry.pairsWith(node, n)) continue
                 // A key that another element here already has would pair that element, not this one. An
                 // unkeyed neighbour takes the key too, so the key must also be free on its own slide.
                 if (key in takenHere) continue
-                if (n.match == null && shownNodes.any { it.id != n.id && it.match == key }) continue
+                if (n.match == null && shownNodes.any { it.id != n.id && CrossSlideGeometry.hasMatchKey(it, key) }) continue
                 result += MatchSuggestion(
                     key = key,
                     slideId = neighbour.id,
