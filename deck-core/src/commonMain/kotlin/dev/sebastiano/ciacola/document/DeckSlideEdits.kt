@@ -5,8 +5,9 @@ import androidx.compose.runtime.Immutable
 /**
  * What [DeckSlideEdits.deleteSlide] changed besides removing the slide, and what it left for lint.
  *
- * - [materializedReprises]: reprise slides of the deleted hub. Each one becomes an ordinary slide
- *   that keeps the hub's settled content, so it still looks the same.
+ * - [materializedReprises]: reprise slides of the deleted hub. Each one becomes an ordinary
+ *   one-beat slide that keeps the hub's settled content, so it still looks the same (see
+ *   [DeckSlideEdits.materializeReprise]).
  * - [retargetedZooms]: `slideId/nodeId` of zoom nodes that showed the deleted slide. They now show
  *   the slide that took its place.
  * - [orphanedZooms]: zoom nodes that showed the deleted slide when no slide follows it. Lint reports
@@ -57,14 +58,58 @@ object DeckSlideEdits {
     }
 
     /** The references [deleteSlide] would fix, without changing the document. */
-    fun deleteReport(document: DeckDocument, slideId: String): SlideDeleteReport = deleteSlide(document, slideId).second
+    fun deleteReport(
+        document: DeckDocument,
+        slideId: String,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    ): SlideDeleteReport = deleteSlide(document, slideId, specimens).second
+
+    /**
+     * Turns the reprise [slide] into an ordinary slide that looks like the reprise does: the hub's
+     * nodes as they rest on its last beat, on a single beat of its own.
+     *
+     * A resolved reprise keeps the hub's clip playback and particle simulation builds on their hub
+     * beats and replays them as if resting on the hub's last beat (`settledFromBeat`, which is never
+     * saved). An ordinary slide has no such field, and those beats would be out of its range. So
+     * every kept build moves to beat 0, where the slide rests, in its original order, and every
+     * specimen track (declared in [specimens] or overridden on the node) runs on beat 0 too. The
+     * slide then settles into the same state, with the same builds and tracks applied.
+     */
+    fun materializeReprise(
+        slide: SlideSpec,
+        slidesById: Map<String, SlideSpec>,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    ): SlideSpec {
+        val resolved = ZoomNavigation.resolveReprise(slide, slidesById)
+        if (resolved.settledFromBeat == null) return slide
+        fun rebase(node: NodeSpec): NodeSpec {
+            val specimen = node.specimen?.let { payload ->
+                val declared = specimens.find(payload.ref)?.tracks?.map { it.name }.orEmpty()
+                val names = (declared + payload.tracks.keys).distinct()
+                payload.copy(tracks = names.associateWith { (payload.tracks[it] ?: SpecimenTrackOverride()).copy(beat = 0) })
+            }
+            val rebased = node.copy(builds = node.builds.map { it.withBeat(0) }, specimen = specimen)
+            return rebased.withChildren(rebased.children.map(::rebase))
+        }
+        return resolved.copy(
+            reprise = null,
+            overrides = emptyMap(),
+            settledFromBeat = null,
+            beats = listOf(resolved.beats.firstOrNull() ?: BeatSpec()),
+            nodes = resolved.nodes.map(::rebase),
+        )
+    }
 
     /**
      * Removes [slideId] and fixes what pointed at it (see [SlideDeleteReport]): reprises of it are
      * turned into ordinary slides, zoom nodes that showed it show the slide that took its place, and
      * its loop keys go. A Magic Move into it from the previous slide is reported, not changed.
      */
-    fun deleteSlide(document: DeckDocument, slideId: String): Pair<DeckDocument, SlideDeleteReport> {
+    fun deleteSlide(
+        document: DeckDocument,
+        slideId: String,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    ): Pair<DeckDocument, SlideDeleteReport> {
         val index = document.slides.indexOfFirst { it.id == slideId }
         require(index >= 0) { "Slide '$slideId' not found." }
         require(canDeleteSlide(document, slideId)) { "Cannot delete the last slide that plays." }
@@ -79,7 +124,7 @@ object DeckSlideEdits {
         val remaining = document.slides.filter { it.id != slideId }.map { slide ->
             val base = if (slide.reprise == slideId) {
                 materialized += slide.id
-                ZoomNavigation.resolveReprise(slide, byId).copy(reprise = null, overrides = emptyMap(), settledFromBeat = null)
+                materializeReprise(slide, byId, specimens)
             } else {
                 slide
             }

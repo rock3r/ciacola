@@ -96,8 +96,9 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
     val name = slideName(before.slide(target), target)
     val index = before.slides.indexOfFirst { it.id == target }
     val issuesBefore = store.lintIssues.mapTo(HashSet()) { it.code to it.address }
-    var report = DeckSlideEdits.deleteReport(before, target)
-    val ok = slideEdit("Delete slide") { doc -> DeckSlideEdits.deleteSlide(doc, target).also { report = it.second }.first }
+    val specimens = elementController.specimens
+    var report = DeckSlideEdits.deleteReport(before, target, specimens)
+    val ok = slideEdit("Delete slide") { doc -> DeckSlideEdits.deleteSlide(doc, target, specimens).also { report = it.second }.first }
     if (!ok) return false
     val after = store.document.slides
     val next = after.drop(index).firstOrNull { !it.skipped } ?: after.take(index).lastOrNull { !it.skipped }
@@ -146,7 +147,7 @@ internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId
         val slides = store.document.slides
         val next = slides.drop(index + 1).firstOrNull { !it.skipped } ?: slides.take(index).lastOrNull { !it.skipped }
         next?.let { showSlide(it.id) }
-        showShortcutToast("Skipped ${slideName(doc.slide(target), target)} · unskip it from the previous slide's menu")
+        showShortcutToast("Skipped ${slideName(doc.slide(target), target)} · unskip it from Slide ▸ Skipped Slides")
     } else {
         showSlide(target)
     }
@@ -170,6 +171,15 @@ private fun skippedSlidesAfter(document: DeckDocument, slideId: String): List<Sl
     if (index < 0) return emptyList()
     return document.slides.drop(index + 1).takeWhile { it.skipped }
 }
+
+/**
+ * The Slide menu's `Skipped Slides` submenu: one `(label, unskip)` row per skipped slide, in deck
+ * order. A skipped slide shows nowhere else when no playing slide comes before it.
+ */
+internal fun StudioWorkspaceController.skippedSlideMenuItems(): List<Pair<String, () -> Unit>> =
+    store.document.slides.withIndex().filter { it.value.skipped }.map { (index, slide) ->
+        "${index + 1}. ${slideName(slide, slide.id).removeSurrounding("“", "”")}" to { setSlideSkipped(false, slide.id); Unit }
+    }
 
 /**
  * The right-click menu rows for [slideId]: insert, duplicate and rename; skip (and unskip the skipped

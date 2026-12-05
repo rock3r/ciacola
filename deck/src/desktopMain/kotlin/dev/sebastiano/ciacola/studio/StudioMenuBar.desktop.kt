@@ -77,6 +77,8 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
     Menu("Slide") {
         val enabled = workspace.canEditSlides && !workspace.isTextEditingActive
         StudioActions.SlideOperations.forEach { CommandItem(workspace, it, enabled, !workspace.isTextEditingActive) { workspace.runSlideOperation(it) } }
+        val skipped = workspace.skippedSlideMenuItems()
+        Menu("Skipped Slides", enabled = enabled && skipped.isNotEmpty()) { skipped.forEach { (label, unskip) -> Item(label, onClick = unskip) } }
     }
     Menu("View") {
         // Like the window's key handler, View accelerators yield while a text field or a captured
