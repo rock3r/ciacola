@@ -204,7 +204,11 @@ object NodeKeyEdits {
         }
         val renamed = node.copy(
             id = if (node.id == oldId) newId else node.id,
-            builds = node.builds.map { b -> if (b.after != null) b.withAfter(after(b.after)) else b },
+            builds = node.builds.map { b ->
+                val linked = if (b.after != null) b.withAfter(after(b.after)) else b
+                // A change patch can set a connector end or a target on a later beat; rename those too.
+                if (linked is Build.Change) linked.copy(set = NodeRefPatchRename.rename(linked.set, oldId, newId)) else linked
+            },
             connector = node.connector?.let { c -> c.copy(from = ref(c.from)!!, to = ref(c.to)!!) },
             loupe = node.loupe?.let { l -> l.copy(target = ref(l.target)!!) },
             particles = node.particles?.let { p ->

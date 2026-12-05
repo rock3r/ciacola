@@ -6,6 +6,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Renaming a node id with its references, and the Magic Move `match` key edits and suggestions. */
 class NodeKeyEditsTest {
@@ -199,6 +203,57 @@ class NodeKeyEditsTest {
         // An unkeyed reprise node cannot take a key, so pairing with one changes nothing.
         val unkeyed = MatchSuggestion("logo", "hub-2", 2, "logo", keyed = false, neighbour = MatchNeighbour.Next, magicMove = true)
         assertSame(doc, NodeKeyEdits.pairWith(doc, "b", "card", unkeyed))
+    }
+
+    @Test
+    fun `rename follows references inside change patches on later beats`() {
+        fun change(set: String) = Build.Change(beat = 1, set = Json.parseToJsonElement(set).jsonObject)
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "patches",
+            slides = listOf(
+                SlideSpec(
+                    id = "s",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        box("old"),
+                        box("other"),
+                        NodeSpec(
+                            id = "link",
+                            connector = ConnectorPayload(from = "other", to = "other"),
+                            builds = listOf(change("""{"connector":{"from":"old","to":"other"}}""")),
+                        ),
+                        NodeSpec(
+                            id = "lens",
+                            loupe = LoupePayload(target = "inner", children = listOf(box("inner"))),
+                            builds = listOf(change("""{"loupe":{"target":"old"},"title":"old"}""")),
+                        ),
+                        box(
+                            "fx",
+                            builds = listOf(
+                                change(
+                                    """{"particles":{"fields":[{"id":"f","kind":"attractor","target":"old"}],""" +
+                                        """"physics":{"bodies":[{"id":"b","node":"old","text":"other"}]}}}""",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val renamed = NodeKeyEdits.renameNode(doc, "s", "old", "hero").slides.single().nodes.associateBy { it.id }
+        fun set(id: String) = (renamed.getValue(id).builds.single() as Build.Change).set
+        val connector = set("link").getValue("connector").jsonObject
+        assertEquals("hero", connector.getValue("from").jsonPrimitive.content)
+        assertEquals("other", connector.getValue("to").jsonPrimitive.content)
+        assertEquals("hero", set("lens").getValue("loupe").jsonObject.getValue("target").jsonPrimitive.content)
+        // A value that is not a reference keeps its text.
+        assertEquals("old", set("lens").getValue("title").jsonPrimitive.content)
+        val particles = set("fx").getValue("particles").jsonObject
+        assertEquals("hero", particles.getValue("fields").jsonArray.single().jsonObject.getValue("target").jsonPrimitive.content)
+        val body = particles.getValue("physics").jsonObject.getValue("bodies").jsonArray.single().jsonObject
+        assertEquals("hero", body.getValue("node").jsonPrimitive.content)
+        assertEquals("other", body.getValue("text").jsonPrimitive.content)
     }
 
     @Test
