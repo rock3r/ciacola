@@ -312,7 +312,10 @@ class TextMorphSequencedPhasesTest {
             .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
 
         assertTrue(controller.resizeTrackBarDuration(ref(), 15_000, useActiveGesture = false))
-        assertEquals(15_000, store.document.slides[0].transition!!.durationMs)
+        // The resize is the element's own duration, so the shared transition keeps its 500 ms.
+        val transition = store.document.slides[0].transition!!
+        assertEquals(15_000, transition.elements["t"]?.durationMs, "No 10 s cap on a timeline resize")
+        assertEquals(500, transition.durationMs)
         assertEquals(15_000, ref().trackPlan.durationMs, "The bar is as long as requested")
     }
 

@@ -118,7 +118,7 @@ class MagicMoveChoreographySpectreTest {
 
     /** Types [value] into a Magic Move field and commits it with [commitKey]. */
     private suspend fun QaStudio.enter(field: String, value: String, commitKey: Int) {
-        val node = automator.waitForNode(tag = "ciacola-commit-field-$field", timeout = 5.seconds)
+        val node = automator.waitForNode(tag = "ciacola-scrub-input-$field", timeout = 5.seconds)
         automator.click(node)
         settle()
         withHeldKey(KeyEvent.VK_META) {
@@ -365,7 +365,7 @@ class MagicMoveChoreographySpectreTest {
             choose("ciacola-mm-element-easing", "Keynote Magic Move")
             choose("ciacola-mm-element-path", "Arc down")
             assertEquals(Curve.Preset("keynote.magicMove"), transition.elements["one"]?.curve)
-            automator.waitForNode(tag = "ciacola-commit-field-mm-element-arc-height", timeout = 5.seconds)
+            automator.waitForNode(tag = "ciacola-scrub-input-mm-element-arc-height", timeout = 5.seconds)
             automator.waitForNode(tag = "ciacola-mm-element-reset", timeout = 5.seconds)
             settle()
             capture("mm-choreo-10-narrow-inspector.png")
@@ -378,11 +378,11 @@ class MagicMoveChoreographySpectreTest {
 
             val controls = mapOf(
                 "ciacola-mm-element-partner" to 120,
-                "ciacola-commit-field-mm-element-delay" to 64,
-                "ciacola-commit-field-mm-element-duration" to 64,
+                "ciacola-scrub-input-mm-element-delay" to 64,
+                "ciacola-scrub-input-mm-element-duration" to 64,
                 "ciacola-mm-element-easing" to 120,
                 "ciacola-mm-element-path" to 120,
-                "ciacola-commit-field-mm-element-arc-height" to 64,
+                "ciacola-scrub-input-mm-element-arc-height" to 64,
                 "ciacola-mm-element-reset" to 40,
             )
             for ((tag, minWidth) in controls) {
@@ -395,11 +395,11 @@ class MagicMoveChoreographySpectreTest {
             }
             // Each row label ends before its control starts, so no label is covered.
             val rows = mapOf(
-                "Delay" to "ciacola-commit-field-mm-element-delay",
-                "Duration" to "ciacola-commit-field-mm-element-duration",
+                "Delay" to "ciacola-scrub-input-mm-element-delay",
+                "Duration" to "ciacola-scrub-input-mm-element-duration",
                 "Easing" to "ciacola-mm-element-easing",
                 "Path" to "ciacola-mm-element-path",
-                "Arc height" to "ciacola-commit-field-mm-element-arc-height",
+                "Arc height" to "ciacola-scrub-input-mm-element-arc-height",
             )
             for ((label, tag) in rows) {
                 val control = checkNotNull(automator.findOneByTestTag(tag)?.boundsOnScreen)

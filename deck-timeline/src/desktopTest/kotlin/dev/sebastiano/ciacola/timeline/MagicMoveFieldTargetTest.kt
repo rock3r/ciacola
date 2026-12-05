@@ -79,7 +79,7 @@ class MagicMoveFieldTargetTest {
     }
 
     private fun ComposeUiTest.type(field: String, text: String) {
-        val node = onNodeWithTag("ciacola-commit-field-$field", useUnmergedTree = true)
+        val node = onNodeWithTag("ciacola-scrub-input-$field", useUnmergedTree = true)
         node.performClick()
         waitForIdle()
         node.performTextReplacement(text)
@@ -87,7 +87,7 @@ class MagicMoveFieldTargetTest {
     }
 
     private fun ComposeUiTest.shown(field: String): String =
-        onNodeWithTag("ciacola-commit-field-$field", useUnmergedTree = true)
+        onNodeWithTag("ciacola-scrub-input-$field", useUnmergedTree = true)
             .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     @Test
@@ -105,7 +105,7 @@ class MagicMoveFieldTargetTest {
 
         // An edit for two, committed with Enter, goes to two and leaves one alone.
         type("mm-element-duration", "1200")
-        onNodeWithTag("ciacola-commit-field-mm-element-duration", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        onNodeWithTag("ciacola-scrub-input-mm-element-duration", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(1200, controller.transition.elements["two"]?.durationMs)
         assertEquals(1500, controller.transition.elements["one"]?.durationMs)
@@ -134,7 +134,7 @@ class MagicMoveFieldTargetTest {
     @Test
     fun `selecting another element without typing writes nothing`() = runComposeUiTest {
         val controller = show()
-        onNodeWithTag("ciacola-commit-field-mm-element-duration", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-scrub-input-mm-element-duration", useUnmergedTree = true).performClick()
         waitForIdle()
         runOnIdle { controller.selectTrack(controller.moveTrackId("two")) }
         waitForIdle()
