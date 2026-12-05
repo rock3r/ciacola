@@ -201,7 +201,7 @@ class DocumentElementInspectorController(
      */
     fun selectNode(nodeId: String?, additive: Boolean = false) {
         if (inlineEditingNodeId != null && inlineEditingNodeId != nodeId) {
-            cancelInlineTextEdit()
+            saveInlineTextEdit() // Another element or an empty-stage click keeps the typed text.
         }
         if (additive && nodeId != null) {
             val next = LinkedHashSet(selectedNodeIds)
@@ -219,7 +219,7 @@ class DocumentElementInspectorController(
     /** Replaces the multi-selection with [nodeIds], making [primaryId] (or the last ID) primary. */
     fun selectNodes(nodeIds: Set<String>, primaryId: String? = null) {
         if (inlineEditingNodeId != null && inlineEditingNodeId !in nodeIds) {
-            cancelInlineTextEdit()
+            saveInlineTextEdit()
         }
         updateSelection(nodeIds, primaryId)
     }

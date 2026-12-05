@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -60,6 +61,11 @@ class InlineEditorLivePreviewTest {
                         id = "title",
                         frame = FrameSpec(x = 100.0, y = 100.0, w = 400.0, h = 80.0),
                         text = TextPayload(value = value),
+                    ),
+                    NodeSpec(
+                        id = "subtitle",
+                        frame = FrameSpec(x = 100.0, y = 300.0, w = 400.0, h = 80.0),
+                        text = TextPayload(value = RichTextValue.Plain("Sub")),
                     ),
                 ),
             ),
@@ -279,5 +285,58 @@ class InlineEditorLivePreviewTest {
         assertNull(c.inlineEditingNodeId)
         assertEquals("Hello", text(store))
         assertFalse(store.canUndo, "nothing to save, so no undo step")
+    }
+
+    @Test
+    fun selectingAnotherElementSavesTheTypedText() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!")), "Hello!")
+
+        c.selectNode("subtitle")
+
+        assertNull(c.inlineEditingNodeId, "the editor closes")
+        assertEquals("subtitle", c.selectedNodeId)
+        assertEquals("Hello!", text(store), "the typed text is saved")
+        assertFalse(store.hasOpenTransaction)
+        store.undo()
+        assertEquals("Hello", text(store), "the saved edit is one undo step")
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun clickingEmptyStageSavesTheTypedText() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 0, removedLength = 5, insertedText = "Bye")), "Bye")
+
+        c.selectNode(null) // What an empty-stage click does.
+
+        assertNull(c.inlineEditingNodeId)
+        assertNull(c.selectedNodeId)
+        assertEquals("Bye", text(store))
+        store.undo()
+        assertEquals("Hello", text(store))
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun selectingAnotherElementWithUnchangedTextOnlyClosesTheEditor() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+
+        c.selectNodes(setOf("subtitle"))
+
+        assertNull(c.inlineEditingNodeId)
+        assertEquals("Hello", text(store))
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun escOutsideTheEditorSavesTheTypedText() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!")), "Hello!")
+
+        assertTrue(c.handleShortcut(Key.Escape))
+
+        assertNull(c.inlineEditingNodeId)
+        assertEquals("Hello!", text(store), "only the editor's own Esc or Cancel discards")
     }
 }

@@ -187,7 +187,7 @@ internal fun DocumentTextSection(
     }
     fun cancelLiveEdit() {
         val original = textAtFocus ?: return
-        controller.cancelLiveTextEdit()
+        if (controller.inlineEditingNodeId == null) controller.cancelLiveTextEdit() // Never the stage editor's preview.
         textFieldState.setTextAndPlaceCursorAtEnd(original)
     }
 

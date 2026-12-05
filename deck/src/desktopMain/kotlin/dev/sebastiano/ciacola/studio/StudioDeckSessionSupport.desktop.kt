@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.render.buildDocumentSpeakerNotes
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.DeckSpeakerNotes
 import dev.sebastiano.ciacola.presenter.PresenterController
@@ -262,8 +263,8 @@ internal fun pickCodeSchemeFile(): Path? {
 }
 
 /**
- * Runs before the outgoing deck is flushed for a deck switch or quit: cancels uncommitted drag and
- * inline-text transactions, then commits an open speaker-notes draft into the outgoing store so the
+ * Runs before the outgoing deck is flushed for a deck switch or quit: cancels uncommitted drags,
+ * saves an open stage text edit, then commits an open speaker-notes draft into the outgoing store so the
  * flush that follows persists it (and nothing can land in the incoming deck).
  */
 internal fun prepareToLeaveDeck(
@@ -272,7 +273,7 @@ internal fun prepareToLeaveDeck(
     presenterController: PresenterController?,
 ) {
     workspace.cancelAnyActiveGesture()
-    elementController.cancelInlineTextEdit()
+    elementController.saveInlineTextEdit() // Into the outgoing store, before the flush.
     presenterController?.commitEditingNotesIfDirty()
 }
 

@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
+import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.awt.FileDialog
@@ -224,6 +225,8 @@ internal fun StudioWorkspaceController.addBuildStepImpl(): Boolean {
 }
 
 internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
+    // The stage text editor's preview is saved, not rolled back: only its own Esc or Cancel discards.
+    elementController.saveInlineTextEdit()
     var cancelled = false
     if (timelineController.hasActiveGesture) {
         cancelled = timelineController.cancelActiveGesture() || cancelled
@@ -242,6 +245,8 @@ internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
 }
 
 internal fun StudioWorkspaceController.undoImpl(): Boolean {
+    // With the stage text editor open, document undo waits: the edit stays open with its text.
+    if (elementController.inlineEditingNodeId != null) return false
     elementController.commitLiveTextEdit()
     if (cancelAnyActiveGesture()) {
         showShortcutToast("Canceled gesture")
@@ -255,6 +260,7 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
 }
 
 internal fun StudioWorkspaceController.redoImpl(): Boolean {
+    if (elementController.inlineEditingNodeId != null) return false
     elementController.commitLiveTextEdit()
     if (!store.canRedo) return false
     store.redo()
@@ -400,7 +406,7 @@ fun StudioWorkspaceSyncEffects(
                 workspace.issuesDockOpen = true
             }
         } else {
-            workspace.elementController.cancelInlineTextEdit()
+            workspace.elementController.saveInlineTextEdit()
             workspace.elementController.cancelStageDragPreview()
         }
     }

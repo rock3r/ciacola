@@ -44,6 +44,7 @@ import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWin
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -742,7 +743,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         timelineWindow.detachedWindowVisible = false
         themeWindow.visible = false
         lintWindow.visible = false
-        elementController.cancelInlineTextEdit()
+        elementController.saveInlineTextEdit()
         elementController.selectNode(null)
         reviewStageCoordinator.inspectModeEnabled = false
         reviewStageCoordinator.dismissActivePopups()

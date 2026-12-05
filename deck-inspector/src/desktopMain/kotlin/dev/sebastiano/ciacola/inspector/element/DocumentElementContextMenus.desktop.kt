@@ -731,11 +731,12 @@ internal object DocumentElementInspectorKeys {
         isShiftDown: Boolean,
     ): Boolean {
         if (!isCommandDown && key == Key.Escape) {
-            if (controller.cancelGesture()) return true
+            // Esc outside the stage editor saves its text; only the editor's own Esc or Cancel discards.
             if (controller.inlineEditingNodeId != null) {
-                controller.cancelInlineTextEdit()
+                controller.saveInlineTextEdit()
                 return true
             }
+            if (controller.cancelGesture()) return true
             if (controller.dragPreviewNodeId != null) {
                 controller.cancelStageDragPreview()
                 return true
