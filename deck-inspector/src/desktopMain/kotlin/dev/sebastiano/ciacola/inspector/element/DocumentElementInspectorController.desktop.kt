@@ -105,6 +105,7 @@ class DocumentElementInspectorController(
     var stageBoundsProvider: ((String) -> Rect?)? = null
 
     var textInputHasFocus: Boolean by mutableStateOf(false)
+    val slideSectionRequests: SlideSectionRequests = SlideSectionRequests()
     var layersTreeHasFocus: Boolean by mutableStateOf(false)
 
     /** Ephemeral stage drag preview (zero document writes until drag release). */

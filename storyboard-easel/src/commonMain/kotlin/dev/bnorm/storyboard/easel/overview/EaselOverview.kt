@@ -60,6 +60,18 @@ class OverviewQuickJumpField(
  */
 val LocalOverviewQuickJumpField = compositionLocalOf<(@Composable (OverviewQuickJumpField) -> Unit)?> { null }
 
+/**
+ * Optional wrapper around each Overview grid card, given the card's scene index: a host uses it to
+ * give the card a right-click menu.
+ */
+val LocalOverviewCardDecorator = compositionLocalOf<(@Composable (sceneIndex: Int, content: @Composable () -> Unit) -> Unit)?> { null }
+
+/**
+ * Optional handler that lets the author drag a grid card onto another one to move that slide there,
+ * called with the dragged and the target scene index. Dragging is off while Quick Jump filters the grid.
+ */
+val LocalOverviewCardReorder = compositionLocalOf<((fromSceneIndex: Int, toSceneIndex: Int) -> Unit)?> { null }
+
 /** Optional provider of a short per-slide badge (e.g. "Return to Agenda") shown on Overview cards. */
 val LocalOverviewSlideBadgeProvider = compositionLocalOf<((Int) -> String?)?> { null }
 

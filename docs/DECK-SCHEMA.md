@@ -541,6 +541,9 @@ report the usual `EFFECT_ARG_*` issues. A worked example lives in
 | `colorPulse` (emphasis) | Layer | All | Yes | — | `800 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `cycles` (`1`) |
 | `depthStack` (emphasis) | Layer | All | No | — | `4000 ms` | `turns` (whole turns of the stack direction, `1`), `swing` (deg; above `0` sways instead of turning, `0`), `cycles` (sways per build, rounded to the nearest half, at least `0.5`; `1`), and for a node without `repeat`: `count` (`30`), `distance` (stage units per copy, `3`), `angle` (deg, `45`), `nearColor` (default the slide's accent), `farColor` (`#1A1426`). See [Repeater copies](#repeater-copies-repeat) |
 | `letterField` | Layer | All (+ emphasis) | No | — | `2400 ms` | `spread` (enter/exit, `0.7`), `mode` (`ripple`, `wave`), `lift` (em, `0.25`), `swell` (`0.15`), `tilt` (deg, `8`), `dim` (`0.5`), `cycles` (`1`), `phasePerCopy` (`0.12`), `fade` (`0.02` to `0.5`, `0.15`), and for a node without `repeat`: `columns` (`9`), `rows` (`7`), `farOpacity` (`0.2`), `farScale` (`0.7`). See [Repeater copies](#repeater-copies-repeat) |
+| `outlineDraw` | Layer | `text` | Yes | — | `1400 ms` | `strokeColor` (hex or theme token; default the slide's accent), `strokeWidth` (em, `0.025`), `trace` (share of the build that traces the outline, `0.7`), `fillAt` (share of the build where the fill starts, `0.55`) |
+| `auroraFill` (emphasis) | Layer | `text` | Yes | — | `6000 ms` | `colors` (2 or 3 comma-separated hex colours or theme tokens, `accent, secondary`), `speed` (drift cycles per build, `1`), `scale` (light radius as a share of the text box, `0.45`), `fade` (share used to ease the lights in and out, `0.15`) |
+| `hairlineBuild` | Layer | `text` | Yes | `up`, `down` | `900 ms` | `distance` (em, `1`), `revealPadding` (em, `0.08`), `fadeWindow` (`0`); the line-box mask is always on |
 
 ### Recipes: moving off stage and scaling from an edge
 
@@ -599,7 +602,7 @@ Silent coarsening at render time (no lint, because it depends on the fonts at ha
 
 ### 5.1 Motion presets and channels
 
-`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip`, `liquid`, `pulse`, `spin`, `shake` and `colorPulse` are **motion presets**: typographic effects built
+`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip`, `liquid`, `pulse`, `spin`, `shake`, `colorPulse`, `outlineDraw`, `auroraFill` and `hairlineBuild` are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
 amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
@@ -713,6 +716,46 @@ Lint: `UNKNOWN_MOTION_CHANNEL` (warning), `INVALID_MOTION_WINDOW`, `EMPTY_MOTION
 `MOTION_KEYFRAME_OUT_OF_RANGE`, `MOTION_KEYFRAMES_UNSORTED`, `INVALID_MOTION_WAVE` and
 `NEGATIVE_STAGGER_TOTAL_MS` (errors). A worked example deck lives in
 [`docs/decks/motion-presets.deck.json`](decks/motion-presets.deck.json).
+
+### 5.2 Glyph presets: `outlineDraw`, `auroraFill`, `hairlineBuild`
+
+`outlineDraw` and `auroraFill` change how each text piece is painted, not where it is. They need
+piece delivery (`by: "paragraph"`, `"word"` or `"character"`). On a whole text node there are no
+glyph pieces to paint, so `outlineDraw` only fades the node in and `auroraFill` does nothing; lint
+warns `TEXT_GLYPH_EFFECT_WHOLE_NODE`. Both combine with the other channels: with an `axis.<tag>` or
+`scramble` channel, the outline traces and the aurora lights the varied or substitute glyphs.
+
+- `outlineDraw` traces the outline of every glyph with one stroke. Each contour starts tracing at
+  the same time, and `stagger` spreads the pieces. The whole outline is drawn by `trace` of the
+  build. From `fillAt` the fill fades in while the stroke fades out, so the build ends on the
+  resting text. As an exit it plays backwards.
+- `auroraFill` shows two or three soft coloured lights that drift behind the glyphs, as if the text
+  were a window. All the pieces of a text share one field, in text-box coordinates. The field
+  depends only on the build's progress, so the same time always draws the same frame. A
+  whole-number `speed` loops without a seam, so `"repeat": "loop"` with `"fade": 0` keeps the lights
+  on while the beat is held. `"speed": 0` holds a still field. The lights only show while the build
+  plays: still exports and PDFs show the resting text. Lint `AURORA_FILL_COLORS_INVALID` (error)
+  flags a `colors` value that is not 2 or 3 hex colours or theme tokens.
+- `hairlineBuild` is `rise` with its line-box mask always on, a tighter mask (`revealPadding`
+  `0.08`), a one-em climb and no fade: each line climbs out of its own line box. It moves layers
+  only, so it also works with `by: "whole"`. When there is no fade, the climb is at least the
+  height of the piece's own mask box, plus the padding and a 0.25 em margin. This holds for every
+  delivery mode, so a tall line height or multi-line text still starts and ends fully outside its
+  mask. `distance` is then a minimum. `rise` with `"reveal": true` already does the masked climb;
+  `hairlineBuild` only changes the defaults.
+
+The hairline rule is not part of `hairlineBuild`: a rule drawn by the build would disappear when the
+build ends. Draw it as its own `shape` line node with a `lineDraw` build on the same beat:
+
+```json
+{ "id": "title", "text": { "value": "Hairline\nbuild" },
+  "builds": [{ "kind": "enter", "beat": 1, "effect": "hairlineBuild", "by": "paragraph", "stagger": { "ms": 140 } }] },
+{ "id": "rule", "frame": { "x": 160, "y": 760, "w": 1100, "h": 4 },
+  "shape": { "geometry": "line", "stroke": { "color": "accent", "width": 3, "cap": "round" } },
+  "builds": [{ "kind": "enter", "beat": 1, "effect": "lineDraw", "direction": "startToEnd", "delayMs": 250, "durationMs": 900 }] }
+```
+
+A worked example deck lives in [`docs/decks/text-effects.deck.json`](decks/text-effects.deck.json).
 
 ---
 

@@ -1,0 +1,260 @@
+{
+  "format": 1,
+  "id": "text-effects",
+  "title": "Text effects",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "fonts": [
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-Regular.ttf",
+      "weight": 400
+    },
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-Medium.ttf",
+      "weight": 500
+    },
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-Bold.ttf",
+      "weight": 700
+    },
+    {
+      "family": "Inter",
+      "src": "fonts/Inter-ExtraBold.ttf",
+      "weight": 800
+    }
+  ],
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#6F8BFF",
+        "surface": "#171B24",
+        "elevatedSurface": "#202634",
+        "border": "#2B3345",
+        "secondary": "#FF6FAE"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "outline",
+      "title": "Outline draw",
+      "beats": [
+        {
+          "notes": "Base: empty stage."
+        },
+        {
+          "notes": "Each letter is traced by one stroke, then the fill fades in."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "outline:title",
+          "frame": {
+            "x": 160,
+            "y": 380,
+            "w": 1600,
+            "h": 260
+          },
+          "text": {
+            "value": "Outline draw",
+            "font": "Inter",
+            "size": 200,
+            "lineHeight": 232,
+            "weight": 800
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "outlineDraw",
+              "by": "character",
+              "args": {
+                "strokeWidth": 0.02,
+                "trace": 0.7,
+                "fillAt": 0.6
+              },
+              "stagger": {
+                "ms": 55
+              },
+              "durationMs": 1600
+            }
+          ]
+        },
+        {
+          "id": "outline:caption",
+          "frame": {
+            "x": 160,
+            "y": 820,
+            "w": 1600,
+            "h": 60
+          },
+          "text": {
+            "value": "outlineDraw · by character · stagger 55 ms",
+            "font": "Inter",
+            "size": 36,
+            "lineHeight": 44,
+            "color": "muted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "aurora",
+      "title": "Aurora fill",
+      "beats": [
+        {
+          "notes": "Base: the title at rest."
+        },
+        {
+          "notes": "The glyphs open onto drifting colour light while the beat is held."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "aurora:title",
+          "frame": {
+            "x": 160,
+            "y": 380,
+            "w": 1600,
+            "h": 260
+          },
+          "text": {
+            "value": "Aurora fill",
+            "font": "Inter",
+            "size": 200,
+            "lineHeight": 232,
+            "weight": 800
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 1,
+              "effect": "auroraFill",
+              "by": "paragraph",
+              "args": {
+                "colors": "accent, secondary, #7CE0C3",
+                "speed": 1,
+                "scale": 0.45,
+                "fade": 0
+              },
+              "repeat": "loop",
+              "durationMs": 8000
+            }
+          ]
+        },
+        {
+          "id": "aurora:caption",
+          "frame": {
+            "x": 160,
+            "y": 820,
+            "w": 1600,
+            "h": 60
+          },
+          "text": {
+            "value": "auroraFill · emphasis · repeat loop",
+            "font": "Inter",
+            "size": 36,
+            "lineHeight": 44,
+            "color": "muted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hairline",
+      "title": "Hairline build",
+      "beats": [
+        {
+          "notes": "Base: empty stage."
+        },
+        {
+          "notes": "Each line climbs out of its own line box; the rule draws in under the title."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "hairline:title",
+          "frame": {
+            "x": 160,
+            "y": 250,
+            "w": 1600,
+            "h": 480
+          },
+          "text": {
+            "value": "Hairline\nbuild",
+            "font": "Inter",
+            "size": 200,
+            "lineHeight": 232,
+            "weight": 800
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "hairlineBuild",
+              "by": "paragraph",
+              "stagger": {
+                "ms": 140
+              },
+              "durationMs": 900
+            }
+          ]
+        },
+        {
+          "id": "hairline:rule",
+          "frame": {
+            "x": 160,
+            "y": 760,
+            "w": 1100,
+            "h": 4
+          },
+          "shape": {
+            "geometry": "line",
+            "stroke": {
+              "color": "accent",
+              "width": 3,
+              "cap": "round"
+            }
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "lineDraw",
+              "direction": "startToEnd",
+              "delayMs": 250,
+              "durationMs": 900,
+              "curve": "easeOut"
+            }
+          ]
+        },
+        {
+          "id": "hairline:caption",
+          "frame": {
+            "x": 160,
+            "y": 820,
+            "w": 1600,
+            "h": 60
+          },
+          "text": {
+            "value": "hairlineBuild · by paragraph · with a lineDraw rule",
+            "font": "Inter",
+            "size": 36,
+            "lineHeight": 44,
+            "color": "muted"
+          }
+        }
+      ]
+    }
+  ]
+}

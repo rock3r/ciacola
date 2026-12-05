@@ -63,6 +63,7 @@ import dev.sebastiano.ciacola.studio.StudioMenus
 import dev.sebastiano.ciacola.studio.StudioMenuActions
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.StudioMode
+import dev.sebastiano.ciacola.studio.overviewSlideOperationValues
 import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
@@ -415,6 +416,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         // The invalid-deck Details popup sends its error report to a listening agent from here.
         LocalDeckErrorAgentHandoff provides deckErrorAgentHandoff,
         *overviewProviders.localValues(),
+        *studioWorkspace.overviewSlideOperationValues(),
     ) {
         CiacolaJewelTheme(isDark = isDarkTheme) {
             CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {

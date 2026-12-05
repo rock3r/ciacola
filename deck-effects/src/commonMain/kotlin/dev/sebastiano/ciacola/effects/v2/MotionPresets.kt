@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.MotionKeyframeSpec
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.MotionWaveSpec
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.WaveShape
 import kotlin.math.abs
 import kotlin.math.round
@@ -41,6 +42,9 @@ object MotionPresets {
     /** Facing value below which a piece turning away from the viewer has fully faded. */
     private const val BACK_FACE_FADE: Float = 0.12f
 
+    /** Extra masked travel past the mask, in em, for ink that overhangs the piece's box. */
+    private const val MASK_CLEAR_MARGIN_EM: Float = 0.25f
+
     fun isPreset(effectId: String): Boolean = effectId in MotionPresetDeclarations.ids
 
     /**
@@ -70,6 +74,8 @@ object MotionPresets {
         val liquid: LiquidStyle? = null,
         /** Colour the `tint` channel pulls towards; channel overrides on other presets use [DEFAULT_TINT]. */
         val tint: Color? = null,
+        /** Glyph paint of `outlineDraw` and `auroraFill` (see [TextGlyphPresets]). */
+        val glyph: TextGlyphPresets.Style? = null,
     )
 
     /** `tint` colour when a build sets none and no theme accent was supplied. */
@@ -134,6 +140,10 @@ object MotionPresets {
             MotionPresetDeclarations.SPIN -> resolveSpin(kind, args)
             MotionPresetDeclarations.SHAKE -> resolveShake(kind, args)
             MotionPresetDeclarations.COLOR_PULSE -> resolveColorPulse(kind, args)
+            TextGlyphPresetDeclarations.OUTLINE_DRAW -> TextGlyphPresets.resolveOutlineDraw(kind, args)
+            TextGlyphPresetDeclarations.AURORA_FILL -> TextGlyphPresets.resolveAuroraFill(kind, args)
+            TextGlyphPresetDeclarations.HAIRLINE_BUILD ->
+                resolveRise(kind, TextGlyphPresets.hairlineRiseArgs(args)).copy(effectId = TextGlyphPresetDeclarations.HAIRLINE_BUILD)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -180,6 +190,8 @@ object MotionPresets {
         }
 
         var opacity = value(MotionChannelNames.OPACITY).toFloat()
+        val glyph = resolved.glyph
+        if (glyph != null) opacity *= TextGlyphPresets.wholeNodeAlpha(glyph, resolved.kind, p, context)
         var blurEm = value(MotionChannelNames.BLUR).toFloat()
         resolved.focusSweep?.let { sweep ->
             val weight = focusWeight(sweep, p, context, em)
@@ -210,8 +222,9 @@ object MotionPresets {
 
         val perspective = perspective3D(resolved, context, em, ::value)
         // A piece turning away from the viewer fades out instead of showing its mirrored back.
-        val translationX = (value(MotionChannelNames.OFFSET_X).toFloat() + tracking * trackingSlots) * em
-        val translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * em
+        val reach = maskClearingReach(resolved, clip, context, em)
+        val translationX = (value(MotionChannelNames.OFFSET_X).toFloat() * reach + tracking * trackingSlots) * em
+        val translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * reach * em
         if (perspective != null) {
             // Pieces carry their translation through the 3D placement; a whole node's graphics layer
             // applies it flat on top, so its camera view ignores it.
@@ -234,6 +247,7 @@ object MotionPresets {
             perspective = perspective,
             distortion = liquidDistortion(resolved, p, em, ::value),
             colorMatrix = tintMatrix(resolved, ::value),
+            glyphPaint = glyph?.let { TextGlyphPresets.evaluate(it, resolved.kind, p, em, context) },
         )
     }
 
@@ -808,6 +822,35 @@ object MotionPresets {
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Factor that stretches a masked travel so the piece leaves its mask completely.
+     *
+     * The reveal mask is the piece's own box ([EffectEvalContext.nodeBounds]: the whole node, or
+     * one paragraph, word or glyph box) plus padding. The travel is set in em, and a box can be
+     * taller than 1 em: a tall line height, several lines, or a whole node whose em is only a guess.
+     * With a fade, the fade hides what stays inside the mask. Without one (`hairlineBuild`, or
+     * `rise` with `fadeWindow: 0`), the travel grows until the piece clears the mask on one of its
+     * axes, for every delivery mode. Faded builds keep a factor of 1.
+     */
+    private fun maskClearingReach(resolved: ResolvedMotion, clip: EffectClip, context: EffectEvalContext, em: Float): Float {
+        if (clip !is EffectClip.RestBounds) return 1f
+        if (MotionChannelNames.OPACITY in resolved.channels) return 1f
+        val node = context.nodeBounds
+        // A small margin covers ink that overhangs the box.
+        val margin = MASK_CLEAR_MARGIN_EM * em
+        fun needed(channel: String, extent: Float, pad: Float): Float? {
+            val spec = resolved.channels[channel] ?: return null
+            val span = maxOf(abs(spec.from ?: 0.0), abs(spec.to ?: 0.0)).toFloat() * em
+            if (!(span > 0f)) return null
+            return (extent + pad + margin) / span
+        }
+        val alongX = needed(MotionChannelNames.OFFSET_X, node.width, maxOf(clip.padLeft, clip.padRight))
+        val alongY = needed(MotionChannelNames.OFFSET_Y, node.height, maxOf(clip.padTop, clip.padBottom))
+        // Clearing the mask on either axis is enough, so the shorter stretch wins.
+        val factor = listOfNotNull(alongX, alongY).minOrNull() ?: return 1f
+        return if (factor.isFinite()) factor.coerceAtLeast(1f) else 1f
+    }
 
     /**
      * Size of 1 em in px: the piece's font size when known, otherwise one line of the node's height

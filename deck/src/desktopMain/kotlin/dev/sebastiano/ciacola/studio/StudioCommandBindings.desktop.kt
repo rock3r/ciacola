@@ -19,7 +19,8 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  *   It toggles between Present and Edit and works even while a text field has focus, unless a
  *   focused editor binds `⌘⏎` to save.
  * - `F2` Presenter View, `F3` Review Inspect, `F9` / `F6` docked or detached timeline, `F7` Deck
- *   Theme, `F8` Issues, `⌥⌘I` / `Ctrl+Alt+I` Inspector, the Overview, Keyboard Shortcuts, Add Build Step (Edit mode only),
+ *   Theme, `F8` Issues, `⌥⌘I` / `Ctrl+Alt+I` Inspector, the Overview, Keyboard Shortcuts, Add Build Step and the slide
+ *   operations (Edit mode only),
  *   `⌥⌘M` / `Ctrl+Alt+M` Ask Agent and switching to deck 1–9.
  * - Undo and Redo of the document.
  *
@@ -68,6 +69,16 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         .command(StudioActions.Overview, block = workspace::toggleOverview)
         .command(StudioActions.KeyboardShortcuts) { workspace.shortcutsDialogOpen = true }
         .command(StudioActions.AddBuildStep, enabled = keysFree && editing) { workspace.addBuildStep() }
+        .command(StudioActions.InsertSlide, enabled = keysFree && editing) { workspace.insertSlideAfter() }
+        .command(StudioActions.DuplicateSlide, enabled = keysFree && editing) { workspace.duplicateSlide() }
+        .command(StudioActions.RenameSlide, enabled = keysFree && editing) { workspace.renameSlide() }
+        .command(StudioActions.SkipSlide, enabled = keysFree && editing) { workspace.setSlideSkipped(true) }
+        .command(StudioActions.MoveSlideUp, enabled = keysFree && editing) { workspace.moveSlide(-1) }
+        .command(StudioActions.MoveSlideDown, enabled = keysFree && editing) { workspace.moveSlide(1) }
+        // Deleting a slide is undoable, but a held key must not delete one slide after another.
+        .command(StudioActions.DeleteSlide, enabled = keysFree && editing, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+            workspace.deleteSlide()
+        }
         .command(StudioActions.AskAgent, enabled = keysFree && !workspace.isAudiencePresenting) { workspace.askAgentAbout() }
         .command(StudioActions.Undo) { workspace.undo() }
         .command(StudioActions.Redo) { workspace.redo() }

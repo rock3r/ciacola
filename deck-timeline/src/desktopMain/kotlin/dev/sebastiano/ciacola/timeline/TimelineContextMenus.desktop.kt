@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
+import java.util.WeakHashMap
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
 import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
 import dev.sebastiano.ciacola.ui.shortcut.shortcutText
@@ -104,4 +105,20 @@ internal fun beatTickMenuEntries(
             ),
         ),
     )
+}
+
+/**
+ * The slide operations a host offers on the timeline's slide band (insert, duplicate, skip, move,
+ * delete…), per controller. The Studio registers them; without a registration the band has no menu.
+ */
+object TimelineSlideMenus {
+    private val providers = WeakHashMap<DocumentTimelineController, (slideId: String) -> List<CiacolaContextMenuEntry>>()
+
+    fun register(controller: DocumentTimelineController, entries: (slideId: String) -> List<CiacolaContextMenuEntry>) {
+        synchronized(providers) { providers[controller] = entries }
+    }
+
+    /** The menu for [slideId] on [controller]'s slide band; empty when nothing is registered. */
+    fun entriesFor(controller: DocumentTimelineController, slideId: String): List<CiacolaContextMenuEntry> =
+        synchronized(providers) { providers[controller] }?.invoke(slideId).orEmpty()
 }

@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextTokenizer
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
@@ -54,6 +55,16 @@ class MotionPresetFrameBudgetBenchmarkTest {
 
     @Test
     fun scramble() = benchmark(MotionPresetDeclarations.SCRAMBLE)
+
+    @Test
+    fun outlineDraw() = benchmark(TextGlyphPresetDeclarations.OUTLINE_DRAW)
+
+    // Like liquid, the aurora is a runtime shader: its CPU run is reported only.
+    @Test
+    fun auroraFill() = benchmark(TextGlyphPresetDeclarations.AURORA_FILL, cpuBudgeted = false, kind = TextBuildKind.Action)
+
+    @Test
+    fun hairlineBuild() = benchmark(TextGlyphPresetDeclarations.HAIRLINE_BUILD)
 
     @Test
     fun fontCycle() = benchmark(MotionPresetDeclarations.FONT_CYCLE, EffectArgs(mapOf("fonts" to "JetBrainsMono, HankenGrotesk")))

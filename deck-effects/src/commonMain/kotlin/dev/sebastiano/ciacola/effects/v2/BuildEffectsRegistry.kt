@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.effects.v2
 
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 
 /**
  * Central 3-tier (+ Text-tier) build effects registry for Ciacola v2, plus the complete 52-entry
@@ -32,7 +33,7 @@ object BuildEffects {
     private val textOnly: Set<EffectNodeKind> = setOf(EffectNodeKind.Text)
     private val enterExit: Set<EffectBuildKind> = setOf(EffectBuildKind.Enter, EffectBuildKind.Exit)
 
-    val declarations: Map<String, EffectDeclaration> = listOf(
+    private val coreDeclarations: Map<String, EffectDeclaration> = listOf(
         EffectDeclaration(
             id = APPEAR,
             tier = EffectTier.Layer,
@@ -481,6 +482,49 @@ object BuildEffects {
                 EffectParamSpec("angle", EffectParamType.Float, minValue = 0f, maxValue = 360f),
                 EffectParamSpec("perspective", EffectParamType.Float, minValue = 1f, maxValue = 100f),
                 EffectParamSpec("turns", EffectParamType.Float, minValue = 0f, maxValue = 20f),
+                EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
+    ).associateBy { it.id }
+
+    /** Every effect, with the glyph painting presets ([TextGlyphPresetDeclarations]) last. */
+    val declarations: Map<String, EffectDeclaration> = coreDeclarations + listOf(
+        EffectDeclaration(
+            id = TextGlyphPresetDeclarations.OUTLINE_DRAW,
+            tier = EffectTier.Layer,
+            supportedKinds = enterExit,
+            supportedNodeKinds = textOnly,
+            params = listOf(
+                EffectParamSpec("strokeColor", EffectParamType.Color),
+                EffectParamSpec("strokeWidth", EffectParamType.Float, minValue = 0.002f, maxValue = 0.3f),
+                EffectParamSpec("trace", EffectParamType.Float, minValue = 0.05f, maxValue = 1f),
+                EffectParamSpec("fillAt", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
+        EffectDeclaration(
+            id = TextGlyphPresetDeclarations.AURORA_FILL,
+            tier = EffectTier.Layer,
+            supportedKinds = setOf(EffectBuildKind.Emphasis),
+            supportedNodeKinds = textOnly,
+            params = listOf(
+                EffectParamSpec("colors", EffectParamType.String),
+                EffectParamSpec("speed", EffectParamType.Float, minValue = 0f, maxValue = 20f),
+                EffectParamSpec("scale", EffectParamType.Float, minValue = 0.05f, maxValue = 3f),
+                EffectParamSpec("fade", EffectParamType.Float, minValue = 0f, maxValue = 0.5f),
+                EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
+            ),
+        ),
+        EffectDeclaration(
+            id = TextGlyphPresetDeclarations.HAIRLINE_BUILD,
+            tier = EffectTier.Layer,
+            supportedKinds = enterExit,
+            supportedNodeKinds = textOnly,
+            params = listOf(
+                EffectParamSpec("direction", EffectParamType.Direction8),
+                EffectParamSpec("distance", EffectParamType.Float, minValue = 0f, maxValue = 5f),
+                EffectParamSpec("revealPadding", EffectParamType.Float, minValue = 0f, maxValue = 2f),
                 EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0f, maxValue = 1f),
                 EffectParamSpec(MotionPresets.CHANNELS_ARG, EffectParamType.Channels),
             ),

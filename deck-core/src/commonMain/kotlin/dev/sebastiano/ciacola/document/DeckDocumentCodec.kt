@@ -797,6 +797,7 @@ object DeckDocumentCodec {
                 message = diag.message,
             )
         }
+        TextGlyphPresetDeclarations.lint(effectId, args, by, node, buildAddr, issues)
         if (isTextDelivery && node.text != null && stagger != null && stagger.manual.isNotEmpty()) {
             val tokens = TextTokenizer.tokenizeForDelivery(node.text.value.plainText, by)
             val validAddresses = tokens.mapTo(hashSetOf()) { it.address }

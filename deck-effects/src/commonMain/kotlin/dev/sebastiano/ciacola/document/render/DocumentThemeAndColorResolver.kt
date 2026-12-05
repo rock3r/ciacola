@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -529,9 +530,11 @@ fun buildEffectArgs(
 
 /**
  * `colorPulse` without a `color` arg tints towards the slide's accent, and a `depthStack` without
- * `nearColor` ramps its default copies towards it.
+ * `nearColor` ramps its default copies towards it. The glyph presets take their theme colours from
+ * [withThemeGlyphColors].
  */
 internal fun EffectArgs.withThemeTint(effectId: String, colorResolver: DocumentColorResolver): EffectArgs {
+    if (effectId in TextGlyphPresetDeclarations.ids) return withThemeGlyphColors(effectId, colorResolver)
     val key = when (effectId) {
         MotionPresetDeclarations.COLOR_PULSE -> "color"
         MotionPresetDeclarations.DEPTH_STACK -> "nearColor"

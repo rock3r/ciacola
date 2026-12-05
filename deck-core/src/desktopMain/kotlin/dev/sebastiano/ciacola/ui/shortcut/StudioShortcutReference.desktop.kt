@@ -97,7 +97,7 @@ object StageEditingShortcuts {
  */
 object StudioShortcutReference {
     /** Keymap categories in display order; anything else follows alphabetically. */
-    private val categoryOrder = listOf("File", "Edit", "View", "Navigate", "Help")
+    private val categoryOrder = listOf("File", "Edit", "Slide", "View", "Navigate", "Help")
 
     fun rows(isMac: Boolean = hostOs.isMacOS, keymap: StudioKeymap = StudioKeymap(isMac)): List<ShortcutReferenceRow> {
         // Declaration order within a category (the registry itself is unordered); bindings from the keymap.

@@ -339,6 +339,7 @@ class StudioWorkspaceController(
         // selections leave the tab alone (#171).
         tl.onPointerSelection = { if (mode == StudioMode.Edit) activeTab = StudioInspectorTab.Animate }
         tl.onAddAnimationRequest = { nodeId -> openAddAnimationForNode(nodeId) }
+        registerSlideMenus()
         el.onUndoRequest = { undo() }
         el.onRedoRequest = { redo() }
         el.onBeforeBeginGesture = { commitOtherActiveGestures(except = el) }

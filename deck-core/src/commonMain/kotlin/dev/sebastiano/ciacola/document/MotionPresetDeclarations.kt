@@ -60,7 +60,7 @@ object MotionPresetDeclarations {
     private val DRUM_DIRECTIONS: Set<String> = setOf("up", "down")
     val SHAKE_AXES: List<String> = listOf("horizontal", "vertical")
 
-    val all: List<BuildEffectDeclaration> = listOf(
+    private val movementPresets: List<BuildEffectDeclaration> = listOf(
         BuildEffectDeclaration(
             id = RISE,
             tier = EffectTier.Layer,
@@ -339,6 +339,9 @@ object MotionPresetDeclarations {
             defaultCurve = Curve.Linear,
         ),
     )
+
+    /** Every motion preset, including the glyph painting presets of [TextGlyphPresetDeclarations]. */
+    val all: List<BuildEffectDeclaration> = movementPresets + TextGlyphPresetDeclarations.all
 
     val ids: Set<String> = all.mapTo(linkedSetOf()) { it.id }
 }
