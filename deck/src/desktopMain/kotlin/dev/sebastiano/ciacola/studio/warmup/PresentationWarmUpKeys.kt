@@ -1,45 +1,200 @@
 package dev.sebastiano.ciacola.studio.warmup
 
-import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.LoopConfigSpec
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The warm-up key of each slide of [document] (by scene index, skipped slides left out), when it is
  * drawn with the theme [themeName].
  *
- * A key holds everything that decides how the slide looks: the slide itself, and the deck-wide
- * settings every slide uses. That includes the resolved theme spec, not only its name, so editing
- * the active theme (a color, the preset, the code scheme) changes every key and the warm-up draws
- * the deck again.
+ * A key holds everything that decides how the slide looks. Part of it is truly deck-wide, and is in
+ * every key: the theme name, the resolved theme spec (so editing the active theme changes every key
+ * and the whole deck is drawn again), and the stage size.
+ *
+ * The rest of the deck-wide settings are maps that slides look up by name. A key holds only the
+ * entries its slide uses, so an edit to one palette, loop or font re-warms only the slides that use
+ * it. See [SlideReferences] for how the entries are found. An entry whose users cannot be worked out
+ * is in every key: drawing a slide again for nothing is better than presenting it cold.
+ *
+ * The slides a slide shows are part of its key too: the slide it reprises and the slides its zoom
+ * thumbnails show.
  */
 internal fun presentationWarmUpSceneKey(document: DeckDocument, themeName: String?): (sceneIndex: Int) -> Any? {
-    val slides = document.slides.filterNot { it.skipped }
-    val deckWide = DeckWideLook(
-        themeName = themeName,
-        theme = resolveActiveThemeSpec(document, themeName),
-        stage = document.stage,
-        fonts = document.fonts,
-        palettes = document.palettes,
-        loopPeriodsMs = document.loopPeriodsMs,
-        loopConfigs = document.loopConfigs,
-    )
-    return { sceneIndex -> SceneLook(slides.getOrNull(sceneIndex), deckWide) }
+    val visible = document.slides.filterNot { it.skipped }
+    val theme = resolveActiveThemeSpec(document, themeName)
+    val references = SlideReferences(document, theme)
+    val deckWide = DeckWideLook(themeName = themeName, theme = theme, stage = document.stage)
+    val cache = arrayOfNulls<SceneLook>(visible.size)
+    return { sceneIndex ->
+        val slide = visible.getOrNull(sceneIndex)
+        if (slide == null) {
+            SceneLook(emptyList(), deckWide, references.sharedUses)
+        } else {
+            cache[sceneIndex] ?: references.lookOf(slide, deckWide).also { cache[sceneIndex] = it }
+        }
+    }
 }
 
-private data class SceneLook(val slide: SlideSpec?, val deckWide: DeckWideLook)
+private data class SceneLook(
+    /** The slide, then every slide it shows: the slide it reprises and its zoom targets. */
+    val slides: List<SlideSpec>,
+    val deckWide: DeckWideLook,
+    val uses: DeckEntries,
+)
 
 private data class DeckWideLook(
     val themeName: String?,
     val theme: DeckThemeSpec?,
     val stage: StageSize,
-    val fonts: List<DeckFontDeclaration>,
-    val palettes: Map<String, SlidePaletteSpec>,
+)
+
+/** The entries of the deck-wide maps that one slide uses. Names that are not defined map to `null`. */
+private data class DeckEntries(
+    val palettes: Map<String, SlidePaletteSpec?>,
     val loopPeriodsMs: Map<String, Long>,
     val loopConfigs: Map<String, LoopConfigSpec>,
+    val fonts: List<DeckFontDeclaration>,
+    /** Whether the deck declares any font: with none, no font resolver is used at all. */
+    val anyFontDeclared: Boolean,
 )
+
+/**
+ * Works out which entries of the deck-wide maps each slide uses.
+ *
+ * - **Palettes.** A slide names its palette in [SlideSpec.palette]. The renderer looks up no other
+ *   palette for it: there is no theme default palette.
+ * - **Loops.** Loop periods and configs are keyed by loop id. A specimen declares its loops, and the
+ *   id is `slideId/nodeId/name` for a per-node loop or `specimenRef/name` for a shared one. A slide
+ *   uses the keys under its own id and under the refs of the specimens it shows. A key that starts
+ *   with no slide id and no specimen ref of the deck cannot be attributed, so every slide uses it.
+ * - **Fonts.** Text names a font family (a node's `font`, a theme typography role, a span). A slide
+ *   uses the declarations whose family any of its strings or the theme's strings names, and their
+ *   `fallback` families. These are in every key: declarations with a `role` (such as the emoji
+ *   font, which any text can fall back to), and declarations whose family no slide or theme names,
+ *   because only a default can reach them. A slide with a specimen uses every declaration, because a
+ *   specimen draws text in code that this cannot read.
+ */
+private class SlideReferences(private val document: DeckDocument, theme: DeckThemeSpec?) {
+    private val slidesById: Map<String, SlideSpec> = document.slides.associateBy { it.id }
+    private val slideIds: Set<String> = slidesById.keys
+    private val specimenRefs: Set<String> = document.slides.flatMapTo(HashSet()) { specimenRefsOf(it.nodes) }
+    private val themeStrings: Set<String> = theme?.let { stringsOf(json.encodeToJsonElement(DeckThemeSpec.serializer(), it)) }
+        .orEmpty()
+    private val namedFamilies: Set<String> = buildSet {
+        addAll(themeStrings)
+        document.slides.forEach { addAll(stringsOf(it)) }
+    }
+
+    /** The entries every slide uses. */
+    val sharedUses: DeckEntries = DeckEntries(
+        palettes = emptyMap(),
+        loopPeriodsMs = document.loopPeriodsMs.filterKeys { !attributable(it) },
+        loopConfigs = document.loopConfigs.filterKeys { !attributable(it) },
+        fonts = withFallbacks(document.fonts.filter { it.role != null || !named(it.family, namedFamilies) || named(it.family, themeStrings) }),
+        anyFontDeclared = document.fonts.isNotEmpty(),
+    )
+
+    fun lookOf(slide: SlideSpec, deckWide: DeckWideLook): SceneLook {
+        val shown = shownSlides(slide)
+        val ids = shown.mapTo(HashSet()) { it.id }
+        val refs = shown.flatMapTo(HashSet()) { specimenRefsOf(it.nodes) }
+        val prefixes = (ids + refs).map { "$it/" }
+        fun usesLoop(key: String) = !attributable(key) || prefixes.any { key.startsWith(it) }
+        val fonts = if (refs.isNotEmpty()) {
+            document.fonts
+        } else {
+            val strings = shown.flatMapTo(HashSet()) { stringsOf(it) }
+            withFallbacks(
+                document.fonts.filter { it in sharedUses.fonts || named(it.family, strings) },
+            )
+        }
+        val uses = DeckEntries(
+            palettes = shown.mapNotNull { it.palette }.distinct().associateWith { document.palettes[it] },
+            loopPeriodsMs = document.loopPeriodsMs.filterKeys(::usesLoop),
+            loopConfigs = document.loopConfigs.filterKeys(::usesLoop),
+            fonts = fonts,
+            anyFontDeclared = document.fonts.isNotEmpty(),
+        )
+        return SceneLook(shown, deckWide, uses)
+    }
+
+    /** [slide], then the slide it reprises and every zoom target it or that slide shows. */
+    private fun shownSlides(slide: SlideSpec): List<SlideSpec> {
+        val shown = LinkedHashMap<String, SlideSpec>()
+        shown[slide.id] = slide
+        val hub = slide.reprise?.let { slidesById[it] }
+        if (hub != null) shown.putIfAbsent(hub.id, hub)
+        for (source in listOfNotNull(slide, hub)) {
+            for (target in zoomTargetsOf(source.nodes)) {
+                slidesById[target]?.let { shown.putIfAbsent(it.id, it) }
+            }
+        }
+        return shown.values.toList()
+    }
+
+    private fun attributable(loopKey: String): Boolean {
+        val head = loopKey.substringBefore('/')
+        return head in slideIds || specimenRefs.any { loopKey.startsWith("$it/") }
+    }
+
+    /** [fonts] plus the declarations their `fallback` chains reach, in declaration order. */
+    private fun withFallbacks(fonts: List<DeckFontDeclaration>): List<DeckFontDeclaration> {
+        val families = fonts.mapTo(HashSet()) { it.family.lowercase() }
+        var grew = true
+        while (grew) {
+            grew = false
+            for (decl in document.fonts) {
+                if (decl.family.lowercase() in families) {
+                    val fallback = decl.fallback?.lowercase() ?: continue
+                    if (families.add(fallback)) grew = true
+                }
+            }
+        }
+        return document.fonts.filter { it.family.lowercase() in families }
+    }
+
+    private fun stringsOf(slide: SlideSpec): Set<String> =
+        stringsOf(json.encodeToJsonElement(SlideSpec.serializer(), slide))
+
+    private companion object {
+        val json = Json { encodeDefaults = false }
+
+        fun specimenRefsOf(nodes: List<NodeSpec>): List<String> =
+            nodes.flatMap { listOfNotNull(it.specimen?.ref) + specimenRefsOf(it.children) }
+
+        fun zoomTargetsOf(nodes: List<NodeSpec>): List<String> =
+            nodes.flatMap { listOfNotNull(it.zoom?.target) + zoomTargetsOf(it.children) }
+
+        /** Every string value in [element], lower case, also split at commas (a family list). */
+        fun stringsOf(element: JsonElement): Set<String> {
+            val out = HashSet<String>()
+            fun walk(e: JsonElement) {
+                when (e) {
+                    is JsonObject -> e.values.forEach(::walk)
+                    is JsonArray -> e.forEach(::walk)
+                    is JsonPrimitive -> if (e.isString) {
+                        val value = e.content.trim().lowercase()
+                        out += value
+                        if (',' in value) value.split(',').mapTo(out) { it.trim().trim('"', '\'') }
+                    }
+                }
+            }
+            walk(element)
+            return out
+        }
+
+        fun named(family: String, strings: Set<String>): Boolean = family.trim().lowercase() in strings
+    }
+}

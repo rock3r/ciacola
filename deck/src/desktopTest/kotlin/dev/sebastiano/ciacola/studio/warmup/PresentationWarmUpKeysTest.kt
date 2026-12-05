@@ -2,7 +2,12 @@ package dev.sebastiano.ciacola.studio.warmup
 
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.LoopConfigSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlidePaletteSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -125,6 +130,97 @@ class PresentationWarmUpKeysTest {
         assertFalse(activity.isActive(9_000_000_000L + settle))
     }
 
+    /**
+     * Two plain slides of the test deck: [a] has a text node and shows no other slide, [b] is any
+     * other slide that does not show [a]. Neither has a specimen, so their fonts are worked out from
+     * their text.
+     */
+    private inner class TwoSlides {
+        private val visible = document.slides.filterNot { it.skipped }
+
+        private fun plain(slide: SlideSpec) = slide.reprise == null &&
+            allNodes(slide.nodes).none { it.specimen != null || it.zoom != null }
+
+        val aIndex = visible.indexOfFirst { plain(it) && allNodes(it.nodes).any { n -> n.text != null } }
+        val a = visible[aIndex]
+        val bIndex = visible.indices.first { it != aIndex && plain(visible[it]) }
+        val b = visible[bIndex]
+
+        /** The test deck, with [a] using palette `warmup-a`, loops under its id and the font family [FAMILY]. */
+        fun base(): DeckDocument {
+            var textDone = false
+            fun withFont(nodes: List<NodeSpec>): List<NodeSpec> = nodes.map { node ->
+                val text = node.text
+                if (!textDone && text != null) {
+                    textDone = true
+                    node.copy(text = text.copy(font = FAMILY))
+                } else {
+                    node
+                }
+            }
+            return document.copy(
+                slides = document.slides.map { if (it.id == a.id) it.copy(palette = "warmup-a", nodes = withFont(it.nodes)) else it },
+                palettes = document.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#101010")),
+                loopPeriodsMs = document.loopPeriodsMs + (loopKey to 1_000L),
+                loopConfigs = document.loopConfigs + (loopKey to LoopConfigSpec(pauseMs = 100L)),
+                fonts = document.fonts + DeckFontDeclaration(family = FAMILY, system = true),
+            ).also { check(textDone) { "slide a has a top-level text node" } }
+        }
+
+        val loopKey = "${a.id}/warmup-node/spin"
+
+        fun assertOnlyAChanges(before: DeckDocument, after: DeckDocument, what: String) {
+            val keysBefore = keys(before)
+            val keysAfter = keys(after)
+            assertNotEquals(keysBefore[aIndex], keysAfter[aIndex], "editing $what that slide a uses changes its key")
+            assertEquals(keysBefore[bIndex], keysAfter[bIndex], "editing $what that slide b does not use keeps its key")
+        }
+    }
+
+    private fun allNodes(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + allNodes(it.children) }
+
+    @Test
+    fun `editing a palette changes only the keys of the slides that use it`() {
+        val slides = TwoSlides()
+        val base = slides.base()
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        slides.assertOnlyAChanges(base, edited, "a palette")
+    }
+
+    @Test
+    fun `editing a loop period or config changes only the keys of the slides that use it`() {
+        val slides = TwoSlides()
+        val base = slides.base()
+        val period = base.copy(loopPeriodsMs = base.loopPeriodsMs + (slides.loopKey to 2_000L))
+        slides.assertOnlyAChanges(base, period, "a loop period")
+        val config = base.copy(loopConfigs = base.loopConfigs + (slides.loopKey to LoopConfigSpec(pauseMs = 300L)))
+        slides.assertOnlyAChanges(base, config, "a loop config")
+    }
+
+    @Test
+    fun `editing a font changes only the keys of the slides whose text names it`() {
+        val slides = TwoSlides()
+        val base = slides.base()
+        val edited = base.copy(
+            fonts = base.fonts.map { if (it.family == FAMILY) it.copy(weight = 700) else it },
+        )
+        slides.assertOnlyAChanges(base, edited, "a font")
+    }
+
+    @Test
+    fun `entries whose users cannot be worked out are in every key`() {
+        val base = TwoSlides().base()
+        val loop = base.copy(loopPeriodsMs = base.loopPeriodsMs + ("unknown-owner/spin" to 500L))
+        val before = keys(base)
+        val afterLoop = keys(loop)
+        assertTrue(before.indices.all { before[it] != afterLoop[it] }, "an unattributed loop is in every key")
+
+        // A font no slide or theme names can only be reached as a default.
+        val font = base.copy(fonts = base.fonts + DeckFontDeclaration(family = "Warmup Unnamed Mono", system = true))
+        val afterFont = keys(font)
+        assertTrue(before.indices.all { before[it] != afterFont[it] }, "an unnamed font is in every key")
+    }
+
     private fun states(): List<Animatic.StateDescriptor> =
         (0 until sceneCount).map { Animatic.StateDescriptor(it, it, 0, isBoundaryStart = false, isBoundaryEnd = false) }
 
@@ -132,5 +228,9 @@ class PresentationWarmUpKeysTest {
     fun `keys differ between scenes`() {
         val all = keys(document)
         assertNotEquals(all[0], all[1])
+    }
+
+    private companion object {
+        const val FAMILY = "Warmup Test Sans"
     }
 }
