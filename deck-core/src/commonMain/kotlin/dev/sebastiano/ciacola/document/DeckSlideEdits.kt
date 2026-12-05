@@ -79,14 +79,20 @@ object DeckSlideEdits {
 
     /**
      * Turns the reprise [slide] into an ordinary slide that looks like the reprise does: the hub's
-     * nodes as they rest on its last beat, on a single beat of its own.
+     * nodes as they rest on its last beat, on a beat of its own.
      *
      * A resolved reprise keeps the hub's clip playback and particle simulation builds on their hub
      * beats and replays them as if resting on the hub's last beat (`settledFromBeat`, which is never
      * saved). An ordinary slide has no such field, and those beats would be out of its range. So
-     * every kept build moves to beat 0, where the slide rests, in its original order, and every
-     * specimen track (declared in [specimens] or overridden on the node) runs on beat 0 too. The
-     * slide then settles into the same state, with the same builds and tracks applied.
+     * every kept build moves to beat 0, where the slide rests. They are first sorted by their hub
+     * beat (keeping the stored order within a beat), because clip playback and simulations apply
+     * builds in beat order, so the same builds still apply in the same order.
+     *
+     * Each specimen track (declared in [specimens] or overridden on the node) keeps the state it had
+     * on the reprise. A track whose beat is at most the hub's last beat had run: it now runs on beat
+     * 0. A track declared on a later beat had not run (an override beat is always a beat of the hub,
+     * so only a declared beat can be later). It keeps its declared beat, with no override `beat`,
+     * so it still has not run while the slide rests on beat 0.
      */
     fun materializeReprise(
         slide: SlideSpec,
@@ -94,14 +100,27 @@ object DeckSlideEdits {
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
     ): SlideSpec {
         val resolved = ZoomNavigation.resolveReprise(slide, slidesById)
-        if (resolved.settledFromBeat == null) return slide
-        fun rebase(node: NodeSpec): NodeSpec {
-            val specimen = node.specimen?.let { payload ->
-                val declared = specimens.find(payload.ref)?.tracks?.map { it.name }.orEmpty()
-                val names = (declared + payload.tracks.keys).distinct()
-                payload.copy(tracks = names.associateWith { (payload.tracks[it] ?: SpecimenTrackOverride()).copy(beat = 0) })
+        val settled = resolved.settledFromBeat ?: return slide
+        fun rebaseTracks(payload: SpecimenPayload): SpecimenPayload {
+            val declared = specimens.find(payload.ref)?.tracks.orEmpty()
+            val names = (declared.map { it.name } + payload.tracks.keys).distinct()
+            val tracks = names.mapNotNull { name ->
+                val override = payload.tracks[name]
+                val declaredBeat = declared.firstOrNull { it.name == name }?.beat ?: 0
+                val rebased = if ((override?.beat ?: declaredBeat) <= settled) {
+                    (override ?: SpecimenTrackOverride()).copy(beat = 0)
+                } else {
+                    override?.copy(beat = null)?.takeIf { it != SpecimenTrackOverride() }
+                }
+                rebased?.let { name to it }
             }
-            val rebased = node.copy(builds = node.builds.map { it.withBeat(0) }, specimen = specimen)
+            return payload.copy(tracks = tracks.toMap())
+        }
+        fun rebase(node: NodeSpec): NodeSpec {
+            val rebased = node.copy(
+                builds = node.builds.sortedBy { it.beat }.map { it.withBeat(0) },
+                specimen = node.specimen?.let(::rebaseTracks),
+            )
             return rebased.withChildren(rebased.children.map(::rebase))
         }
         return resolved.copy(
