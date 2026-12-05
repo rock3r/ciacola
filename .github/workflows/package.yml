@@ -10,6 +10,9 @@ on:
   pull_request:
     paths:
       - "deck/build.gradle.kts"
+      - "deck/aot-run-cache.gradle.kts"
+      - "docs/decks/aot-coverage.deck.json"
+      - "docs/decks/aot-coverage.assets/**"
       - "deck/packaging/**"
       - "gradle/libs.versions.toml"
       - ".github/scripts/select-xcode.sh"

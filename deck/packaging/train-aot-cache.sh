@@ -2,40 +2,44 @@
 # Trains the JDK AOT cache (JEP 483/514) that the packaged Ciacola app loads at startup.
 # It runs on macOS and Linux. Windows uses windows/train-aot-cache.ps1, which does the same steps.
 #
-# Usage: train-aot-cache.sh <roast-dir> <target-jdk-dir> <output.aot>
+# Usage: train-aot-cache.sh <roast-dir> <target-jdk-dir> <output.aot> <decks-dir>
 #
 # <roast-dir> is the Roast payload (the `ciacola` launcher, `app/ciacola.json`, the app jar and
 # the jlinked `runtime/`). <target-jdk-dir> is the extracted target JDK; only its `java` launcher
 # is used, because Construo strips launchers from the runtime image. The cache must be created
 # by the exact runtime that ships, so the script copies the payload to a scratch directory, adds
 # the launcher there, and runs the app with the same class path and VM options as the launcher.
+# <decks-dir> holds the training deck, normally the AOT coverage deck that Gradle stages from
+# docs/decks. The run opens a scratch copy of it, so the folder is never written.
 #
 # On Linux the run needs a display; on a machine without one, run the build under xvfb-run.
 #
 # The run opens the deck in Present mode, steps through every beat and quits. It fails loudly:
-# a non-zero exit, a timeout or a missing cache file stops the build instead of shipping a stale
-# or empty cache.
+# a non-zero exit, a timeout, a missing cache file or a run that did not load the deck stops the
+# build instead of shipping a stale, empty or wrongly trained cache.
 #
 # Environment:
-#   CIACOLA_AOT_DECK      deck id to step through (default: jewel-talk-2024)
+#   CIACOLA_AOT_DECK      deck id to step through (default: aot-coverage)
 #   CIACOLA_AOT_DWELL_MS  rest time on each beat, in milliseconds (default: 150)
 #   CIACOLA_AOT_TIMEOUT_S hard limit for the training run, in seconds (default: 600)
 set -euo pipefail
 
-if [[ $# -ne 3 ]]; then
-  echo "usage: $0 <roast-dir> <target-jdk-dir> <output.aot>" >&2
+if [[ $# -ne 4 ]]; then
+  echo "usage: $0 <roast-dir> <target-jdk-dir> <output.aot> <decks-dir>" >&2
   exit 64
 fi
 
 roast_dir="$1"
 jdk_dir="$2"
 output="$3"
-deck="${CIACOLA_AOT_DECK:-jewel-talk-2024}"
+decks_dir="$4"
+deck="${CIACOLA_AOT_DECK:-aot-coverage}"
 dwell_ms="${CIACOLA_AOT_DWELL_MS:-150}"
 timeout_s="${CIACOLA_AOT_TIMEOUT_S:-600}"
 
 config="$roast_dir/app/ciacola.json"
 test -f "$config" || { echo "Roast config not found: $config" >&2; exit 66; }
+test -d "$decks_dir" || { echo "Decks folder not found: $decks_dir" >&2; exit 66; }
 
 java_launcher="$(find "$jdk_dir" -path '*/bin/java' -type f -perm -u+x | head -n 1)"
 test -n "$java_launcher" || { echo "No java launcher found under $jdk_dir" >&2; exit 66; }
@@ -68,7 +72,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/ciacola-aot.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 stage="$work/stage"
 home="$work/home"
+decks="$work/decks"
 mkdir -p "$home"
+cp -R "$decks_dir" "$decks"
 
 # Keep modification times, so the jar the cache records matches the jar that ships. On macOS,
 # ditto also keeps extended attributes; elsewhere, cp -p keeps the times.
@@ -103,6 +109,9 @@ cd "$stage"
   -cp "$class_path" \
   "${vm_args[@]}" \
   "-Dciacola.home.dir=$home" \
+  "-Dciacola.log.dir=$home/logs" \
+  -Dciacola.log.level=INFO \
+  "-Dciacola.decks.dir=$decks" \
   "-Dciacola.deck=$deck" \
   "-Dciacola.debug.autoAdvanceMs=$dwell_ms" \
   -Dciacola.debug.exitAfterAutoAdvance=true \
@@ -130,6 +139,14 @@ if (( status != 0 )); then
   if [[ -d "$home/logs" ]]; then
     tail -n 50 "$home"/logs/*.log >&2 || true
   fi
+  exit 1
+fi
+
+# The app opens another deck when it cannot find the requested one, so check that it loaded the
+# training deck. Only the app's own "Loaded deck <id> (...)" line is read.
+if ! grep -h -m 1 "Loaded deck $deck (" "$home"/logs/*.log 2>/dev/null | sed 's/.*\(Loaded deck \)/\1/'; then
+  echo "AOT training run did not load deck '$deck'" >&2
+  rm -f "$output_abs"
   exit 1
 fi
 
