@@ -104,6 +104,10 @@ import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockWindow
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
+import dev.sebastiano.ciacola.studio.warmup.loadPresentationWarmUpEnabled
+import dev.sebastiano.ciacola.studio.warmup.persistPresentationWarmUpEnabled
+import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
+import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
@@ -477,6 +481,21 @@ private fun ApplicationScope.CiacolaStudioApplication(
         paused = studioWorkspace.isTimelineBackgroundSyncPaused,
     )
 
+    // Presentation warm-up: draws every beat and transition in the background while the deck is open
+    // in Studio, so the first play of each transition while presenting has fewer slow frames.
+    var warmUpEnabled by remember(rootStoryboardDir) { mutableStateOf(loadPresentationWarmUpEnabled(rootStoryboardDir)) }
+    val presentationWarmUp = rememberPresentationWarmUp(
+        animatic = animatic,
+        enabled = warmUpEnabled,
+        presenting = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present,
+        contentVersion = store.revision to themeController.activeThemeName,
+        sceneKey = remember(store.document, themeController.activeThemeName) {
+            presentationWarmUpSceneKey(store.document, themeController.activeThemeName)
+        },
+        isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
+        warmStoryboard = renderPipelines.warmUpStoryboard,
+    )
+
     AutoAdvanceEffect(
         animatic = animatic,
         session = renderPipelines.liveSession,
@@ -649,6 +668,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         slideIdAt = { sceneIndex -> currentDoc.slides.filterNot { it.skipped }.getOrNull(sceneIndex)?.id },
         onEnterPresent = { studioWorkspace.switchMode(dev.sebastiano.ciacola.studio.StudioMode.Present) },
         onExitApplication = ::requestExitApplication,
+        isWarmingUp = {
+            warmUpEnabled && presentationWarmUp.controller.phase != dev.sebastiano.ciacola.studio.warmup.WarmUpPhase.Ready
+        },
     )
 
     val isAnyTextInputActive = {
@@ -888,6 +910,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         ambientLoopsPaused = ambientLoopsPaused,
         onToggleAmbientLoopsPaused = { onToggleAmbientLoopsPaused(!ambientLoopsPaused) },
         onOpenQuickJump = { presenterWindowHolder?.controller?.openJumpDialog() },
+        presentationWarmUp = warmUpEnabled,
+        onTogglePresentationWarmUp = {
+            warmUpEnabled = !warmUpEnabled
+            persistPresentationWarmUpEnabled(rootStoryboardDir, warmUpEnabled)
+        },
     )
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,
@@ -933,7 +960,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
             { StudioIssuesDock(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }
         },
-    )
+    ).also { it.warmUp = presentationWarmUp }
 
     val deckMenuWindow = rememberDeckMenuWindow(
         activeDeckProvider = { activeDeck },

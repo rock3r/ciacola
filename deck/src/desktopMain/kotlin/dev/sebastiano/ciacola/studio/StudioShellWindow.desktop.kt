@@ -59,6 +59,9 @@ import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
+import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUp
+import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNotice
+import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpWindow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -93,6 +96,9 @@ class StudioShellWindow(
     override val name: String = "Studio"
     override var visible: Boolean = false
 
+    /** The presentation warm-up; while its notice is up it replaces the live stage. */
+    var warmUp: PresentationWarmUp? by mutableStateOf(null)
+
     override val decorator: ContentDecorator = ContentDecorator { content ->
         StudioShell(
             workspace = workspace,
@@ -100,6 +106,7 @@ class StudioShellWindow(
             themeSheet = themeSheet,
             insightsSheet = insightsSheet,
             issuesDock = issuesDock,
+            warmUp = warmUp,
             content = content,
         )
     }
@@ -167,9 +174,11 @@ internal fun StudioShell(
     themeSheet: @Composable () -> Unit,
     insightsSheet: (@Composable () -> Unit)? = null,
     issuesDock: (@Composable () -> Unit)? = null,
+    warmUp: PresentationWarmUp? = null,
     content: @Composable () -> Unit,
 ) {
     StudioShortcutsDialog(workspace)
+    if (warmUp != null) PresentationWarmUpWindow(warmUp)
     val overviewOpen = LocalOverviewOpen.current
     val fullscreen = LocalPresentingFullscreen.current
     SideEffect {
@@ -264,6 +273,13 @@ internal fun StudioShell(
                         LocalStagePasteboardColor provides pasteboard,
                     ) {
                         content()
+                    }
+                    if (chromeVisible && warmUp != null) {
+                        PresentationWarmUpNotice(
+                            warmUp = warmUp,
+                            onPresentNow = { workspace.switchMode(StudioMode.Present) },
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                        )
                     }
                     if (chromeVisible && workspace.themeSheetOpen) {
                         Box(modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { themeSheetFocused = it.hasFocus }) {
