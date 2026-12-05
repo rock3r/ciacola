@@ -196,6 +196,49 @@ class TextMorphSequencedPhasesTest {
         assertNull(written.enter, "The enter phase stays on its default")
     }
 
+    /** "one two three" changing to "one": two exiting words that cascade, with [morph]. */
+    private fun twoExitingWordsDoc(morph: TextMorphSpec?): DeckDocument {
+        val base = doc()
+        val node = base.slides[0].nodes.single()
+        val change = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("text", buildJsonObject { put("value", "one") }) },
+            durationMs = 500,
+            morph = morph,
+        )
+        return base.copy(slides = listOf(base.slides[0].copy(nodes = listOf(node.copy(builds = listOf(change))))))
+    }
+
+    @Test
+    fun aCascadedWordAfterAHandPlacedOneIsNotThePhaseDelay() {
+        val probe = DocumentTimelineController(store = DeckDocumentStore(twoExitingWordsDoc(null), initialLoad = DeckLoadState.Loaded))
+        val (first, second) = probe.morphRef().trackPlan.pieces!!.slots.filter { it.phase == SlotPhase.Exit }.map { it.address }
+        // Exit starts at 0 and cascades by 50 ms; the first word is placed by hand at 0, so the
+        // second plays at 0 + 50 ms.
+        val morph = TextMorphSpec(
+            phases = Phases(exit = Timing(delayMs = 0)),
+            stagger = Stagger(ms = 50, manual = mapOf(first to 0)),
+        )
+        val store = DeckDocumentStore(twoExitingWordsDoc(morph), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun secondStart() = controller.morphRef().trackPlan.pieces!!.slots.single { it.address == second }.startMs
+        assertEquals(50, secondStart())
+
+        // Each resize writes the shown delay back. Repeating it must not add the offset again.
+        for (durationMs in listOf(300, 400, 250)) {
+            val phases = controller.resolvedTextMorphPhases(controller.morphRef())
+            assertEquals(0, phases.exit.delayMs, "The phase's own delay, not the cascaded word's start")
+            controller.updateTextMorphPhaseTiming(controller.morphRef(), SlotPhase.Exit, delayMs = phases.exit.delayMs, durationMs = durationMs)
+            assertEquals(50, secondStart(), "The cascaded word keeps its place after a ${durationMs} ms resize")
+        }
+        val written = (store.document.slides[0].nodes.single().builds.single() as Build.Change).morph!!.phases!!
+        assertEquals(0, written.exit?.delayMs)
+        val after = controller.resolvedTextMorphPhases(controller.morphRef())
+        assertEquals(0, after.exit.delayMs)
+        assertEquals(250, after.exit.durationMs)
+        assertEquals(125, after.move.delayMs, "Move starts halfway through the exit, with no stagger offset added")
+    }
+
     @Test
     fun resizingADefaultMagicMoveMorphPastTenSecondsKeepsTheRequestedLength() {
         fun textNode(text: String) = NodeSpec(

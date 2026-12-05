@@ -49,6 +49,11 @@ data class Slot(
 @Immutable
 data class PieceSchedule(
     val slots: List<Slot>,
+    /**
+     * For a text morph, the delay each phase starts at before any stagger offset or hand-placed
+     * word start. Slot starts add those on top, so they do not show the phase's own delay.
+     */
+    val phaseDelaysMs: Map<SlotPhase, Int> = emptyMap(),
 ) {
     val spanMs: Int
         get() = slots.maxOfOrNull { it.endMs } ?: 0
@@ -88,7 +93,7 @@ data class TrackPlan(
         val rep = repeat?.takeIf { it.loops } ?: return@lazy null
         val schedule = pieces ?: return@lazy null
         val span = rep.passMs * rep.renderPasses
-        PieceSchedule(schedule.slots.map { it.copy(durationMs = span) })
+        schedule.copy(slots = schedule.slots.map { it.copy(durationMs = span) })
     }
 
     val durationMs: Int get() = (endMs - startMs).coerceAtLeast(0)

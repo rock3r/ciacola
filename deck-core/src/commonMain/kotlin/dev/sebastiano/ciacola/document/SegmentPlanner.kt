@@ -926,8 +926,7 @@ object SegmentPlanner {
             curve = moveCurve,
             phase = SlotPhase.Move,
         )
-
-        return PieceSchedule(slots)
+        return PieceSchedule(slots, mapOf(SlotPhase.Exit to exitDelay, SlotPhase.Move to moveDelay, SlotPhase.Enter to enterDelay))
     }
 
     private fun collectSpecimenTracks(

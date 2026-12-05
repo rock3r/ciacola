@@ -217,18 +217,22 @@ internal object DocumentTimelineMutationSupport {
         val defaultCurve = themeMotion?.curve ?: Curve.EaseInOut
         // The planned slots carry the resolved sequence (see TextMorphPhaseDefaults). The `@size`
         // slot counts for Move, so a morph whose words all change still shows its real move timing.
-        val slots = when (ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.trackPlan.pieces?.slots
-            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan.pieces?.slots
+        val pieces = when (ref) {
+            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.trackPlan.pieces
+            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan.pieces
             else -> null
-        }.orEmpty()
+        }
+        val slots = pieces?.slots.orEmpty()
 
         // A word placed by hand keeps its own start, so it says nothing about the phase's delay.
         val manualAddresses = morph?.stagger?.manual?.keys.orEmpty()
 
         fun resolvePhase(phase: SlotPhase, morphT: Timing?, parentT: Timing?, defaultDelayMs: () -> Int): Timing {
             val phaseSlots = slots.filter { it.phase == phase }
-            val slotDelay = phaseSlots.filter { it.address !in manualAddresses }.minOfOrNull { it.startMs }
+            // The planner's own phase delay, before stagger offsets: a cascaded word starts later
+            // than the phase, so its start would add the offset again on every edit.
+            val cascaded = phaseSlots.filter { it.address !in manualAddresses }
+            val slotDelay = if (cascaded.isEmpty()) null else pieces?.phaseDelaysMs?.get(phase) ?: cascaded.minOf { it.startMs }
             val slotDur = phaseSlots.firstOrNull()?.durationMs
             val slotCurve = phaseSlots.firstOrNull()?.curve
             // What plays wins; the explicit fields only fill in phases that have no pieces.
