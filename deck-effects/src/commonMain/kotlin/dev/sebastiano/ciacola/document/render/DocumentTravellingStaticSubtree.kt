@@ -40,6 +40,12 @@ import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import kotlin.math.roundToInt
 
 /**
+ * The content alpha of a node in a static overlay. Its descendants register their whole alpha,
+ * the ancestors' alpha included, so the node adds nothing for them.
+ */
+internal val NO_EXTRA_CONTENT_ALPHA: () -> Float = { 1f }
+
+/**
  * Renders an unmatched (exiting-only or entering-only) static overlay subtree inside
  * `doc-transition-overlay`, both for root-level unmatched nodes ([DocumentStaticRootOverlayNode])
  * and for unmatched children inside matched travelling containers.
@@ -163,6 +169,9 @@ internal fun RenderStaticOverlaySubtree(
                 beatIndex = ctx.beatIndex,
                 effectiveAlphaProvider = childEffectiveAlphaProvider ?: { nodeAlpha },
                 enabled = true,
+                // Each descendant registers the whole alpha of its chain, this node's included, so
+                // Studio must not multiply it in again for the children.
+                contentAlphaProvider = NO_EXTRA_CONTENT_ALPHA,
             ),
         )
     } else {

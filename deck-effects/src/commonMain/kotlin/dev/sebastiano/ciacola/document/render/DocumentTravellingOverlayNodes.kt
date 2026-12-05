@@ -63,6 +63,8 @@ internal fun DocumentStaticRootOverlayNode(
         beatIndex = ctx.beatIndex,
         effectiveAlphaProvider = effectiveAlphaProvider,
         enabled = hooksEnabled,
+        // The static subtree below registers each descendant with this node's alpha already in it.
+        contentAlphaProvider = NO_EXTRA_CONTENT_ALPHA,
     )
     // Particles and repeat copies draw outside the node frame, so such a node fades without a bounded layer.
     val holdsNestedParticles = remember(node) { node.particles == null && (containsParticles(node) || containsRepeater(node)) }
