@@ -237,7 +237,8 @@ fun DocumentStageDirectEditOverlay(
     }
 
     // The node's layout bounds (its frame on the stage), for text baselines and the W × H readout.
-    fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeStageBounds(
+    // A measured size is taken back out of scaled ancestors, so the drawn bounds scale it once.
+    fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeChromeLayoutBounds(
         controller = controller,
         nodeId = n.id,
         stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },

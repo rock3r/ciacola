@@ -112,6 +112,53 @@ class ScaledNodeChromeBoundsTest {
     }
 
     @Test
+    fun autoSizedChildOfAScaledStackIsScaledOnce() {
+        // No frame.w / frame.h: the size comes from the stage, which already includes the stack's 2x.
+        val child = NodeSpec(
+            id = "child",
+            frame = FrameSpec(x = 100.0, y = 50.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+        )
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 400.0, h = 200.0),
+            scale = ScaleValue.Uniform(2.0),
+            origin = Vec2(0.0, 0.0),
+            stack = ContainerPayload(children = listOf(child)),
+        )
+        val c = controller(stack)
+        // A 100 x 40 child laid out at (300, 150) draws at (400, 200), 200 x 80, through the stack.
+        val measured = mapOf("child" to Rect(400f, 200f, 600f, 280f))
+        val drawn = DocumentElementArrangeOps.nodeDrawnStageBounds(c, "child", stageBoundsProvider = { measured[it] })
+        assertRectNear(Rect(400f, 200f, 600f, 280f), drawn, "drawn bounds")
+        val layout = DocumentElementArrangeOps.nodeChromeLayoutBounds(c, "child", stageBoundsProvider = { measured[it] })
+        assertRectNear(Rect(300f, 150f, 400f, 190f), layout, "layout box before the stack's layer")
+    }
+
+    @Test
+    fun groupResizeScalesWhatEachNodeDrawsAndMapsItBackToItsFrame() {
+        // A draws 100 to the right of its frame (offset), so it draws at x 100..200; B draws at its frame, 300..400.
+        val a = NodeSpec(
+            id = "a",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 100.0, h = 50.0),
+            offset = Vec2(100.0, 0.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+        )
+        val b = NodeSpec(id = "b", frame = FrameSpec(x = 300.0, y = 0.0, w = 100.0, h = 50.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+        val c = controller(a, b)
+        val startRects = mapOf("a" to Rect(0f, 0f, 100f, 50f), "b" to Rect(300f, 0f, 400f, 50f))
+        val startUnion = Rect(100f, 0f, 400f, 50f)
+        // Double the drawn union about its left edge.
+        assertTrue(c.beginGroupResizeGesture(2))
+        assertTrue(c.updateGroupResizeGesture(startUnion, Rect(100f, 0f, 700f, 50f), startRects))
+        c.endGroupResizeGesture(commit = true)
+        val nodes = c.store.document.slides.first().nodes.associateBy { it.id }
+        assertEquals(FrameSpec(x = 0.0, y = 0.0, w = 200.0, h = 50.0), nodes.getValue("a").frame, "A keeps its drawn left edge at 100")
+        assertEquals(FrameSpec(x = 500.0, y = 0.0, w = 200.0, h = 50.0), nodes.getValue("b").frame, "B moves and doubles with the union")
+        assertRectNear(Rect(100f, 0f, 300f, 50f), DocumentElementArrangeOps.nodeDrawnStageBounds(c, "a"), "A's drawn bounds")
+    }
+
+    @Test
     fun unscaledNodeIsOutlinedAtItsFrame() {
         val c = controller(NodeSpec(id = "plain", frame = FrameSpec(x = 10.0, y = 20.0, w = 30.0, h = 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect)))
         assertRectNear(Rect(10f, 20f, 40f, 60f), DocumentElementArrangeOps.nodeDrawnStageBounds(c, "plain"), "drawn bounds")
