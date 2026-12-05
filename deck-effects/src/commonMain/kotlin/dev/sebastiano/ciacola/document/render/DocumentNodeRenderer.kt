@@ -399,6 +399,8 @@ internal fun DocumentNodeItem(
                     textSnippet = settledNode.text?.value?.plainText.orEmpty(),
                     isContainer = settledNode.kind in setOf(NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe),
                     nodeId = rawNode.id,
+                    // The node's own graphics layer comes later in this chain, so the review target maps through it.
+                    drawnNode = settledNode,
                 )
             }
         }

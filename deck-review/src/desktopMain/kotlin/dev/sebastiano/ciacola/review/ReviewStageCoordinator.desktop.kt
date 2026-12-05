@@ -75,6 +75,8 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.LocalStoryboard
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.sebastiano.ciacola.document.NodeDrawTransform
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import java.awt.Window as AwtWindow
 import kotlin.math.roundToInt
@@ -118,6 +120,7 @@ private data class RegisteredEntry(
     val isContainer: Boolean,
     val coordinates: LayoutCoordinates,
     val nodeId: String? = null,
+    val drawnNode: NodeSpec? = null,
 )
 
 /**
@@ -289,6 +292,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
         isContainer: Boolean,
         coordinates: LayoutCoordinates,
         nodeId: String?,
+        drawnNode: NodeSpec?,
     ) {
         entries[key] = RegisteredEntry(
             kind = kind,
@@ -297,6 +301,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
             isContainer = isContainer,
             coordinates = coordinates,
             nodeId = nodeId,
+            drawnNode = drawnNode,
         )
     }
 
@@ -308,7 +313,8 @@ class ReviewStageCoordinator : ReviewStageBridge {
         val root = stageRootCoordinates?.takeIf { it.isAttached } ?: return emptyList()
         return entries.mapNotNull { (key, entry) ->
             val coords = entry.coordinates.takeIf { it.isAttached } ?: return@mapNotNull null
-            val rect = runCatching { root.localBoundingBoxOf(coords, clipBounds = false) }.getOrNull()
+            // What the node draws, after its own `scale` about `origin`, not just its layout frame.
+            val rect = runCatching { NodeDrawTransform.drawnBoundsIn(root, coords, entry.drawnNode) }.getOrNull()
                 ?: return@mapNotNull null
             if (rect.width <= 0f || rect.height <= 0f) return@mapNotNull null
             RegisteredTargetSnapshot(

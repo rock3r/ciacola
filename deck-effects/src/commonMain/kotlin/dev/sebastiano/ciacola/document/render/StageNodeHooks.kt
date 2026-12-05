@@ -6,6 +6,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.layout.ApproachLayoutModifierNode
 import androidx.compose.ui.layout.ApproachMeasureScope
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.resolveDrawnStageBounds
 import dev.sebastiano.ciacola.effects.resolveStageBounds
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
@@ -58,6 +60,10 @@ internal fun rememberStageNodeHooksModifier(
     val stageRootHolder = LocalStageRootCoordinates.current
     val parentElementId = LocalStageParentElementId.current?.takeIf { it != nodeId }
     val placedCoordsHolder = remember(nodeId) { object { var coords: LayoutCoordinates? = null } }
+    // What the node draws: its layout bounds through its own layer transform (`scale` about `origin`, …).
+    val drawnBoundsProvider: () -> Rect? = {
+        resolveDrawnStageBounds(placedCoordsHolder.coords, stageRootHolder, nodeProvider?.invoke() ?: node)
+    }
 
     val isAnchorCandidate = node.kind != NodeKind.Connector
     if (anchorRegistry != null && isAnchorCandidate) {
@@ -94,12 +100,14 @@ internal fun rememberStageNodeHooksModifier(
                         resolvedText = node.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),
                         parentElementId = parentElementId,
+                        drawnBounds = resolveDrawnStageBounds(placedCoordsHolder.coords, stageRootHolder, node)?.takeIf { it != bounds },
                     ),
                     owner = ownerToken,
                     alphaProvider = effectiveAlphaProvider,
                     contentAlphaProvider = contentAlphaProvider,
                     coordinatesProvider = { placedCoordsHolder.coords },
                     stageRootProvider = { stageRootHolder?.coordinates },
+                    drawnBoundsProvider = drawnBoundsProvider,
                 )
             }
         }
@@ -137,12 +145,14 @@ internal fun rememberStageNodeHooksModifier(
                         resolvedText = activeNode.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),
                         parentElementId = parentElementId,
+                        drawnBounds = resolveDrawnStageBounds(coords, stageRootHolder, activeNode)?.takeIf { it != bounds },
                     ),
                     owner = ownerToken,
                     alphaProvider = effectiveAlphaProvider,
                     contentAlphaProvider = contentAlphaProvider,
                     coordinatesProvider = { placedCoordsHolder.coords },
                     stageRootProvider = { stageRootHolder?.coordinates },
+                    drawnBoundsProvider = drawnBoundsProvider,
                 )
             }
         }

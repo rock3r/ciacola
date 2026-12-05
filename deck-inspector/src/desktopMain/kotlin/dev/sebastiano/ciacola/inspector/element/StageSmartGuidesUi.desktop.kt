@@ -64,12 +64,14 @@ internal fun isSmartGuideSnapSuppressed(mods: PointerKeyboardModifiers): Boolean
 
 /**
  * The snap space for a gesture on [movingIds]: every node of [nodes] (present at the current build) that is visible,
- * is not moving and does not sit inside a moving node. Bounds come from [nodeRect], the selection outline's bounds.
+ * is not moving and does not sit inside a moving node. Bounds come from [nodeRect], the selection outline's bounds
+ * (where each node draws). Text baselines are measured on [layoutRect], the node's untransformed frame.
  */
 internal fun buildStageSmartGuideSpace(
     controller: DocumentElementInspectorController,
     nodes: List<NodeSpec>,
     nodeRect: (NodeSpec) -> Rect?,
+    layoutRect: (NodeSpec) -> Rect? = nodeRect,
     alphaOf: (String) -> Float?,
     movingIds: Set<String>,
     stageWidth: Float,
@@ -89,8 +91,9 @@ internal fun buildStageSmartGuideSpace(
     val targetIds = candidates.filter { it.id !in excluded && it.alpha > 0.05f }.mapTo(HashSet()) { it.id }
     val baselines = nodes.filter { it.id in targetIds }.mapNotNull { n ->
         val bounds = nodeRect(n) ?: return@mapNotNull null
-        val offsets = textBaselineOffsets(controller, n, bounds) ?: return@mapNotNull null
-        TextBaselineTarget(bounds, bounds.top + offsets.first, bounds.top + offsets.last)
+        val layout = layoutRect(n) ?: bounds
+        val offsets = textBaselineOffsets(controller, n, layout) ?: return@mapNotNull null
+        TextBaselineTarget(bounds, layout.top + offsets.first, layout.top + offsets.last)
     }
     return SmartGuideSpace(
         targets = StageSmartGuideEngine.targetsFrom(candidates, excluded),

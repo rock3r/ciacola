@@ -5,12 +5,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -235,6 +237,93 @@ object DocumentElementArrangeOps {
         nodeId: String,
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
     ): Rect? = resolveArrangeNode(controller, nodeId, stageBoundsProvider = stageBoundsProvider)?.stageBounds
+
+    /**
+     * [nodeId]'s layout box in the space its ancestors' layers then transform: [nodeStageBounds],
+     * except that a size measured on the stage (no `frame.w` / `frame.h`) is taken back out of
+     * those layers. Measured sizes already include them, so [nodeDrawnStageBounds] would apply
+     * them twice. Stage chrome uses this as the layout box; frame edits keep [nodeStageBounds].
+     */
+    fun nodeChromeLayoutBounds(
+        controller: DocumentElementInspectorController,
+        nodeId: String,
+        stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
+    ): Rect? {
+        val layout = nodeStageBounds(controller, nodeId, stageBoundsProvider) ?: return null
+        val chain = controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) } ?: return layout
+        val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
+        if (!isPlacedFromFrame(node, chain)) return layout
+        val frame = node.frame
+        if (frame?.w != null && frame.h != null) return layout
+        val ancestors = ancestorLayers(controller, chain, stageBoundsProvider) ?: return layout
+        val (w, h) = unlayeredSize(ancestors, layout.width.toDouble(), layout.height.toDouble(), frame?.w, frame?.h) ?: return layout
+        return Rect(layout.left, layout.top, layout.left + w.toFloat(), layout.top + h.toFloat())
+    }
+
+    /**
+     * Where [nodeId] draws on the stage: its layout bounds ([nodeChromeLayoutBounds]) through its
+     * own layer transform and those of its ancestors (`scale` about `origin`, `rotation`, `offset`),
+     * with [NodeDrawTransform], as the renderer draws it. The selection outline, resize handles,
+     * hit testing, marquee and smart guides use these bounds; layout edits keep [nodeStageBounds].
+     *
+     * A node placed from measured stage bounds (no explicit `frame.x` / `frame.y`, or a flow child)
+     * already has its ancestors' layers in those bounds, so only its own transform is added.
+     */
+    fun nodeDrawnStageBounds(
+        controller: DocumentElementInspectorController,
+        nodeId: String,
+        stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
+        layoutOverride: Rect? = null,
+    ): Rect? {
+        val slide = controller.activeSlide() ?: return null
+        val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
+        val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
+        val layout = layoutOverride ?: nodeChromeLayoutBounds(controller, nodeId, stageBoundsProvider) ?: return null
+        var m = NodeDrawTransform.matrix(node, layout)
+        if (isPlacedFromFrame(node, chain)) ancestorLayers(controller, chain, stageBoundsProvider)?.let { m = it * m }
+        return NodeDrawTransform.mappedBounds(m, layout.width, layout.height)
+    }
+
+    private fun isPlacedFromFrame(node: NodeSpec, chain: List<NodeSpec>): Boolean =
+        node.frame?.x != null && node.frame?.y != null && !isFlowChild(chain)
+
+    /** The stage-space product of the layers of [chain]'s ancestors, or `null` when none transforms. */
+    private fun ancestorLayers(
+        controller: DocumentElementInspectorController,
+        chain: List<NodeSpec>,
+        stageBoundsProvider: ((String) -> Rect?)?,
+    ): Affine2D? {
+        var m: Affine2D? = null
+        for (idx in chain.lastIndex - 1 downTo 0) {
+            val anc = JsonMergePatch.resolveNodeAtBeat(chain[idx], controller.activeBeat)
+            if (!NodeDrawTransform.hasTransform(anc)) continue
+            val ancLayout = nodeChromeLayoutBounds(controller, anc.id, stageBoundsProvider) ?: continue
+            // The ancestor's layer is a stage-space affine about its own layout box.
+            val toLocal = Affine2D.translation(-ancLayout.left.toDouble(), -ancLayout.top.toDouble())
+            m = NodeDrawTransform.matrix(anc, ancLayout) * toLocal * (m ?: Affine2D.Identity)
+        }
+        return m
+    }
+
+    /**
+     * The size whose axis-aligned box through the linear part of [m] is [measuredW] × [measuredH].
+     * A known [frameW] or [frameH] is kept. `null` when the map cannot be inverted (a 45° turn).
+     */
+    private fun unlayeredSize(m: Affine2D, measuredW: Double, measuredH: Double, frameW: Double?, frameH: Double?): Pair<Double, Double>? {
+        // The box of w × h is (|a| w + |c| h) × (|b| w + |d| h).
+        val a = abs(m.a)
+        val b = abs(m.b)
+        val c = abs(m.c)
+        val d = abs(m.d)
+        return when {
+            frameW != null -> if (d < 1e-9) null else frameW to (measuredH - b * frameW) / d
+            frameH != null -> if (a < 1e-9) null else (measuredW - c * frameH) / a to frameH
+            else -> {
+                val det = a * d - b * c
+                if (abs(det) < 1e-9) null else (measuredW * d - c * measuredH) / det to (a * measuredH - b * measuredW) / det
+            }
+        }
+    }
 
     /**
      * Converts stage-coordinate [stageX] / [stageY] edits into a parent-local `frame` merge patch
@@ -570,17 +659,41 @@ object DocumentElementArrangeOps {
      * Proportional frames for every node when the multi-selection union [startUnion] is resized to
      * [nextUnion] from its outside handles: each node keeps its relative position and size inside
      * the union. Values snap to half stage units.
+     *
+     * The union is the bounds the nodes draw at, and [startRects] are their layout boxes. With
+     * [drawnOf] (a node's drawn bounds for a layout box), each node's drawn box is resized inside
+     * the union and then mapped back to a layout box, as a single-node resize does. Without it the
+     * layout boxes are resized directly, which is right only when nothing has its own transform.
      */
-    fun groupResizeFrames(startUnion: Rect, nextUnion: Rect, startRects: Map<String, Rect>): Map<String, FrameSpec> {
+    fun groupResizeFrames(
+        startUnion: Rect,
+        nextUnion: Rect,
+        startRects: Map<String, Rect>,
+        drawnOf: ((String, Rect) -> Rect?)? = null,
+    ): Map<String, FrameSpec> {
         if (startUnion.width <= 0f || startUnion.height <= 0f) return emptyMap()
         val sx = nextUnion.width.toDouble() / startUnion.width
         val sy = nextUnion.height.toDouble() / startUnion.height
-        return startRects.mapValues { (_, r) ->
+        return startRects.mapValues { (id, layout) ->
+            val drawn = drawnOf?.invoke(id, layout) ?: layout
+            val nl = nextUnion.left + (drawn.left - startUnion.left) * sx
+            val nt = nextUnion.top + (drawn.top - startUnion.top) * sy
+            val nextDrawn = Rect(
+                nl.toFloat(),
+                nt.toFloat(),
+                (nl + (drawn.width * sx).coerceAtLeast(16.0)).toFloat(),
+                (nt + (drawn.height * sy).coerceAtLeast(16.0)).toFloat(),
+            )
+            val next = if (drawn == layout || drawnOf == null) {
+                nextDrawn
+            } else {
+                NodeDrawTransform.layoutForDrawn({ drawnOf(id, it) ?: it }, layout, nextDrawn)
+            }
             FrameSpec(
-                x = snapHalfUnit(nextUnion.left + (r.left - startUnion.left) * sx),
-                y = snapHalfUnit(nextUnion.top + (r.top - startUnion.top) * sy),
-                w = snapHalfUnit((r.width * sx).coerceAtLeast(16.0)),
-                h = snapHalfUnit((r.height * sy).coerceAtLeast(16.0)),
+                x = snapHalfUnit(next.left.toDouble()),
+                y = snapHalfUnit(next.top.toDouble()),
+                w = snapHalfUnit(next.width.toDouble().coerceAtLeast(1.0)),
+                h = snapHalfUnit(next.height.toDouble().coerceAtLeast(1.0)),
             )
         }
     }
@@ -592,7 +705,10 @@ object DocumentElementArrangeOps {
         nextUnion: Rect,
         startRects: Map<String, Rect>,
     ): Boolean {
-        val frames = groupResizeFrames(startUnion, nextUnion, startRects)
+        // The union handles sit on the drawn bounds: resize what each node draws, then map it back.
+        val frames = groupResizeFrames(startUnion, nextUnion, startRects) { id, layout ->
+            nodeDrawnStageBounds(controller, id, layoutOverride = layout)
+        }
         if (frames.isEmpty()) return false
         val label = "Resize ${frames.size} elements"
         val baseDocument = controller.activeGestureStartDocument() ?: controller.store.document

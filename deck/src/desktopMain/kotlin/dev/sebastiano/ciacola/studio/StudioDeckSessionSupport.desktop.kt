@@ -333,21 +333,23 @@ internal fun wireReviewAndWorkspaceCallbacks(
     reviewStageCoordinator.holdToInspectAllowedProvider = {
         !(studioWorkspace.isStudioOpen && studioWorkspace.mode == StudioMode.Edit)
     }
+    // Both fallbacks use where each node draws (its own `scale` about `origin` included), not its layout frame.
     reviewStageCoordinator.fallbackNodeIdResolver = { stagePoint, dragRect ->
         stageInspectionRegistry.nodes.values
             .filter { snap ->
+                val drawn = snap.drawnStageBounds
                 snap.effectiveAlpha > 0.01f &&
-                    snap.stageBounds.width > 0f &&
-                    snap.stageBounds.height > 0f &&
-                    if (dragRect != null) snap.stageBounds.overlaps(dragRect) else snap.stageBounds.contains(stagePoint)
+                    drawn.width > 0f &&
+                    drawn.height > 0f &&
+                    if (dragRect != null) drawn.overlaps(dragRect) else drawn.contains(stagePoint)
             }
-            .minByOrNull { it.stageBounds.width * it.stageBounds.height }
+            .minByOrNull { it.drawnStageBounds.width * it.drawnStageBounds.height }
             ?.elementId
     }
     reviewStageCoordinator.fallbackNodeBoundsResolver = { nodeId ->
         stageInspectionRegistry.nodes[nodeId]?.takeIf {
-            it.effectiveAlpha > 0.01f && it.stageBounds.width > 0f && it.stageBounds.height > 0f
-        }?.stageBounds
+            it.effectiveAlpha > 0.01f && it.drawnStageBounds.width > 0f && it.drawnStageBounds.height > 0f
+        }?.drawnStageBounds
     }
     studioWorkspace.onCaptureReviewTargetNodeId = { nodeId -> reviewStageCoordinator.preferredTargetNodeId = nodeId }
     studioWorkspace.onActiveSlideChanged = { reviewStageCoordinator.preferredTargetNodeId = null }
