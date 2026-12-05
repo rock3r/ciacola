@@ -13,6 +13,10 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageArrangeMath
 import dev.sebastiano.ciacola.ui.shortcut.StageNudge
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
@@ -40,11 +44,16 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * the timeline. In Review mode, `C` and `⌘M` pin a comment at the selection. All of them yield to a
  * focused text field and an entered keyboard specimen.
  *
+ * **Slide navigation** in Edit mode: `⌘↓` / `⌘↑` (`Ctrl+Down` / `Ctrl+Up`) go to the start of the
+ * next or previous slide through [onStepSlide] ([stepSlides]). They are off while presenting, in
+ * the Overview, while a text field or the inline text editor has focus, and in a captured specimen.
+ *
  * Apply this at the Story window's fallback focus target, before its `focusable()`.
  */
 fun Modifier.studioStageBindings(
     workspace: StudioWorkspaceController,
     allowStageAuthoringShortcuts: Boolean = true,
+    onStepSlide: ((delta: Int) -> Unit)? = null,
 ): Modifier = composed {
     val element = workspace.elementController
     val overviewOpen = workspace.overview.isVisible || workspace.overviewOpen
@@ -91,6 +100,11 @@ fun Modifier.studioStageBindings(
         if (wasInlineEditing && !inlineEditing) element.swallowNextEnterKeyUp = false
         wasInlineEditing = inlineEditing
     }
+
+    // Edit mode only: presenting keeps its own navigation keys, and text fields keep ⌘↑ / ⌘↓.
+    val slideKeys = authoring && !overviewOpen && workspace.isStudioOpen && workspace.mode == StudioMode.Edit &&
+        !workspace.isFullscreenPresenting && !workspace.isTextInputActiveProvider() && onStepSlide != null
+    fun stepSlide(delta: Int) = onStepSlide?.invoke(delta)
 
     val overview = workspace.overview
     var bindings = this
@@ -160,6 +174,8 @@ fun Modifier.studioStageBindings(
             workspace.openAddAnimationForNode(element.selectedNodeId)
         }
         .shortcut(StudioActions.SelectAllElements, enabled = elementKeys && designTab) { element.selectAllOnCurrentSlide() }
+        .shortcut(StudioActions.NextSlide, enabled = slideKeys) { stepSlide(+1) }
+        .shortcut(StudioActions.PreviousSlide, enabled = slideKeys) { stepSlide(-1) }
         // Review mode: pin a comment at the stage selection.
         .shortcut(
             StudioActions.PinReviewComment,
@@ -179,6 +195,20 @@ fun Modifier.studioStageBindings(
     bindings
 }
 
+/** Jumps [delta] slides from the slide on stage, to that slide's first build step. */
+fun Animatic.stepSlides(delta: Int, scope: CoroutineScope) {
+    // The slide on stage, not targetIndex: a scrub paused at the start of a cross-slide segment
+    // shows this slide while targetIndex already names the next one.
+    val shown = Storyboard.Index(presentedLocation().first, 0)
+    val target = slideStepTarget(shown, delta, storyboard.scenes.size) ?: return
+    if (target in storyboard.indices) scope.launch { jumpTo(target) }
+}
+
+/** The first build step of the slide [delta] slides away from [from], or `null` past either end. */
+internal fun slideStepTarget(from: Storyboard.Index, delta: Int, sceneCount: Int): Storyboard.Index? {
+    val scene = from.sceneIndex + delta
+    return if (delta == 0 || scene !in 0 until sceneCount) null else Storyboard.Index(scene, 0)
+}
 
 private fun StageNudge.stepInStageUnits(): Double = when (size) {
     StageNudge.Size.Small -> StageArrangeMath.nudgeStep(isAltPressed = false, isShiftPressed = false)

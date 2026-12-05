@@ -1,6 +1,14 @@
 package dev.sebastiano.ciacola.inspector
 
 import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+import dev.sebastiano.ciacola.inspector.element.setSpecimenBooleanParam
+import dev.sebastiano.ciacola.inspector.element.setSpecimenChoiceParam
+import dev.sebastiano.ciacola.inspector.element.setSpecimenColorParam
+import dev.sebastiano.ciacola.inspector.element.setSpecimenFloatParam
+import dev.sebastiano.ciacola.inspector.element.setSpecimenIntParam
+import dev.sebastiano.ciacola.inspector.element.setSpecimenParamRaw
+import dev.sebastiano.ciacola.inspector.element.setSpecimenStringParam
+import dev.sebastiano.ciacola.inspector.element.resetSpecimenParam
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role

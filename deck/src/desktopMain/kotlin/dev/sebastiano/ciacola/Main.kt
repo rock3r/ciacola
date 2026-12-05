@@ -44,6 +44,8 @@ import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWin
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -58,6 +60,7 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.studio.stepSlides
 import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
@@ -753,7 +756,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         timelineWindow.detachedWindowVisible = false
         themeWindow.visible = false
         lintWindow.visible = false
-        elementController.cancelInlineTextEdit()
+        elementController.saveInlineTextEdit()
         elementController.selectNode(null)
         reviewStageCoordinator.inspectModeEnabled = false
         reviewStageCoordinator.dismissActivePopups()
@@ -809,6 +812,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val presentMode = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present
     LaunchedEffect(presenterWindow, presentMode) {
         if (presentMode) {
+            // Typed text reaches the document before the presenter view reads it.
+            elementController.saveOpenTextEdits()
             presenterWindow.controller.startPresenting { presenterWindow.visible = it }
         } else {
             presenterWindow.controller.stopPresenting()
@@ -931,7 +936,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         // Outermost first: the nearer binding wins where actions share a key (Esc, Enter, Space, arrows).
         shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
             studioCommandKeys
-                .studioStageBindings(studioWorkspace)
+                .studioStageBindings(studioWorkspace, onStepSlide = { animaticRef[0]?.stepSlides(it, appScope) })
                 .then(presenterWindow.stageShortcutBindings)
         },
         entries = currentAvailableDecks(),

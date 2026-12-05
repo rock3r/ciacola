@@ -3,6 +3,19 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
+import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
+import kotlin.test.assertNull
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -94,5 +107,82 @@ class StudioStageBindingsTest {
         onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(textNode.id, element.inlineEditingNodeId, "the first Enter after the edit is not swallowed")
+    }
+
+    @Test
+    fun primaryArrowsStepOneSlideInEditOnlyAndNeverFromATextFieldOrWhilePresenting() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        val tracker = AuthoringTextInputFocusTracker()
+        lateinit var element: DocumentElementInspectorController
+        lateinit var workspace: StudioWorkspaceController
+        val steps = mutableListOf<Int>()
+        val stageFocus = FocusRequester()
+        setContent {
+            val timelineController = remember { DocumentTimelineController(store = store, specimens = specimens) }
+            element = remember { DocumentElementInspectorController(store = store, specimens = specimens) }
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    elementController = element,
+                    themeController = DocumentThemeInspectorController(store = store),
+                    timelineController = timelineController,
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    isTextInputActiveProvider = { tracker.hasFocusedTextInput },
+                ).apply { isStageFocusedProvider = { true } }
+            }
+            workspace.timelineWindow = rememberDocumentTimelineWindow(controller = timelineController, initialDocked = true)
+            var text by remember { mutableStateOf("notes") }
+            CompositionLocalProvider(LocalAuthoringTextInputTracker provides tracker) {
+                StudioShortcutRoot(rememberStudioShortcutHost(workspace.keymap), Modifier.size(900.dp, 600.dp)) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .studioCommandBindings(workspace)
+                            .studioStageBindings(workspace, onStepSlide = { steps += it }),
+                    ) {
+                        Box(Modifier.size(600.dp, 300.dp).focusRequester(stageFocus).focusable().testTag("stage"))
+                        BasicTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            modifier = Modifier.trackAuthoringTextInputFocus().testTag("field"),
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        fun press(tag: String, key: Key) {
+            onNodeWithTag(tag).performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(key) } }
+            waitForIdle()
+        }
+        runOnIdle { stageFocus.requestFocus() }
+        waitForIdle()
+        assertTrue(workspace.isStudioOpen, "the docked timeline opens Studio")
+
+        press("stage", Key.DirectionDown)
+        press("stage", Key.DirectionUp)
+        assertEquals(listOf(1, -1), steps, "one slide forward, then one back, from the stage in Edit mode")
+
+        onNodeWithTag("field").requestFocus()
+        waitForIdle()
+        press("field", Key.DirectionDown)
+        assertEquals(listOf(1, -1), steps, "a focused text field keeps its own primary arrows")
+
+        runOnIdle {
+            workspace.switchMode(StudioMode.Present)
+            stageFocus.requestFocus()
+        }
+        waitForIdle()
+        press("stage", Key.DirectionDown)
+        assertEquals(listOf(1, -1), steps, "presenting keeps its own navigation keys")
+    }
+
+    @Test
+    fun slideStepTargetsTheFirstBuildStepAndStopsAtEitherEnd() {
+        assertEquals(Storyboard.Index(3, 0), slideStepTarget(Storyboard.Index(2, 4), +1, sceneCount = 5))
+        assertEquals(Storyboard.Index(1, 0), slideStepTarget(Storyboard.Index(2, 4), -1, sceneCount = 5))
+        assertNull(slideStepTarget(Storyboard.Index(4, 0), +1, sceneCount = 5))
+        assertNull(slideStepTarget(Storyboard.Index(0, 2), -1, sceneCount = 5))
     }
 }
