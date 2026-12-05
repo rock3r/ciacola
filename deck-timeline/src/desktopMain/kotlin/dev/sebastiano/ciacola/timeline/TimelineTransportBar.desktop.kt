@@ -592,6 +592,7 @@ private fun TransportZoomControls(
     }
     val fitSlide = {
         viewport.markSurfaceActive(surface)
+        viewport.noteUserNavigation()
         controller.activeSlideTimeRange()?.let { (start, end) -> viewport.zoomToRange(start, end, surface = surface) }
         Unit
     }

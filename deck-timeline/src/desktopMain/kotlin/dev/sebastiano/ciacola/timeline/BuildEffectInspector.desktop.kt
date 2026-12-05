@@ -1,5 +1,15 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,8 +68,12 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
     InspectorSection(title = "Effect", testTag = "ciacola-animate-section-track-effect") {
         Column(modifier = Modifier.fillMaxWidth()) {
             InspectorRow("Effect", labelStyle = studioLabelStyle()) {
-                EffectPicker(controller.effects, node.kind, kind, effect) { nextKind, next ->
+                val pick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit = { nextKind, next ->
                     edit("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}") { BuildEffectEdits.withEffect(it, nextKind, next, node) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.weight(1f)) { EffectPicker(controller.effects, node.kind, kind, effect, pick) }
+                    BrowseEffectsButton(controller, node, kind, effect, ref.trackId, pick)
                 }
             }
             val directions = BuildEffectEdits.orderedDirections(decl)
@@ -140,6 +154,47 @@ private fun EffectPicker(
             }
         },
     )
+}
+
+/**
+ * Opens the effect browser for this build: the same choice as [EffectPicker], with a preview of
+ * each effect. Picking one is one undo step.
+ */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun BrowseEffectsButton(
+    controller: DocumentTimelineController,
+    node: NodeSpec,
+    kind: BuildEffectEdits.Kind,
+    effect: String,
+    targetKey: String,
+    onPick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit,
+) {
+    var open by remember(targetKey) { mutableStateOf(false) }
+    Box {
+        IconActionButton(
+            key = AllIconsKeys.Actions.Preview,
+            contentDescription = "Browse effects",
+            enabled = LocalInspectorEnabled.current,
+            onClick = { open = !open },
+            modifier = Modifier.size(24.dp).testTag("ciacola-track-effect-browse"),
+            tooltip = { Text("Browse effects with previews") },
+        )
+        if (open) {
+            EffectBrowserPopup(
+                controller = controller,
+                nodeKind = node.kind,
+                nodeText = node.text?.value?.plainText,
+                initialKind = kind,
+                currentEffect = effect,
+                tagPrefix = "ciacola-effect-browser",
+                rootTag = "ciacola-effect-browser",
+                horizontalAlignment = Alignment.End,
+                onPick = { nextKind, decl -> if (nextKind != kind || decl.id != effect) onPick(nextKind, decl) },
+                onDismiss = { open = false },
+            )
+        }
+    }
 }
 
 /** A segmented control for up to [MAX_SEGMENTS] options (or any number of one-glyph ones), else a dropdown. */
@@ -373,15 +428,14 @@ internal object BuildEffectEdits {
 
     /**
      * [build] as a [kind] build of [decl]: its step, id, `after`, timing, curve and stagger stay. Its
-     * direction, arguments and delivery unit stay where [decl] supports them, and a new effect drops
-     * the old one's channel overrides. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
+     * direction and delivery unit stay where [decl] supports them. A new effect starts from its own
+     * default arguments and drops the old one's channel overrides. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
      * stay only within the same kind.
      */
     fun withEffect(build: Build, kind: Kind, decl: BuildEffectDeclaration, node: NodeSpec): Build {
         val sameEffect = DocumentTimelineAxisEdits.effectOf(build) == decl.id
         val direction = directionOf(build)?.takeIf { it in decl.supportedDirections }
-        val argNames = decl.args.map { it.name }.toSet()
-        val args = if (sameEffect) argsOf(build) else argsOf(build).filterKeys { it in argNames }
+        val args = if (sameEffect) argsOf(build) else emptyMap()
         val channels = if (sameEffect) channelsOf(build) else emptyMap()
         val by = byOf(build).takeIf { PieceDelivery.unsupportedReason(decl, it, node, kind == Kind.Emphasis) == null } ?: DeliveryBy.Whole
         val stagger = when (build) {

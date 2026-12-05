@@ -30,6 +30,9 @@ internal const val TIMELINE_LEFT_PAD_DP = 16f
 internal const val TIMELINE_RIGHT_PAD_DP = 48f
 
 /** Frame-level zoom for the `;` toggle: one 60 fps frame spans ~12 dp. */
+/** Playhead follow keeps the playhead this fraction of the timeline width away from the edges. */
+internal const val PLAYHEAD_FOLLOW_MARGIN_FRACTION = 0.12f
+
 const val FRAME_LEVEL_DP_PER_MS = 0.72f
 const val MIN_DP_PER_MS = 0.0005f
 const val MAX_DP_PER_MS = 3f
@@ -78,6 +81,19 @@ class TimelineViewportState {
 
     fun resetLayerColumnWidth() {
         layerColumnWidthDp = DEFAULT_LAYER_COLUMN_WIDTH_DP
+    }
+
+    /**
+     * Counts the scroll and zoom changes that the user made by hand: wheel and trackpad panning,
+     * zoom controls, Fit, and the overview strip. Playhead follow compares it to stop following
+     * once the user takes over. It is a plain field, not snapshot state, because nothing draws it.
+     */
+    var userNavigationCount: Int = 0
+        private set
+
+    /** Records a scroll or zoom change made by the user; see [userNavigationCount]. */
+    fun noteUserNavigation() {
+        userNavigationCount++
     }
 
     /** Track id whose row should be scrolled into view by the canvas (consumed once). */
@@ -179,7 +195,15 @@ class TimelineViewportState {
         return scrollX(surface) - beforePx
     }
 
+    /** [scrollHorizontallyBy] for a scroll the user made by hand; see [userNavigationCount]. */
+    fun userScrollHorizontallyBy(deltaPx: Float, surface: TimelineSurface? = activeSurface): Float {
+        noteUserNavigation()
+        return scrollHorizontallyBy(deltaPx, surface)
+    }
+
+    /** Scrolls to [px]. Only user gestures call it, so it counts as user navigation. */
     fun scrollHorizontallyTo(px: Float, surface: TimelineSurface? = activeSurface) {
+        noteUserNavigation()
         val d = densityFor(surface)
         setScrollDp(px / d, surface)
     }
@@ -191,9 +215,11 @@ class TimelineViewportState {
 
     /**
      * Sets density-independent zoom ([newDpPerMs]), keeping the time at [anchorX] fixed and
-     * clamping minimum zoom to fit so the timeline never shrinks to an unusable sliver.
+     * clamping minimum zoom to fit so the timeline never shrinks to an unusable sliver. Only user
+     * gestures call it (directly or through [zoomBy]), so it counts as user navigation.
      */
     fun setZoomDpPerMs(newDpPerMs: Float, anchorX: Float, surface: TimelineSurface? = activeSurface) {
+        noteUserNavigation()
         val s = surface ?: activeSurface
         val d = densityFor(s)
         val anchorTime = timeForX(anchorX, s)
@@ -204,7 +230,9 @@ class TimelineViewportState {
         setScrollDp(newScrollDp, s)
     }
 
+    /** Fits the whole content. Only user commands call it, so it counts as user navigation. */
     fun zoomToFit(surface: TimelineSurface? = activeSurface) {
+        noteUserNavigation()
         val s = surface ?: activeSurface
         dpPerMs = fitDpPerMs(s)
         setScrollDp(0f, s)
@@ -284,6 +312,29 @@ class TimelineViewportState {
         } else if (x > widthPx - margin) {
             scrollHorizontallyBy(x - (widthPx - margin), s)
         }
+    }
+
+    /**
+     * Page-scrolls the way video editors follow a playing playhead, and never changes zoom.
+     *
+     * When [timeMs] is off screen, or (unless [offscreenOnly]) inside the right-hand margin, this
+     * scrolls so that [timeMs] sits [marginFraction] of the width from the left edge. Scrolling
+     * clamps at both ends of the content. It returns whether the scroll position changed. It does
+     * no allocation, so playback can call it on every frame.
+     */
+    fun pageToTimeIfNeeded(
+        timeMs: Float,
+        offscreenOnly: Boolean = false,
+        marginFraction: Float = PLAYHEAD_FOLLOW_MARGIN_FRACTION,
+        surface: TimelineSurface? = activeSurface,
+    ): Boolean {
+        val widthPx = viewportWidthPx(surface)
+        if (widthPx <= 0f) return false
+        val margin = widthPx * marginFraction
+        val x = xForTime(timeMs, surface)
+        val rightLimit = if (offscreenOnly) widthPx else widthPx - margin
+        if (x >= 0f && x <= rightLimit) return false
+        return scrollHorizontallyBy(x - margin, surface) != 0f
     }
 
     /**
