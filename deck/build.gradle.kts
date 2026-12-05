@@ -1,12 +1,15 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
+import io.github.fourlastor.construo.Target
+import io.github.fourlastor.construo.task.jvm.RoastTask
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.plugin.compose)
     alias(libs.plugins.kotlin.plugin.serialization)
     alias(libs.plugins.compose)
+    alias(libs.plugins.construo)
 }
 
 kotlin {
@@ -136,6 +139,16 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Ciacola"
             packageVersion = "1.0.0"
+            macOS {
+                bundleID = "dev.sebastiano.ciacola"
+                iconFile.set(project.file("packaging/macos/Ciacola.icns"))
+            }
+            windows {
+                iconFile.set(project.file("packaging/windows/Ciacola.ico"))
+            }
+            linux {
+                iconFile.set(project.file("packaging/linux/Ciacola.png"))
+            }
         }
     }
 }
@@ -559,4 +572,175 @@ afterEvaluate {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// App packaging with Construo and Roast. See docs/RELEASING.md.
+//
+// `:deck:packageCiacolaMacosArm64` builds build/construo/dist/Ciacola-macos-arm64.zip with a
+// jlinked JetBrains Runtime, the Roast launcher, and a JDK AOT cache trained by a real run of the
+// app, then launches the unpacked app to check that the cache is used. With
+// -Pciacola.macos.signingIdentity=<identity> it also signs the Mach-O libraries inside the app jar
+// before training, so the release workflow can sign everything else without changing the jar.
+// ---------------------------------------------------------------------------------------------
+
+val ciacolaVersion: String = providers.gradleProperty("ciacola.version").getOrElse("1.0.0")
+// macOS bundle versions must be plain numbers, so a pre-release suffix such as "-rc.1" is dropped.
+val ciacolaBundleVersion: String = ciacolaVersion.substringBefore("-").substringBefore("+")
+val macosPackagingDir = layout.projectDirectory.dir("packaging/macos")
+
+// Pinned JetBrains Runtime SDK (the SDK has the jmods that jlink needs). An AOT cache is only
+// valid for the runtime build that trained it, so bump the version, build and checksum together.
+val jbrSdkVersion = "25.0.3"
+val jbrSdkBuild = "b329.124"
+val jbrSdkMacosArm64Sha256 = "377cb7114042cd50178ee68614176b05e20c32eabc51c026eab75ec05fc6d20b"
+
+val macosSigningIdentity = providers.gradleProperty("ciacola.macos.signingIdentity")
+val aotTrainingDeck = providers.gradleProperty("ciacola.aot.deck").orElse("jewel-talk-2024")
+// The Compose plugin registers its uber jar task late, so look it up only when the value is read.
+val uberJarFile = provider { tasks.getByName<Jar>("packageUberJarForCurrentOS").archiveFile.get() }
+val signedUberJarFile = uberJarFile.flatMap { jar ->
+    layout.buildDirectory.file("construo/signed-jar/macosArm64/${jar.asFile.name}")
+}
+
+construo {
+    name.set("ciacola")
+    humanName.set("Ciacola")
+    mainClass.set("dev.sebastiano.ciacola.MainKt")
+    jarTask.set("packageUberJarForCurrentOS")
+    outputDir.set(layout.buildDirectory.dir("construo/dist"))
+
+    jlink {
+        // jdeps fails on the uber jar, so list the modules by hand instead of guessing them. The
+        // list starts from the output of `:deck:suggestRuntimeModules`.
+        guessModulesFromJar.set(false)
+        modules.addAll(
+            "java.desktop",
+            "java.instrument",
+            "java.logging",
+            "java.management",
+            "java.naming",
+            "java.net.http",
+            "java.prefs",
+            "java.sql",
+            "jdk.accessibility",
+            "jdk.security.auth",
+            "jdk.unsupported",
+            "jdk.zipfs",
+        )
+    }
+
+    roast {
+        // AWT needs the Cocoa main thread for itself, so the JVM must not run on it.
+        runOnFirstThread.set(false)
+        // JDK 25 cannot use an AOT cache with ZGC, so keep the default G1 collector.
+        useZgc.set(false)
+        useMainAsContextClassLoader.set(true)
+        // Roast creates the JVM from the launcher's folder, so this relative path is
+        // Contents/MacOS/ciacola.aot. If the cache is missing or stale, the JVM prints a warning
+        // and starts without it: startup is slower, but the app still runs.
+        vmArgs.addAll(
+            "-XX:AOTCache=ciacola.aot",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Dapple.awt.application.name=Ciacola",
+        )
+    }
+
+    targets {
+        create<Target.MacOs>("macosArm64") {
+            architecture.set(Target.Architecture.AARCH64)
+            jdkUrl.set(
+                "https://cache-redirector.jetbrains.com/intellij-jbr/" +
+                    "jbrsdk-$jbrSdkVersion-osx-aarch64-$jbrSdkBuild.tar.gz",
+            )
+            jdkSha256.set(jbrSdkMacosArm64Sha256)
+            packagingToolJdk.set(Target.PackagingToolJdk.TARGET_JDK)
+            identifier.set("dev.sebastiano.ciacola")
+            versionNumber.set(ciacolaBundleVersion)
+            buildNumber.set(ciacolaBundleVersion)
+            categoryName.set("public.app-category.productivity")
+            macIcon.set(macosPackagingDir.file("Ciacola.icns"))
+            archiveFile.set(layout.buildDirectory.file("construo/dist/Ciacola-macos-arm64.zip"))
+            packageFiles.put("ciacola.aot", layout.buildDirectory.file("aot/macosArm64/ciacola.aot"))
+        }
+    }
+}
+
+if (macosSigningIdentity.isPresent) {
+    val signJarNatives = tasks.register<Exec>("signJarNativesMacosArm64") {
+        description = "Signs the Mach-O libraries inside the app jar with the Developer ID identity."
+        group = "distribution"
+        dependsOn("packageUberJarForCurrentOS")
+        inputs.file(uberJarFile)
+        outputs.file(signedUberJarFile)
+        doFirst {
+            commandLine(
+                macosPackagingDir.file("sign-jar-natives.sh").asFile.absolutePath,
+                uberJarFile.get().asFile.absolutePath,
+                signedUberJarFile.get().asFile.absolutePath,
+                macosSigningIdentity.get(),
+                macosPackagingDir.file("jvm-entitlements.plist").asFile.absolutePath,
+            )
+        }
+    }
+    tasks.named<RoastTask>("roastMacosArm64") {
+        dependsOn(signJarNatives)
+        jarFile.set(signedUberJarFile)
+    }
+}
+
+val trainAotCacheMacosArm64 = tasks.register<Exec>("trainAotCacheMacosArm64") {
+    description = "Runs the packaged app through a deck to train the JDK AOT cache it ships with."
+    group = "distribution"
+    dependsOn("roastMacosArm64")
+    val roastDir = layout.buildDirectory.dir("construo/macosArm64/roast")
+    val jdkDir = layout.buildDirectory.dir("construo/jdk/macosArm64")
+    val aotFile = layout.buildDirectory.file("aot/macosArm64/ciacola.aot")
+    val script = macosPackagingDir.file("train-aot-cache.sh")
+    inputs.dir(roastDir)
+    inputs.file(script)
+    inputs.property("deck", aotTrainingDeck)
+    outputs.file(aotFile)
+    environment("CIACOLA_AOT_DECK", aotTrainingDeck.get())
+    commandLine(
+        script.asFile.absolutePath,
+        roastDir.get().asFile.absolutePath,
+        jdkDir.get().asFile.absolutePath,
+        aotFile.get().asFile.absolutePath,
+    )
+}
+
+tasks.matching { it.name == "packageMacosArm64" }.configureEach {
+    dependsOn(trainAotCacheMacosArm64)
+}
+
+val verifyMacosArm64Package = tasks.register<Exec>("verifyMacosArm64Package") {
+    description = "Unpacks the macOS arm64 zip and launches the app with the AOT cache required."
+    group = "verification"
+    dependsOn("packageMacosArm64")
+    val archive = layout.buildDirectory.file("construo/dist/Ciacola-macos-arm64.zip")
+    val unpacked = layout.buildDirectory.dir("construo/verify/macosArm64")
+    inputs.file(archive)
+    outputs.upToDateWhen { false }
+    doFirst {
+        val dir = unpacked.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        // ditto restores the archive the way Finder does, including modification times.
+        val exitCode = ProcessBuilder("ditto", "-x", "-k", archive.get().asFile.absolutePath, dir.absolutePath)
+            .inheritIO()
+            .start()
+            .waitFor()
+        check(exitCode == 0) { "ditto failed with exit code $exitCode" }
+    }
+    commandLine(
+        macosPackagingDir.file("verify-app-launch.sh").asFile.absolutePath,
+        unpacked.get().dir("Ciacola.app").asFile.absolutePath,
+    )
+}
+
+tasks.register("packageCiacolaMacosArm64") {
+    description = "Builds the macOS arm64 app zip with a trained AOT cache and checks that it launches."
+    group = "distribution"
+    dependsOn(verifyMacosArm64Package)
 }
