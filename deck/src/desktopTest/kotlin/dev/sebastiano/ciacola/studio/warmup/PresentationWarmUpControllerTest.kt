@@ -76,6 +76,49 @@ class PresentationWarmUpControllerTest {
     }
 
     @Test
+    fun `a start between two build steps is not a navigation`() {
+        val controller = PresentationWarmUpController()
+        val current = Storyboard.Index(0, 1)
+        val target = Storyboard.Index(0, 2)
+        controller.begin(units, current, target)
+
+        assertFalse(controller.isAwayFromStart(current, target), "the scrubbed start itself")
+        assertTrue(controller.isCovering, "the run keeps going")
+        assertTrue(controller.isAwayFromStart(target, target), "settling counts as moving away")
+        assertTrue(controller.isAwayFromStart(current, Storyboard.Index(0, 3)), "a new target counts")
+        assertTrue(controller.isAwayFromStart(Storyboard.Index(1, 0), Storyboard.Index(1, 0)))
+    }
+
+    @Test
+    fun `present now from a scrubbed start reports the resting target, not the step before`() {
+        val controller = PresentationWarmUpController()
+        val calls = mutableListOf<Storyboard.Index?>()
+        controller.onPresentNow = { calls += it }
+        controller.begin(units, Storyboard.Index(0, 1), Storyboard.Index(0, 2))
+
+        assertTrue(controller.presentNow())
+
+        assertEquals(listOf<Storyboard.Index?>(Storyboard.Index(0, 2)), calls)
+        assertEquals(Storyboard.Index(0, 1), controller.startIndex)
+        assertEquals(Storyboard.Index(0, 2), controller.startTarget)
+    }
+
+    @Test
+    fun `a resting start is away as soon as either index changes`() {
+        val controller = PresentationWarmUpController()
+        controller.begin(units, start)
+        assertFalse(controller.isAwayFromStart(start, start))
+        assertTrue(controller.isAwayFromStart(start, Storyboard.Index(0, 2)))
+        assertEquals(start, controller.startTarget)
+    }
+
+    @Test
+    fun `nothing is away from the start while idle`() {
+        val controller = PresentationWarmUpController()
+        assertFalse(controller.isAwayFromStart(start, Storyboard.Index(3, 0)))
+    }
+
+    @Test
     fun `present now does nothing when no run covers the stage`() {
         val controller = PresentationWarmUpController()
         var called = false
@@ -105,6 +148,7 @@ class PresentationWarmUpControllerTest {
         assertEquals(WarmUpPhase.Idle, controller.phase)
         assertTrue(controller.plan.isEmpty())
         assertNull(controller.startIndex)
+        assertNull(controller.startTarget)
         assertNull(controller.progress)
         assertEquals(0, controller.nextUnit)
         assertTrue(controller.warmedSegments.isEmpty())

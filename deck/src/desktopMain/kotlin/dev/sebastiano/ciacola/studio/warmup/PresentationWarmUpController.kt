@@ -34,8 +34,8 @@ enum class WarmUpPhase {
  * The controller holds no presentation state. The warm-up draws the deck with its own animatic and
  * its own render session, so the live animatic, its loops, auto-advance, the speaker timer and the
  * playback statistics never see the warm-up frames. While the notice covers the stage the live stage
- * is not composed at all; when the notice goes away the live stage composes again from scratch on
- * the beat where presenting started ([startIndex]), so it starts clean.
+ * is not composed at all; when the notice goes away the live stage composes again from scratch where
+ * presenting started, so it starts clean.
  */
 @Stable
 class PresentationWarmUpController {
@@ -46,8 +46,15 @@ class PresentationWarmUpController {
     var plan: List<WarmUpUnit> = emptyList()
         private set
 
-    /** The beat the live stage showed when presenting started; Present now returns to it. */
+    /** The live animatic's current state when presenting started. */
     var startIndex: Storyboard.Index? = null
+        private set
+
+    /**
+     * The live animatic's target state when presenting started. It differs from [startIndex] when
+     * presenting starts while the timeline is scrubbed between two build steps.
+     */
+    var startTarget: Storyboard.Index? = null
         private set
 
     /** Progress of the current run, or `null` while idle. Read [progressVersion] to observe it. */
@@ -67,20 +74,29 @@ class PresentationWarmUpController {
     /** Segments drawn by this run. */
     val warmedSegments: Set<Int> get() = warmed
 
-    /** Called once by [presentNow] with the beat to return the live stage to. */
+    /**
+     * Called once by [presentNow] with the resting beat to return the live stage to ([startTarget]).
+     * The caller moves the live stage only if [isAwayFromStart] says something moved it.
+     */
     var onPresentNow: ((Storyboard.Index?) -> Unit)? = null
 
     /** `true` while the notice covers the stage and the live stage is not composed. */
     val isCovering: Boolean get() = phase == WarmUpPhase.Running || phase == WarmUpPhase.Paused
 
     /**
-     * Starts a run over [units] from [startIndex]. An empty plan finishes at once. Returns `false`
-     * (and changes nothing) while a run is already covering the stage.
+     * Starts a run over [units] with the live animatic at [startIndex] heading to [startTarget].
+     * An empty plan finishes at once. Returns `false` (and changes nothing) while a run is already
+     * covering the stage.
      */
-    fun begin(units: List<WarmUpUnit>, startIndex: Storyboard.Index): Boolean {
+    fun begin(
+        units: List<WarmUpUnit>,
+        startIndex: Storyboard.Index,
+        startTarget: Storyboard.Index = startIndex,
+    ): Boolean {
         if (isCovering) return false
         plan = units
         this.startIndex = startIndex
+        this.startTarget = startTarget
         progress = WarmUpProgress(units.size)
         nextUnit = 0
         warmed.clear()
@@ -119,8 +135,18 @@ class PresentationWarmUpController {
     fun presentNow(): Boolean {
         if (!isCovering) return false
         phase = if (nextUnit >= plan.size) WarmUpPhase.Finished else WarmUpPhase.Stopped
-        onPresentNow?.invoke(startIndex)
+        onPresentNow?.invoke(startTarget)
         return true
+    }
+
+    /**
+     * `true` when the live animatic at [current] heading to [target] is no longer where it was when
+     * the run started, so something navigated while the notice was up. A start between two build
+     * steps is not a navigation.
+     */
+    fun isAwayFromStart(current: Storyboard.Index, target: Storyboard.Index): Boolean {
+        val start = startIndex ?: return false
+        return current != start || target != (startTarget ?: start)
     }
 
     /** Ends everything without moving the live stage, for example when presenting ends. */
@@ -128,6 +154,7 @@ class PresentationWarmUpController {
         phase = WarmUpPhase.Idle
         plan = emptyList()
         startIndex = null
+        startTarget = null
         progress = null
         nextUnit = 0
         warmed.clear()

@@ -128,6 +128,45 @@ class PresentationWarmUpSpectreTest {
         }
     }
 
+    @Test
+    fun presentingMidScrubWarmsUpAndPresentNowKeepsTheScrubbedSpot(): Unit = runSpectreTest(timeout = 180.seconds) {
+        val studio = qa.launchStudio(
+            deckId = DeckCatalog.FOUNDATION_ID,
+            timelineDocked = true,
+            worker = "warmup-mid-scrub",
+            presentationWarmUp = true,
+        )
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            // Leave the live animatic half-way between the first two build steps, like a scrub.
+            onUi {
+                val from = animatic.stateDescriptors.indexOfFirst { it.sceneIndex == 0 && it.frameIndex == 0 }
+                animatic.seekToSegment(from, 0.5f)
+            }
+            settle()
+            assertTrue(animatic.currentIndex != animatic.targetIndex, "the stage is between two build steps")
+
+            automator.click(automator.waitForNode(tag = "ciacola-app-bar-mode-present", timeout = 5.seconds))
+            automator.waitUntil(description = "the warm-up notice appears", timeout = 10.seconds) {
+                automator.findOneByTestTag("ciacola-warmup-notice") != null
+            }
+            val startCurrent = warmUpController.startIndex
+            val startTarget = warmUpController.startTarget
+            delay(600)
+            assertTrue(warmUpController.isCovering, "a scrubbed start does not end the warm-up (${phase()})")
+            assertTrue(completedUnits() > 0, "the run draws units")
+
+            automator.click(automator.waitForNode(tag = "ciacola-warmup-present-now", timeout = 5.seconds))
+            automator.waitUntil(description = "Present now uncovers the stage", timeout = 5.seconds) {
+                !warmUpController.isCovering
+            }
+            settle()
+            assertEquals(WarmUpPhase.Stopped, phase())
+            assertEquals(startCurrent, animatic.currentIndex, "Present now does not snap back a build step")
+            assertEquals(startTarget, animatic.targetIndex)
+        }
+    }
+
     /** Rests on the first beat in Studio, then presents with the app bar's Present button. */
     private suspend fun QaStudio.enterPresent() {
         restOnBeat(sceneIndex = 0, frameIndex = 0)

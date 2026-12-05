@@ -85,9 +85,10 @@ class PresentationWarmUp internal constructor(
  * the live stage, but through its own render session and without authoring decorators, so nothing
  * the warm-up does reaches the live stage. It is only composed while the notice is up.
  *
- * Present now (the button, Esc, or the presenter's Next key) returns [animatic] to the beat where
- * presenting started. A navigation of [animatic] from anywhere else while the notice is up (for
- * example from the presenter view window) also counts as Present now.
+ * Present now (the button, Esc, or the presenter's Next key) leaves [animatic] where presenting
+ * started. A navigation of [animatic] from anywhere else while the notice is up (for example from
+ * the presenter view window) also counts as Present now; it returns [animatic] to the resting beat
+ * where presenting started.
  */
 @Composable
 fun rememberPresentationWarmUp(
@@ -103,7 +104,9 @@ fun rememberPresentationWarmUp(
     controller.onPresentNow = { index ->
         log.info("Presentation warm-up stopped by Present now")
         val live = latestAnimatic
-        if (index != null && (live.currentIndex != index || live.targetIndex != index)) {
+        // Move the live stage only if something navigated while the notice was up. A start between
+        // two build steps stays as it was, so Present now never snaps back a step.
+        if (index != null && controller.isAwayFromStart(live.currentIndex, live.targetIndex)) {
             scope.launch { live.jumpTo(index) }
         }
     }
@@ -111,7 +114,7 @@ fun rememberPresentationWarmUp(
         if (presenting && enabled) {
             val live = latestAnimatic
             val plan = PresentationWarmUpPlanner.plan(live.stateDescriptors)
-            if (controller.begin(plan, live.currentIndex)) {
+            if (controller.begin(plan, live.currentIndex, live.targetIndex)) {
                 log.info("Presentation warm-up started: {} units", plan.size)
             }
         } else {
@@ -121,8 +124,7 @@ fun rememberPresentationWarmUp(
     LaunchedEffect(controller, animatic) {
         snapshotFlow { Triple(controller.isCovering, animatic.currentIndex, animatic.targetIndex) }
             .collect { (covering, current, target) ->
-                val start = controller.startIndex
-                if (covering && start != null && (current != start || target != start)) controller.presentNow()
+                if (covering && controller.isAwayFromStart(current, target)) controller.presentNow()
             }
     }
     return remember(controller) {
