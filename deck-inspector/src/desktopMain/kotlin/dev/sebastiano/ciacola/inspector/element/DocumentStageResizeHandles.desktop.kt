@@ -206,6 +206,13 @@ internal fun visibleStageHandles(box: Rect, handlePx: Float): List<StageResizeHa
 }
 
 /**
+ * The handles to draw on a selected node. A text box only resizes its width, so it always gets the
+ * E and W handles: there are no corner handles for them to crowd, even on a short box.
+ */
+internal fun stageHandlesFor(box: Rect, handlePx: Float, isTextBox: Boolean): List<StageResizeHandle> =
+    if (isTextBox) listOf(StageResizeHandle.E, StageResizeHandle.W) else visibleStageHandles(box, handlePx)
+
+/**
  * Collision-free dimension pill placement: tries centered below [selection], then centered
  * above, then inside its top-left corner, picking the first slot that fits inside the stage and
  * does not intersect any of [obstacles]. Falls back to the first slot that fits the stage.
@@ -282,7 +289,7 @@ internal fun StageSelectionHandlesOverlay(
     )
 
     // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
-    val handles = visibleStageHandles(box, handlePx).filter { !isTextBox || it == StageResizeHandle.E || it == StageResizeHandle.W }
+    val handles = stageHandlesFor(box, handlePx, isTextBox)
     for (handle in handles) key(handle) {
         val center = stageHandleCenter(handle, box, outsetPx, handlePx)
         Box(

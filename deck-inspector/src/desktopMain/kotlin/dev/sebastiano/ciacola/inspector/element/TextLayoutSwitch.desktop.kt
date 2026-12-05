@@ -10,13 +10,16 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
-import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import kotlin.math.ceil
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
@@ -63,30 +66,63 @@ internal fun NodeSpec.switchedToTextBox(textHeight: Double?): NodeSpec {
     )
 }
 
-/** Switches every selected text node to a text box ([toBox]) or a text area, as one undo step. */
+/**
+ * Switches every selected text node to a text box ([toBox]) or a text area, as one undo step. The
+ * conversion starts from each node as it resolves at the active build, and the result goes through
+ * the beat-aware patch path, so it honours the active build and the `All builds` toggle like every
+ * other edit.
+ */
 internal fun DocumentElementInspectorController.switchTextLayout(toBox: Boolean): Boolean {
-    val slideId = activeSlide()?.id ?: return false
-    val ids = editTargets().filter { it.resolved.text != null }.map { it.id }
-    if (ids.isEmpty()) return false
     val measurer = textHeightMeasurer
     val bounds = stageBoundsProvider
-    val label = if (toBox) "Make text box" else "Make text area"
-    return applyMutation(label, useActiveGesture = false) { doc ->
-        ids.fold(doc) { acc, id ->
-            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
-                val text = node.text ?: return@updateNodeInSlide node
-                if (toBox) {
-                    val width = node.frame?.w
-                    val textHeight = width?.let { w -> measurer?.heightAt(text.copy(layout = TextLayouts.BOX), w) }
-                    node.switchedToTextBox(textHeight)
-                } else {
-                    val rendered = bounds?.invoke(id)
-                    val width = node.frame?.w ?: rendered?.width?.toDouble()
-                    val height = width?.let { w -> measurer?.heightAt(text, w) } ?: rendered?.height?.toDouble()
-                    if (height == null) node else node.switchedToTextArea(width, height)
-                }
-            }
+    val patches = editTargets().mapNotNull { target ->
+        val node = target.resolved
+        val text = node.text ?: return@mapNotNull null
+        val switched = if (toBox) {
+            val width = node.frame?.w
+            val textHeight = width?.let { w -> measurer?.heightAt(text.copy(layout = TextLayouts.BOX), w) }
+            node.switchedToTextBox(textHeight)
+        } else {
+            val rendered = bounds?.invoke(target.id)
+            val width = node.frame?.w ?: rendered?.width?.toDouble()
+            val height = width?.let { w -> measurer?.heightAt(text, w) } ?: rendered?.height?.toDouble()
+            height?.let { node.switchedToTextArea(width, it) } ?: node
         }
+        textLayoutSwitchPatch(node, switched)?.let { target.id to it }
+    }.toMap()
+    if (patches.isEmpty()) return false
+    return applyPatchesToNodes(if (toBox) "Make text box" else "Make text area", patches)
+}
+
+/**
+ * The merge patch that turns [before] into [after] for the keys a layout switch changes: the
+ * frame's y, width and height, and the text's layout, vertical alignment and autofit. A key the
+ * switch clears becomes an explicit `null`. `null` when nothing changes.
+ */
+internal fun textLayoutSwitchPatch(before: NodeSpec, after: NodeSpec): JsonObject? {
+    fun JsonObjectBuilder.diff(key: String, old: Any?, new: Any?) {
+        if (old == new) return
+        when (new) {
+            null -> put(key, JsonNull)
+            is Double -> put(key, new)
+            is Boolean -> put(key, new)
+            else -> put(key, new.toString())
+        }
+    }
+    val frame = buildJsonObject {
+        diff("y", before.frame?.y, after.frame?.y)
+        diff("w", before.frame?.w, after.frame?.w)
+        diff("h", before.frame?.h, after.frame?.h)
+    }
+    val text = buildJsonObject {
+        diff("layout", before.text?.layout, after.text?.layout)
+        diff("verticalAlign", before.text?.verticalAlign, after.text?.verticalAlign)
+        diff("autofit", before.text?.autofit, after.text?.autofit)
+    }
+    if (frame.isEmpty() && text.isEmpty()) return null
+    return buildJsonObject {
+        if (frame.isNotEmpty()) put("frame", frame)
+        if (text.isNotEmpty()) put("text", text)
     }
 }
 
