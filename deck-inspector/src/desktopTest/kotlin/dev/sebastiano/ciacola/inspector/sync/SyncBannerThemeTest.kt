@@ -36,7 +36,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -408,7 +407,7 @@ class SyncBannerThemeTest {
     }
 
     @Test
-    fun externalReloadNoticeAndStatusSeverityBannersRenderInStageDarkAndKeynoteLight() {
+    fun routineReloadShowsNoBannerAndStatusSeverityBannersRenderInStageDarkAndKeynoteLight() {
         val widths = listOf(1200, 720)
         val themes = listOf(true to "dark", false to "light")
 
@@ -446,33 +445,19 @@ class SyncBannerThemeTest {
                             }
                         }
 
-                        // 1. External reload notice (with error statusMessage visible inside it!)
+                        // 1. A routine clean reload shows no banner at all.
                         waitForIdle()
-                        onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
-                        onNodeWithText(SyncBannerLabels.EXTERNAL_RELOAD_TEXT, useUnmergedTree = true).assertExists()
-                        onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
-                        onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).assertExists()
-                        val reloadImg = onNodeWithTag(captureRootTag).captureToImage()
-                        maybeSaveScreenshot("banner-external-reload-$themeLabel-${widthDp}dp", reloadImg)
-                        assertThemeLuminance("ExternalReload $themeLabel ${widthDp}dp", isDark, meanRegionLuminance(reloadImg))
+                        assertEquals("External Edit", store.document.title)
+                        onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertDoesNotExist()
+                        onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertDoesNotExist()
 
+                        // 2. An error statusMessage renders in an error banner (NOT a success banner).
                         runOnIdle {
-                            controller.setStatusNotice(
-                                "Keep Studio Version failed: disk is read-only",
-                                SyncStatusSeverity.Error,
-                            )
+                            controller.setStatusNotice("Retry failed: disk is read-only", SyncStatusSeverity.Error)
                         }
                         waitForIdle()
-                        onNodeWithText("Keep Studio Version failed: disk is read-only", useUnmergedTree = true).assertExists()
-                        val reloadErrImg = onNodeWithTag(captureRootTag).captureToImage()
-                        maybeSaveScreenshot("banner-external-reload-error-$themeLabel-${widthDp}dp", reloadErrImg)
-
-                        // 2. Dismiss reload notice -> error statusMessage renders in InlineErrorBanner (NOT InlineSuccessBanner)
-                        onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).performClick()
-                        waitForIdle()
-                        onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
                         onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertExists()
-                        onNodeWithText("Keep Studio Version failed: disk is read-only", useUnmergedTree = true).assertExists()
+                        onNodeWithText("Retry failed: disk is read-only", useUnmergedTree = true).assertExists()
                         val standaloneErrorImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-status-error-$themeLabel-${widthDp}dp", standaloneErrorImg)
                         assertThemeLuminance("StatusError $themeLabel ${widthDp}dp", isDark, meanRegionLuminance(standaloneErrorImg))

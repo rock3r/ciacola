@@ -55,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -567,6 +568,7 @@ fun DocumentLoadStateGate(
     modifier: Modifier = Modifier,
     isAudiencePresentingProvider: () -> Boolean = { false },
     targetFilePath: String = controller.fileSync.targetFile.toString(),
+    reloadShimmerState: ExternalReloadShimmerState = remember(controller) { ExternalReloadShimmerState() },
     loadedContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -588,7 +590,21 @@ fun DocumentLoadStateGate(
         wasModalOpen = anyModalOpen
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // A clean external reload shows a short border sweep, never while presenting: then the driver is
+    // not composed, so no reload state is read and no animation runs.
+    val showReloadShimmer = store.load == DeckLoadState.Loaded &&
+        !isAudiencePresentingProvider() && !LocalPresentingFullscreen.current
+    if (showReloadShimmer) {
+        ExternalReloadShimmerDriver(reloadCount = { controller.externalReloadCount }, state = reloadShimmerState)
+    }
+    val shimmerAccent = rememberExternalReloadShimmerAccent()
+    val shimmerModifier = if (showReloadShimmer) {
+        Modifier.externalReloadShimmer(reloadShimmerState, shimmerAccent)
+    } else {
+        Modifier
+    }
+
+    Box(modifier = modifier.fillMaxSize().then(shimmerModifier)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

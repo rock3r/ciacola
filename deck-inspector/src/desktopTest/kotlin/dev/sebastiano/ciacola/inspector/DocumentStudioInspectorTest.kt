@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,6 +60,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.element.TextMorphGranularity
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentLoadStateGate
+import dev.sebastiano.ciacola.inspector.sync.ExternalReloadShimmerState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.inspector.sync.RecoverySource
 import dev.sebastiano.ciacola.inspector.sync.SyncBannerLabels
@@ -600,42 +600,60 @@ class DocumentStudioInspectorTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun externalReloadBannerSurfacesOverLocalUndoHistoryAndSupportsKeepOrDismiss() = runComposeUiTest {
+    fun externalReloadShowsNoBannerAndSweepsTheWindowBorderOncePerReload() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("ciacola-ext-reload-ui-")
         val deckFile = tempDir.resolve("reload.deck.json")
-        val recoveryDir = tempDir.resolve("app-recovery")
         writeDeckToFile(deckFile, sampleDeck("Initial"))
-
         val store = DeckDocumentStore()
-        val sync = DeckFileSync(deckFile, recoveryDir, store, specimenRegistry = testSpecimens())
-        runBlocking {
-            sync.open()
-            store.edit("Rename") { it.copy(title = "Studio Saved") }
-            sync.flushNow()
-            writeDeckToFile(deckFile, sampleDeck("External Edit").copy(title = "External Edit"))
+        val sync = DeckFileSync(deckFile, tempDir.resolve("app-recovery"), store, specimenRegistry = testSpecimens())
+        runBlocking { sync.open() }
+        val controller = DocumentSyncController(store, sync)
+        val shimmer = ExternalReloadShimmerState()
+        fun reload(title: String) = runBlocking {
+            writeDeckToFile(deckFile, sampleDeck(title).copy(title = title))
             sync.pollExternalChangesNow()
         }
-        val controller = DocumentSyncController(store, sync)
 
         try {
+            mainClock.autoAdvance = false
             setKeymapContent {
                 IntUiTheme {
-                    DocumentLoadStateGate(store = store, controller = controller, onAllowClose = {}) {
+                    DocumentLoadStateGate(
+                        store = store,
+                        controller = controller,
+                        onAllowClose = {},
+                        reloadShimmerState = shimmer,
+                    ) {
                         org.jetbrains.jewel.ui.component.Text("Stage Canvas")
                     }
                 }
             }
-            waitForIdle()
+            mainClock.advanceTimeBy(100)
+            assertEquals(0, shimmer.sweepCount, "opening the deck does not sweep")
 
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
-            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
-            onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).assertExists()
+            reload("External Edit")
+            mainClock.advanceTimeBy(100)
             assertEquals("External Edit", store.document.title)
+            assertEquals(1, shimmer.sweepCount)
+            assertTrue(shimmer.isSweeping, "the border sweeps right after the reload")
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertDoesNotExist()
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertDoesNotExist()
+            onNodeWithText("Stage Canvas").assertExists()
 
-            onNodeWithContentDescription(SyncBannerLabels.DISMISS_RELOAD_NOTICE).performClick()
-            waitForIdle()
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
-            assertEquals("External Edit", store.document.title)
+            // Two reloads before the next frame, then a third mid-sweep: one restarted sweep each time, never stacked.
+            reload("Agent Pass 2")
+            reload("Agent Pass 3")
+            mainClock.advanceTimeBy(100)
+            assertEquals(2, shimmer.sweepCount, "reloads that land together coalesce into one sweep")
+            reload("Agent Pass 4")
+            mainClock.advanceTimeBy(100)
+            assertEquals(3, shimmer.sweepCount)
+            assertTrue(shimmer.isSweeping)
+
+            // The sweep is short and then draws nothing.
+            mainClock.advanceTimeBy(ExternalReloadShimmerState.SWEEP_MILLIS.toLong() + 200)
+            assertTrue(!shimmer.isSweeping, "the sweep ends well under a second after the last reload")
+            assertEquals(3, shimmer.sweepCount)
         } finally {
             sync.close()
             tempDir.toFile().deleteRecursively()
@@ -644,23 +662,20 @@ class DocumentStudioInspectorTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun externalReloadNoticeExpiresAfterNewEditAndIsSuppressedWhileAudiencePresenting() = runComposeUiTest {
+    fun externalReloadDoesNotSweepWhileAudiencePresentingNorFlashAfterwards() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("ciacola-ext-reload-gate-")
         val deckFile = tempDir.resolve("reload-gate.deck.json")
-        val recoveryDir = tempDir.resolve("app-recovery")
         writeDeckToFile(deckFile, sampleDeck("Initial"))
-
         val store = DeckDocumentStore()
-        val sync = DeckFileSync(deckFile, recoveryDir, store, specimenRegistry = testSpecimens())
-        runBlocking {
-            sync.open()
-            store.edit("Rename") { it.copy(title = "Studio Saved") }
-            sync.flushNow()
-            writeDeckToFile(deckFile, sampleDeck("External Edit").copy(title = "External Edit"))
+        val sync = DeckFileSync(deckFile, tempDir.resolve("app-recovery"), store, specimenRegistry = testSpecimens())
+        runBlocking { sync.open() }
+        val controller = DocumentSyncController(store, sync)
+        val shimmer = ExternalReloadShimmerState()
+        val audiencePresenting = androidx.compose.runtime.mutableStateOf(true)
+        fun reload(title: String) = runBlocking {
+            writeDeckToFile(deckFile, sampleDeck(title).copy(title = title))
             sync.pollExternalChangesNow()
         }
-        val controller = DocumentSyncController(store, sync)
-        val audiencePresenting = androidx.compose.runtime.mutableStateOf(true)
 
         try {
             setKeymapContent {
@@ -670,6 +685,7 @@ class DocumentStudioInspectorTest {
                         controller = controller,
                         onAllowClose = {},
                         isAudiencePresentingProvider = { audiencePresenting.value },
+                        reloadShimmerState = shimmer,
                     ) {
                         org.jetbrains.jewel.ui.component.Text("Stage Canvas")
                     }
@@ -677,18 +693,78 @@ class DocumentStudioInspectorTest {
             }
             waitForIdle()
 
-            // Hidden when Audience/Present view is active.
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
+            reload("While Presenting")
+            waitForIdle()
+            assertEquals("While Presenting", store.document.title)
+            assertEquals(0, shimmer.sweepCount, "no sweep while presenting")
+            assertTrue(!shimmer.isSweeping)
 
-            // Shown once Audience/Present mode closes.
+            // Leaving presenting does not replay a reload that happened during the talk.
             audiencePresenting.value = false
             waitForIdle()
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
+            assertEquals(0, shimmer.sweepCount)
 
-            // Any subsequent Studio edit expires the notice immediately.
-            runOnIdle { store.edit("Followup") { it.copy(title = "Studio Newer") } }
+            reload("After Presenting")
             waitForIdle()
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
+            assertEquals(1, shimmer.sweepCount)
+            assertTrue(!shimmer.isSweeping, "the sweep has finished")
+
+            // Presenting again and coming back must not replay the sweep that already ran.
+            mainClock.autoAdvance = false
+            audiencePresenting.value = true
+            mainClock.advanceTimeBy(100)
+            audiencePresenting.value = false
+            mainClock.advanceTimeBy(100)
+            assertTrue(!shimmer.isSweeping, "returning from presenting does not replay the last sweep")
+            mainClock.advanceTimeBy(ExternalReloadShimmerState.SWEEP_MILLIS.toLong())
+            assertTrue(!shimmer.isSweeping)
+            assertEquals(1, shimmer.sweepCount)
+
+            // A new reload after that still sweeps.
+            reload("After Second Return")
+            mainClock.advanceTimeBy(100)
+            assertTrue(shimmer.isSweeping, "a new reload still sweeps")
+            assertEquals(2, shimmer.sweepCount)
+        } finally {
+            sync.close()
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun conflictWithUnsavedEditsStillShowsTheBannerAndDoesNotSweep() = runComposeUiTest {
+        val tempDir = Files.createTempDirectory("ciacola-ext-reload-conflict-")
+        val deckFile = tempDir.resolve("reload-conflict.deck.json")
+        writeDeckToFile(deckFile, sampleDeck("Initial"))
+        val store = DeckDocumentStore()
+        val sync = DeckFileSync(deckFile, tempDir.resolve("app-recovery"), store, specimenRegistry = testSpecimens())
+        runBlocking { sync.open() }
+        val controller = DocumentSyncController(store, sync)
+        val shimmer = ExternalReloadShimmerState()
+
+        try {
+            setKeymapContent {
+                IntUiTheme {
+                    DocumentLoadStateGate(store = store, controller = controller, onAllowClose = {}, reloadShimmerState = shimmer) {
+                        org.jetbrains.jewel.ui.component.Text("Stage Canvas")
+                    }
+                }
+            }
+            waitForIdle()
+            runOnIdle { store.edit("Unsaved") { it.copy(title = "Unsaved Studio Edit") } }
+            runBlocking {
+                writeDeckToFile(deckFile, sampleDeck("Agent").copy(title = "Agent"))
+                sync.pollExternalChangesNow()
+            }
+            waitForIdle()
+
+            assertTrue(store.sync is SyncState.Conflict)
+            assertEquals("Unsaved Studio Edit", store.document.title)
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
+            onNodeWithText(SyncBannerLabels.CONFLICT_UNWRITTEN_TEXT, useUnmergedTree = true).assertExists()
+            assertEquals(0, shimmer.sweepCount)
+            assertEquals(0L, controller.externalReloadCount)
         } finally {
             sync.close()
             tempDir.toFile().deleteRecursively()

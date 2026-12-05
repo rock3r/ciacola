@@ -79,12 +79,6 @@ data class RecoveryNotice(
     val quarantinePath: Path? = null,
 )
 
-/** Non-blocking notice surfaced when disk updates reload cleanly over active local undo/redo history. */
-data class ExternalReloadNotice(
-    val previousDocument: DeckDocument,
-    val reloadedAtRevision: Long,
-)
-
 sealed interface CloseFlushResult {
     data object Clean : CloseFlushResult
     data class HeldConflict(val conflict: ConflictInfo) : CloseFlushResult

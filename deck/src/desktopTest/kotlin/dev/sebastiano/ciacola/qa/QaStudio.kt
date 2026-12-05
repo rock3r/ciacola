@@ -108,6 +108,7 @@ import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
+import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
@@ -202,6 +203,7 @@ class QaStudioRule : TestRule {
         findingsFile: File? = null,
         captureDir: File? = defaultSpectreCaptureDir(),
         presentationWarmUp: Boolean = false,
+        mountSyncGate: Boolean = false,
     ): QaStudio = launchStudio(
         automator = automator,
         preset = preset,
@@ -228,6 +230,7 @@ class QaStudioRule : TestRule {
         findingsFile = findingsFile,
         captureDir = captureDir,
         presentationWarmUp = presentationWarmUp,
+        mountSyncGate = mountSyncGate,
     ).also { launchedStudios += it }
 
     override fun apply(base: Statement, description: Description): Statement {
@@ -799,6 +802,8 @@ fun launchStudio(
     findingsFile: File? = null,
     captureDir: File? = defaultSpectreCaptureDir(),
     presentationWarmUp: Boolean = false,
+    /** Mounts the app's sync gate (banners and the reload border sweep) for a file-backed deck. */
+    mountSyncGate: Boolean = false,
 ): QaStudio {
     val resolvedWorker = QaPaths.resolveWorker(worker)
     val resolvedEvidenceDir = evidenceDir ?: QaPaths.evidenceDir(worker = resolvedWorker, qaRoot = qaRoot)
@@ -1582,8 +1587,15 @@ fun launchStudio(
                 entries = DeckCatalog.discoverEntries(decksDir),
             )
 
-            val fullDecorator = remember(deckMenuWindow, presenterWindow, shellWindow, studioWindow, slideReviewWindow) {
+            val syncGateWindow = rememberDocumentSyncGateWindow(
+                syncController = syncController.takeIf { mountSyncGate },
+                store = store,
+                onAllowClose = {},
+                isAudiencePresentingProvider = { studioWorkspace.isAudiencePresenting },
+            )
+            val fullDecorator = remember(deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, studioWindow, slideReviewWindow) {
                 deckMenuWindow.decorator +
+                    syncGateWindow.decorator +
                     presenterWindow.decorator +
                     shellWindow.decorator +
                     studioWindow.decorator +
