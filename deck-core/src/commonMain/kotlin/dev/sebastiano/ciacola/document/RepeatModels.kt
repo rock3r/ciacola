@@ -159,6 +159,48 @@ object RepeaterMath {
             else -> lineLayout(spec, height, motion)
         }
 
+    /**
+     * The copies a Magic Move draws at [progress] (`0..1`) between a node's [from] copies and its
+     * [to] copies, both as [layout] returns them (farthest first). Copies pair by nearness: the
+     * nearest copy of [from] with the nearest copy of [to], the second nearest with the second
+     * nearest, and so on. A paired copy moves, scales, turns, fades and moves along the colour ramp
+     * from one to the other. A copy that only the longer list has stays where it is and fades out
+     * (a [from] copy) or in (a [to] copy). The result is farthest first, like [layout]. At `0` it is
+     * [from] and at `1` it is [to], so the transition starts and ends on the slides' own copies.
+     */
+    fun blend(from: List<RepeatCopy>, to: List<RepeatCopy>, progress: Float): List<RepeatCopy> {
+        val p = progress.coerceIn(0f, 1f)
+        if (p <= 0f) return from
+        if (p >= 1f) return to
+        val nf = from.size
+        val nt = to.size
+        val n = maxOf(nf, nt)
+        val out = ArrayList<RepeatCopy>(n)
+        // Rank 0 is the nearest copy, the last entry of each list.
+        for (rank in n - 1 downTo 0) {
+            val a = if (rank < nf) from[nf - 1 - rank] else null
+            val b = if (rank < nt) to[nt - 1 - rank] else null
+            out += when {
+                a != null && b != null -> RepeatCopy(
+                    dx = a.dx + (b.dx - a.dx) * p,
+                    dy = a.dy + (b.dy - a.dy) * p,
+                    scale = a.scale + (b.scale - a.scale) * p,
+                    rotationDeg = a.rotationDeg + (b.rotationDeg - a.rotationDeg) * p,
+                    alpha = a.alpha + (b.alpha - a.alpha) * p,
+                    // Tinted and untinted copies cannot blend: the copy switches halfway.
+                    colorT = when {
+                        !a.colorT.isNaN() && !b.colorT.isNaN() -> a.colorT + (b.colorT - a.colorT) * p
+                        p < 0.5f -> a.colorT
+                        else -> b.colorT
+                    },
+                )
+                a != null -> a.copy(alpha = a.alpha * (1f - p))
+                else -> b!!.copy(alpha = b.alpha * p)
+            }
+        }
+        return out
+    }
+
     private fun lineLayout(spec: RepeatSpec, height: Float, motion: RepeatMotion?): List<RepeatCopy> {
         val count = copyCount(spec).coerceAtMost(RepeatDefaults.COPY_HARD_CAP)
         if (count <= 0) return emptyList()
