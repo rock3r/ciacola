@@ -1284,10 +1284,12 @@ fun launchStudio(
                 activeSceneIndex = activeSceneIndex,
                 lintResumeScope = appScope,
             )
+            reviewStageCoordinator.offStageNodeIdsProvider = { stageInspectionRegistry.offStageIds }
             reviewStageCoordinator.fallbackNodeIdResolver = { stagePoint, dragRect ->
                 stageInspectionRegistry.nodes.values
                     .filter { snap ->
-                        snap.effectiveAlpha > 0.01f &&
+                        snap.elementId !in stageInspectionRegistry.offStageIds &&
+                            snap.effectiveAlpha > 0.01f &&
                             snap.stageBounds.width > 0f &&
                             snap.stageBounds.height > 0f &&
                             if (dragRect != null) snap.stageBounds.overlaps(dragRect) else snap.stageBounds.contains(stagePoint)

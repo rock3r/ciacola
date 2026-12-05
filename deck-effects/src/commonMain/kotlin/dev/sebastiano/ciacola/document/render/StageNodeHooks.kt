@@ -52,6 +52,10 @@ internal fun rememberStageNodeHooksModifier(
     enabled: Boolean,
     contentAlphaProvider: (() -> Float)? = null,
     nodeProvider: (() -> NodeSpec)? = null,
+    /** On stage by the timeline at the playhead; `null` counts as always on stage. */
+    onStageProvider: (() -> Boolean)? = null,
+    /** Whether the node's children can be on stage; `null` follows [onStageProvider]. */
+    contentOnStageProvider: (() -> Boolean)? = null,
 ): Modifier {
     if (!enabled) return Modifier
     val ownerToken = remember(nodeId) { Any() }
@@ -108,6 +112,8 @@ internal fun rememberStageNodeHooksModifier(
                     coordinatesProvider = { placedCoordsHolder.coords },
                     stageRootProvider = { stageRootHolder?.coordinates },
                     drawnBoundsProvider = drawnBoundsProvider,
+                    onStageProvider = onStageProvider,
+                    contentOnStageProvider = contentOnStageProvider,
                 )
             }
         }
@@ -153,6 +159,8 @@ internal fun rememberStageNodeHooksModifier(
                     coordinatesProvider = { placedCoordsHolder.coords },
                     stageRootProvider = { stageRootHolder?.coordinates },
                     drawnBoundsProvider = drawnBoundsProvider,
+                    onStageProvider = onStageProvider,
+                    contentOnStageProvider = contentOnStageProvider,
                 )
             }
         }

@@ -248,6 +248,13 @@ class ReviewStageCoordinator : ReviewStageBridge {
     /** Optional fallback resolving a document `nodeId` to stage bounds for keyboard comment pinning. */
     var fallbackNodeBoundsResolver: ((nodeId: String) -> Rect?)? = null
 
+    /**
+     * The document node ids that are not on stage at the playhead: their build-in has not started, or
+     * their build-out has finished. Hover, clicks and drags skip their targets, so they get no review
+     * bounding box and the pointer reaches what is visible under them. Set by the host.
+     */
+    var offStageNodeIdsProvider: () -> Set<String> = { emptySet() }
+
     /** Element id captured when switching to Review mode with a selection, for keyboard comment pinning. */
     var preferredTargetNodeId by mutableStateOf<String?>(null)
 
@@ -452,11 +459,12 @@ class ReviewStageCoordinator : ReviewStageBridge {
         dragRect: Rect?,
         semanticsHits: List<ReviewTargetHit> = semanticsHitsSource(),
     ): ReviewTargetHit {
+        val offStage = offStageNodeIdsProvider()
         val hit = resolveBestReviewHit(
             stagePoint = stagePoint,
             dragRect = dragRect,
-            registeredTargets = snapshotRegisteredTargets(),
-            semanticsHits = semanticsHits,
+            registeredTargets = snapshotRegisteredTargets().withoutOffStage(offStage) { it.nodeId },
+            semanticsHits = semanticsHits.withoutOffStage(offStage) { it.nodeId },
         )
         if (hit.nodeId != null) return hit
         val fallbackId = fallbackNodeIdResolver?.invoke(stagePoint, dragRect) ?: return hit
@@ -994,3 +1002,7 @@ internal fun Modifier.reviewPinCommentBinding(
     coordinator.composerEntryPoint = ReviewComposerEntryPoint.ReviewKey
     coordinator.pinCommentAtCurrentTarget(scope)
 }
+
+/** [this] without the entries whose node is in [offStage]; entries without a node id stay. */
+internal inline fun <T> List<T>.withoutOffStage(offStage: Set<String>, nodeId: (T) -> String?): List<T> =
+    if (offStage.isEmpty()) this else filter { nodeId(it)?.let { id -> id in offStage } != true }

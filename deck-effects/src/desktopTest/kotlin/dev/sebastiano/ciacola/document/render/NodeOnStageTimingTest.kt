@@ -1,0 +1,123 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.CURRENT_DECK_FORMAT_VERSION
+import dev.sebastiano.ciacola.document.DeckClock
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SegmentPlanner
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Whether a node is on stage at the playhead comes from its build timing, not its opacity: off
+ * before its build-in starts, on during and after it, on while its build-out plays, and off once it
+ * has finished.
+ */
+class NodeOnStageTimingTest {
+
+    private val stage = Size(1920f, 1080f)
+
+    private fun doc(vararg builds: Build, opacity: Double = 1.0) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "on-stage",
+        defaultTheme = "t",
+        themes = mapOf("t" to DeckThemeSpec(preset = "stageDark")),
+        slides = listOf(
+            SlideSpec(
+                id = "s0",
+                beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                nodes = listOf(
+                    NodeSpec(
+                        id = "n",
+                        frame = FrameSpec(100.0, 100.0, 200.0, 100.0),
+                        shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                        opacity = opacity,
+                        builds = builds.toList(),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private fun onStage(d: DeckDocument, clock: DeckClock, planBeat: Int = 1): Boolean {
+        val slide = d.slides.single()
+        return DocumentMotionEvaluator.evaluateNode(
+            rawNode = slide.nodes.single(),
+            slide = slide,
+            clock = clock,
+            segmentPlan = SegmentPlanner.planSegment(d, "s0", beat = planBeat, reducedMotion = false),
+            stageSize = stage,
+            densityValue = 1f,
+            colorResolver = DocumentColorResolver(themeSpec = d.themes["t"], baseTheme = resolveDeckTheme(d, "t")),
+            reducedMotion = false,
+        ).isOnStage
+    }
+
+    private fun rest(beat: Int) = DeckClock(DocSegment.Rest("s0", beat), t = 0f, effMs = 0f)
+
+    /** Mid-step from [fromBeat] to the next one, at [t] ms. */
+    private fun playing(fromBeat: Int, t: Float) = DeckClock(DocSegment.Beat("s0", fromBeat), t = t, effMs = 2000f)
+
+    @Test
+    fun `a node is off stage before its build-in and on stage from its start`() {
+        val d = doc(Build.Enter(beat = 1, effect = "dissolve", delayMs = 400, durationMs = 400))
+        assertFalse(onStage(d, rest(0)), "resting on the step before the build-in")
+        assertFalse(onStage(d, playing(0, 200f)), "playhead before the delayed build-in starts")
+        assertTrue(onStage(d, playing(0, 600f)), "during the build-in")
+        assertTrue(onStage(d, playing(0, 1000f)), "after the build-in")
+        assertTrue(onStage(d, rest(1)), "resting on the build-in's step")
+    }
+
+    @Test
+    fun `a node stays on stage while its build-out plays and is off once it has finished`() {
+        val d = doc(Build.Exit(beat = 1, effect = "dissolve", durationMs = 400))
+        assertTrue(onStage(d, rest(0)))
+        assertTrue(onStage(d, playing(0, 200f)), "during the build-out")
+        assertFalse(onStage(d, playing(0, 400f)), "the build-out has finished")
+        assertFalse(onStage(d, rest(1)), "resting after the build-out")
+        assertFalse(onStage(d, rest(2)), "later steps")
+    }
+
+    @Test
+    fun `a node that exits and comes back is on stage again once the second build-in starts`() {
+        // A node with any build-in is hidden before its first one, so it enters on the first step.
+        val d = doc(
+            Build.Enter(beat = 0, effect = "appear"),
+            Build.Exit(beat = 1, effect = "dissolve", durationMs = 300),
+            Build.Enter(beat = 1, effect = "dissolve", delayMs = 500, durationMs = 300),
+        )
+        assertTrue(onStage(d, playing(0, 100f)))
+        assertFalse(onStage(d, playing(0, 400f)), "between the build-out and the build-in")
+        assertTrue(onStage(d, playing(0, 900f)), "the second build-in has started")
+        assertTrue(onStage(d, rest(1)))
+    }
+
+    @Test
+    fun `opacity does not decide on stage`() {
+        // On stage but fully transparent: Studio keeps it interactive and dims its outline instead.
+        val transparent = doc(opacity = 0.0)
+        assertTrue(onStage(transparent, rest(0)))
+        // Off stage at the start of a build-in whose first frame is fully opaque (a move-in from off screen).
+        val flyIn = doc(Build.Enter(beat = 1, effect = "moveIn", delayMs = 300, durationMs = 400))
+        assertFalse(onStage(flyIn, playing(0, 100f)))
+    }
+
+    @Test
+    fun `a node with a build-in on the first step is off stage before the slide enters`() {
+        val d = doc(Build.Enter(beat = 0, effect = "dissolve", delayMs = 200, durationMs = 400))
+        assertFalse(onStage(d, DeckClock(DocSegment.AtStart("s0"), t = 0f, effMs = 0f), planBeat = 0))
+        assertFalse(onStage(d, DeckClock(DocSegment.Entrance("s0"), t = 100f, effMs = 600f), planBeat = 0))
+        assertTrue(onStage(d, DeckClock(DocSegment.Entrance("s0"), t = 300f, effMs = 600f), planBeat = 0))
+        assertTrue(onStage(d, rest(0)))
+    }
+}
