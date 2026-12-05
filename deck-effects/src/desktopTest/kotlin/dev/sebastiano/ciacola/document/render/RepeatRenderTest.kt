@@ -158,6 +158,23 @@ class RepeatRenderTest {
     }
 
     @Test
+    fun `copies with a translucent colour fade one by one`() {
+        // 30 white copies 100 px wide, 50 px apart, both ramp ends half-transparent white: every point
+        // inside the run is covered by exactly two copies.
+        val half = "#80FFFFFF"
+        val spec = RepeatSpec(count = 30, step = Vec2(50.0, 0.0), colors = RepeatColorRamp(half, half), original = false)
+        val px = renderOnce(1700, 100) {
+            Box(Modifier.offset(0.dp, 30.dp).size(100.dp, 40.dp).documentRepeat(spec, resolver) { null }.background(Color.White))
+        }
+        val single = px.argb(75, 50) shr 16 and 0xFF
+        assertTrue(single in 120L..135L, "one copy is half-opaque white: $single")
+        for (x in listOf(175, 775, 1475)) {
+            val overlap = px.argb(x, 50) shr 16 and 0xFF
+            assertTrue(overlap in 185L..197L, "two copies blend to about 75% white at x=$x, not 50%: $overlap")
+        }
+    }
+
+    @Test
     fun `a huge grid draws its capped copies without throwing`() {
         val spec = RepeatSpec(layout = RepeatLayouts.GRID, columns = 50_000, rows = 50_000, spacing = Vec2(4.0, 4.0), original = false)
         val px = renderOnce(400, 400) {

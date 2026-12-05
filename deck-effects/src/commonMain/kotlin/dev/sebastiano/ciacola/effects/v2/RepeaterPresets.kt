@@ -53,7 +53,7 @@ object RepeaterPresets {
         if (reducedMotion || p <= 0f || p >= 1f) return LayerState.Identity
         val swing = args.float("swing", 0f)
         val turn = if (swing > 0f) {
-            swing * sin(2f * PI.toFloat() * args.float("cycles", 1f) * p)
+            swing * sin(2f * PI.toFloat() * sways(args.float("cycles", 1f)) * p)
         } else {
             // Linear, so a looping build turns at a steady rate with no stop between iterations.
             args.float("turns", 1f).roundToInt() * 360f * p
@@ -101,7 +101,7 @@ object RepeaterPresets {
             }
             EffectBuildKind.Emphasis -> {
                 if (p <= 0f || p >= 1f) return LayerState.Identity
-                val fade = args.float("fade", 0.15f).coerceIn(0f, 0.5f)
+                val fade = args.float("fade", 0.15f).coerceIn(MIN_WAVE_FADE, 0.5f)
                 LayerState(
                     repeat = RepeatMotion(
                         wave = envelope(p, fade),
@@ -133,6 +133,15 @@ object RepeaterPresets {
      * fades them in and out (the renderer applies it only when it borrows [RepeatMotion.fallback]).
      */
     private fun RepeatMotion.withFallbackEnvelope(p: Float): RepeatMotion = copy(copiesAlpha = envelope(p, FALLBACK_FADE))
+
+    /** Smallest wave fade share: with none, the wave would still be up when the build ends. */
+    private const val MIN_WAVE_FADE: Float = 0.02f
+
+    /**
+     * Sways rounded to the nearest half, at least one half: `sin(2π × cycles)` is 0 only for whole
+     * and half counts, so only they end where they start.
+     */
+    internal fun sways(cycles: Float): Float = maxOf(0.5f, (cycles * 2f).roundToInt() / 2f)
 
     private fun envelope(p: Float, fade: Float): Float {
         if (fade <= 0f) return 1f

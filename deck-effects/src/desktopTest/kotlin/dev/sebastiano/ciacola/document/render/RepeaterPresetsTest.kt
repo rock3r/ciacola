@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RepeatColorRamp
 import dev.sebastiano.ciacola.document.RepeatLayouts
+import dev.sebastiano.ciacola.document.RepeaterMath
 import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlanner
@@ -26,6 +27,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.RepeaterPresets
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -95,6 +97,87 @@ class RepeaterPresetsTest {
         val a = (0..20).map { RepeaterPresets.evaluate(MotionPresetDeclarations.LETTER_FIELD, EffectBuildKind.Emphasis, it / 20f, none, false) }
         val b = (0..20).map { RepeaterPresets.evaluate(MotionPresetDeclarations.LETTER_FIELD, EffectBuildKind.Emphasis, it / 20f, none, false) }
         assertEquals(a, b)
+    }
+
+    // --- Every setting ends at rest ---------------------------------------------------------
+
+    /** What a state shows: the original, then each copy, as (dx, dy, scale, turn, visible alpha). */
+    private fun visible(state: LayerState, nodeRepeat: RepeatSpec?): List<FloatArray> {
+        val motion = state.repeat
+        val spec = nodeRepeat ?: motion?.fallback
+        val effective = if (nodeRepeat != null && motion != null) motion.copy(copiesAlpha = 1f) else motion
+        val originalAlpha = if (spec == null || spec.original) (motion?.originalAlpha ?: 1f) else 0f
+        val out = mutableListOf(floatArrayOf(0f, 0f, 1f, 0f, originalAlpha * state.alpha))
+        if (spec != null) {
+            for (c in RepeaterMath.layout(spec, 200f, 80f, effective)) {
+                out += floatArrayOf(c.dx, c.dy, c.scale, c.rotationDeg, c.alpha * state.alpha)
+            }
+        }
+        return out
+    }
+
+    private fun assertSameView(before: List<FloatArray>, end: List<FloatArray>, label: String) {
+        val n = maxOf(before.size, end.size)
+        for (i in 0 until n) {
+            val a = before.getOrNull(i)
+            val b = end.getOrNull(i)
+            if (a == null || b == null) {
+                val only = a ?: b!!
+                assertTrue(only[4] <= 0.01f, "$label: copy $i shows (alpha ${only[4]}) on one side only")
+                continue
+            }
+            assertTrue(abs(a[4] - b[4]) <= 0.01f, "$label: copy $i alpha ${a[4]} vs ${b[4]}")
+            if (maxOf(a[4], b[4]) <= 0.01f) continue
+            assertTrue(abs(a[0] - b[0]) <= 0.5f && abs(a[1] - b[1]) <= 0.5f, "$label: copy $i at ${a[0]},${a[1]} vs ${b[0]},${b[1]}")
+            assertTrue(abs(a[2] - b[2]) <= 0.01f && abs(a[3] - b[3]) <= 0.5f, "$label: copy $i scale/turn ${a[2]}/${a[3]} vs ${b[2]}/${b[3]}")
+        }
+    }
+
+    private fun assertEndsAtRest(id: String, kind: EffectBuildKind, args: EffectArgs, label: String) {
+        val stack = RepeatSpec(count = 30, step = Vec2(4.0, 4.0), colors = RepeatColorRamp("#FFFFFF", "#000000"))
+        val field = RepeatSpec(layout = RepeatLayouts.GRID, columns = 9, rows = 7, spacing = Vec2(220.0, 90.0))
+        for (nodeRepeat in listOf(stack, field, null)) {
+            val before = RepeaterPresets.evaluate(id, kind, 1f - 1e-6f, args, false)
+            val end = RepeaterPresets.evaluate(id, kind, 1f, args, false)
+            assertSameView(visible(before, nodeRepeat), visible(end, nodeRepeat), "$label, repeat=${nodeRepeat?.layout ?: "none"}")
+        }
+    }
+
+    @Test
+    fun `every depthStack setting ends where it rests`() {
+        for (turns in 0..20) {
+            assertEndsAtRest(MotionPresetDeclarations.DEPTH_STACK, EffectBuildKind.Emphasis, EffectArgs.of("turns" to turns), "turns $turns")
+        }
+        // Every value the declaration allows (0.5 to 50 in halves), plus off-grid values the runtime rounds.
+        val cycles = (1..100).map { it / 2f } + listOf(0f, 0.25f, 1.25f, 2.7f, 49.9f)
+        for (swing in listOf(30, 180)) {
+            for (c in cycles) {
+                val args = EffectArgs.of("swing" to swing, "cycles" to c)
+                assertEndsAtRest(MotionPresetDeclarations.DEPTH_STACK, EffectBuildKind.Emphasis, args, "swing $swing cycles $c")
+            }
+        }
+    }
+
+    @Test
+    fun `every letterField setting ends where it rests`() {
+        for (kind in listOf(EffectBuildKind.Enter, EffectBuildKind.Exit, EffectBuildKind.Emphasis)) {
+            for (mode in MotionPresetDeclarations.LETTER_FIELD_MODES) {
+                for (cycles in listOf(0.25f, 1f, 1.25f, 2.7f)) {
+                    for (fade in listOf(0f, 0.02f, 0.15f, 0.5f)) {
+                        val args = EffectArgs.of("mode" to mode, "cycles" to cycles, "fade" to fade, "spread" to 0.7f)
+                        assertEndsAtRest(MotionPresetDeclarations.LETTER_FIELD, kind, args, "$kind $mode cycles $cycles fade $fade")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `sways round to whole or half counts`() {
+        assertEquals(0.5f, RepeaterPresets.sways(0f))
+        assertEquals(0.5f, RepeaterPresets.sways(0.6f))
+        assertEquals(1.5f, RepeaterPresets.sways(1.25f))
+        assertEquals(3f, RepeaterPresets.sways(3.1f))
     }
 
     @Test

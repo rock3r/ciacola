@@ -303,7 +303,8 @@ object MotionPresetDeclarations {
             args = listOf(
                 ParamSpec.FloatParam("turns", label = "Turns (whole)", defaultValue = 1f, range = 0f..20f, step = 1f),
                 ParamSpec.FloatParam("swing", label = "Sway instead (deg)", defaultValue = 0f, range = 0f..180f, step = 1f),
-                ParamSpec.FloatParam("cycles", label = "Sways", defaultValue = 1f, range = 0f..50f, step = 0.25f),
+                // Whole or half sways only: they are the counts that end at rest (the runtime rounds to them).
+                ParamSpec.FloatParam("cycles", label = "Sways", defaultValue = 1f, range = 0.5f..50f, step = 0.5f),
                 // Used only when the node has no `repeat` of its own.
                 ParamSpec.IntParam("count", label = "Copies (no repeat)", defaultValue = 30, range = 1..RepeatDefaults.COPY_BUDGET),
                 ParamSpec.FloatParam("distance", label = "Step (no repeat)", defaultValue = 3f, range = 0f..100f, step = 0.5f),
@@ -325,7 +326,8 @@ object MotionPresetDeclarations {
                 ParamSpec.FloatParam("dim", label = "Dim at trough", defaultValue = 0.5f, range = 0f..1f, step = 0.05f),
                 ParamSpec.FloatParam("cycles", label = "Cycles", defaultValue = 1f, range = 0f..50f, step = 0.25f),
                 ParamSpec.FloatParam("phasePerCopy", label = "Phase per cell", defaultValue = 0.12f, range = -1f..1f, step = 0.01f),
-                ParamSpec.FloatParam("fade", label = "Fade in/out share", defaultValue = 0.15f, range = 0f..0.5f, step = 0.01f),
+                // Above 0, so the wave always fades out and the build ends at rest.
+                ParamSpec.FloatParam("fade", label = "Fade in/out share", defaultValue = 0.15f, range = 0.02f..0.5f, step = 0.01f),
                 ParamSpec.FloatParam("spread", label = "Entrance spread", defaultValue = 0.7f, range = 0f..1f, step = 0.05f),
                 // Used only when the node has no `repeat` of its own.
                 ParamSpec.IntParam("columns", label = "Columns (no repeat)", defaultValue = 9, range = 1..60),

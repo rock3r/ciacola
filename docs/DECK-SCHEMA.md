@@ -379,13 +379,17 @@ node size and the build progress, so previews, stills and video export always sh
 **Presets.** Two build presets animate a node's `repeat` (see the table in [§5](#5-build-effects-buildeffectregistrystandard)):
 
 - `depthStack` (emphasis) turns the direction of a `line` repeat through whole `turns`, or sways it
-  `swing` degrees back and forth `cycles` times. It ends where it starts, so `"repeat": "loop"`
-  turns the stack without a pause for as long as the beat is held. The motion is linear in time.
+  `swing` degrees back and forth `cycles` times. `cycles` is rounded to the nearest half (at least
+  `0.5`), because only whole and half sways end where they start. Every setting ends at rest, so
+  `"repeat": "loop"` plays the stack without a jump for as long as the beat is held. A turn is
+  linear in time, so it also has no pause between loops.
 - `letterField` (enter, exit or emphasis) brings a field in from the centre out (`spread` sets how
   much later the edge starts than the centre), takes it out from the edge in, or runs a wave
   through it. With `"mode": "ripple"` the wave travels out from the centre; with `"wave"` it
   travels across the columns from left to right. The wave lifts each copy up to `lift` em, swells
-  it by `swell`, tilts it by `tilt` degrees, and dims it by up to `dim` at its trough.
+  it by `swell`, tilts it by `tilt` degrees, and dims it by up to `dim` at its trough. The wave
+  fades in and out over the first and last `fade` share of the build, at least `0.02`, so it always
+  ends at rest.
 
 Both presets are whole-node builds (no `by` piece delivery) and keep the node at rest under reduced
 motion. On a node without `repeat` they draw their own default copies, built from their args
@@ -427,18 +431,20 @@ placed under the title node:
 ```
 
 **Performance.** The copy budget is 400 copies per node. Lint warns `REPEAT_OVER_BUDGET` above it,
-and the renderer never draws more than 2,000. A grid with more cells than that keeps the first
-2,000 in reading order. The budget was measured with `RepeatRenderTest.frameBudget` at 1920×1080
-on an Apple Silicon Mac (Metal). Typical p95 frame times were 3 ms for an opaque 30-copy depth
-stack turning every frame, 7 ms for the same stack with an opacity ramp, 7 to 11 ms for the
-104-copy sample letter field, and 8 to 13 ms for a 399-copy field whose cells do not overlap. The
-times vary from run to run. Up to 47 copies replay the content as vectors, so a depth stack stays
-sharp at any size. Each translucent copy then draws in its own offscreen layer, so overlapping
-copies blend one by one; this is why a faded depth stack costs about twice an opaque one. From 48
-copies on, the renderer draws the content once per frame into a bitmap at 2× stage resolution
-(sharp up to 4K output) and draws each copy from that bitmap. A container, or a particles node, always keeps the vector path, because its children can draw outside its frame and a bitmap of the frame would cut them off. Copies that overlap a lot cost more
-than this budget suggests:
-a 399-copy field of large words packed on top of each other measured over 60 ms.
+and the renderer never draws more than 2,000. A grid with more cells than that keeps the first 2,000
+in reading order. The budget was measured with `RepeatRenderTest.frameBudget` at 1920×1080 on an
+Apple Silicon Mac (Metal). Typical p95 frame times were 3 ms for an opaque 30-copy depth stack
+turning every frame, 7 ms for the same stack with an opacity ramp, 7 to 11 ms for the 104-copy
+sample letter field, and 8 to 13 ms for a 399-copy field whose cells do not overlap. The times vary
+from run to run. Up to 47 copies replay the content as vectors, so a depth stack stays sharp at any
+size. Each translucent copy (a copy below full opacity, or one whose ramp colour is translucent)
+then draws in its own offscreen layer, so overlapping copies blend one by one; this is why a faded
+depth stack costs about twice an opaque one. From 48 copies on, the renderer draws the content once
+per frame into a bitmap at 2× stage resolution (sharp up to 4K output) and draws each copy from that
+bitmap. A container, or a particles node, always keeps the vector path, because its children can
+draw outside its frame and a bitmap of the frame would cut them off. Copies that overlap a lot cost
+more than this budget suggests: a 399-copy field of large words packed on top of each other measured
+over 60 ms.
 
 The Design inspector has a **Repeat** section to turn copies on and off, pick the layout, and set
 the count, step or grid, the far scale, turn and opacity, the colour ramp (on or off; edit the ends
@@ -531,8 +537,8 @@ report the usual `EFFECT_ARG_*` issues. A worked example lives in
 | `spin` (emphasis) | Layer | All | Yes | — | `900 ms` | `turns` (whole turns, rounded so pieces land upright, `1`), `clockwise` (`true`) |
 | `shake` (emphasis) | Layer | All | Yes | — | `600 ms` | `amplitude` (em, `0.08`), `cycles` (`5`), `axis` (`horizontal`, `vertical`; default `horizontal`), `shape` (`sine`), `seed` (for the `noise` shape, `1`), `phasePerPiece` (`0`), `fade` (`0.1`) |
 | `colorPulse` (emphasis) | Layer | All | Yes | — | `800 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `cycles` (`1`) |
-| `depthStack` (emphasis) | Layer | All | No | — | `4000 ms` | `turns` (whole turns of the stack direction, `1`), `swing` (deg; above `0` sways instead of turning, `0`), `cycles` (swings per build, `1`), and for a node without `repeat`: `count` (`30`), `distance` (stage units per copy, `3`), `angle` (deg, `45`), `nearColor` (default the slide's accent), `farColor` (`#1A1426`). See [Repeater copies](#repeater-copies-repeat) |
-| `letterField` | Layer | All (+ emphasis) | No | — | `2400 ms` | `spread` (enter/exit, `0.7`), `mode` (`ripple`, `wave`), `lift` (em, `0.25`), `swell` (`0.15`), `tilt` (deg, `8`), `dim` (`0.5`), `cycles` (`1`), `phasePerCopy` (`0.12`), `fade` (`0.15`), and for a node without `repeat`: `columns` (`9`), `rows` (`7`), `farOpacity` (`0.2`), `farScale` (`0.7`). See [Repeater copies](#repeater-copies-repeat) |
+| `depthStack` (emphasis) | Layer | All | No | — | `4000 ms` | `turns` (whole turns of the stack direction, `1`), `swing` (deg; above `0` sways instead of turning, `0`), `cycles` (sways per build, rounded to the nearest half, at least `0.5`; `1`), and for a node without `repeat`: `count` (`30`), `distance` (stage units per copy, `3`), `angle` (deg, `45`), `nearColor` (default the slide's accent), `farColor` (`#1A1426`). See [Repeater copies](#repeater-copies-repeat) |
+| `letterField` | Layer | All (+ emphasis) | No | — | `2400 ms` | `spread` (enter/exit, `0.7`), `mode` (`ripple`, `wave`), `lift` (em, `0.25`), `swell` (`0.15`), `tilt` (deg, `8`), `dim` (`0.5`), `cycles` (`1`), `phasePerCopy` (`0.12`), `fade` (`0.02` to `0.5`, `0.15`), and for a node without `repeat`: `columns` (`9`), `rows` (`7`), `farOpacity` (`0.2`), `farScale` (`0.7`). See [Repeater copies](#repeater-copies-repeat) |
 
 ### Recipes: moving off stage and scaling from an edge
 

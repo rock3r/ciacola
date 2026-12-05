@@ -67,9 +67,10 @@ internal fun containsRepeater(node: NodeSpec): Boolean = usesRepeater(node) || n
  * that layer per copy with a translate, rotate and scale, so they stay sharp at any output size.
  * Copies that need a colour or an opacity are drawn inside an offscreen layer whose paint tints
  * (`SrcIn`, so each copy takes one solid colour and keeps its alpha) and fades them. Consecutive
- * opaque copies with the same quantised colour share one layer, so an opaque 30-copy depth stack
- * costs at most [COLOR_BANDS] layers rather than 30. A translucent copy gets a layer of its own, so
- * overlapping copies blend copy by copy, as on the bitmap path.
+ * opaque copies with the same quantised, opaque colour share one layer, so an opaque 30-copy depth
+ * stack costs at most [COLOR_BANDS] layers rather than 30. A translucent copy, or one with a
+ * translucent tint, gets a layer of its own, so overlapping copies blend copy by copy, as on the
+ * bitmap path.
  *
  * Many copies (a letter field) would need one offscreen layer each, which costs far more than a
  * frame. From [SPRITE_MIN_COPIES] copies on, the content is instead drawn once per frame into a
@@ -134,52 +135,55 @@ internal fun Modifier.documentRepeat(
 /** Colour steps a ramp is quantised to, so neighbouring copies can share one offscreen layer. */
 internal const val COLOR_BANDS: Int = 16
 
-/** Opacity steps copies are quantised to for the same reason. */
-private const val ALPHA_BANDS: Int = 16
+/** At or above this, a copy's opacity (and its tint's alpha) counts as fully opaque. */
+private const val OPAQUE: Float = 0.999f
 
 private val IDENTITY_COPY = RepeatCopy(0f, 0f, 1f, 0f, 1f, Float.NaN)
 
+/**
+ * Draws [copies] in order. Only fully opaque copies may share an offscreen layer: both the copy's
+ * opacity and the alpha of its tint must be 1. A layer's paint applies its alpha (and a translucent
+ * tint's alpha, through `SrcIn`) once to everything inside it, so translucent copies that shared
+ * one would not blend where they overlap. Each translucent copy therefore gets its own layer with
+ * its exact opacity, as on the bitmap path.
+ */
 private fun DrawScope.drawCopies(content: GraphicsLayer, copies: List<RepeatCopy>, from: Color, to: Color, paint: Paint) {
     var i = 0
     val n = copies.size
     while (i < n) {
-        val key = paintKey(copies[i])
+        val first = copies[i]
+        val band = colorBand(first)
+        val tint = if (band >= 0) lerp(from, to, band / (COLOR_BANDS - 1f)) else null
+        val alpha = first.alpha.coerceIn(0f, 1f)
+        if (alpha <= 0.001f) {
+            i++
+            continue
+        }
+        if (alpha < OPAQUE || (tint != null && tint.alpha < OPAQUE)) {
+            paint.alpha = alpha
+            paint.colorFilter = tint?.let { ColorFilter.tint(it, BlendMode.SrcIn) }
+            withPaintLayer(inkBounds(copies.subList(i, i + 1)), paint) { drawCopy(content, first) }
+            i++
+            continue
+        }
         var j = i + 1
-        while (j < n && paintKey(copies[j]) == key) j++
-        val colorBand = key / (ALPHA_BANDS + 1) - 1
-        val alphaBand = key % (ALPHA_BANDS + 1)
-        if (alphaBand > 0) {
-            if (colorBand < 0 && alphaBand == ALPHA_BANDS) {
+        while (j < n && copies[j].alpha >= OPAQUE && colorBand(copies[j]) == band) j++
+        if (tint == null) {
+            for (k in i until j) drawCopy(content, copies[k])
+        } else {
+            // Opaque copies with an opaque tint can share a layer: the pixels are the same either way.
+            paint.alpha = 1f
+            paint.colorFilter = ColorFilter.tint(tint, BlendMode.SrcIn)
+            withPaintLayer(inkBounds(copies.subList(i, j)), paint) {
                 for (k in i until j) drawCopy(content, copies[k])
-            } else {
-                paint.alpha = alphaBand / ALPHA_BANDS.toFloat()
-                paint.colorFilter = if (colorBand >= 0) {
-                    ColorFilter.tint(lerp(from, to, colorBand / (COLOR_BANDS - 1f)), BlendMode.SrcIn)
-                } else {
-                    null
-                }
-                if (alphaBand == ALPHA_BANDS) {
-                    // Opaque copies can share a layer: the tint gives the same pixels either way.
-                    withPaintLayer(inkBounds(copies.subList(i, j)), paint) {
-                        for (k in i until j) drawCopy(content, copies[k])
-                    }
-                } else {
-                    // A translucent copy fades on its own, so overlapping copies blend like the sprite path.
-                    for (k in i until j) {
-                        withPaintLayer(inkBounds(copies.subList(k, k + 1)), paint) { drawCopy(content, copies[k]) }
-                    }
-                }
             }
         }
         i = j
     }
 }
 
-private fun paintKey(copy: RepeatCopy): Int {
-    val colorBand = if (copy.colorT.isNaN()) -1 else (copy.colorT.coerceIn(0f, 1f) * (COLOR_BANDS - 1)).roundToInt()
-    val alphaBand = (copy.alpha.coerceIn(0f, 1f) * ALPHA_BANDS).roundToInt()
-    return (colorBand + 1) * (ALPHA_BANDS + 1) + alphaBand
-}
+private fun colorBand(copy: RepeatCopy): Int =
+    if (copy.colorT.isNaN()) -1 else (copy.colorT.coerceIn(0f, 1f) * (COLOR_BANDS - 1)).roundToInt()
 
 private fun DrawScope.drawCopy(content: GraphicsLayer, copy: RepeatCopy) {
     val c = center
