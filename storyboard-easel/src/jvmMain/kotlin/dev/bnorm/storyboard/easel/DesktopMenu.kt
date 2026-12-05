@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuBarScope
+import androidx.compose.ui.window.MenuScope
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
@@ -34,49 +35,61 @@ internal fun MenuBarScope.DesktopMenu(
     fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
 ) {
     Menu("Easel") {
-        if (overview != null) {
-            // No accelerator: Esc is handled by the stage itself, and a menu accelerator would
-            // fire in addition to the stage's own toggle. An app that binds Esc itself
-            // (opensOnEscape = false) offers its own way in, so the label then names no key.
-            val label = if (overview.opensOnEscape) "Overview (Esc)" else "Overview"
-            CheckboxItem(label, checked = overview.isVisible) { overview.isVisible = it }
-        }
-        if (windowState != null && window != null) {
-            Item("Fullscreen", shortcut = fullscreenShortcut) {
-                // TODO keynote seems to create a new window which fades in over the entire screen
-                //  - is this a better experience then converting the window to full screen?
-                //  - would *just* the overview be shown when not in full screen?
-                windowState.placement = when (windowState.placement) {
-                    WindowPlacement.Floating -> WindowPlacement.Fullscreen
-                    WindowPlacement.Maximized -> WindowPlacement.Fullscreen
-                    WindowPlacement.Fullscreen -> WindowPlacement.Floating // TODO go back to float or max?
-                }
+        DesktopMenuItems(storyboard, windowState, window, overview, fullscreenShortcut)
+    }
+}
+
+/** The `Easel` menu's items (Overview, Fullscreen and Scale), for a host that lays out its own menus. */
+@Composable
+internal fun MenuScope.DesktopMenuItems(
+    storyboard: Storyboard,
+    windowState: WindowState?,
+    window: ComposeWindow?,
+    overview: OverviewVisibility?,
+    fullscreenShortcut: KeyShortcut?,
+) {
+    if (overview != null) {
+        // No accelerator: Esc is handled by the stage itself, and a menu accelerator would
+        // fire in addition to the stage's own toggle. An app that binds Esc itself
+        // (opensOnEscape = false) offers its own way in, so the label then names no key.
+        val label = if (overview.opensOnEscape) "Overview (Esc)" else "Overview"
+        CheckboxItem(label, checked = overview.isVisible) { overview.isVisible = it }
+    }
+    if (windowState != null && window != null) {
+        Item("Fullscreen", shortcut = fullscreenShortcut) {
+            // TODO keynote seems to create a new window which fades in over the entire screen
+            //  - is this a better experience then converting the window to full screen?
+            //  - would *just* the overview be shown when not in full screen?
+            windowState.placement = when (windowState.placement) {
+                WindowPlacement.Floating -> WindowPlacement.Fullscreen
+                WindowPlacement.Maximized -> WindowPlacement.Fullscreen
+                WindowPlacement.Fullscreen -> WindowPlacement.Floating // TODO go back to float or max?
             }
+        }
 
-            Menu("Scale") {
-                val insets = window.insets
-                    ?.let { DpSize((it.left + it.right).dp, (it.top + it.bottom).dp) }
-                    ?: DpSize.Zero
+        Menu("Scale") {
+            val insets = window.insets
+                ?.let { DpSize((it.left + it.right).dp, (it.top + it.bottom).dp) }
+                ?: DpSize.Zero
 
-                val size = DpSize(storyboard.format.size.width.dp, storyboard.format.size.height.dp)
+            val size = DpSize(storyboard.format.size.width.dp, storyboard.format.size.height.dp)
 
-                for ((label, factor) in SCALE_PRESETS) {
-                    Item(label) {
-                        val maxBounds = usableWindowBoundsFor(window)
-                        val clampedSize = clampScaledWindowSize(
-                            stageSize = size,
-                            scale = factor,
-                            insets = insets,
-                            maxWindowBounds = maxBounds,
-                        )
-                        windowState.placement = WindowPlacement.Floating
-                        windowState.size = clampedSize
-                        windowState.position = clampWindowPositionToBounds(
-                            position = windowState.position,
-                            size = clampedSize,
-                            maxBounds = maxBounds,
-                        )
-                    }
+            for ((label, factor) in SCALE_PRESETS) {
+                Item(label) {
+                    val maxBounds = usableWindowBoundsFor(window)
+                    val clampedSize = clampScaledWindowSize(
+                        stageSize = size,
+                        scale = factor,
+                        insets = insets,
+                        maxWindowBounds = maxBounds,
+                    )
+                    windowState.placement = WindowPlacement.Floating
+                    windowState.size = clampedSize
+                    windowState.position = clampWindowPositionToBounds(
+                        position = windowState.position,
+                        size = clampedSize,
+                        maxBounds = maxBounds,
+                    )
                 }
             }
         }

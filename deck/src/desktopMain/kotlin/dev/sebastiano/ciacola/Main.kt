@@ -95,7 +95,10 @@ import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
-import dev.sebastiano.ciacola.studio.rememberFreeLoopClockMillis
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockWindow
+import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
@@ -121,6 +124,11 @@ import kotlin.system.exitProcess
 
 @OptIn(ExperimentalJewelApi::class)
 fun main() {
+    // Names the macOS application menu "Ciacola" instead of the main class. It must be set before AWT
+    // starts; the run configuration and the packaged app also pass it (with -Xdock:name) on launch.
+    if (System.getProperty("apple.awt.application.name") == null) {
+        System.setProperty("apple.awt.application.name", "Ciacola")
+    }
     val logFile = CiacolaLogging.install()
     CiacolaLogging.installUncaughtExceptionHandler()
     CiacolaLogging.logStartup(logFile)
@@ -400,14 +408,19 @@ private fun ApplicationScope.CiacolaStudioApplication(
         resolveDeckAssetsRootDir(deckSource, activeDeck.assetsResourceDir)
     }
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
+    dev.sebastiano.ciacola.studio.BindEffectPreviewRenderer(timelineController, store, resolvedThemeName, deckFontsDir)
     dev.sebastiano.ciacola.studio.rememberStudioVisualCritique(insightsController, activeSpecimens, assetsRootDir, deckFontsDir, activeDeck.id, resolvedDeckFilePath, resolvedThemeName)
 
-    // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview.
+    // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview. Every window that
+    // shows loops ticks it from its own frame clock: the Story window (freeClockWindow) and the
+    // Presenter window (presenterClockTicker), so loops keep moving while either one is drawing.
     val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)
-    val freeClockState = rememberFreeLoopClockMillis(
-        deckKey = activeDeck.id,
-        animate = !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive),
-    )
+    val freeLoopClock = rememberFreeLoopClock(activeDeck.id)
+    val freeClockState = freeLoopClock.millis
+    val loopClockAnimates =
+        !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive)
+    val freeClockWindow = rememberFreeLoopClockWindow(clock = freeLoopClock, animate = loopClockAnimates)
+    val presenterClockTicker = rememberFreeLoopClockDecorator(clock = freeLoopClock, animate = loopClockAnimates)
 
     val presenterVisible = presenterWindowHolder?.visible == true
     val animaticRef = remember { arrayOfNulls<Animatic>(1) }
@@ -787,7 +800,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         presentScreenMemory = remember(appScope, rootStoryboardDir) {
             dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope)
         },
-    ).also { presenterWindowHolder = it }
+    ).also {
+        it.windowContentDecorator = presenterClockTicker
+        presenterWindowHolder = it
+    }
     // Starting to present goes full screen on the chosen screen, with the presenter view on another
     // one when there are two or more; leaving Present mode leaves that full screen (#330).
     val presentMode = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present
@@ -937,8 +953,23 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // and the hoisted right inspector.
     val decoratedWindows = remember(
         deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow, lintWindow,
+        freeClockWindow,
     ) {
-        listOf(deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow, lintWindow)
+        listOf(
+            deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow,
+            lintWindow, freeClockWindow,
+        )
+    }
+    val menuWindows = remember(deckMenuWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow, lintWindow) {
+        StudioMenuWindows(
+            deck = deckMenuWindow,
+            presenter = presenterWindow,
+            studio = shellWindow,
+            timeline = timelineWindow,
+            review = reviewWindow,
+            theme = themeWindow,
+            linter = lintWindow,
+        )
     }
 
     MainDesktopEaselHost(
@@ -948,6 +979,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         renderPipelines = renderPipelines,
         studioWorkspace = studioWorkspace,
         studioCommands = studioCommands,
+        menuWindows = menuWindows,
         isDarkTheme = isDarkTheme,
         ambientLoopsPaused = ambientLoopsPaused,
         textInputTracker = textInputTracker,
