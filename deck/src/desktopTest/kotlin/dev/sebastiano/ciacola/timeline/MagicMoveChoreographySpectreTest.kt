@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
+import dev.sebastiano.ciacola.studio.MIN_STUDIO_INSPECTOR_WIDTH_DP
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import java.awt.Point
 import java.awt.event.KeyEvent
@@ -331,6 +332,83 @@ class MagicMoveChoreographySpectreTest {
             assertNull(tr.elements["three"]?.path)
             assertNull(tr.elements["one"]?.durationMs)
             assertEquals(1000, tr.durationMs)
+        }
+    }
+
+    /** Picks [label] from the combo box tagged [tag]. */
+    private suspend fun QaStudio.choose(tag: String, label: String) {
+        automator.click(automator.waitForNode(tag = tag, timeout = 5.seconds))
+        automator.waitUntil(description = "$label in the open menu", timeout = 5.seconds) {
+            automator.findByText(label, exact = true).isNotEmpty()
+        }
+        automator.click(automator.findByText(label, exact = true).last())
+        settle()
+    }
+
+    @Test
+    fun magicMoveSectionFitsTheNarrowestInspector(): Unit = dev.sebastiano.spectre.testing.runSpectreTest(timeout = 120.seconds) {
+        val studio = qa.launchStudio(
+            timelineDocked = true,
+            timelineExpanded = true,
+            worker = "magic-move-narrow-inspector",
+            documentFactory = { deck to deckSpecimens {} },
+        )
+        with(studio) {
+            openTimeline()
+            onUi { studioWorkspace.inspectorWidthDp = MIN_STUDIO_INSPECTOR_WIDTH_DP }
+            settle()
+            assertEquals(MIN_STUDIO_INSPECTOR_WIDTH_DP, onUi { studioWorkspace.effectiveInspectorWidthDp }, "inspector at its minimum")
+
+            // The longest values each control can show: the longest easing name, an arc with its
+            // height field, and the reset button that an override brings.
+            selectMoveBar("one")
+            choose("ciacola-mm-element-easing", "Keynote Magic Move")
+            choose("ciacola-mm-element-path", "Arc down")
+            assertEquals(Curve.Preset("keynote.magicMove"), transition.elements["one"]?.curve)
+            automator.waitForNode(tag = "ciacola-commit-field-mm-element-arc-height", timeout = 5.seconds)
+            automator.waitForNode(tag = "ciacola-mm-element-reset", timeout = 5.seconds)
+            settle()
+            capture("mm-choreo-10-narrow-inspector.png")
+
+            val pane = checkNotNull(automator.findOneByTestTag("ciacola-studio-unified-inspector")?.boundsOnScreen) { "inspector bounds" }
+            val section = checkNotNull(
+                automator.findOneByTestTag("ciacola-animate-section-magic-move-element")?.boundsOnScreen,
+            ) { "section bounds" }
+            assertTrue(section.x >= pane.x && section.x + section.width <= pane.x + pane.width, "section $section inside inspector $pane")
+
+            val controls = mapOf(
+                "ciacola-mm-element-partner" to 120,
+                "ciacola-commit-field-mm-element-delay" to 64,
+                "ciacola-commit-field-mm-element-duration" to 64,
+                "ciacola-mm-element-easing" to 120,
+                "ciacola-mm-element-path" to 120,
+                "ciacola-commit-field-mm-element-arc-height" to 64,
+                "ciacola-mm-element-reset" to 40,
+            )
+            for ((tag, minWidth) in controls) {
+                val b = checkNotNull(automator.findOneByTestTag(tag)?.boundsOnScreen) { "$tag is shown" }
+                assertTrue(b.width >= minWidth, "$tag is at least $minWidth wide, was ${b.width}")
+                assertTrue(
+                    b.x >= section.x && b.x + b.width <= section.x + section.width,
+                    "$tag $b is not clipped by the section $section",
+                )
+            }
+            // Each row label ends before its control starts, so no label is covered.
+            val rows = mapOf(
+                "Delay" to "ciacola-commit-field-mm-element-delay",
+                "Duration" to "ciacola-commit-field-mm-element-duration",
+                "Easing" to "ciacola-mm-element-easing",
+                "Path" to "ciacola-mm-element-path",
+                "Arc height" to "ciacola-commit-field-mm-element-arc-height",
+            )
+            for ((label, tag) in rows) {
+                val control = checkNotNull(automator.findOneByTestTag(tag)?.boundsOnScreen)
+                val text = automator.findByText(label, exact = true)
+                    .mapNotNull { it.boundsOnScreen }
+                    .single { abs((it.y + it.height / 2) - (control.y + control.height / 2)) < control.height }
+                assertTrue(text.x >= section.x, "$label starts inside the section")
+                assertTrue(text.x + text.width <= control.x, "$label $text ends before its control $control")
+            }
         }
     }
 }

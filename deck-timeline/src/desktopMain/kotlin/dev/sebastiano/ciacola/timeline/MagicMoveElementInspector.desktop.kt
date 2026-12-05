@@ -9,8 +9,10 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,6 +69,9 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
     val dx = pair?.let { it.toTransform.tx - it.fromTransform.tx } ?: 0.0
     val dy = pair?.let { it.toTransform.ty - it.fromTransform.ty } ?: 0.0
     val baseDelay = DocumentTimelineMutationSupport.transitionTrackBaseDelay(doc, theme, ref)
+    // What each field edits: this boundary's destination element. A field typed for one element
+    // never commits to another, even when two elements show the same value.
+    val editTarget = "${ref.fromSlideId}->${ref.toSlideId}/${ref.nodeId}"
 
     InspectorSection(title = "Magic Move", testTag = "ciacola-animate-section-magic-move-element") {
         if (pair != null) {
@@ -83,12 +88,14 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
             label = "Delay",
             value = (ref.trackPlan.startMs - baseDelay).coerceAtLeast(0),
             tag = "mm-element-delay",
+            target = editTarget,
             enabled = editable,
         ) { controller.setTransitionNodeManualDelay(ref.fromSlideId, ref.nodeId, it) }
         CommitNumberField(
             label = "Duration",
             value = ref.trackPlan.durationMs,
             tag = "mm-element-duration",
+            target = editTarget,
             enabled = editable,
         ) { controller.resizeTrackBarDuration(ref, it, useActiveGesture = false) }
         val easingLabel = MagicMoveEasingOptions.firstOrNull { it.second == element?.curve }?.first ?: "Custom"
@@ -125,7 +132,7 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
             }
         }
         if (shape.preset == MagicMovePathPreset.ArcUp || shape.preset == MagicMovePathPreset.ArcDown) {
-            CommitNumberField(label = "Arc height", value = shape.heightPx, tag = "mm-element-arc-height", enabled = editable, suffix = "px") {
+            CommitNumberField(label = "Arc height", value = shape.heightPx, tag = "mm-element-arc-height", target = editTarget, enabled = editable, suffix = "px") {
                 MagicMoveElementEdits.setPath(controller, ref, MagicMovePathPresets.build(shape.preset, dx, dy, it), false)
             }
         }
@@ -141,22 +148,41 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
  * A whole-number field that commits on focus loss, `Enter` and `Tab`, and reverts on `Esc`. Each
  * commit calls [onCommit] once, so it is one undo step. An entry that is not a number in `0..20000`
  * is flagged and never written.
+ *
+ * [target] names what the field edits (for a Magic Move element: its boundary and destination id).
+ * A new target gets a new field, and a typed but uncommitted edit goes to the target it was typed
+ * for: when the selection moves on, or the field leaves the screen, the old field commits to its
+ * own target before it is disposed. So an edit never lands on the next element.
  */
 @Composable
 internal fun CommitNumberField(
     label: String,
     value: Int,
     tag: String,
+    target: Any,
     enabled: Boolean,
     suffix: String = "ms",
     onCommit: (Int) -> Unit,
 ) {
+    key(target) { TargetedCommitNumberField(label, value, tag, enabled, suffix, onCommit) }
+}
+
+@Composable
+private fun TargetedCommitNumberField(
+    label: String,
+    value: Int,
+    tag: String,
+    enabled: Boolean,
+    suffix: String,
+    onCommit: (Int) -> Unit,
+) {
     val state: TextFieldState = rememberTextFieldState(value.toString())
-    var focused by remember(tag) { mutableStateOf(false) }
-    var invalid by remember(tag) { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    var invalid by remember { mutableStateOf(false) }
     // The text last handed to [onCommit]: Tab commits and then blurs, which must not commit twice.
-    var committedText by remember(tag) { mutableStateOf<String?>(null) }
+    var committedText by remember { mutableStateOf<String?>(null) }
     val latestValue by rememberUpdatedState(value)
+    // Keyed by target, so this is always the commit for the target this field was created for.
     val latestCommit by rememberUpdatedState(onCommit)
     val focusManager = LocalFocusManager.current
     LaunchedEffect(value, focused) {
@@ -184,6 +210,12 @@ internal fun CommitNumberField(
     fun revert() {
         invalid = false
         state.setTextAndPlaceCursorAtEnd(latestValue.toString())
+    }
+
+    // The selection moved on, or the pane closed, while an edit was typed: keep it for this target.
+    // A disposed field gets no blur, so this is the only place that edit can still be saved.
+    DisposableEffect(Unit) {
+        onDispose { if (focused) commit() }
     }
 
     InspectorRow(label, labelStyle = studioLabelStyle()) {
