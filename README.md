@@ -30,6 +30,22 @@ For live Kotlin specimen editing without restarting the app:
 ./gradlew :deck:reload               # applies current source changes
 ```
 
+### Smooth first transitions when presenting from `:deck:run`
+
+The first time a run plays a kind of transition or specimen, the JVM loads and links its code
+inside one frame, and the motion stutters. A JDK AOT cache, like the one the app packages ship
+with, removes most of this work. Train one with the deck you will present, then run as usual:
+
+```shell
+./gradlew :deck:trainRunAotCache -Pciacola.aot.deck=<id>   # steps through the deck, then quits
+./gradlew :deck:run -Pciacola.deck=<id>                      # uses build/aot/run/ciacola.aot
+```
+
+The training run takes a few minutes and opens a window. Train again after you change code: when
+the cache no longer matches the jars, the JVM prints an error about it and starts without it.
+For a deck outside the repository, add `-Pciacola.decks.dir=<folder>`. The training run works on a
+copy of that folder, and it fails if it cannot find or load the deck.
+
 ### App log
 
 Studio writes an app log, `ciacola.log`, to the OS log directory (`~/Library/Logs/Ciacola` on
