@@ -23,11 +23,13 @@ import dev.sebastiano.ciacola.document.ParticleEmitterSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import dev.sebastiano.ciacola.document.ParticleGravity
 import dev.sebastiano.ciacola.document.ParticlePhysics
+import dev.sebastiano.ciacola.document.ParticlesDefaults
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.PhysicsGroundModes
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.sim.SimClock
+import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -68,7 +70,7 @@ internal fun ParticlesPayload.withField(index: Int, transform: (ParticleFieldSpe
     if (index !in fields.indices) this else copy(fields = fields.mapIndexed { i, f -> if (i == index) transform(f) else f })
 
 /**
- * The `particles` inspector: system settings (seed, budget, lifespan, gravity, drag, pre-roll and the
+ * The `particles` inspector: system settings (seed, budget, lifespan, gravity, drag, pre-warm and the
  * still point), one emitter and one field at a time, and the physics world. Edits apply to the
  * whole slide; the stage re-simulates from the start with the new settings.
  */
@@ -134,9 +136,19 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             p.copy(gravity = (p.gravity ?: ParticleGravity()).copy(direction = v))
         }
         slider("drag", "Drag", particles.drag, 0f..5f, 0.05f, 0.0) { v, p -> p.copy(drag = v) }
-        slider("preRollMs", "Pre-roll ms", particles.preRollMs.toDouble(), 0f..10_000f, 50f, 0.0) { v, p ->
-            p.copy(preRollMs = v.toInt())
-        }
+        // Pre-warm: how far the simulation has already run when the node appears (0 = appears empty).
+        InspectorNumberField(
+            value = particles.preRollMs.coerceIn(0, ParticlesDefaults.MAX_PRE_ROLL_MS),
+            onValueChange = { v, inGesture -> controller.editParticles("Edit particles pre-warm", inGesture) { it.copy(preRollMs = v) } },
+            tag = "ciacola-particles-preRollMs",
+            label = "Pre-warm",
+            step = 100,
+            range = 0..ParticlesDefaults.MAX_PRE_ROLL_MS,
+            suffix = "ms",
+            enabled = LocalInspectorEnabled.current,
+            onBeginGesture = { controller.beginGesture("Edit particles pre-warm") },
+            onCommitGesture = { controller.commitGesture() },
+        )
         val beatMs = particles.beatMs ?: SimClock.DEFAULT_BEAT_MS.toInt()
         slider("stillMs", "Still ms", (particles.stillMs ?: SimClock.DEFAULT_STILL_MS.toInt()).toDouble(), 0f..beatMs.toFloat(), 50f, SimClock.DEFAULT_STILL_MS) { v, p ->
             p.copy(stillMs = v.toInt())

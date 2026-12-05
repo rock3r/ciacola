@@ -30,7 +30,11 @@ data class ParticlesPayload(
     val drag: Double = 0.0,
     /** Higher mass accelerates more slowly under drag and fields (gravity is unaffected). */
     val mass: Double = 1.0,
-    /** Simulation already run when the slide appears, so a system can be warm (Cavalry's Start Frame). */
+    /**
+     * Pre-warm: simulation already run when the node appears, so a system can appear warm
+     * (Cavalry's Start Frame). With 0 the system appears empty and starts emitting then. Clamped
+     * to [ParticlesDefaults.MAX_PRE_ROLL_MS].
+     */
     val preRollMs: Int = 0,
     /** Canonical length of a beat for jumps, stills and Timeline scrubbing. */
     val beatMs: Int? = null,
@@ -367,5 +371,11 @@ object ParticlesDefaults {
     /** Upper bound lint enforces on [ParticlesPayload.maxParticles] (the measured 60 fps budget). */
     const val PARTICLE_BUDGET: Int = 10_000
     const val LIFESPAN_MS: Int = 2000
+
+    /**
+     * Longest pre-warm ([ParticlesPayload.preRollMs]). The simulation runs it in fixed steps when the
+     * system is built, so a cap keeps that from stalling a frame. Longer values are clamped.
+     */
+    const val MAX_PRE_ROLL_MS: Int = 10_000
     const val PARTICLE_SIZE: Double = 6.0
 }

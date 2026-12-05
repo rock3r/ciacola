@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.sim.EmitterConfig
 import dev.sebastiano.ciacola.sim.EmitterShape
 import dev.sebastiano.ciacola.sim.GoalField
 import dev.sebastiano.ciacola.sim.PathField
+import dev.sebastiano.ciacola.sim.SimAppearance
 import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SimConfig
 import dev.sebastiano.ciacola.sim.SimEvent
@@ -50,7 +51,7 @@ object ParticlesSimMapping {
             gravityY = gravity.second,
             drag = payload.drag.toFloat().coerceAtLeast(0f),
             mass = payload.mass.toFloat().takeIf { it > 0f } ?: 1f,
-            preRollMs = payload.preRollMs.coerceAtLeast(0).toDouble(),
+            preRollMs = preRollMs(payload).toDouble(),
             emitters = payload.emitters.map { emitter(it, frameW, frameH, colorOf, defaultColor) },
             forces = fields,
             initialForceStrengths = payload.fields.map { it.strength.toFloat() },
@@ -59,6 +60,36 @@ object ParticlesSimMapping {
             particleBounce = (payload.physics?.particleBounce ?: 0.3).toFloat().coerceIn(0f, 1f),
             particleFriction = (payload.physics?.particleFriction ?: 0.1).toFloat().coerceIn(0f, 1f),
         )
+    }
+
+    /** [payload]'s pre-warm in milliseconds, clamped to `0..`[ParticlesDefaults.MAX_PRE_ROLL_MS]. */
+    fun preRollMs(payload: ParticlesPayload): Int = payload.preRollMs.coerceIn(0, ParticlesDefaults.MAX_PRE_ROLL_MS)
+
+    /**
+     * When the node [nodeId] in [slideNodes] appears on its slide. A node (or a container of it)
+     * whose first `enter` or `exit` build is an `enter` is hidden until that build's beat (plus its
+     * `delayMs`); the node appears once it and all its containers are shown. A node shown from the
+     * start (even one that leaves and comes back later) appears with the slide.
+     */
+    fun appearance(slideNodes: List<NodeSpec>, nodeId: String): SimAppearance {
+        val chain = pathTo(slideNodes, nodeId) ?: return SimAppearance.SLIDE_START
+        var latest = SimAppearance.SLIDE_START
+        for (node in chain) {
+            val first = node.builds.filter { it is Build.Enter || it is Build.Exit }
+                .minWithOrNull(compareBy<Build> { it.beat }.thenBy { if (it is Build.Enter) 1 else 0 })
+            if (first !is Build.Enter) continue
+            val shown = SimAppearance(first.beat.coerceAtLeast(0), (first.delayMs ?: 0).coerceAtLeast(0))
+            if (shown.beat > latest.beat || (shown.beat == latest.beat && shown.delayMs > latest.delayMs)) latest = shown
+        }
+        return latest
+    }
+
+    private fun pathTo(nodes: List<NodeSpec>, id: String): List<NodeSpec>? {
+        for (node in nodes) {
+            if (node.id == id) return listOf(node)
+            pathTo(node.children, id)?.let { return listOf(node) + it }
+        }
+        return null
     }
 
     /** A clock using [payload]'s canonical beat and still timings. */

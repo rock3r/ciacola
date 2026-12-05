@@ -122,12 +122,15 @@ object SimScript {
     /**
      * The schedule for [events] given [clock]'s recorded timings: only beats the clock has reached
      * ([SimClock.scheduledThroughBeat]) contribute, so future beats never leak into the past.
+     *
+     * Simulation time starts at [originMs] (slide ms, when the node appeared; see
+     * [SimAppearance]), less [preRollMs]. An event from before that start fires on the first step.
      */
-    fun schedule(events: List<BeatSimEvent>, clock: SimClock, preRollMs: Double): SimSchedule {
+    fun schedule(events: List<BeatSimEvent>, clock: SimClock, preRollMs: Double, originMs: Double = 0.0): SimSchedule {
         val through = clock.scheduledThroughBeat
         if (events.isEmpty() || through < 0) return SimSchedule.EMPTY
         val resolved = events.filter { it.beat <= through }.map { e ->
-            e.event(SimTime.ticksAt(clock.segmentStartMs(e.beat) + e.delayMs + preRollMs))
+            e.event(SimTime.ticksAt(clock.segmentStartMs(e.beat) + e.delayMs - originMs + preRollMs))
         }
         return SimSchedule(resolved)
     }

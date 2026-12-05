@@ -1,0 +1,78 @@
+package dev.sebastiano.ciacola.document
+
+import dev.sebastiano.ciacola.sim.SimAppearance
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** When a `particles` node appears (its clock origin), and the pre-warm limit. */
+class ParticlesAppearanceTest {
+
+    private fun enter(beat: Int, delayMs: Int? = null) = Build.Enter(beat = beat, effect = "appear", delayMs = delayMs)
+
+    private fun exit(beat: Int) = Build.Exit(beat = beat, effect = "appear")
+
+    private fun particles(builds: List<Build> = emptyList()) =
+        NodeSpec(id = "p", particles = ParticlesPayload(), builds = builds)
+
+    @Test
+    fun `a node without enter builds appears with the slide`() {
+        assertEquals(SimAppearance.SLIDE_START, ParticlesSimMapping.appearance(listOf(particles()), "p"))
+        assertEquals(SimAppearance.SLIDE_START, ParticlesSimMapping.appearance(emptyList(), "missing"))
+    }
+
+    @Test
+    fun `a node that enters on a beat appears then, after the build delay`() {
+        assertEquals(SimAppearance(2, 0), ParticlesSimMapping.appearance(listOf(particles(listOf(enter(2)))), "p"))
+        assertEquals(SimAppearance(1, 150), ParticlesSimMapping.appearance(listOf(particles(listOf(enter(1, 150)))), "p"))
+    }
+
+    @Test
+    fun `a node shown at the start that leaves and comes back keeps the slide clock`() {
+        assertEquals(SimAppearance.SLIDE_START, ParticlesSimMapping.appearance(listOf(particles(listOf(exit(1), enter(3)))), "p"))
+    }
+
+    @Test
+    fun `a node appears when its last container to enter does`() {
+        val inner = NodeSpec(id = "inner", builds = listOf(enter(1)), stack = ContainerPayload(children = listOf(particles())))
+        val outer = NodeSpec(id = "outer", builds = listOf(enter(3)), stack = ContainerPayload(children = listOf(inner)))
+        assertEquals(SimAppearance(3, 0), ParticlesSimMapping.appearance(listOf(outer), "p"))
+        val shallow = NodeSpec(id = "outer", stack = ContainerPayload(children = listOf(inner)))
+        assertEquals(SimAppearance(1, 0), ParticlesSimMapping.appearance(listOf(shallow), "p"))
+    }
+
+    @Test
+    fun `pre-warm is clamped to the limit in mapping and warned about in validation`() {
+        val over = ParticlesPayload(preRollMs = 60_000)
+        assertEquals(ParticlesDefaults.MAX_PRE_ROLL_MS, ParticlesSimMapping.preRollMs(over))
+        val config = ParticlesSimMapping.config(over, 100f, 100f, { null }, -1)
+        assertEquals(ParticlesDefaults.MAX_PRE_ROLL_MS.toDouble(), config.preRollMs)
+
+        val issue = issues(60_000).single { it.code == "PARTICLES_PRE_ROLL_CLAMPED" }
+        assertEquals(IssueSeverity.LintWarning, issue.severity)
+        assertNull(issues(ParticlesDefaults.MAX_PRE_ROLL_MS).firstOrNull { it.code == "PARTICLES_PRE_ROLL_CLAMPED" })
+    }
+
+    private fun issues(preRollMs: Int): List<DocumentIssue> {
+        val json = """
+            {
+              "format": 1,
+              "id": "p",
+              "slides": [
+                {
+                  "id": "s0",
+                  "nodes": [
+                    { "id": "n0", "frame": { "x": 0, "y": 0, "w": 800, "h": 600 },
+                      "particles": { "preRollMs": $preRollMs, "emitters": [ { "id": "f", "rate": 10 } ] } }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        return when (val decoded = DeckDocumentCodec.decode(json)) {
+            is DeckDecodeResult.Success -> decoded.lintIssues
+            is DeckDecodeResult.Failure -> decoded.errors
+            else -> error("unexpected $decoded")
+        }
+    }
+}
