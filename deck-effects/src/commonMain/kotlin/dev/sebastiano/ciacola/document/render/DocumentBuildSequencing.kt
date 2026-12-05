@@ -23,8 +23,10 @@ internal fun exitSupersededByLaterEnter(rawNode: NodeSpec, exitIndex: Int, plan:
  * testing of a node that is not on stage; opacity plays no part.
  *
  * The node starts as [onStageBefore], its state on the step before. An Enter puts it on stage once
- * the playhead passes the Enter's start, so the node is interactive for the whole build-in. An Exit
- * takes it off once the Exit has finished, so the node stays interactive while it leaves. When both
+ * its progress is above 0, so the node is interactive for the whole build-in. An Exit takes it off
+ * once its progress reaches 1, so the node stays interactive while it leaves. Progress comes from
+ * [rawProgress], the function the renderer uses, so a zero-length build switches at the same time
+ * the node appears or disappears. When both
  * have happened, the later one decides; at the same time, the later build in the list decides. A
  * build without a track in [plan] counts as already played.
  */
@@ -51,10 +53,12 @@ internal fun isOnStageDuringBuilds(
             kind == TrackKind.Enter -> track.startMs
             else -> track.endMs
         }
+        // Same boundary as the renderer: an Enter has started once its progress is above 0, and an
+        // Exit has finished once its progress reaches 1. This includes zero-length builds.
         val happened = when {
             track == null -> true
-            kind == TrackKind.Enter -> tMs > track.startMs
-            else -> tMs >= track.endMs
+            kind == TrackKind.Enter -> rawProgress(tMs, track.startMs, track.durationMs) > 0f
+            else -> rawProgress(tMs, track.startMs, track.durationMs) >= 1f
         }
         if (!happened) continue
         if (atMs > decidedAtMs || (atMs == decidedAtMs && index > decidedByIndex)) {

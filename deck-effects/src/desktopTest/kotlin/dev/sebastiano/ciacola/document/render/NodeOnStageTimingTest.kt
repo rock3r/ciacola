@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -49,7 +50,9 @@ class NodeOnStageTimingTest {
         ),
     )
 
-    private fun onStage(d: DeckDocument, clock: DeckClock, planBeat: Int = 1): Boolean {
+    private fun onStage(d: DeckDocument, clock: DeckClock, planBeat: Int = 1): Boolean = frame(d, clock, planBeat).isOnStage
+
+    private fun frame(d: DeckDocument, clock: DeckClock, planBeat: Int = 1): EvaluatedNodeFrame {
         val slide = d.slides.single()
         return DocumentMotionEvaluator.evaluateNode(
             rawNode = slide.nodes.single(),
@@ -60,7 +63,38 @@ class NodeOnStageTimingTest {
             densityValue = 1f,
             colorResolver = DocumentColorResolver(themeSpec = d.themes["t"], baseTheme = resolveDeckTheme(d, "t")),
             reducedMotion = false,
-        ).isOnStage
+        )
+    }
+
+    /** Asserts that the renderer draws the node exactly when it is on stage, at [t] ms. */
+    private fun assertAgrees(d: DeckDocument, t: Float, expectedOnStage: Boolean) {
+        val f = frame(d, playing(0, t))
+        assertEquals(expectedOnStage, f.isOnStage, "on stage at $t ms")
+        val drawn = !f.isEffectivelyHidden && f.layerState.alpha > 0f
+        assertEquals(expectedOnStage, drawn, "drawn at $t ms (alpha ${f.layerState.alpha}, hidden ${f.isEffectivelyHidden})")
+    }
+
+    @Test
+    fun `an instantaneous build-in with a delay is on stage exactly when the renderer shows it`() {
+        val d = doc(Build.Enter(beat = 1, effect = "dissolve", delayMs = 500, durationMs = 0))
+        assertAgrees(d, 499f, expectedOnStage = false)
+        assertAgrees(d, 500f, expectedOnStage = true)
+        assertAgrees(d, 501f, expectedOnStage = true)
+    }
+
+    @Test
+    fun `an instantaneous build-out with a delay is off stage exactly when the renderer hides it`() {
+        val d = doc(Build.Exit(beat = 1, effect = "dissolve", delayMs = 500, durationMs = 0))
+        assertAgrees(d, 499f, expectedOnStage = true)
+        assertAgrees(d, 500f, expectedOnStage = false)
+        assertAgrees(d, 501f, expectedOnStage = false)
+    }
+
+    @Test
+    fun `an instantaneous build-out without a delay is on stage at the step's first frame`() {
+        val d = doc(Build.Exit(beat = 1, effect = "dissolve", durationMs = 0))
+        assertAgrees(d, 0f, expectedOnStage = true)
+        assertAgrees(d, 1f, expectedOnStage = false)
     }
 
     private fun rest(beat: Int) = DeckClock(DocSegment.Rest("s0", beat), t = 0f, effMs = 0f)
