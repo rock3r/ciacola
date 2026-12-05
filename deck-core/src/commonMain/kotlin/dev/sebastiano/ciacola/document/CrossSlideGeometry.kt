@@ -291,7 +291,7 @@ object CrossSlideGeometry {
      * Whether [from] and [to] can travel as one Magic Move pair: they have the same payload kind,
      * and specimens also have the same specimen ref.
      */
-    fun canPair(from: NodeSpec, to: NodeSpec): Boolean {
+    private fun canPair(from: NodeSpec, to: NodeSpec): Boolean {
         val kind = from.kind ?: return false
         return kind == to.kind && (kind != NodeKind.Specimen || from.specimen?.ref == to.specimen?.ref)
     }
@@ -615,15 +615,7 @@ object CrossSlideGeometry {
         val nearestLoupeId: String?,
     )
 
-    /**
-     * The nodes of [slide] that a Magic Move can pair, in document order, as [matchCrossSlidePairs]
-     * sees them. As the slide a transition leaves ([isStartEndpoint] `false`), these are the nodes
-     * present at its last beat. As the slide a transition enters ([isStartEndpoint] `true`), these are
-     * the nodes present before any beat-0 `enter` build. A node under a hidden ancestor is left out.
-     */
-    fun endpointNodes(slide: SlideSpec, isStartEndpoint: Boolean): List<NodeSpec> =
-        endpointEntries(slide, isStartEndpoint).values.map { it.raw }
-
+    /** The beat [matchCrossSlidePairs] reads [slide] at: its last beat when left, beat 0 when entered. */
     private fun endpointBeat(slide: SlideSpec, isStartEndpoint: Boolean): Int =
         if (isStartEndpoint) 0 else slide.beats.lastIndex.coerceAtLeast(0)
 

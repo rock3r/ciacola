@@ -145,8 +145,10 @@ class NodeKeyEditsTest {
         assertTrue(foot.keyed && !foot.magicMove && foot.neighbour == MatchNeighbour.Next)
         // The skipped slide is not a neighbour.
         assertFalse(suggestions.any { it.slideId == "skip" })
-        // "logo" on b already pairs with "logo" on a by id, so it is not offered to itself.
-        assertEquals(listOf("hero", "foot"), NodeKeyEdits.matchSuggestions(pairingDeck(), "b", "logo").map { it.key })
+        // "logo" on b already pairs with "logo" on a by id, so it is not offered to itself. "foot" on c
+        // is not offered either: keying "logo" as "foot" would break that working pair with slide a.
+        // "hero" replaces it, in the same transition, which is what picking a partner means.
+        assertEquals(listOf("hero"), NodeKeyEdits.matchSuggestions(pairingDeck(), "b", "logo").map { it.key })
     }
 
     @Test
@@ -556,6 +558,96 @@ class NodeKeyEditsTest {
         // Picking an offered element really forms the pair.
         val picked = NodeKeyEdits.pairWith(doc, "b", "card", NodeKeyEdits.matchSuggestions(doc, "b", "card").single { it.nodeId == "shown" })
         assertTrue(CrossSlideGeometry.matchCrossSlidePairs(picked.slides[1], picked.slides[2]).pairs.any { it.fromNodeId == "card" && it.nodeId == "shown" })
+    }
+
+    private fun lens(id: String, target: String, vararg children: NodeSpec) = NodeSpec(
+        id = id,
+        frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+        loupe = LoupePayload(target = target, children = children.toList()),
+    )
+
+    /** Every case the matcher refuses, side by side with elements it pairs (a → b → c, all Magic Move). */
+    private fun mixedDeck(): DeckDocument {
+        val exit = Build.Exit(beat = 1, effect = "dissolve")
+        val enter = Build.Enter(beat = 0, effect = "dissolve")
+        val magicMove = TransitionSpec(type = TransitionType.MagicMove)
+        val twoBeats = listOf(BeatSpec(), BeatSpec())
+        fun group(id: String, build: Build, child: NodeSpec) = NodeSpec(
+            id = id,
+            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+            stack = ContainerPayload(children = listOf(child)),
+            builds = listOf(build),
+        )
+        fun text(id: String) = NodeSpec(id = id, frame = FrameSpec(0.0, 0.0, 100.0, 40.0), text = TextPayload(value = RichTextValue.Plain(id)))
+        return DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "mixed",
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    beats = twoBeats,
+                    transition = magicMove,
+                    nodes = listOf(
+                        box("stay"),
+                        box("keyed", match = "k"),
+                        box("gone", builds = listOf(exit)),
+                        group("frame", exit, box("inner")),
+                        lens("lens", target = "stay", box("zoomed")),
+                        text("words"),
+                    ),
+                ),
+                SlideSpec(
+                    id = "b",
+                    beats = twoBeats,
+                    transition = magicMove,
+                    nodes = listOf(
+                        box("card"),
+                        box("late", builds = listOf(Build.Enter(beat = 1, effect = "dissolve"))),
+                        text("caption"),
+                        lens("glass", target = "card", box("inside")),
+                    ),
+                ),
+                SlideSpec(
+                    id = "c",
+                    nodes = listOf(
+                        box("shown"),
+                        box("arriving", builds = listOf(enter)),
+                        group("wrap", enter, box("wrapped")),
+                        lens("far", target = "shown", box("deep")),
+                        text("footer"),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    private fun pairsOf(doc: DeckDocument, from: Int, to: Int) =
+        CrossSlideGeometry.matchCrossSlidePairs(doc.slides[from], doc.slides[to], doc.stage).pairs.map { it.fromNodeId to it.nodeId }.toSet()
+
+    @Test
+    fun `a loupe descendant is never suggested, and an element inside a loupe gets no suggestions`() {
+        val doc = mixedDeck()
+        val offered = NodeKeyEdits.matchSuggestions(doc, "b", "card").map { it.nodeId }.toSet()
+        assertFalse("zoomed" in offered, "$offered")
+        assertFalse("deep" in offered, "$offered")
+        assertTrue("stay" in offered && "shown" in offered, "$offered")
+        assertEquals(emptyList(), NodeKeyEdits.matchSuggestions(doc, "b", "inside"))
+    }
+
+    @Test
+    fun `every suggestion on a mixed deck really forms its pair when picked`() {
+        val doc = mixedDeck()
+        var checked = 0
+        for (nodeId in listOf("card", "late", "caption", "glass", "inside")) {
+            for (s in NodeKeyEdits.matchSuggestions(doc, "b", nodeId)) {
+                val picked = NodeKeyEdits.pairWith(doc, "b", nodeId, s)
+                val pair = if (s.neighbour == MatchNeighbour.Previous) s.nodeId to nodeId else nodeId to s.nodeId
+                val pairs = if (s.neighbour == MatchNeighbour.Previous) pairsOf(picked, 0, 1) else pairsOf(picked, 1, 2)
+                assertTrue(pair in pairs, "Picking $s for '$nodeId' must pair $pair; pairs are $pairs")
+                checked++
+            }
+        }
+        assertTrue(checked >= 4, "The fixture offers suggestions to check ($checked)")
     }
 
     @Test

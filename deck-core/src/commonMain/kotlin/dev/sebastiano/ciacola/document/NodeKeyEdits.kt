@@ -190,52 +190,34 @@ object NodeKeyEdits {
     /**
      * Pairing keys on the slides before and after [slideId] (skipped slides left out), Magic Move
      * neighbours first, then by key. Each neighbour node gives its `match` key, or its id when it
-     * has none. These are left out: a key the node already pairs by on that neighbour; any node that
-     * Magic Move cannot pair with this one (see [CrossSlideGeometry.canPair]); and a key that another
-     * element on this slide already has, or, for an unkeyed neighbour, one taken on its own slide.
+     * has none.
      *
-     * Only elements present where the transition meets them are offered, because Magic Move pairs
-     * nothing else (see [CrossSlideGeometry.endpointNodes]): on the previous slide, those still shown
-     * at its last beat; on the next slide, those shown before its `enter` builds. When this element
-     * is not present at its own end of a transition, that neighbour offers nothing.
+     * Suggestions copy no pairing rule. Each candidate is applied in memory with [pairWith], and
+     * [CrossSlideGeometry.matchCrossSlidePairs] (the matcher Magic Move plays) decides. A candidate
+     * is offered only when all of these hold (see [pairsCleanly]):
+     * - the edit is allowed (no key taken on either slide, an unkeyed neighbour is its slide's own node);
+     * - the matcher did not already pair the two elements, and pairs them after the edit;
+     * - no other pair is lost: in the same transition only these two elements may change partners,
+     *   and every other transition keeps all of its pairs.
+     * So presence at the endpoints, hidden parents, loupes, kinds, specimen sizes and geometry all
+     * come from the matcher itself, including any rule added to it later.
      */
     fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String): List<MatchSuggestion> {
         val active = document.slides.filter { !it.skipped }
         val index = active.indexOfFirst { it.id == slideId }
         if (index < 0) return emptyList()
-        val slide = active[index]
-        val node = findNode(slide.nodes, nodeId) ?: return emptyList()
+        if (findNode(active[index].nodes, nodeId) == null) return emptyList()
         val slidesById = document.slides.associateBy { it.id }
-        val shownHere = ZoomNavigation.resolveReprise(slide, slidesById)
-        val takenHere = flatten(shownHere.nodes)
-            .filter { it.id != nodeId }
-            .mapNotNullTo(HashSet()) { it.match }
+        val pairsBefore = TransitionPairs(document)
         val result = mutableListOf<MatchSuggestion>()
         fun collect(neighbour: SlideSpec?, which: MatchNeighbour, magicMove: Boolean) {
             if (neighbour == null) return
-            val shown = ZoomNavigation.resolveReprise(neighbour, slidesById)
-            // The previous slide is left at its last beat and this one entered at its start; for the
-            // next slide it is the other way round.
-            val neighbourIsStart = which == MatchNeighbour.Next
-            if (CrossSlideGeometry.endpointNodes(shownHere, isStartEndpoint = !neighbourIsStart).none { it.id == nodeId }) return
-            // A reprise shows its hub's nodes, but they are not its own: pairing cannot give them a key
-            // there, so a reprise offers only the keys its nodes already have.
-            val isReprise = neighbour.reprise != null
-            val seen = HashSet<String>()
-            val shownNodes = flatten(shown.nodes)
-            for (n in CrossSlideGeometry.endpointNodes(shown, isStartEndpoint = neighbourIsStart)) {
-                if (isReprise && n.match == null) continue
-                // Only elements that Magic Move can pair with this one: same kind and specimen ref.
-                if (!CrossSlideGeometry.canPair(node, n)) continue
+            val offered = HashSet<String>()
+            for (n in flatten(ZoomNavigation.resolveReprise(neighbour, slidesById).nodes)) {
                 val key = n.match ?: n.id
-                if (key.isBlank() || !seen.add(key)) continue
-                // Already paired: same key, and keyed on both sides or on neither.
-                if (CrossSlideGeometry.pairsWith(node, n)) continue
-                // A key that another element here already has would pair that element, not this one. An
-                // unkeyed neighbour takes the key too, so the key must also be free on its own slide.
-                if (key in takenHere) continue
-                if (n.match == null && shownNodes.any { it.id != n.id && CrossSlideGeometry.hasMatchKey(it, key) }) continue
-                result += MatchSuggestion(
+                // A blank key is a lint error (MATCH_KEY_BLANK), never something to copy.
+                if (key.isBlank() || key in offered) continue
+                val suggestion = MatchSuggestion(
                     key = key,
                     slideId = neighbour.id,
                     slideIndex = document.slides.indexOf(neighbour),
@@ -244,12 +226,69 @@ object NodeKeyEdits {
                     neighbour = which,
                     magicMove = magicMove,
                 )
+                if (pairsCleanly(document, slideId, nodeId, suggestion, pairsBefore)) {
+                    offered += key
+                    result += suggestion
+                }
             }
         }
         val previous = active.getOrNull(index - 1)
         collect(previous, MatchNeighbour.Previous, previous?.transition?.type == TransitionType.MagicMove)
-        collect(active.getOrNull(index + 1), MatchNeighbour.Next, slide.transition?.type == TransitionType.MagicMove)
+        collect(active.getOrNull(index + 1), MatchNeighbour.Next, active[index].transition?.type == TransitionType.MagicMove)
         return result.sortedWith(compareBy<MatchSuggestion>({ !it.magicMove }, { it.neighbour }, { it.key }))
+    }
+
+    /**
+     * Whether picking [suggestion] for [nodeId] on [slideId] makes the matcher pair the two elements
+     * without losing any other pair (see [matchSuggestions]).
+     */
+    private fun pairsCleanly(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        suggestion: MatchSuggestion,
+        before: TransitionPairs,
+    ): Boolean {
+        val edited = pairWith(document, slideId, nodeId, suggestion)
+        if (edited === document) return false
+        val after = TransitionPairs(edited)
+        val (fromSlide, toSlide) = if (suggestion.neighbour == MatchNeighbour.Previous) suggestion.slideId to slideId else slideId to suggestion.slideId
+        val (fromNode, toNode) = if (suggestion.neighbour == MatchNeighbour.Previous) suggestion.nodeId to nodeId else nodeId to suggestion.nodeId
+        val wanted = fromNode to toNode
+        val here = before.pairs(fromSlide, toSlide)
+        val hereAfter = after.pairs(fromSlide, toSlide)
+        if (wanted in here || wanted !in hereAfter) return false
+        // In this transition only the two elements change partners; any other pair must stay.
+        if (here.any { (f, t) -> f != fromNode && t != toNode && (f to t) !in hereAfter }) return false
+        // Every other transition keeps all of its pairs (a key also changes the slides' other sides).
+        return before.transitions.all { (from, to) ->
+            (from == fromSlide && to == toSlide) || !after.changed(before, from, to) || after.pairs(from, to).containsAll(before.pairs(from, to))
+        }
+    }
+
+    /**
+     * The pairs Magic Move makes between each two adjacent slides of [document] that are not
+     * skipped, as `(from node id, to node id)`, with reprises resolved as they play. Computed lazily.
+     */
+    private class TransitionPairs(document: DeckDocument) {
+        private val resolved = ZoomNavigation.resolveReprises(document)
+        private val active = resolved.slides.filter { !it.skipped }
+        private val byId = active.associateBy { it.id }
+        private val stage = document.stage
+        private val cache = HashMap<Pair<String, String>, Set<Pair<String, String>>>()
+
+        /** Adjacent slide ids, in play order. */
+        val transitions: List<Pair<String, String>> = active.zipWithNext { a, b -> a.id to b.id }
+
+        fun pairs(from: String, to: String): Set<Pair<String, String>> = cache.getOrPut(from to to) {
+            val a = byId[from] ?: return@getOrPut emptySet()
+            val b = byId[to] ?: return@getOrPut emptySet()
+            CrossSlideGeometry.matchCrossSlidePairs(a, b, stage).pairs.mapTo(HashSet()) { it.fromNodeId to it.nodeId }
+        }
+
+        /** Whether either slide of the transition shows differently here than in [other]. */
+        fun changed(other: TransitionPairs, from: String, to: String): Boolean =
+            byId[from] != other.byId[from] || byId[to] != other.byId[to]
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
