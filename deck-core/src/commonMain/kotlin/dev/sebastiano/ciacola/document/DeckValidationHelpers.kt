@@ -631,6 +631,11 @@ internal object DeckValidationHelpers {
             validatePhases(morph.phases, "$addr/text/$nodeId/phases", issues)
             validateStagger(morph.stagger, "$addr/text/$nodeId/stagger", isTextContext = true, issues = issues)
         }
+        // A Magic Move element's own duration and curve replace the shared move phase, so they get
+        // the same checks. Its delay is `stagger.manual[id]`, checked with the stagger above.
+        for ((nodeId, element) in transition.elements) {
+            validateTimingFields(null, element.durationMs, element.curve, "$addr/elements/$nodeId", issues)
+        }
     }
 
     fun validatePhases(phases: Phases?, address: String, issues: MutableList<DocumentIssue>) {

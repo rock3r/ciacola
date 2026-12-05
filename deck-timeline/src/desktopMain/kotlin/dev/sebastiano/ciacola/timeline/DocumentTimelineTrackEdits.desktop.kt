@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.LoopConfigSpec
+import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
 
@@ -167,6 +168,9 @@ internal object DocumentTimelineTrackEdits {
                         ) { d ->
                             DocumentTimelineMutationSupport.applyTransitionTextMorphResizeDoc(d, c.activeThemeName, ref, plan)
                         }
+                        // A moving text element's base is its own: resizing it never retimes the others.
+                        plan.fallbackDurationMs != null && phase == SlotPhase.Move ->
+                            MagicMoveElementEdits.setDuration(c, ref, plan.fallbackDurationMs, useActiveGesture)
                         // Write the planned base as it is: the inspector's 10 s cap on the
                         // transition field does not apply to a timeline resize.
                         plan.fallbackDurationMs != null && plan.baseIsTransitionDuration -> c.applyDocumentMutation(
@@ -185,6 +189,9 @@ internal object DocumentTimelineTrackEdits {
                         )
                         else -> true
                     }
+                } else if (phase == SlotPhase.Move) {
+                    // Each travelling element owns its move duration (`transition.elements`).
+                    MagicMoveElementEdits.setDuration(c, ref, clamped, useActiveGesture)
                 } else if (phase != null) {
                     c.updateTransitionPhaseTiming(
                         fromSlideId = ref.fromSlideId,
@@ -230,7 +237,9 @@ internal object DocumentTimelineTrackEdits {
         )
         is DocumentTimelineTrackRef.TransitionTrackBar -> {
             val phase = DocumentTimelineMutationSupport.phaseForTransitionKind(ref.trackPlan.kind)
-            if (phase != null) {
+            if (phase == SlotPhase.Move) {
+                MagicMoveElementEdits.setCurve(c, ref, curve, useActiveGesture)
+            } else if (phase != null) {
                 c.updateTransitionPhaseTiming(
                     fromSlideId = ref.fromSlideId,
                     phase = phase,

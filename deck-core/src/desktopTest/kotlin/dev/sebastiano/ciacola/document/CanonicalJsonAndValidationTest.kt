@@ -968,6 +968,7 @@ class CanonicalJsonAndValidationTest {
             "Build.Playback" to Build.Playback.serializer().descriptor,
             "Build.Sim" to Build.Sim.serializer().descriptor,
             "TransitionSpec" to TransitionSpec.serializer().descriptor,
+            "MagicMoveElementSpec" to MagicMoveElementSpec.serializer().descriptor,
         )
         val actualOrder = buildString {
             for ((name, desc) in descriptors) {

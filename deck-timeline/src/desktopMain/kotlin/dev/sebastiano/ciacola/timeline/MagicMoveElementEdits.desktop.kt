@@ -1,0 +1,69 @@
+package dev.sebastiano.ciacola.timeline
+
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.MagicMoveElementSpec
+import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TransitionSpec
+
+/**
+ * Whether the travelling element [nodeId] has its own Magic Move choreography on [spec]: a manual
+ * delay (`stagger.manual`) or an entry in `elements`.
+ */
+internal fun hasOwnMoveTiming(spec: TransitionSpec?, nodeId: String): Boolean =
+    spec != null && (spec.stagger?.manual?.containsKey(nodeId) == true || spec.elements[nodeId]?.isEmpty == false)
+
+/** The Magic Move element a selected move bar edits, or `null` for any other track. */
+internal fun DocumentTimelineTrackRef.magicMoveElement(): DocumentTimelineTrackRef.TransitionTrackBar? =
+    (this as? DocumentTimelineTrackRef.TransitionTrackBar)?.takeIf {
+        it.trackPlan.kind == TrackKind.TransitionMove && !it.nodeId.startsWith("@")
+    }
+
+/**
+ * Writes one travelling element's own Magic Move timing and path into `transition.elements`, so
+ * editing one element's bar never changes the others. Each call is one undoable mutation, or one
+ * step of the active gesture.
+ */
+internal object MagicMoveElementEdits {
+
+    fun element(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar): MagicMoveElementSpec? =
+        effectiveTransition(doc, themeName, ref.fromSlideId)?.elements?.get(ref.nodeId)
+
+    fun effectiveTransition(doc: DeckDocument, themeName: String?, fromSlideId: String): TransitionSpec? =
+        doc.slides.firstOrNull { it.id == fromSlideId }?.transition
+            ?: DocumentTimelineMutationSupport.resolveActiveTheme(doc, themeName)?.motion?.transition
+
+    fun setDuration(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, durationMs: Int, useActiveGesture: Boolean) =
+        update(c, ref, "Change move duration", useActiveGesture) { it.copy(durationMs = durationMs.coerceAtLeast(0)) }
+
+    fun setCurve(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, curve: Curve?, useActiveGesture: Boolean) =
+        update(c, ref, "Change move easing", useActiveGesture) { it.copy(curve = curve) }
+
+    fun setPath(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, path: String?, useActiveGesture: Boolean) =
+        update(c, ref, "Change move path", useActiveGesture) { it.copy(path = path) }
+
+    /** Removes the element's own delay, duration, easing and path, so it moves with the transition again. */
+    fun resetToTransition(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
+        c.applyDocumentMutation("Reset move to transition", useActiveGesture = false) { d ->
+            DocumentTimelineMutationSupport.updateSlideTransition(d, c.activeThemeName, ref.fromSlideId) { tr ->
+                val stagger = tr.stagger
+                tr.copy(
+                    elements = tr.elements - ref.nodeId,
+                    stagger = if (stagger != null && ref.nodeId in stagger.manual) stagger.copy(manual = stagger.manual - ref.nodeId) else stagger,
+                )
+            }
+        }
+
+    private fun update(
+        c: DocumentTimelineController,
+        ref: DocumentTimelineTrackRef.TransitionTrackBar,
+        label: String,
+        useActiveGesture: Boolean,
+        transform: (MagicMoveElementSpec) -> MagicMoveElementSpec,
+    ): Boolean = c.applyDocumentMutation(label, useActiveGesture) { d ->
+        DocumentTimelineMutationSupport.updateSlideTransition(d, c.activeThemeName, ref.fromSlideId) { tr ->
+            val next = transform(tr.elements[ref.nodeId] ?: MagicMoveElementSpec())
+            tr.copy(elements = if (next.isEmpty) tr.elements - ref.nodeId else tr.elements + (ref.nodeId to next))
+        }
+    }
+}

@@ -117,7 +117,7 @@ class TextMorphSequencedPhasesTest {
     }
 
     @Test
-    fun resizingADefaultMagicMoveMorphWritesTheTransitionDuration() {
+    fun resizingADefaultMagicMoveMorphWritesOnlyThatElementsDuration() {
         fun textNode(text: String) = NodeSpec(
             id = "t",
             frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
@@ -146,7 +146,8 @@ class TextMorphSequencedPhasesTest {
 
         assertTrue(controller.resizeTrackBarDuration(ref(), 800, useActiveGesture = false))
         val tr = store.document.slides[0].transition!!
-        assertEquals(800, tr.durationMs)
+        assertEquals(500, tr.durationMs, "The shared transition duration is untouched")
+        assertEquals(800, tr.elements["t"]?.durationMs, "The element owns its new duration")
         assertNull(tr.phases?.move?.durationMs, "No move override: the defaults stay proportional")
         assertEquals(800, ref().trackPlan.durationMs)
 
@@ -311,8 +312,48 @@ class TextMorphSequencedPhasesTest {
             .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
 
         assertTrue(controller.resizeTrackBarDuration(ref(), 15_000, useActiveGesture = false))
-        assertEquals(15_000, store.document.slides[0].transition!!.durationMs)
+        // The resize is the element's own duration, so the shared transition keeps its 500 ms.
+        val transition = store.document.slides[0].transition!!
+        assertEquals(15_000, transition.elements["t"]?.durationMs, "No 10 s cap on a timeline resize")
+        assertEquals(500, transition.durationMs)
         assertEquals(15_000, ref().trackPlan.durationMs, "The bar is as long as requested")
+    }
+
+    @Test
+    fun resizingAMorphWithAnExplicitMovePhaseEndsAtTheRequestedLength() {
+        fun textNode(text: String) = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain(text)),
+        )
+        val deck = DeckDocument(
+            id = "mm-move-phase",
+            title = "Explicit move phase",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(textNode("one two")),
+                    transition = TransitionSpec(
+                        type = TransitionType.MagicMove,
+                        phases = Phases(move = Timing(durationMs = 500, curve = Curve.Linear)),
+                    ),
+                ),
+                SlideSpec(id = "s2", nodes = listOf(textNode("one three"))),
+            ),
+        )
+        val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun ref() = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
+
+        assertTrue(controller.resizeTrackBarDuration(ref(), 1_900, useActiveGesture = false))
+        val transition = store.document.slides[0].transition!!
+        assertTrue(transition.elements["t"]?.durationMs != null, "The resize is the element's own duration")
+        assertEquals(500, transition.phases?.move?.durationMs, "The shared move phase is untouched")
+        assertEquals(1_900, ref().trackPlan.durationMs, "The bar ends at the requested length")
     }
 
     @Test

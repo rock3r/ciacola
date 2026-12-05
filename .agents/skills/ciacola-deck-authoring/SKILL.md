@@ -167,6 +167,7 @@ Intentional design choices that trigger an Insight live in `<deckId>.insights-ig
       "nodes": [
         {
           "id": "s01:title",
+          "match": "talk-title",
           "frame": { "x": 128, "y": 340, "w": 1664, "h": 180 },
           "text": { "value": "Declarative Presentations", "style": "title" }
         },
@@ -179,8 +180,28 @@ Intentional design choices that trigger an Insight live in `<deckId>.insights-ig
           ]
         }
       ],
-      "transition": { "type": "magicMove", "durationMs": 550 }
+      "transition": {
+        "type": "magicMove",
+        "durationMs": 550,
+        "elements": { "s02:title": { "durationMs": 800, "curve": "easeOut" } }
+      }
+    },
+    {
+      "id": "s02",
+      "title": "Agenda",
+      "nodes": [
+        {
+          "id": "s02:title",
+          "match": "talk-title",
+          "frame": { "x": 128, "y": 96, "w": 1664, "h": 120 },
+          "text": { "value": "Declarative Presentations", "style": "heading" }
+        }
+      ]
     }
   ]
 }
 ```
+
+Ids are unique across the deck (slide prefix), so nothing travels by accident. The title travels
+from `s01` to `s02` because both nodes carry the same `match` key, and `transition.elements` gives
+it its own duration and curve. See [Magic Move pairing and choreography](references/magic-move.md).

@@ -189,6 +189,29 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `renaming a Magic Move destination keeps its own duration, easing and path`() {
+        val own = MagicMoveElementSpec(durationMs = 1600, curve = Curve.EaseOut, path = "M0,0 C100,-80 300,-80 400,0")
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "elements",
+            slides = listOf(
+                SlideSpec(
+                    id = "from",
+                    nodes = listOf(box("old", match = "k")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove, elements = mapOf("old" to own)),
+                ),
+                SlideSpec(id = "to", nodes = listOf(box("old", match = "k"))),
+            ),
+        )
+        // The overrides are keyed by the destination id, so they follow a rename on the arriving slide.
+        val renamedTo = NodeKeyEdits.renameNode(doc, "to", "old", "hero")
+        assertEquals(mapOf("hero" to own), renamedTo.slides[0].transition!!.elements)
+        // Renaming the source leaves them, because they still name the node on the next slide.
+        val renamedFrom = NodeKeyEdits.renameNode(doc, "from", "old", "hero")
+        assertEquals(mapOf("old" to own), renamedFrom.slides[0].transition!!.elements)
+    }
+
+    @Test
     fun `a reprise neighbour offers only keys it already has, and pairing never half-applies`() {
         val doc = DeckDocument(
             format = CURRENT_DECK_FORMAT_VERSION,

@@ -795,7 +795,7 @@ class DocumentTimelinePlannerCache {
                 TimelineDisplayNames.transitionTypeName(effectiveSpec.type)
             } else {
                 val phase = when (trackPlan.kind) {
-                    TrackKind.TransitionMove -> "Move"
+                    TrackKind.TransitionMove -> if (hasOwnMoveTiming(effectiveSpec, trackPlan.nodeId)) "Own move" else "Move"
                     TrackKind.TransitionExit -> "Exit"
                     TrackKind.TransitionEnter -> "Enter"
                     else -> TimelineDisplayNames.humanizeId(trackPlan.kind.name)
