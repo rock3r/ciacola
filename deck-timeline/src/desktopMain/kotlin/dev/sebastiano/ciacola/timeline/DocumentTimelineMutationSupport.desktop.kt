@@ -5,6 +5,7 @@ import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -212,17 +213,24 @@ internal object DocumentTimelineMutationSupport {
         val themeMotion = resolveActiveTheme(doc, themeName)?.motion
         val defaultDur = themeMotion?.durationMs ?: SEGMENT_PLANNER_DEFAULT_DURATION_MS
         val defaultCurve = themeMotion?.curve ?: Curve.EaseInOut
-        val slots = fragmentSlotsFor(ref)
+        // The planned slots carry the resolved sequence (see TextMorphPhaseDefaults). The `@size`
+        // slot counts for Move, so a morph whose words all change still shows its real move timing.
+        val slots = when (ref) {
+            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.trackPlan.pieces?.slots
+            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan.pieces?.slots
+            else -> null
+        }.orEmpty()
 
         fun resolvePhase(phase: SlotPhase, morphT: Timing?, parentT: Timing?): Timing {
             val phaseSlots = slots.filter { it.phase == phase }
             val slotDelay = phaseSlots.minOfOrNull { it.startMs }
             val slotDur = phaseSlots.firstOrNull()?.durationMs
             val slotCurve = phaseSlots.firstOrNull()?.curve
+            // What plays wins; the explicit fields only fill in phases that have no pieces.
             return Timing(
-                delayMs = morphT?.delayMs ?: parentT?.delayMs ?: slotDelay ?: 0,
-                durationMs = morphT?.durationMs ?: parentT?.durationMs ?: slotDur ?: defaultDur,
-                curve = morphT?.curve ?: parentT?.curve ?: slotCurve ?: defaultCurve,
+                delayMs = slotDelay ?: morphT?.delayMs ?: parentT?.delayMs ?: 0,
+                durationMs = slotDur ?: morphT?.durationMs ?: parentT?.durationMs ?: defaultDur,
+                curve = slotCurve ?: morphT?.curve ?: parentT?.curve ?: defaultCurve,
             )
         }
         return ResolvedPhaseTimings(
@@ -565,14 +573,8 @@ internal object DocumentTimelineMutationSupport {
     data class TextMorphResizePlan(
         val fallbackDurationMs: Int? = null,
         val morphPhaseDurations: Map<SlotPhase, Int> = emptyMap(),
-    )
-
-    private data class MorphPhaseSpan(
-        val phase: SlotPhase,
-        val maxStartMs: Int,
-        val maxEndMs: Int,
-        val isSpring: Boolean,
-        val inheritsFallback: Boolean,
+        /** Delays pinned to their current value, so writing durations does not move a phase's start. */
+        val morphPhaseDelays: Map<SlotPhase, Int> = emptyMap(),
     )
 
     /**
@@ -641,16 +643,19 @@ internal object DocumentTimelineMutationSupport {
             ?: themeMotion?.curve
             ?: Curve.EaseInOut
 
-        return planTextMorphResize(
+        val baseDurationMs = when (fallbackCurve) {
+            is Curve.Spring -> CurveEvaluator.springSettleDurationMs(fallbackCurve.damping, fallbackCurve.stiffness)
+            else -> build?.durationMs ?: beatPhases?.move?.durationMs ?: themeMotion?.durationMs
+                ?: SEGMENT_PLANNER_DEFAULT_DURATION_MS
+        }
+        return TextMorphResizePlanner.plan(
             pieces = pieces,
             currentSpanMs = planned.durationMs,
             requestedSpanMs = clamped,
-            effectivePhases = effectivePhases,
+            currentBaseDurationMs = baseDurationMs,
             fallbackCurve = fallbackCurve,
-            inheritsFallback = { phase ->
-                fallbackCurve !is Curve.Spring && phaseTiming(effectivePhases, phase)?.durationMs == null
-            },
-            preferPerNodeMorphPhasesWhenClamping = false,
+            phasesForBase = { effectivePhases },
+            baseIsEditable = fallbackCurve !is Curve.Spring,
         )
     }
 
@@ -685,19 +690,25 @@ internal object DocumentTimelineMutationSupport {
         val defaultCurve = tr.curve ?: themeMotion?.curve ?: Curve.EaseInOut
         val moveCurve = tr.phases?.move?.curve ?: defaultCurve
 
-        return planTextMorphResize(
+        val baseDurationMs = when (moveCurve) {
+            is Curve.Spring -> CurveEvaluator.springSettleDurationMs(moveCurve.damping, moveCurve.stiffness)
+            else -> tr.phases?.move?.durationMs ?: tr.durationMs ?: themeMotion?.durationMs
+                ?: SEGMENT_PLANNER_DEFAULT_DURATION_MS
+        }
+        // Without its own phases, the morph's move inherits the transition's move duration, which
+        // is also the base the defaults scale from: resizing then rewrites that shared duration.
+        val parentMove = relativeParentPhases?.move
+        val moveTracksBase = resolvedMorph?.phases == null && parentMove?.durationMs != null
+        return TextMorphResizePlanner.plan(
             pieces = pieces,
             currentSpanMs = planned.durationMs,
             requestedSpanMs = clamped,
-            effectivePhases = effectivePhases,
+            currentBaseDurationMs = baseDurationMs,
             fallbackCurve = moveCurve,
-            inheritsFallback = { phase ->
-                moveCurve !is Curve.Spring && (
-                    (resolvedMorph?.phases == null && phase == SlotPhase.Move) ||
-                        phaseTiming(effectivePhases, phase)?.durationMs == null
-                    )
+            phasesForBase = { base ->
+                if (moveTracksBase) relativeParentPhases?.copy(move = parentMove?.copy(durationMs = base)) else effectivePhases
             },
-            preferPerNodeMorphPhasesWhenClamping = true,
+            baseIsEditable = moveCurve !is Curve.Spring,
         )
     }
 
@@ -715,7 +726,7 @@ internal object DocumentTimelineMutationSupport {
             val baseMorph = build.morph ?: afterNode.text?.morph ?: beforeNode.text?.morph ?: TextMorphSpec()
             val nextPhases = applyMorphPhaseDurations(
                 basePhases = baseMorph.phases ?: beatPhases,
-                phaseDurations = plan.morphPhaseDurations,
+                plan = plan,
             )
             val updatedBuilds = node.builds.toMutableList()
             updatedBuilds[ref.buildIndex] = build.copy(
@@ -742,7 +753,7 @@ internal object DocumentTimelineMutationSupport {
             val baseMorph = tr.text[ref.nodeId] ?: toNode?.text?.morph ?: fromNode?.text?.morph ?: TextMorphSpec()
             val nextPhases = applyMorphPhaseDurations(
                 basePhases = baseMorph.phases ?: relativeTransitionParentPhases(tr.phases),
-                phaseDurations = plan.morphPhaseDurations,
+                plan = plan,
             )
             val nextMap = LinkedHashMap(tr.text)
             nextMap[ref.nodeId] = baseMorph.copy(phases = nextPhases)
@@ -750,98 +761,16 @@ internal object DocumentTimelineMutationSupport {
         }
     }
 
-    private fun planTextMorphResize(
-        pieces: PieceSchedule,
-        currentSpanMs: Int,
-        requestedSpanMs: Int,
-        effectivePhases: Phases?,
-        fallbackCurve: Curve,
-        inheritsFallback: (SlotPhase) -> Boolean,
-        preferPerNodeMorphPhasesWhenClamping: Boolean,
-    ): TextMorphResizePlan? {
-        if (pieces.slots.isEmpty()) return TextMorphResizePlan(fallbackDurationMs = requestedSpanMs.coerceAtLeast(0))
-        val clamped = requestedSpanMs.coerceAtLeast(0)
-        val presentPhases = SlotPhase.entries.mapNotNull { phase ->
-            val phaseSlots = pieces.slots.filter { it.phase == phase }
-            if (phaseSlots.isEmpty()) return@mapNotNull null
-            val pt = phaseTiming(effectivePhases, phase)
-            val phaseCurve = pt?.curve ?: fallbackCurve
-            val isSpring = phaseCurve is Curve.Spring
-            MorphPhaseSpan(
-                phase = phase,
-                maxStartMs = phaseSlots.maxOf { it.startMs },
-                maxEndMs = phaseSlots.maxOf { it.endMs },
-                isSpring = isSpring,
-                inheritsFallback = !isSpring && inheritsFallback(phase),
-            )
-        }
-        val editable = presentPhases.filter { !it.isSpring }
-        if (editable.isEmpty()) return null
-
-        val springFloorMs = presentPhases.filter { it.isSpring }.maxOfOrNull { it.maxEndMs } ?: 0
-        val minSpanFloorMs = maxOf(springFloorMs, pieces.slots.maxOf { it.startMs })
-        val targetSpanMs = maxOf(clamped, minSpanFloorMs)
-
-        if (targetSpanMs == currentSpanMs) {
-            return if (clamped == currentSpanMs) TextMorphResizePlan() else null
-        }
-
-        val inherited = editable.filter { it.inheritsFallback }
-        val explicitEditable = editable.filter { !it.inheritsFallback }
-
-        if (inherited.isNotEmpty() && explicitEditable.none { it.maxEndMs > targetSpanMs }) {
-            val maxInheritedStart = inherited.maxOf { it.maxStartMs }
-            if (targetSpanMs > currentSpanMs || inherited.any { it.maxEndMs > targetSpanMs }) {
-                return TextMorphResizePlan(
-                    fallbackDurationMs = (targetSpanMs - maxInheritedStart).coerceAtLeast(0),
-                )
-            }
-            return null
-        }
-
-        if (targetSpanMs < currentSpanMs) {
-            if (inherited.isNotEmpty() && !preferPerNodeMorphPhasesWhenClamping) {
-                val explicitOverrides = explicitEditable
-                    .filter { it.maxEndMs > targetSpanMs }
-                    .associate { it.phase to (targetSpanMs - it.maxStartMs).coerceAtLeast(0) }
-                val fallbackDur = if (inherited.any { it.maxEndMs > targetSpanMs }) {
-                    (targetSpanMs - inherited.maxOf { it.maxStartMs }).coerceAtLeast(0)
-                } else {
-                    null
-                }
-                if (fallbackDur == null && explicitOverrides.isEmpty()) return null
-                return TextMorphResizePlan(
-                    fallbackDurationMs = fallbackDur,
-                    morphPhaseDurations = explicitOverrides,
-                )
-            }
-            val overrides = editable
-                .filter { it.maxEndMs > targetSpanMs }
-                .associate { it.phase to (targetSpanMs - it.maxStartMs).coerceAtLeast(0) }
-            if (overrides.isEmpty()) return null
-            return TextMorphResizePlan(morphPhaseDurations = overrides)
-        }
-
-        val maxEditableEnd = editable.maxOf { it.maxEndMs }
-        val controlling = editable.filter { it.maxEndMs == maxEditableEnd }
-        return TextMorphResizePlan(
-            morphPhaseDurations = controlling.associate { it.phase to (targetSpanMs - it.maxStartMs).coerceAtLeast(0) },
-        )
-    }
-
     private fun applyMorphPhaseDurations(
         basePhases: Phases?,
-        phaseDurations: Map<SlotPhase, Int>,
+        plan: TextMorphResizePlan,
     ): Phases {
         var acc = basePhases ?: Phases()
-        for ((phase, durationMs) in phaseDurations) {
-            acc = updatePhases(
-                phases = acc,
-                phase = phase,
-                delayMs = null,
-                durationMs = durationMs,
-                curve = null,
-            )
+        for (phase in SlotPhase.entries) {
+            val durationMs = plan.morphPhaseDurations[phase]
+            val delayMs = plan.morphPhaseDelays[phase]
+            if (durationMs == null && delayMs == null) continue
+            acc = updatePhases(phases = acc, phase = phase, delayMs = delayMs, durationMs = durationMs, curve = null)
         }
         return acc
     }

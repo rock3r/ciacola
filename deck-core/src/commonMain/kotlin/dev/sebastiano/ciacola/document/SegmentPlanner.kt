@@ -854,14 +854,18 @@ object SegmentPlanner {
         val diff = TextTokenizer.diff(fromText, toText, morph.by, morph.pruneStopwords)
         val effectivePhases = morph.phases ?: parentPhases
         val stagger = morph.stagger
+        // Unset phase fields take Keynote-like sequenced defaults; see TextMorphPhaseDefaults.
+        val resolved = TextMorphPhaseDefaults.resolve(
+            phases = effectivePhases,
+            hasExit = diff.exiting.isNotEmpty(),
+            hasEnter = diff.entering.isNotEmpty(),
+            baseDurationMs = fallbackDurationMs,
+            fallbackCurve = fallbackCurve,
+            durationFor = { curve, requestedMs -> resolveCurveDurationMs(curve, requestedMs, fallbackDurationMs) },
+        )
 
-        fun phaseSpec(phase: SlotPhase): Triple<Int, Int, Curve> {
-            val pt = phaseTiming(effectivePhases, phase)
-            val delay = pt?.delayMs ?: 0
-            val curve = pt?.curve ?: fallbackCurve
-            val dur = resolveCurveDurationMs(curve, pt?.durationMs, fallbackDurationMs)
-            return Triple(delay, dur, curve)
-        }
+        fun phaseSpec(phase: SlotPhase): Triple<Int, Int, Curve> =
+            resolved.getValue(phase).let { Triple(it.delayMs, it.durationMs, it.curve) }
 
         val (exitDelay, exitDur, exitCurve) = phaseSpec(SlotPhase.Exit)
         val (moveDelay, moveDur, moveCurve) = phaseSpec(SlotPhase.Move)

@@ -689,9 +689,9 @@ class DocumentTimelineAndStaggerTest {
                                     morph = TextMorphSpec(
                                         by = MorphBy.Word,
                                         phases = Phases(
-                                            exit = Timing(durationMs = 500),
-                                            move = Timing(durationMs = 500),
-                                            enter = Timing(durationMs = 500),
+                                            exit = Timing(delayMs = 0, durationMs = 500),
+                                            move = Timing(delayMs = 0, durationMs = 500),
+                                            enter = Timing(delayMs = 0, durationMs = 500),
                                         ),
                                     ),
                                 ),
@@ -711,9 +711,9 @@ class DocumentTimelineAndStaggerTest {
                                     morph = TextMorphSpec(
                                         by = MorphBy.Word,
                                         phases = Phases(
-                                            exit = Timing(durationMs = 400, curve = Curve.Spring(0.8, 300.0)),
-                                            move = Timing(durationMs = 400, curve = Curve.Spring(0.8, 300.0)),
-                                            enter = Timing(durationMs = 400, curve = Curve.Spring(0.8, 300.0)),
+                                            exit = Timing(delayMs = 0, durationMs = 400, curve = Curve.Spring(0.8, 300.0)),
+                                            move = Timing(delayMs = 0, durationMs = 400, curve = Curve.Spring(0.8, 300.0)),
+                                            enter = Timing(delayMs = 0, durationMs = 400, curve = Curve.Spring(0.8, 300.0)),
                                         ),
                                     ),
                                 ),
@@ -727,9 +727,9 @@ class DocumentTimelineAndStaggerTest {
                             "explicit-morph" to TextMorphSpec(
                                 by = MorphBy.Word,
                                 phases = Phases(
-                                    exit = Timing(durationMs = 500),
-                                    move = Timing(durationMs = 500),
-                                    enter = Timing(durationMs = 500),
+                                    exit = Timing(delayMs = 0, durationMs = 500),
+                                    move = Timing(delayMs = 0, durationMs = 500),
+                                    enter = Timing(delayMs = 0, durationMs = 500),
                                 ),
                             ),
                         ),
