@@ -160,6 +160,48 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `rename moves an incoming text morph by its destination id even when the source has the same id`() {
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "morph",
+            slides = listOf(
+                SlideSpec(
+                    id = "from",
+                    nodes = listOf(box("old", match = "k")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove, text = mapOf("old" to TextMorphSpec())),
+                ),
+                SlideSpec(id = "to", nodes = listOf(box("old", match = "k"))),
+            ),
+        )
+        // Renaming the destination moves the morph settings, which are keyed by the destination id.
+        val renamedTo = NodeKeyEdits.renameNode(doc, "to", "old", "hero")
+        assertEquals(setOf("hero"), renamedTo.slides[0].transition!!.text.keys)
+        assertEquals(listOf("old"), renamedTo.slides[0].nodes.map { it.id })
+        // Renaming the source leaves them, because they still name the node on the next slide.
+        val renamedFrom = NodeKeyEdits.renameNode(doc, "from", "old", "hero")
+        assertEquals(setOf("old"), renamedFrom.slides[0].transition!!.text.keys)
+    }
+
+    @Test
+    fun `a reprise neighbour offers only keys it already has, and pairing never half-applies`() {
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "reprise",
+            slides = listOf(
+                SlideSpec(id = "hub", nodes = listOf(box("logo"), box("title", match = "hero"))),
+                SlideSpec(id = "b", nodes = listOf(box("card")), transition = TransitionSpec(type = TransitionType.MagicMove)),
+                SlideSpec(id = "hub-2", reprise = "hub"),
+            ),
+        )
+        val next = NodeKeyEdits.matchSuggestions(doc, "b", "card").filter { it.slideId == "hub-2" }
+        assertEquals(listOf("hero"), next.map { it.key })
+        assertTrue(next.single().keyed)
+        // An unkeyed reprise node cannot take a key, so pairing with one changes nothing.
+        val unkeyed = MatchSuggestion("logo", "hub-2", 2, "logo", keyed = false, neighbour = MatchNeighbour.Next, magicMove = true)
+        assertSame(doc, NodeKeyEdits.pairWith(doc, "b", "card", unkeyed))
+    }
+
+    @Test
     fun `a blank match key removes the key`() {
         val doc = NodeKeyEdits.setMatchKey(pairingDeck(), "a", "title", "   ")
         assertNull(doc.slides[0].nodes.first { it.id == "title" }.match)

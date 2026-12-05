@@ -75,6 +75,20 @@ class SpeakerNotesDraft(
         }
     }
 
+    /**
+     * The author changed the field to [text] while the document holds [saved]. A change back to
+     * [saved] drops the pending draft, so a stale draft is never saved over it.
+     */
+    fun onTextChanged(text: String, saved: String) {
+        if (text != saved) {
+            onEdited(text)
+        } else {
+            job?.cancel()
+            job = null
+            pending = null
+        }
+    }
+
     /** Saves any pending text at once. Returns `false` when the save was refused (the text stays pending). */
     fun flush(): Boolean {
         job?.cancel()
@@ -145,7 +159,7 @@ private fun SpeakerNotesField(
     // Every change the author types starts or extends a burst; following the document is not one.
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { text ->
-            if (focused && text != latestDocumentNotes(latestStore, slideId, beatIndex)) draft.onEdited(text)
+            if (focused) draft.onTextChanged(text, saved = latestDocumentNotes(latestStore, slideId, beatIndex))
         }
     }
     DisposableEffect(draft) { onDispose { draft.flush() } }

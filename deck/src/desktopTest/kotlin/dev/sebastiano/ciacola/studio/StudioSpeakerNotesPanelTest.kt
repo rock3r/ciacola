@@ -101,6 +101,50 @@ class StudioSpeakerNotesPanelTest {
     }
 
     @Test
+    fun typingBackToTheSavedNotesDropsThePendingDraft() = runTest {
+        val store = store()
+        val saves = mutableListOf<String>()
+        val draft = SpeakerNotesDraft("s1", 0, this, debounceMs = 700) { id, beat, text ->
+            saves += text
+            saveSpeakerNote(store, id, beat, text)
+        }
+        draft.onTextChanged("Hello X", saved = "Hello")
+        advanceTimeBy(300)
+        draft.onTextChanged("Hello", saved = "Hello")
+        assertFalse(draft.hasPending)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(draft.flush())
+        assertTrue(saves.isEmpty(), "The stale draft is never saved")
+        assertEquals("Hello", store.notes("s1", 0))
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun theFieldDoesNotSaveAStaleDraftAfterTypingBackToTheSavedNotes() = runComposeUiTest {
+        val store = store()
+        setContent {
+            CompositionLocalProvider(LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker()) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = "s1", beatIndex = 0) }
+                }
+            }
+        }
+        waitForIdle()
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        waitForIdle()
+        field.performTextReplacement("Hello X")
+        mainClock.advanceTimeBy(200)
+        field.performTextReplacement("Hello")
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS * 3)
+        waitForIdle()
+        assertEquals("Hello", store.notes("s1", 0))
+        assertFalse(store.canUndo, "Nothing was saved")
+        field.assertTextEquals("Hello")
+    }
+
+    @Test
     fun theFieldEditsTheCurrentBeatHoldsShortcutsAndFollowsUndo() = runComposeUiTest {
         val store = store()
         val tracker = AuthoringTextInputFocusTracker()
