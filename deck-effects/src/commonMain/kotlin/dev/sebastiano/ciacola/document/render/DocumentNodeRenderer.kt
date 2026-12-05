@@ -369,6 +369,15 @@ internal fun DocumentNodeItem(
         },
         enabled = !isGhost,
         nodeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode }) else null,
+        // A loupe's build drives its lens, not its children: they fade only with its opacity.
+        contentAlphaProvider = if (settledNode.kind == NodeKind.Loupe) {
+            {
+                val opacity = evalProvider().resolvedNode.opacity.toFloat().coerceIn(0f, 1f)
+                opacity * if (desc.usesUnmatchedAlpha) ctx.unmatchedAlphaProvider(rawNode.id).coerceIn(0f, 1f) else 1f
+            }
+        } else {
+            null
+        },
     )
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)

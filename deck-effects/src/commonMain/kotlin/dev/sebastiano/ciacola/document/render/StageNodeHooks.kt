@@ -48,6 +48,7 @@ internal fun rememberStageNodeHooksModifier(
     beatIndex: Int,
     effectiveAlphaProvider: () -> Float,
     enabled: Boolean,
+    contentAlphaProvider: (() -> Float)? = null,
     nodeProvider: (() -> NodeSpec)? = null,
 ): Modifier {
     if (!enabled) return Modifier
@@ -96,6 +97,7 @@ internal fun rememberStageNodeHooksModifier(
                     ),
                     owner = ownerToken,
                     alphaProvider = effectiveAlphaProvider,
+                    contentAlphaProvider = contentAlphaProvider,
                     coordinatesProvider = { placedCoordsHolder.coords },
                     stageRootProvider = { stageRootHolder?.coordinates },
                 )
@@ -138,6 +140,7 @@ internal fun rememberStageNodeHooksModifier(
                     ),
                     owner = ownerToken,
                     alphaProvider = effectiveAlphaProvider,
+                    contentAlphaProvider = contentAlphaProvider,
                     coordinatesProvider = { placedCoordsHolder.coords },
                     stageRootProvider = { stageRootHolder?.coordinates },
                 )

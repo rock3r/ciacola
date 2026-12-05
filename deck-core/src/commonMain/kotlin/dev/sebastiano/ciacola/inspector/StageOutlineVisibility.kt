@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.inspector
 
-import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 
 /**
@@ -23,9 +22,9 @@ fun stageOutlineStyleFor(alpha: Float): StageOutlineStyle =
     if (alpha <= STAGE_NOT_VISIBLE_ALPHA) StageOutlineStyle.NotVisibleNow else StageOutlineStyle.Visible
 
 /**
- * The alpha that [elementId] shows at the playhead: its own live alpha times the live alpha of each
- * id in [ancestorIds]. An ancestor that fades out hides its children too. Ids that are not
- * registered count as fully opaque.
+ * The alpha that [elementId] shows at the playhead: its own live alpha times the alpha that each id
+ * in [ancestorIds] applies to its children ([StageInspectionRegistry.contentAlphaOf]). An ancestor
+ * that fades out hides its children too. Ids that are not registered count as fully opaque.
  *
  * Call it from a draw scope: the live alpha providers read animation state, so a draw-scope read
  * redraws the outline during playback without recomposing.
@@ -34,26 +33,24 @@ fun StageInspectionRegistry.visibleAlphaOf(elementId: String, ancestorIds: List<
     var alpha = effectiveAlphaOf(elementId)
     for (id in ancestorIds) {
         if (alpha <= 0f) break
-        alpha *= effectiveAlphaOf(id)
+        alpha *= contentAlphaOf(id)
     }
     return alpha.coerceIn(0f, 1f)
 }
 
 /**
- * The ids of the nodes that contain [nodeId] in [nodes] and whose alpha also fades [nodeId],
- * outermost first, or an empty list.
+ * The ids of the nodes that contain [nodeId] in [nodes], outermost first, or an empty list.
  *
- * A loupe is left out. Its registered alpha is the visibility of its lens, which its own build
- * drives, and the stage does not apply that alpha to the loupe's children. So a child of a loupe
- * whose entrance has not played yet still draws, and keeps its normal outline.
+ * A loupe is included. [visibleAlphaOf] reads its content alpha, which is the loupe's opacity and
+ * not its lens: a child of a loupe whose entrance has not played yet still draws, but a child of a
+ * loupe at opacity 0 does not.
  */
 fun stageAncestorIdsOf(nodes: List<NodeSpec>, nodeId: String): List<String> {
     fun walk(level: List<NodeSpec>, path: List<String>): List<String>? {
         for (node in level) {
             if (node.id == nodeId) return path
             if (node.children.isNotEmpty()) {
-                val childPath = if (node.kind == NodeKind.Loupe) path else path + node.id
-                walk(node.children, childPath)?.let { return it }
+                walk(node.children, path + node.id)?.let { return it }
             }
         }
         return null

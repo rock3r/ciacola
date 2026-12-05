@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -165,6 +166,28 @@ class TextLayoutTravellingAndWidthTest {
         assertTrue(start.last >= FRAME_H.toInt() - 40, "the text starts at the bottom, was $start")
         val centre = (middle.first + middle.last) / 2
         assertTrue(centre in (FRAME_H.toInt() / 2 - 16)..(FRAME_H.toInt() / 2 + 16), "half way, the text is half way, was $middle")
+    }
+
+    /** A text area aligned to [align] whose text goes from one line to two lines. */
+    private fun growingText(align: String): (Double, Int) -> NodeSpec = { x, slide ->
+        NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = x, y = 0.0, w = 300.0, h = FRAME_H),
+            text = text(if (slide == 0) "Ow" else "Ow\nOw", verticalAlign = align),
+        )
+    }
+
+    @Test
+    fun `a text area whose text grows keeps each end of a magic move where it rests`() {
+        for (align in listOf(TextVerticalAligns.BOTTOM, TextVerticalAligns.MIDDLE)) {
+            val node = growingText(align)
+            val restFrom = renderStill(listOf(node(0.0, 0))).inkRows(0)!!
+            val restTo = renderStill(listOf(node(0.0, 1))).inkRows(0)!!
+            val start = magicMoveAt(0.02f, node).inkRows(0)!!
+            val end = magicMoveAt(0.98f, node).inkRows(0)!!
+            assertTrue(abs(start.last - restFrom.last) <= 4, "$align: the one line starts where it rests ($restFrom), was $start")
+            assertTrue(abs(end.last - restTo.last) <= 4, "$align: the two lines end where they rest ($restTo), was $end")
+        }
     }
 
     /** A container with a multiline text box placed low enough that its text runs past the container's bottom. */
