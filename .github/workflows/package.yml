@@ -1,0 +1,97 @@
+name: Package apps (unsigned)
+
+# Builds the unsigned app for every platform, trains its AOT cache on a matching runner and
+# launches it, without any secrets. It runs on pull requests that change the packaging, so a broken
+# training run shows up before a release tag does. Each zip is uploaded as a workflow artifact, so
+# the package can be tried on a real machine.
+
+on:
+  workflow_dispatch: { }
+  pull_request:
+    paths:
+      - "deck/build.gradle.kts"
+      - "deck/packaging/**"
+      - "gradle/libs.versions.toml"
+      - ".github/scripts/select-xcode.sh"
+      - ".github/workflows/package.yml"
+      - ".github/workflows/macos-release-artifacts.yml"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx8g -Dorg.gradle.daemon=false -Dkotlin.incremental=false"
+
+jobs:
+  package:
+    name: Build and launch Ciacola (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macosArm64
+            zip: macos-arm64
+            runner: macos-latest
+          - target: macosX64
+            zip: macos-x64
+            runner: macos-15-intel
+          - target: windowsX64
+            zip: windows-x64
+            runner: windows-latest
+          - target: linuxX64
+            zip: linux-x64
+            runner: ubuntu-latest
+          - target: linuxArm64
+            zip: linux-arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Select Xcode 26 or later
+        if: runner.os == 'macOS'
+        run: .github/scripts/select-xcode.sh
+
+      - name: Install a virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb unzip
+
+      - name: Build the app with a trained AOT cache (macOS)
+        if: runner.os == 'macOS'
+        run: ./gradlew :deck:packageCiacola${{ matrix.target }}
+
+      - name: Build the app with a trained AOT cache (Linux)
+        if: runner.os == 'Linux'
+        # The training and launch runs open real windows, so they need a display.
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew :deck:packageCiacola${{ matrix.target }}
+
+      - name: Build the app with a trained AOT cache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./gradlew.bat :deck:packageCiacola${{ matrix.target }}
+
+      - name: Report package size
+        shell: bash
+        run: |
+          ls -lh deck/build/construo/dist/
+          ls -lh deck/build/aot/${{ matrix.target }}/
+
+      - name: Upload the unsigned app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ciacola-${{ matrix.zip }}-unsigned
+          path: deck/build/construo/dist/Ciacola-${{ matrix.zip }}.zip
+          if-no-files-found: error
+          retention-days: 14

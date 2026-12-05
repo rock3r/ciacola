@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ciacola
+Comment=Presentation deck
+Exec=ciacola
+Icon=ciacola
+Terminal=false
+Categories=Office;Presentation;

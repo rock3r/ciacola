@@ -25,6 +25,9 @@ timeout_s="${CIACOLA_VERIFY_TIMEOUT_S:-180}"
 
 test -x "$launcher" || { echo "Launcher is missing or not executable: $launcher" >&2; exit 66; }
 test -s "$app/Contents/MacOS/ciacola.aot" || { echo "AOT cache is missing from $app" >&2; exit 66; }
+test -s "$app/Contents/Resources/Assets.car" || { echo "Assets.car is missing from $app" >&2; exit 66; }
+icon_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$app/Contents/Info.plist" 2>/dev/null || true)"
+[[ "$icon_name" == "Ciacola" ]] || { echo "CFBundleIconName is '$icon_name', expected Ciacola" >&2; exit 66; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ciacola-verify.XXXXXX")"
 trap 'rm -rf "$work"' EXIT

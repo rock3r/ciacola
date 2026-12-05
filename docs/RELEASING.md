@@ -1,28 +1,53 @@
 # Releasing Ciacola
 
-Ciacola ships as a signed and notarized macOS app for Apple silicon (arm64). A release starts
-when someone pushes a `v<semver>` tag. GitHub Actions then builds the app, signs it, sends it to
-Apple for notarization, and attaches it to a draft GitHub release. A person reviews the draft and
-publishes it.
+Ciacola ships as a zip for five platforms:
 
-## What the package contains
+| Platform | Target | Zip | Signed |
+|---|---|---|---|
+| macOS, Apple silicon | `macosArm64` | `Ciacola-<version>-macos-arm64.zip` | Developer ID, notarized |
+| macOS, Intel | `macosX64` | `Ciacola-<version>-macos-x64.zip` | Developer ID, notarized |
+| Windows, x64 | `windowsX64` | `Ciacola-<version>-windows-x64.zip` | No |
+| Linux, x64 | `linuxX64` | `Ciacola-<version>-linux-x64.zip` | No |
+| Linux, arm64 | `linuxArm64` | `Ciacola-<version>-linux-arm64.zip` | No |
 
-[Construo](https://github.com/fourlastor-alexandria/construo) builds the package, and
-[Roast](https://github.com/fourlastor-alexandria/roast) is the native launcher inside it.
+A release starts when someone pushes a `v<semver>` tag. GitHub Actions then builds every package on
+a runner of the same platform, signs and notarizes the macOS apps, and attaches all zips to a draft
+GitHub release. A person reviews the draft and publishes it. There are no Windows or Linux signing
+certificates, so those packages are unsigned.
 
-| Part | Where it is in `Ciacola.app/Contents` | Notes |
+## What the packages contain
+
+[Construo](https://github.com/fourlastor-alexandria/construo) builds the packages, and
+[Roast](https://github.com/fourlastor-alexandria/roast) is the native launcher inside them. Every
+package has the same parts. Only their places differ:
+
+| Part | macOS (`Ciacola.app/Contents`) | Windows and Linux (zip root) | Notes |
+|---|---|---|---|
+| Launcher | `MacOS/ciacola` | `ciacola.exe` or `ciacola` | Roast. It reads `app/ciacola.json` and starts the JVM. |
+| Runtime | `MacOS/runtime` | `runtime` | JetBrains Runtime 25.0.3, reduced with jlink to the modules the app needs. |
+| App jar | `MacOS/Ciacola-<os>-<arch>-<version>.jar` | `Ciacola-<os>-<arch>-<version>.jar` | The Compose uber jar for that platform. |
+| AOT cache | `MacOS/ciacola.aot` | `ciacola.aot` | The JDK AOT cache. See the next section. |
+| Icon | `Resources/Assets.car` and `Resources/Ciacola.icns` | See below | |
+
+In the signed macOS release, the runtime, jar, config and AOT cache move to `Contents/Resources`,
+and symlinks with the same names stay in `Contents/MacOS`. Apple's code signing needs this layout.
+
+The JetBrains Runtime version, build and the SHA-256 checksum of each platform's archive are
+pinned in `deck/build.gradle.kts`. Change all of them together. The checksums are of the archives
+that JetBrains publishes. JetBrains publishes SHA-512 checksums (`<archive>.checksum`), so check
+each download against that file before you take its SHA-256.
+
+### Icons
+
+| Platform | Source | How it gets into the package |
 |---|---|---|
-| Launcher | `MacOS/ciacola` | Roast. It reads `MacOS/app/ciacola.json` and starts the JVM. |
-| Runtime | `MacOS/runtime` | JetBrains Runtime 25.0.3, reduced with jlink to the modules the app needs. |
-| App jar | `MacOS/Ciacola-macos-arm64-<version>.jar` | The Compose uber jar for macOS arm64. |
-| AOT cache | `MacOS/ciacola.aot` | The JDK AOT cache. See the next section. |
-| Icon | `Resources/Ciacola.icns` | From `deck/packaging/macos/Ciacola.icns`. |
+| macOS 26 and later | `deck/packaging/macos/Ciacola.icon` | `:deck:compileMacosAppIcon` compiles it to `Assets.car` with `actool`, and `Info.plist` names it in `CFBundleIconName`. This keeps the light, dark, tinted and clear variants. It needs Xcode 26 or later. The build fails without it. |
+| macOS before 26 | `deck/packaging/macos/Ciacola.icns` | Construo copies it to `Resources`, and `Info.plist` names it in `CFBundleIconFile`. |
+| Windows | `deck/packaging/windows/Ciacola.ico` | Construo writes it into the icon resources of `ciacola.exe`. It takes the largest image (256 px) and makes the smaller sizes from it. |
+| Linux | `deck/packaging/linux/` | Construo has no Linux icon option, so the zip carries the hicolor PNGs (`icons/hicolor/<size>/apps/ciacola.png`), a `ciacola.desktop` entry and `install-desktop-entry.sh`. Run `sh install-desktop-entry.sh` in the unpacked folder to add Ciacola to the application menu of the current user. |
 
-In the signed release, the runtime, jar, config and AOT cache move to `Contents/Resources`, and
-symlinks with the same names stay in `Contents/MacOS`. Apple's code signing needs this layout.
-
-The JetBrains Runtime version, build and SHA-256 checksum are pinned in `deck/build.gradle.kts`.
-Change all three together.
+The Windows and Linux icons are those of the launcher and the menu entry. The icon of the app
+window is set by the app itself, not by the package.
 
 ## The AOT cache
 
@@ -30,25 +55,33 @@ The JDK AOT cache ([JEP 483](https://openjdk.org/jeps/483) and
 [JEP 514](https://openjdk.org/jeps/514)) stores classes that are already loaded and linked. With
 it, the app starts faster. The launcher passes `-XX:AOTCache=ciacola.aot` to the JVM.
 
-The `:deck:trainAotCacheMacosArm64` task creates the cache with a real run of the app:
+A cache is valid only for the OS, CPU architecture, runtime build and jar that created it. So each
+target trains its own cache, on a machine of that platform. The `:deck:trainAotCache<Target>` task
+creates the cache with a real run of the app:
 
 1. It copies the Roast payload (runtime, jar and config) to a scratch folder.
 2. It starts the app with the same class path and JVM options as the launcher.
 3. The app opens the `jewel-talk-2024` deck, enters Present mode, steps through every beat, and
    quits. The JVM writes the cache when the app quits.
 
-The run opens real windows and takes about two minutes. It uses a scratch home folder
-(`-Dciacola.home.dir`), so it does not change the preferences, logs or recovery files of the
-machine that builds it. Use `-Pciacola.aot.deck=<deck id>` to train with a different bundled deck.
+macOS and Linux use `deck/packaging/train-aot-cache.sh`. Windows uses
+`deck/packaging/windows/train-aot-cache.ps1`, which does the same steps in PowerShell.
+
+The run opens real windows and takes a few minutes. On Linux it needs a display; the workflows run
+it under `xvfb-run`. It uses a scratch home folder (`-Dciacola.home.dir`), so it does not change
+the preferences, logs or recovery files of the machine that builds it. Use
+`-Pciacola.aot.deck=<deck id>` to train with a different bundled deck.
 
 The training run fails the build if the app exits with an error, if it runs for more than ten
 minutes, or if it does not write the cache. A build never ships an old cache.
 
-A cache is valid only for the exact runtime and jar that created it. If the cache does not match
-at startup, the JVM prints a warning and starts without it. The app still works, but it starts
-more slowly. The `:deck:verifyMacosArm64Package` task catches this before a release: it unpacks
-the zip and launches the app with `-XX:AOTMode=on`, which makes the JVM stop if it cannot use the
-cache.
+If the cache does not match at startup, the JVM prints a warning and starts without it. The app
+still works, but it starts more slowly. The `:deck:verify<Target>Package` task catches this before
+a release: it unpacks the zip and launches the app with `-XX:AOTMode=on` (through
+`JAVA_TOOL_OPTIONS`), which makes the JVM stop if it cannot use the cache. The task unpacks with
+the tool a user would use: `ditto` on macOS, `unzip` on Linux, and the `tar.exe` that ships with
+Windows. On macOS, an unpacked app whose jar had a new modification time (set with `touch`) still
+started with the cache, so the cache does not depend on the extraction tool keeping file times.
 
 Measured on an Apple silicon MacBook Pro, from process start until the first frame of the deck
 window (median of seven launches each, `deck/build/construo/verify` build):
@@ -58,42 +91,65 @@ window (median of seven launches each, `deck/build/construo/verify` build):
 | Without the AOT cache (`-XX:AOTMode=off`) | 1.10 s |
 | With the AOT cache | 0.70 s |
 
-The cache adds about 130 MB to the app and about 31 MB to the zip. The whole zip is about 150 MB.
+The other platforms were not measured. On macOS the cache adds about 130 MB to the app and about
+31 MB to the zip. The whole zip is about 150 MB.
 
-## Build the package on your Mac
+## Build a package on your machine
 
 ```bash
 ./gradlew :deck:packageCiacolaMacosArm64
 ```
 
-This task builds the unsigned app, trains the AOT cache, packages
-`deck/build/construo/dist/Ciacola-macos-arm64.zip`, and launches the unpacked app once to check
-it. The unpacked app stays in `deck/build/construo/verify/macosArm64/Ciacola.app`.
+Use the target of your machine: `MacosArm64`, `MacosX64`, `WindowsX64`, `LinuxX64` or `LinuxArm64`.
+A target builds only on a machine with the same OS and CPU architecture, because the uber jar
+holds the native libraries of the machine that builds it, and the AOT cache must be trained there.
+The `:deck:checkPackagingHost<Target>` task stops the build early on any other machine.
+
+The task builds the unsigned app, trains the AOT cache, packages
+`deck/build/construo/dist/Ciacola-<platform>.zip`, and launches the unpacked app once to check it.
+The unpacked app stays in `deck/build/construo/verify/<target>/`.
+
+The macOS targets need Xcode 26 or later to compile the app icon. On Linux without a display, run
+the task under `xvfb-run -a`.
 
 macOS blocks unsigned apps that come from the internet. A local build is not quarantined, so it
-opens normally on the machine that built it.
+opens normally on the machine that built it. Windows SmartScreen warns about the unsigned
+`ciacola.exe` the first time it runs.
 
-Use `-Pciacola.version=<version>` to set the version in the app bundle. macOS bundle versions must
-be plain numbers, so the build drops a pre-release suffix such as `-rc.1` from `Info.plist`.
+Use `-Pciacola.version=<version>` to set the version. It changes the jar name, and on macOS the
+version in the app bundle. macOS bundle versions must be plain numbers, so the build drops a
+pre-release suffix such as `-rc.1` from `Info.plist`.
 
 ## Release workflows
 
 | Workflow | When it runs | What it does |
 |---|---|---|
-| `release.yml` | A `v<semver>` tag is pushed | Runs the checks, calls `macos-release-artifacts.yml`, and attaches the zip to a draft release. |
-| `macos-release-artifacts.yml` | Called by the other two | Checks that the commit is on `main`, builds the app with the signing identity, signs it, notarizes it, staples the ticket, and launches the final app. |
-| `notarize-macos.yml` | Started by hand | Runs the signing and notarization path for a ref, without a release. Use it before you tag. |
-| `package-macos.yml` | Pull requests that change packaging, or by hand | Builds and launches the unsigned app. It needs no secrets. |
+| `release.yml` | A `v<semver>` tag is pushed | Runs the checks, calls `macos-release-artifacts.yml`, builds the Windows and Linux packages, and attaches all five zips to a draft release. |
+| `macos-release-artifacts.yml` | Called by the other two | Checks that the commit is on `main`. Then, on an Apple silicon runner and on an Intel runner, it builds the app with the signing identity, signs it, notarizes it, staples the ticket, and launches the final app. |
+| `notarize-macos.yml` | Started by hand | Runs the macOS signing and notarization path for a ref, without a release. Use it before you tag. |
+| `package.yml` | Pull requests that change packaging, or by hand | Builds and launches the unsigned app on all five platforms, and uploads each zip as an artifact named `ciacola-<platform>-unsigned`. It needs no secrets. |
 
-The release build signs the native libraries inside the jar (Skiko and JNA) before it trains the
-AOT cache. The cache records the jar it was trained with, so the jar must not change after
+| Target | GitHub runner |
+|---|---|
+| `macosArm64` | `macos-latest` |
+| `macosX64` | `macos-15-intel` |
+| `windowsX64` | `windows-latest` |
+| `linuxX64` | `ubuntu-latest` |
+| `linuxArm64` | `ubuntu-24.04-arm` |
+
+The macOS jobs run `.github/scripts/select-xcode.sh`, which selects Xcode 26 or later when the
+runner's default Xcode is older.
+
+The macOS release build signs the native libraries inside the jar (Skiko and JNA) before it trains
+the AOT cache. The cache records the jar it was trained with, so the jar must not change after
 training. `deck/packaging/macos/sign-and-notarize.sh` then signs the runtime and the app bundle
-without touching the jar or the cache.
+without touching the jar or the cache. The bundle signature seals everything in
+`Contents/Resources`, including `Assets.car`.
 
 ## Repository secrets
 
 Set these secrets in the repository settings (**Settings → Secrets and variables → Actions**).
-The names are the same as in Spectre.
+The names are the same as in Spectre. Both macOS targets use them. Windows and Linux need none.
 
 | Secret | Value |
 |---|---|
@@ -111,7 +167,8 @@ To encode a file with base64 on macOS, run `base64 -i <file> | pbcopy`.
 
 1. Merge everything for the release into `main`. Check that the `Project Build` workflow passed.
 2. Optional: run the **Notarize macOS app** workflow on `main` with a version such as
-   `1.0.0-rc.smoke`. Download the artifact and open the app on another Mac.
+   `1.0.0-rc.smoke`. Download the artifacts and open the apps on an Apple silicon Mac and on an
+   Intel Mac.
 3. Create and push the tag:
 
    ```bash
@@ -120,17 +177,8 @@ To encode a file with base64 on macOS, run `base64 -i <file> | pbcopy`.
    ```
 
 4. Wait for the **Release** workflow to finish. It creates a draft release named
-   `Ciacola 1.0.0` with `Ciacola-1.0.0-macos-arm64.zip`.
-5. Download the zip, open the app, and present a few slides.
+   `Ciacola 1.0.0` with the five zips.
+5. Download each zip, open the app, and present a few slides.
 6. Write the release notes and publish the draft.
 
 A tag with a pre-release suffix, such as `v1.0.0-rc.1`, creates a draft marked as a pre-release.
-
-## Not covered yet
-
-- Intel Macs, Windows and Linux. Each needs its own runtime download and its own AOT training
-  run on that platform. The Windows icon (`deck/packaging/windows/Ciacola.ico`) and the Linux
-  icons (`deck/packaging/linux/`) are already in the repository, and the Compose
-  `nativeDistributions` block uses them.
-- The Icon Composer file `deck/packaging/macos/Ciacola.icon` is in the repository, but the build
-  does not compile it to `Assets.car` yet. The app uses `Ciacola.icns`.

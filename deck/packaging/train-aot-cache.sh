@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Trains the JDK AOT cache (JEP 483/514) that the packaged Ciacola app loads at startup.
+# It runs on macOS and Linux. Windows uses windows/train-aot-cache.ps1, which does the same steps.
 #
 # Usage: train-aot-cache.sh <roast-dir> <target-jdk-dir> <output.aot>
 #
@@ -8,6 +9,8 @@
 # is used, because Construo strips launchers from the runtime image. The cache must be created
 # by the exact runtime that ships, so the script copies the payload to a scratch directory, adds
 # the launcher there, and runs the app with the same class path and VM options as the launcher.
+#
+# On Linux the run needs a display; on a machine without one, run the build under xvfb-run.
 #
 # The run opens the deck in Present mode, steps through every beat and quits. It fails loudly:
 # a non-zero exit, a timeout or a missing cache file stops the build instead of shipping a stale
@@ -67,8 +70,13 @@ stage="$work/stage"
 home="$work/home"
 mkdir -p "$home"
 
-# ditto keeps modification times, so the jar the cache records matches the jar that ships.
-ditto "$roast_dir" "$stage"
+# Keep modification times, so the jar the cache records matches the jar that ships. On macOS,
+# ditto also keeps extended attributes; elsewhere, cp -p keeps the times.
+if command -v ditto >/dev/null 2>&1; then
+  ditto "$roast_dir" "$stage"
+else
+  cp -pR "$roast_dir" "$stage"
+fi
 mkdir -p "$stage/runtime/bin"
 cp "$java_launcher" "$stage/runtime/bin/java"
 chmod 755 "$stage/runtime/bin/java"

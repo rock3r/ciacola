@@ -72,10 +72,21 @@ jobs:
           echo "Validated $sha at version $validated_version"
 
   mac-app:
-    name: Build, sign and notarize Ciacola.app (arm64)
-    runs-on: macos-latest
+    name: Build, sign and notarize Ciacola.app (${{ matrix.zip }})
+    runs-on: ${{ matrix.runner }}
     needs:
       - validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The AOT cache must be trained on the same CPU architecture that runs it.
+          - target: MacosArm64
+            zip: macos-arm64
+            runner: macos-latest
+          - target: MacosX64
+            zip: macos-x64
+            runner: macos-15-intel
     env:
       RELEASE_VERSION: ${{ inputs.version }}
 
@@ -93,6 +104,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Select Xcode 26 or later
+        # The app icon (Ciacola.icon) compiles to Assets.car only with Xcode 26 or later.
+        run: .github/scripts/select-xcode.sh
 
       - name: Import Developer ID certificate
         env:
@@ -134,7 +149,7 @@ jobs:
           test -n "$APPLE_DEVELOPER_IDENTITY"
           # Signs the libraries inside the jar, trains the AOT cache against that jar, packages
           # the app, and launches the unpacked app with the cache required.
-          ./gradlew :deck:packageCiacolaMacosArm64 \
+          ./gradlew :deck:packageCiacola${{ matrix.target }} \
             -Pciacola.version="$RELEASE_VERSION" \
             -Pciacola.macos.signingIdentity="$APPLE_DEVELOPER_IDENTITY"
 
@@ -155,14 +170,14 @@ jobs:
 
           mkdir -p "$RUNNER_TEMP/release"
           deck/packaging/macos/sign-and-notarize.sh \
-            deck/build/construo/dist/Ciacola-macos-arm64.zip \
-            "$RUNNER_TEMP/release/Ciacola-$RELEASE_VERSION-macos-arm64.zip"
+            deck/build/construo/dist/Ciacola-${{ matrix.zip }}.zip \
+            "$RUNNER_TEMP/release/Ciacola-$RELEASE_VERSION-${{ matrix.zip }}.zip"
 
       - name: Upload the signed app
         uses: actions/upload-artifact@v4
         with:
-          name: ciacola-macos-arm64
-          path: ${{ runner.temp }}/release/Ciacola-${{ inputs.version }}-macos-arm64.zip
+          name: ciacola-${{ matrix.zip }}
+          path: ${{ runner.temp }}/release/Ciacola-${{ inputs.version }}-${{ matrix.zip }}.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -170,7 +185,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ciacola-macos-arm64-build-logs
+          name: ciacola-${{ matrix.zip }}-build-logs
           path: deck/build/construo/verify/
           if-no-files-found: ignore
           retention-days: 7
