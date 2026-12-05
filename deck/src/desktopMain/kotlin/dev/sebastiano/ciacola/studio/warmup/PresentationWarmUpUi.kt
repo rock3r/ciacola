@@ -203,15 +203,17 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
             activeTotal += active
             drawn++
             controller.completeUnit(unit, active)
+            if (controller.phase == WarmUpPhase.Ready) {
+                // Log now: Ready removes this window, which cancels the loop at its next suspension.
+                log.info(
+                    "Presentation warm-up finished: {} units, {} ms active, {} ms in all",
+                    drawn,
+                    activeTotal / 1_000_000L,
+                    (System.nanoTime() - startedAt) / 1_000_000L,
+                )
+                break
+            }
             delay(UNIT_GAP_MS)
-        }
-        if (controller.phase == WarmUpPhase.Ready && drawn > 0) {
-            log.info(
-                "Presentation warm-up finished: {} units, {} ms active, {} ms in all",
-                drawn,
-                activeTotal / 1_000_000L,
-                (System.nanoTime() - startedAt) / 1_000_000L,
-            )
         }
     }
 }
