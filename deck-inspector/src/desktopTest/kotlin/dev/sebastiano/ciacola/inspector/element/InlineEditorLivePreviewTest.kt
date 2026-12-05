@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -34,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The stage shows an inline text edit while it is typed: the document holds the typed text in one
@@ -338,5 +340,79 @@ class InlineEditorLivePreviewTest {
 
         assertNull(c.inlineEditingNodeId)
         assertEquals("Hello!", text(store), "only the editor's own Esc or Cancel discards")
+    }
+
+    private fun style(store: DeckDocumentStore): String? =
+        store.document.slides.first { it.id == "s1" }.nodes.single { it.id == "title" }.text?.style
+
+    @Test
+    fun anInspectorEditAfterTypingOnStageSavesTheTextThenApplies() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!")), "Hello!")
+
+        assertTrue(c.setTextProperty("style", JsonPrimitive("title")), "the inspector edit is not rejected")
+
+        assertNull(c.inlineEditingNodeId, "the stage session was saved and closed first")
+        assertEquals("Hello!", text(store))
+        assertEquals("title", style(store))
+        store.undo()
+        assertEquals("Hello!", text(store), "the style is its own, later undo step")
+        assertEquals(null, style(store))
+        store.undo()
+        assertEquals("Hello", text(store), "then the stage text")
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun editOnStageAgainForTheSameNodeKeepsTheSession() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        val edits = listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!"))
+        c.previewInlineTextEdits(edits, "Hello!")
+
+        assertTrue(c.startInlineTextEdit("title"))
+
+        assertEquals("Hello", c.inlineOriginalText, "the original text is not reset to the preview")
+        assertTrue(c.commitInlineTextEdits(edits, "Hello!"))
+        assertEquals("Hello!", text(store))
+        store.undo()
+        assertEquals("Hello", text(store))
+    }
+
+    @Test
+    fun editOnStageForAnotherNodeSavesTheFirstSession() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!")), "Hello!")
+
+        assertTrue(c.startInlineTextEdit("subtitle"))
+
+        assertEquals("subtitle", c.inlineEditingNodeId)
+        assertEquals("Sub", c.inlineOriginalText)
+        assertEquals("Hello!", text(store), "the first session was saved")
+        assertFalse(store.hasOpenTransaction)
+    }
+
+    @Test
+    fun theInspectorTextFieldShowsTheStageTextAndNeverWritesIt() = runComposeUiTest {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.keymapTestRoot().size(380.dp, 1_400.dp)) {
+                    DocumentElementInspectorUi(controller = c, onCopyText = { true })
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle {
+            c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = " there")), "Hello there")
+        }
+        waitForIdle()
+
+        assertEquals(LiveTextOwner.Stage, c.liveTextOwner)
+        onNodeWithTag("ciacola-doc-text-value-input", useUnmergedTree = true).assertTextContains("Hello there")
+        // What the field's blur would write: refused while the stage owns the session.
+        runOnIdle { assertFalse(c.applyWholeTextReplacement("Hello", live = true)) }
+        waitForIdle()
+        assertEquals("Hello there", text(store), "the stage text is not overwritten")
+        assertEquals(LiveTextOwner.Stage, c.liveTextOwner)
     }
 }

@@ -220,6 +220,11 @@ internal fun applyInlineRangeEditsToDocument(
  */
 fun DocumentElementInspectorController.saveInlineTextEdit() = when {
     inlineEditingNodeId == null -> Unit
-    isLiveTextEditOpen -> commitGesture() // Also closes the editor.
+    liveTextOwner == LiveTextOwner.Stage && isLiveTextEditOpen -> commitGesture() // Also closes the editor.
     else -> cancelInlineTextEdit() // Unchanged text: nothing to save.
 }
+
+/** Which editor owns the open live text transaction: the stage text editor or the inspector Text field. */
+enum class LiveTextOwner { Stage, Inspector }
+
+internal data class LiveTextEdit(val owner: LiveTextOwner, val notices: List<ManualDelayRemapNotice>)

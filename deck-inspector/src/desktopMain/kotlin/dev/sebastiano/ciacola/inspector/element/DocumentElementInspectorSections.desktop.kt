@@ -140,9 +140,13 @@ internal fun DocumentTextSection(
     val textTargets = targets.filter { it.resolved.text != null }
     // Not keyed on the node: a Layers click changes the selection without moving focus out of the field.
     var isFocused by remember { mutableStateOf(false) }
+    // While the stage editor owns the text session, this field mirrors its live text read-only and never writes.
+    // Read fresh on each call: the field's callbacks outlive the composition that created them.
+    fun stageOwnsText() = controller.inlineEditingNodeId != null
+    fun inspectorEditOpen() = controller.liveTextOwner == LiveTextOwner.Inspector && controller.isLiveTextEditOpen
     // Multi-selection with differing copy: show a read-only `Mixed` placeholder. A live edit types
     // into every selected text node, so it never turns its own selection mixed mid-edit.
-    val mixedText = !(isFocused && controller.isLiveTextEditOpen) &&
+    val mixedText = !(isFocused && inspectorEditOpen()) &&
         isMixedText(textTargets.map { it.resolved.text?.value?.plainText })
     val currentText = if (mixedText) "" else textPayload.value.plainText
     val textFieldState = rememberTextFieldState(initialText = currentText)
@@ -161,7 +165,7 @@ internal fun DocumentTextSection(
     fun applyLiveEdit() {
         val original = textAtFocus ?: return
         val typed = textFieldState.text.toString()
-        if (mixedText || (!controller.isLiveTextEditOpen && typed == original)) return
+        if (stageOwnsText() || mixedText || (!inspectorEditOpen() && typed == original)) return
         controller.applyWholeTextReplacement(typed, live = true, nodeIds = textTargets.map { it.id })
     }
     // The collector outlives recompositions, so it calls the latest closure (current targets).
@@ -171,14 +175,14 @@ internal fun DocumentTextSection(
     }
     // The one invariant: unless its own live edit is open, the field mirrors the document, focused
     // or not (undo, redo, stage edits, reloads, a new selection), and that text is what Esc restores.
-    LaunchedEffect(node.id, beat, currentText, mixedText, controller.isLiveTextEditOpen) {
-        if (controller.isLiveTextEditOpen) return@LaunchedEffect
+    LaunchedEffect(node.id, beat, currentText, mixedText, inspectorEditOpen()) {
+        if (inspectorEditOpen()) return@LaunchedEffect
         if (textFieldState.text.toString() != currentText) textFieldState.setTextAndPlaceCursorAtEnd(currentText)
         if (isFocused) textAtFocus = currentText
     }
     // A deck that turns read-only cannot take the edit, so drop it rather than leave it pending.
     val readOnly = controller.store.isReadOnly
-    LaunchedEffect(readOnly) { if (readOnly) controller.cancelLiveTextEdit() }
+    LaunchedEffect(readOnly) { if (readOnly && !stageOwnsText()) controller.cancelLiveTextEdit() }
     fun commitLiveEdit() {
         // Catch up on a keystroke the collector has not applied yet, then commit.
         applyLiveEdit()
@@ -187,7 +191,7 @@ internal fun DocumentTextSection(
     }
     fun cancelLiveEdit() {
         val original = textAtFocus ?: return
-        if (controller.inlineEditingNodeId == null) controller.cancelLiveTextEdit() // Never the stage editor's preview.
+        if (!stageOwnsText()) controller.cancelLiveTextEdit() // Never the stage editor's preview.
         textFieldState.setTextAndPlaceCursorAtEnd(original)
     }
 
@@ -215,7 +219,7 @@ internal fun DocumentTextSection(
             enabled = LocalInspectorEnabled.current,
             state = textFieldState,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
-            readOnly = mixedText || readOnly,
+            readOnly = mixedText || readOnly || stageOwnsText(),
             placeholder = if (mixedText) {
                 { Text("Mixed", style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-text-mixed")) }
             } else {
