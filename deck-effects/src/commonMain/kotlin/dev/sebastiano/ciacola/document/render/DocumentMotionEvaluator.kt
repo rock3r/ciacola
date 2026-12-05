@@ -71,8 +71,7 @@ data class EvaluatedNodeFrame(
     val specimenParamProgress: Float,
     val specimenTrackProgress: (TrackHandle) -> Float,
     val shapeReferenceSize: Size? = null,
-    /** On stage by the timeline: entered and not exited ([isOnStageDuringBuilds]). Opacity plays no part. */
-    val isOnStage: Boolean = true,
+    val isOnStage: Boolean = true, // On stage by the timeline (see isNodeOnStage); opacity plays no part.
 )
 
 /** Evaluated travelling state for a matched cross-slide `magicMove` node in the root overlay. */
@@ -493,9 +492,7 @@ object DocumentMotionEvaluator {
             specimenParamProgress = specimenParamProgress,
             specimenTrackProgress = specimenTrackProgress,
             shapeReferenceSize = shapeRefSize,
-            isOnStage = if (isRestingOnSlide || activeBuildBeat == null) !isInitiallyHidden else isOnStageDuringBuilds(
-                rawNode, activeBuildsWithIndex, segmentPlan, clock.t, !isHiddenAtBeat(rawNode.builds, activeBuildBeat - 1),
-            ),
+            isOnStage = isNodeOnStage(rawNode, isRestingOnSlide, isInitiallyHidden, activeBuildBeat, activeBuildsWithIndex, segmentPlan, clock.t),
         )
     }
 

@@ -9,11 +9,15 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -153,5 +157,43 @@ class NodeOnStageTimingTest {
         assertFalse(onStage(d, DeckClock(DocSegment.Entrance("s0"), t = 100f, effMs = 600f), planBeat = 0))
         assertTrue(onStage(d, DeckClock(DocSegment.Entrance("s0"), t = 300f, effMs = 600f), planBeat = 0))
         assertTrue(onStage(d, rest(0)))
+    }
+
+    @Test
+    fun `during a Magic Move with per element timing, on stage follows the builds, not the element's move`() {
+        fun box(id: String, x: Double, vararg builds: Build) =
+            NodeSpec(id = id, frame = FrameSpec(x, 100.0, 200.0, 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect), builds = builds.toList())
+        val transition = TransitionSpec(
+            type = TransitionType.MagicMove,
+            durationMs = 600,
+            stagger = Stagger(manual = mapOf("mover" to 300)),
+            elements = mapOf("mover" to MagicMoveElementSpec(durationMs = 900)),
+        )
+        val d = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "magic-move-on-stage",
+            defaultTheme = "t",
+            themes = mapOf("t" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(id = "a", transition = transition, nodes = listOf(box("mover", 100.0))),
+                SlideSpec(id = "b", nodes = listOf(box("mover", 900.0), box("late", 400.0, Build.Enter(beat = 0, effect = "dissolve", durationMs = 300)))),
+            ),
+        )
+        val plan = SegmentPlanner.planTransition(d, "a", "b")
+        val b = d.slides[1]
+        fun onStageAt(id: String, t: Float) = DocumentMotionEvaluator.evaluateNode(
+            rawNode = b.nodes.single { it.id == id },
+            slide = b,
+            clock = DeckClock(DocSegment.Cross("a", "b"), t = t, effMs = plan.segmentMs.toFloat()),
+            segmentPlan = plan,
+            stageSize = stage,
+            densityValue = 1f,
+            colorResolver = DocumentColorResolver(themeSpec = d.themes["t"], baseTheme = resolveDeckTheme(d, "t")),
+            reducedMotion = false,
+        ).isOnStage
+        // The element's own delay (300 ms) and duration (900 ms) only shape its move: it is on stage throughout.
+        for (t in listOf(0f, 299f, 300f, 800f, 1200f)) assertTrue(onStageAt("mover", t), "mover at $t ms")
+        // A destination node that builds in on Build 0 is not on stage until that build-in starts.
+        for (t in listOf(0f, 600f, 1200f)) assertFalse(onStageAt("late", t), "late at $t ms")
     }
 }

@@ -18,6 +18,25 @@ internal fun exitSupersededByLaterEnter(rawNode: NodeSpec, exitIndex: Int, plan:
 }
 
 /**
+ * Whether [rawNode] is on stage at [tMs], for [EvaluatedNodeFrame.isOnStage]. Resting on a step, or
+ * with no build playing, the node is on stage unless it starts hidden. While builds play, the step
+ * before sets the start state and [isOnStageDuringBuilds] applies the builds.
+ */
+internal fun isNodeOnStage(
+    rawNode: NodeSpec,
+    restingOrNoActiveBuild: Boolean,
+    initiallyHidden: Boolean,
+    activeBuildBeat: Int?,
+    activeBuilds: List<Pair<Int, Build>>,
+    plan: SegmentPlan,
+    tMs: Float,
+): Boolean = if (restingOrNoActiveBuild || activeBuildBeat == null) {
+    !initiallyHidden
+} else {
+    isOnStageDuringBuilds(rawNode, activeBuilds, plan, tMs, onStageBefore = !DocumentMotionEvaluator.isHiddenAtBeat(rawNode.builds, activeBuildBeat - 1))
+}
+
+/**
  * Whether [rawNode] is on stage at [tMs] of a segment that plays [activeBuilds] (pairs of build
  * index and build, all on the step that plays). Studio uses this to hide the outline and stage hit
  * testing of a node that is not on stage; opacity plays no part.
@@ -26,9 +45,8 @@ internal fun exitSupersededByLaterEnter(rawNode: NodeSpec, exitIndex: Int, plan:
  * its progress is above 0, so the node is interactive for the whole build-in. An Exit takes it off
  * once its progress reaches 1, so the node stays interactive while it leaves. Progress comes from
  * [rawProgress], the function the renderer uses, so a zero-length build switches at the same time
- * the node appears or disappears. When both
- * have happened, the later one decides; at the same time, the later build in the list decides. A
- * build without a track in [plan] counts as already played.
+ * the node appears or disappears. When both have happened, the later one decides; at the same time,
+ * the later build in the list decides. A build without a track in [plan] counts as already played.
  */
 internal fun isOnStageDuringBuilds(
     rawNode: NodeSpec,
