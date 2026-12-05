@@ -103,6 +103,13 @@ class SimClock(
     var simMs: Double = 0.0
         private set
 
+    /**
+     * Whether the last update used canonical timings ([SimClockMode.Canonical], or a playhead
+     * update without Timeline timings): stills, PDF and reduced motion.
+     */
+    val usesCanonicalTimings: Boolean
+        get() = canonicalTimings
+
     /** Highest beat whose builds belong in the schedule now (-1 = none). */
     var scheduledThroughBeat: Int = -1
         private set

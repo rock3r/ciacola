@@ -178,4 +178,33 @@ class SimAppearanceTest {
             SimScript.schedule(tied, c, 0.0, onBeat1.originMs(c)).events.map { (it as SimEvent.EmitterSwitch).on },
         )
     }
+
+    @Test
+    fun aStillShowsAPopulatedSystemHoweverLateTheEntranceStarts() {
+        // A 1500 ms entrance delay (past the 1000 ms still point), and an `after` chain that
+        // starts the entrance 2100 ms into the beat; no pre-warm.
+        for (delayMs in listOf(1500, 2100)) {
+            val late = SimAppearance(beat = 1, delayMs = delayMs)
+            val c = clock()
+            val slideMs = c.update(SimSegment.Rest(1), 0f, 0f, null, SimClockMode.Canonical)
+            // The still is measured from the start of the appearing beat, where the entrance is done.
+            assertEquals(1000.0, late.localMs(c, slideMs))
+            val sim = ParticleSimulation(fountain())
+            sim.schedule = SimScript.schedule(emptyList(), c, preRollMs = 0.0, originMs = late.originMs(c))
+            assertTrue(sim.stateAtMs(late.localMs(c, slideMs)).particles.count > 0)
+            // A later beat's still is measured from the same start.
+            val next = c.update(SimSegment.Rest(2), 0f, 0f, null, SimClockMode.Canonical)
+            assertEquals(3000.0, late.localMs(c, next))
+        }
+    }
+
+    @Test
+    fun liveAndPlayheadTimeStillStartAtTheDelayedEntrance() {
+        val late = SimAppearance(beat = 1, delayMs = 1500)
+        val c = clock()
+        val slideMs = c.playheadAt(2000.0)
+        // Beat 1's step starts at 1400 on the Timeline, so the node appears at 2900.
+        assertEquals(2900.0, late.originMs(c))
+        assertEquals(0.0, late.localMs(c, slideMs))
+    }
 }

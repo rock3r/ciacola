@@ -11,9 +11,16 @@ package dev.sebastiano.ciacola.sim
  * not depend on how the playhead got there.
  */
 data class SimAppearance(val beat: Int = 0, val delayMs: Int = 0) {
-    /** Slide time (ms) at which the node appears, using [clock]'s current beat timings. */
+    /**
+     * Slide time (ms) at which the node appears, using [clock]'s current beat timings.
+     *
+     * With canonical timings (stills, PDF and reduced motion) the clock starts when the appearing
+     * beat starts, without [delayMs]. A canonical rest shows the state `stillMs` into its beat, and
+     * the node has finished its entrance there; measured from the delayed entrance, a long delay
+     * or an `after` chain would put the still before the node appeared and show an empty system.
+     */
     fun originMs(clock: SimClock): Double {
-        val delay = delayMs.coerceAtLeast(0).toDouble()
+        val delay = if (clock.usesCanonicalTimings) 0.0 else delayMs.coerceAtLeast(0).toDouble()
         return if (beat <= 0) delay else clock.segmentStartMs(beat) + delay
     }
 
