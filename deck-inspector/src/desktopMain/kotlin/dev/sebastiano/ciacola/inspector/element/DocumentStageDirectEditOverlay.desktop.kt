@@ -767,9 +767,9 @@ private fun StageSelectionChrome(
     }
 
     val isMoving = movingIds.isNotEmpty() && (dx != 0f || dy != 0f)
-    val resizingId = controller.resizePreviewNodeId
-    if (isMoving || resizingId != null) {
-        val activeIds = if (isMoving) movingIds else setOf(resizingId!!)
+    val resizingIds = controller.resizePreviewNodeId?.let(::setOf) ?: controller.groupResizeIds
+    if (isMoving || resizingIds.isNotEmpty()) {
+        val activeIds = if (isMoving) movingIds else resizingIds
         val activeStage = StageArrangeMath.unionBounds(activeIds.mapNotNull { displayRects[it] }) ?: return
         val text = if (isMoving) {
             "X ${formatHalfUnit(activeStage.left.toDouble())}  Y ${formatHalfUnit(activeStage.top.toDouble())}"

@@ -15,7 +15,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import org.jetbrains.jewel.ui.theme.tooltipStyle
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -28,11 +30,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.inspectorAccent
@@ -321,7 +321,7 @@ internal fun StageSelectionHandlesOverlay(
                                     smartGuides?.clear()
                                     if (dragged && gestureOpen) {
                                         gestureOpen = false
-                                        if (group != null) controller.commitGesture() else controller.commitResizeGesture()
+                                        if (group != null) controller.endGroupResizeGesture(commit = true) else controller.commitResizeGesture()
                                     }
                                     break
                                 }
@@ -382,7 +382,11 @@ internal fun StageSelectionHandlesOverlay(
                         smartGuides?.clear()
                         if (gestureOpen) {
                             gestureOpen = false
-                            controller.cancelResizeGesture()
+                            if (latestGroup?.takeIf { it.size > 1 } != null) {
+                                controller.endGroupResizeGesture(commit = false)
+                            } else {
+                                controller.cancelResizeGesture()
+                            }
                         }
                     }
                 }
@@ -407,8 +411,9 @@ internal fun StageSelectionHandlesOverlay(
 }
 
 /**
- * Dimension / position pill shown ONLY while dragging or resizing, placed collision-free
- * (below, then above, then inside the top-left corner of [selectionPx]).
+ * The live position or `W × H` readout shown ONLY while dragging or resizing, placed collision-free
+ * (below, then above, then inside the top-left corner of [selectionPx]). It is drawn as a stock
+ * Jewel tooltip surface: the theme's tooltip colours, corner, border, padding and shadow.
  */
 @Composable
 internal fun StageDimensionPill(
@@ -418,8 +423,14 @@ internal fun StageDimensionPill(
     obstaclesPx: List<Rect>,
 ) {
     val density = LocalDensity.current
-    val colors = JewelTheme.globalColors
-    val pillSize = with(density) { Size((text.length * 6.5f + 14f).dp.toPx(), 20.dp.toPx()) }
+    val tooltip = JewelTheme.tooltipStyle
+    val shape = RoundedCornerShape(tooltip.metrics.cornerSize)
+    val padding = tooltip.metrics.contentPadding
+    val pillSize = with(density) {
+        val horizontal = padding.calculateLeftPadding(LayoutDirection.Ltr) + padding.calculateRightPadding(LayoutDirection.Ltr)
+        val vertical = padding.calculateTopPadding() + padding.calculateBottomPadding()
+        Size((text.length * 6.5f).dp.toPx() + horizontal.toPx(), 16.dp.toPx() + vertical.toPx())
+    }
     val placement = computeDimensionPillPlacement(
         selection = selectionPx,
         pillSize = pillSize,
@@ -430,16 +441,16 @@ internal fun StageDimensionPill(
     Box(
         modifier = Modifier
             .offset { IntOffset(placement.x.roundToInt(), placement.y.roundToInt()) }
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.panelBackground.copy(alpha = 0.94f))
-            .border(1.dp, inspectorAccent(), RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .shadow(tooltip.metrics.shadowSize, shape, ambientColor = tooltip.colors.shadow, spotColor = tooltip.colors.shadow)
+            .background(tooltip.colors.background, shape)
+            .border(tooltip.metrics.borderWidth, tooltip.colors.border, shape)
+            .padding(padding)
             .testTag("ciacola-stage-dimension-pill"),
     ) {
         Text(
             text = text,
-            style = JewelTheme.typography.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-            color = colors.text.normal,
+            style = JewelTheme.typography.small.copy(fontFeatureSettings = "tnum"),
+            color = tooltip.colors.content,
             maxLines = 1,
         )
     }
