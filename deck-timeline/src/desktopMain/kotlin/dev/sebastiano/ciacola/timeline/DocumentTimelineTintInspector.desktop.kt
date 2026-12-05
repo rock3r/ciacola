@@ -4,6 +4,7 @@ package dev.sebastiano.ciacola.timeline
 
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -128,6 +129,8 @@ private fun TintColorRow(
         val normalized = DocumentTimelineTintEdits.normalize(typed)
         if (normalized != null && normalized != value) onCommit(normalized) else textState.setTextAndPlaceCursorAtEnd(shown)
     }
+    // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
+    RegisterPendingTextEdit { if (isFocused && textState.text.toString() != shown) commitText() }
 
     Row(
         modifier = Modifier.fillMaxWidth().testTag("ciacola-$tag"),

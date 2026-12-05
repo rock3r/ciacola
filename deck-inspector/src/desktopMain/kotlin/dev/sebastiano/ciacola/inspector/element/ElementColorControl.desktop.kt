@@ -71,6 +71,7 @@ import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -241,6 +242,8 @@ private fun ColorPopoverContent(
         val normalized = if (typed.startsWith("#")) typed else "#$typed"
         if (parseHexColorOrNull(normalized) != null && !normalized.equals(currentValue, ignoreCase = true)) onPick(normalized.uppercase(), false)
     }
+    // A hex typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck.
+    RegisterPendingTextEdit { if (hexFocused) commitHex() }
 
     Column(
         modifier = Modifier

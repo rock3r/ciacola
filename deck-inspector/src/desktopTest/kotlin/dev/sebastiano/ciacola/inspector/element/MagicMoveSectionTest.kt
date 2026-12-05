@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
@@ -30,6 +31,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
+import dev.sebastiano.ciacola.ui.PendingTextEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -70,10 +73,12 @@ class MagicMoveSectionTest {
         return store to controller
     }
 
-    private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
+    private fun ComposeUiTest.show(c: DocumentElementInspectorController, pending: PendingTextEdits? = null) {
         setKeymapContent {
-            CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            CompositionLocalProvider(LocalPendingTextEdits provides pending) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+                }
             }
         }
         waitForIdle()
@@ -149,6 +154,25 @@ class MagicMoveSectionTest {
         waitForIdle()
         assertEquals(null, store.node("a", "logo")!!.match)
         assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun leavingTheDeckSavesTypedFieldsThatWereNeitherLeftNorDisposed() = runComposeUiTest {
+        val (store, c) = setup()
+        val pending = PendingTextEdits()
+        show(c, pending)
+        val field = onNodeWithTag(MagicMoveSectionTags.MATCH_FIELD, useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement("badge")
+        waitForIdle()
+        assertEquals(null, store.node("b", "card")!!.match, "Nothing is saved while the field keeps focus")
+        // Quitting or switching decks flushes the registered fields before the guarded save.
+        runOnIdle { pending.flushAll() }
+        assertEquals("badge", store.node("b", "card")!!.match)
+        assertEquals(listOf("Edit Magic Move match key"), store.undoHistoryLabels())
+        // Leaving the field afterwards does not save a second time.
+        runOnIdle { pending.flushAll() }
+        assertEquals(1, store.undoHistoryLabels().size)
     }
 
     @Test

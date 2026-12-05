@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -21,9 +22,15 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -186,5 +193,83 @@ class StudioSpeakerNotesPanelTest {
         runOnIdle { store.undo() }
         waitForIdle()
         onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("Hello and welcome")
+    }
+
+    private fun workspaceFor(store: DeckDocumentStore): Pair<StudioWorkspaceController, DocumentElementInspectorController> {
+        val specimens = AllDocumentDecks.foundation.specimens
+        val elementController = DocumentElementInspectorController(store = store, specimens = specimens)
+        val workspace = StudioWorkspaceController(
+            store = store,
+            timelineController = DocumentTimelineController(store = store, specimens = specimens),
+            elementController = elementController,
+            themeController = DocumentThemeInspectorController(store = store),
+            lintController = DocumentDeckLintController(store = store, specimens = specimens),
+        )
+        return workspace to elementController
+    }
+
+    @Test
+    fun leavingTheDeckSavesAPendingNotesDraftBeforeTheDeckIsSaved() = runComposeUiTest {
+        val store = store()
+        val (workspace, elementController) = workspaceFor(store)
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(
+                LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker(),
+                LocalPendingTextEdits provides workspace.pendingTextEdits,
+            ) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = "s1", beatIndex = 1) }
+                }
+            }
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        assertEquals(1, workspace.pendingTextEdits.size, "The notes field registers its draft")
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        mainClock.advanceTimeByFrame()
+        field.performTextReplacement("Last words")
+        mainClock.advanceTimeByFrame()
+        assertEquals(null, store.notes("s1", 1), "The debounce has not run yet")
+
+        // Quitting, closing the window and switching decks all run this before the guarded save.
+        runOnIdle { prepareToLeaveDeck(workspace, elementController, presenterController = null) }
+        assertEquals("Last words", store.notes("s1", 1))
+        assertEquals(listOf("Edit speaker notes"), store.undoHistoryLabels())
+
+        // The cancelled debounce never saves a second time.
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS * 3)
+        waitForIdle()
+        assertEquals(1, store.undoHistoryLabels().size)
+    }
+
+    @Test
+    fun movingToAnotherSlideSavesAPendingNotesDraftToItsOwnSlide() = runComposeUiTest {
+        val store = store()
+        var slide by mutableStateOf("s1")
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker()) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = slide, beatIndex = 0) }
+                }
+            }
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        mainClock.advanceTimeByFrame()
+        field.performTextReplacement("Hello, slide one")
+        mainClock.advanceTimeByFrame()
+        assertEquals("Hello", store.notes("s1", 0), "The debounce has not run yet")
+
+        runOnIdle { slide = "s2" }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        assertEquals("Hello, slide one", store.notes("s1", 0))
+        assertEquals(null, store.notes("s2", 0), "Nothing lands on the slide moved to")
+        onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("")
     }
 }

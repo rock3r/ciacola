@@ -262,17 +262,24 @@ internal fun pickCodeSchemeFile(): Path? {
 }
 
 /**
- * Runs before the outgoing deck is flushed for a deck switch or quit: cancels uncommitted drag and
- * inline-text transactions, then commits an open speaker-notes draft into the outgoing store so the
- * flush that follows persists it (and nothing can land in the incoming deck).
+ * Runs before the outgoing deck is flushed for a deck switch, opening a deck, closing the window or
+ * quitting. Typed text lands in the outgoing store, so the flush that follows persists it and nothing
+ * can land in the incoming deck:
+ * 1. a live inspector text edit is committed, as undo does, rather than cancelled with the gestures;
+ * 2. uncommitted drag and inline-text transactions are cancelled;
+ * 3. every field registered in [StudioWorkspaceController.pendingTextEdits] saves its typed text
+ *    (the Studio speaker notes draft, the inspector's element and theme fields);
+ * 4. an open Presenter notes draft is committed.
  */
 internal fun prepareToLeaveDeck(
     workspace: StudioWorkspaceController,
     elementController: DocumentElementInspectorController,
     presenterController: PresenterController?,
 ) {
+    elementController.commitLiveTextEdit()
     workspace.cancelAnyActiveGesture()
     elementController.cancelInlineTextEdit()
+    workspace.pendingTextEdits.flushAll()
     presenterController?.commitEditingNotesIfDirty()
 }
 

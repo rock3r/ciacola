@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -162,7 +163,10 @@ private fun SpeakerNotesField(
             if (focused) draft.onTextChanged(text, saved = latestDocumentNotes(latestStore, slideId, beatIndex))
         }
     }
+    // Moving to another slide or beat disposes this field (it is keyed by location), which saves.
     DisposableEffect(draft) { onDispose { draft.flush() } }
+    // Quitting, switching decks and starting Present do not wait for the pause: they flush it.
+    RegisterPendingTextEdit { draft.flush() }
 
     TextArea(
         state = state,

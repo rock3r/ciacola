@@ -809,6 +809,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val presentMode = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present
     LaunchedEffect(presenterWindow, presentMode) {
         if (presentMode) {
+            // Typed notes and field values reach the document before the presenter view reads it.
+            studioWorkspace.pendingTextEdits.flushAll()
             presenterWindow.controller.startPresenting { presenterWindow.visible = it }
         } else {
             presenterWindow.controller.stopPresenting()

@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 
 /**
@@ -69,6 +70,8 @@ internal fun rememberElementTextEdit(documentText: String, save: (String) -> Boo
         }
     }
     DisposableEffect(edit) { onDispose { edit.commit() } }
+    // Quitting or switching decks neither blurs nor disposes the field before the save: it flushes it.
+    RegisterPendingTextEdit { edit.commit() }
     return edit
 }
 

@@ -81,6 +81,7 @@ import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.nio.file.Path
@@ -368,6 +369,9 @@ private fun HexField(
         if (normalized != latestValue) latestOnCommit(normalized)
         return true
     }
+    // A value typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck;
+    // an invalid one stays in the field, as on blur it would be reverted rather than written.
+    RegisterPendingTextEdit { if (focused && tfState.text.toString() != syncedText) tryCommit() }
 
     TextField(
         state = tfState,

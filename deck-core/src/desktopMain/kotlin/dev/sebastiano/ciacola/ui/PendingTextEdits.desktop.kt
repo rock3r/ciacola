@@ -1,0 +1,54 @@
+package dev.sebastiano.ciacola.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/**
+ * Typed text that Studio holds outside the document for a while: a field that saves when it loses
+ * focus or is disposed, or a draft saved after typing pauses. Quitting, closing the window, switching
+ * or opening a deck, and starting Present do none of those first. So every such field registers its
+ * flush here with [RegisterPendingTextEdit], and those flows call [flushAll] before they save or move on.
+ *
+ * Moving to another slide or element needs no call: the fields are keyed by what they edit, so the
+ * move disposes them, and they save on dispose.
+ */
+@Stable
+class PendingTextEdits {
+    private class Entry(val flush: () -> Unit)
+
+    private val entries = LinkedHashSet<Entry>()
+
+    /** How many fields are registered now. */
+    val size: Int
+        get() = entries.size
+
+    /** Registers [flush]; call the returned function to unregister it. */
+    fun register(flush: () -> Unit): () -> Unit {
+        val entry = Entry(flush)
+        entries += entry
+        return { entries -= entry }
+    }
+
+    /** Saves every registered field's pending text now, in registration order. */
+    fun flushAll() {
+        for (entry in entries.toList()) entry.flush()
+    }
+}
+
+/** The [PendingTextEdits] of the Studio window; `null` where nothing leaves (previews, tests). */
+val LocalPendingTextEdits = staticCompositionLocalOf<PendingTextEdits?> { null }
+
+/** Registers [flush] with [LocalPendingTextEdits] while this call is in the composition. */
+@Composable
+fun RegisterPendingTextEdit(flush: () -> Unit) {
+    val registry = LocalPendingTextEdits.current ?: return
+    val latestFlush by rememberUpdatedState(flush)
+    DisposableEffect(registry) {
+        val unregister = registry.register { latestFlush() }
+        onDispose { unregister() }
+    }
+}

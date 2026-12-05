@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.InspectorSectionState
+import dev.sebastiano.ciacola.ui.PendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -147,6 +148,9 @@ class StudioWorkspaceController(
 
     /** Collapsed and expanded inspector sections, by section id, shared by the Design and Animate tabs. */
     val inspectorSections: InspectorSectionState = InspectorSectionState()
+
+    /** Typed text held outside the document; [prepareToLeaveDeck] and starting Present flush it. */
+    val pendingTextEdits: PendingTextEdits = PendingTextEdits()
     var mode: StudioMode by mutableStateOf(StudioMode.Edit)
         private set
     var themeSheetOpen: Boolean by mutableStateOf(false)
