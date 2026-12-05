@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -60,6 +61,21 @@ enum class StageResizeHandle(
     W(0f, 0.5f, Cursor.W_RESIZE_CURSOR),
 }
 
+/** -1 when [this] handle moves the left (or top) edge, 1 for the right (or bottom) edge, 0 for neither. */
+private val StageResizeHandle.horizontalSign: Int
+    get() = when (this) {
+        StageResizeHandle.E, StageResizeHandle.NE, StageResizeHandle.SE -> 1
+        StageResizeHandle.W, StageResizeHandle.NW, StageResizeHandle.SW -> -1
+        StageResizeHandle.N, StageResizeHandle.S -> 0
+    }
+
+private val StageResizeHandle.verticalSign: Int
+    get() = when (this) {
+        StageResizeHandle.S, StageResizeHandle.SE, StageResizeHandle.SW -> 1
+        StageResizeHandle.N, StageResizeHandle.NE, StageResizeHandle.NW -> -1
+        StageResizeHandle.E, StageResizeHandle.W -> 0
+    }
+
 /**
  * Pure half-unit snapped frame calculation for dragging one of the 8 stage resize handles.
  * Opposite edges remain anchored when clamping at [minWidth] / [minHeight].
@@ -67,6 +83,12 @@ enum class StageResizeHandle(
  * [minHeightForWidth] gives a text frame's own floor: the height its text lays out to at a width.
  * The width is resolved first, then the height never goes below the text at that width, so the
  * outline never cuts through the glyphs. A drag that only narrows the frame grows it downward.
+ *
+ * With [symmetric] (`⌥` held) the opposite edge moves the other way, so the frame keeps its centre:
+ * a side handle changes both sides of its axis and a corner changes all four sides.
+ *
+ * With [widthOnly] (a text box, whose height hugs its text) only the width changes and the result
+ * has no height, so a text box never stores one.
  */
 internal fun computeResizedFrame(
     handle: StageResizeHandle,
@@ -76,6 +98,8 @@ internal fun computeResizedFrame(
     minWidth: Double = 24.0,
     minHeight: Double = 24.0,
     minHeightForWidth: ((Double) -> Double)? = null,
+    symmetric: Boolean = false,
+    widthOnly: Boolean = false,
 ): FrameSpec {
     val origX = startFrame.x ?: 0.0
     val origY = startFrame.y ?: 0.0
@@ -89,33 +113,43 @@ internal fun computeResizedFrame(
     var nextW = origW
     var nextH = origH
 
-    when (handle) {
-        StageResizeHandle.E, StageResizeHandle.NE, StageResizeHandle.SE -> {
-            nextW = snapHalfUnit((origW + deltaStageX).coerceAtLeast(minWidth))
+    val sx = handle.horizontalSign
+    when {
+        sx == 0 -> Unit
+        symmetric -> {
+            nextW = snapHalfUnit((origW + 2.0 * sx * deltaStageX).coerceAtLeast(minWidth))
+            nextX = origX + (origW - nextW) / 2.0
         }
-        StageResizeHandle.W, StageResizeHandle.NW, StageResizeHandle.SW -> {
+        sx > 0 -> nextW = snapHalfUnit((origW + deltaStageX).coerceAtLeast(minWidth))
+        else -> {
             val proposedX = snapHalfUnit(origX + deltaStageX)
             val clampedX = proposedX.coerceAtMost(origRight - minWidth)
             nextX = clampedX
             nextW = snapHalfUnit((origRight - clampedX).coerceAtLeast(minWidth))
         }
-        StageResizeHandle.N, StageResizeHandle.S -> Unit
+    }
+
+    if (widthOnly) {
+        return FrameSpec(x = snapHalfUnit(nextX), y = startFrame.y, w = snapHalfUnit(nextW).coerceAtLeast(minWidth), h = null)
     }
 
     // Rounded up to the half-unit grid so the snapped frame still holds the text.
     val textFloor = minHeightForWidth?.invoke(nextW)?.let { ceil(it * 2.0) / 2.0 } ?: 0.0
     val floorH = maxOf(minHeight, textFloor)
-    when (handle) {
-        StageResizeHandle.S, StageResizeHandle.SE, StageResizeHandle.SW -> {
-            nextH = snapHalfUnit((origH + deltaStageY).coerceAtLeast(floorH))
+    val sy = handle.verticalSign
+    when {
+        sy == 0 -> nextH = nextH.coerceAtLeast(floorH)
+        symmetric -> {
+            nextH = snapHalfUnit((origH + 2.0 * sy * deltaStageY).coerceAtLeast(floorH))
+            nextY = origY + (origH - nextH) / 2.0
         }
-        StageResizeHandle.N, StageResizeHandle.NE, StageResizeHandle.NW -> {
+        sy > 0 -> nextH = snapHalfUnit((origH + deltaStageY).coerceAtLeast(floorH))
+        else -> {
             val proposedY = snapHalfUnit(origY + deltaStageY)
             val clampedY = proposedY.coerceAtMost(origBottom - floorH)
             nextY = clampedY
             nextH = snapHalfUnit((origBottom - clampedY).coerceAtLeast(floorH))
         }
-        StageResizeHandle.E, StageResizeHandle.W -> nextH = nextH.coerceAtLeast(floorH)
     }
 
     return FrameSpec(
@@ -236,15 +270,20 @@ internal fun StageSelectionHandlesOverlay(
     val latestScale by rememberUpdatedState(stageScale.coerceAtLeast(0.05f))
     val latestGroup by rememberUpdatedState(groupStartRects)
     val smartGuides = LocalStageSmartGuides.current
-    // A single text node never shrinks below its text at the frame's width (#191).
-    val textHeights = controller.textHeightMeasurer
     val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
+    // A text box hugs its text: only its width resizes, from the side handles.
+    val isTextBox = textPayload?.isTextBox == true
+    val latestIsTextBox by rememberUpdatedState(isTextBox)
+    // A text area never shrinks below its text at the frame's width (#191), unless its text shrinks to fit.
+    val textHeights = controller.textHeightMeasurer
+    val floorPayload = textPayload?.takeIf { !it.isTextBox && !it.shrinksToFit }
     val latestTextFloor by rememberUpdatedState(
-        if (textHeights != null && textPayload != null) { width: Double -> textHeights.heightAt(textPayload, width) } else null,
+        if (textHeights != null && floorPayload != null) { width: Double -> textHeights.heightAt(floorPayload, width) } else null,
     )
 
     // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
-    for (handle in visibleStageHandles(box, handlePx)) key(handle) {
+    val handles = visibleStageHandles(box, handlePx).filter { !isTextBox || it == StageResizeHandle.E || it == StageResizeHandle.W }
+    for (handle in handles) key(handle) {
         val center = stageHandleCenter(handle, box, outsetPx, handlePx)
         Box(
             modifier = Modifier
@@ -272,7 +311,7 @@ internal fun StageSelectionHandlesOverlay(
                             var accumStageX = 0.0
                             var accumStageY = 0.0
                             var dragged = false
-                            val edges = resizeEdgesFor(handle)
+                            var lastSymmetric = false
                             val guideSpace = smartGuides?.spaceProvider(group?.keys ?: setOf(nodeId))
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Main)
@@ -299,28 +338,42 @@ internal fun StageSelectionHandlesOverlay(
                                             controller.beginResizeGesture(nodeId, startFrame)
                                         }
                                     }
-                                    if (gestureOpen) {
-                                        val snap = snapResizeDelta(guideSpace, startUnion, edges, accumStageX, accumStageY, latestScale, event.keyboardModifiers)
-                                        val next = computeResizedFrame(
-                                            handle,
-                                            startFrame,
-                                            accumStageX + snap.x,
-                                            accumStageY + snap.y,
-                                            minHeightForWidth = if (group == null) latestTextFloor else null,
-                                        )
-                                        smartGuides?.guides = if (guideSpace == null || snap.suppressed) {
-                                            SmartGuides.None
-                                        } else {
-                                            StageSmartGuideEngine.resizeGuides(guideSpace, next.toRect(), edges)
-                                        }
-                                        if (group != null) {
-                                            val nx = (next.x ?: 0.0).toFloat()
-                                            val ny = (next.y ?: 0.0).toFloat()
-                                            val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
-                                            controller.updateGroupResizeGesture(startUnion, nextUnion, group)
-                                        } else {
-                                            controller.updateResizeGesture(nodeId, next)
-                                        }
+                                }
+                                // `⌥` resizes around the centre; it is read on every event, so it toggles mid-drag.
+                                val symmetric = event.keyboardModifiers.isAltPressed
+                                if (dragged && gestureOpen && (delta != Offset.Zero || symmetric != lastSymmetric)) {
+                                    lastSymmetric = symmetric
+                                    val edges = resizeEdgesFor(handle, symmetric)
+                                    // A symmetric resize moves both edges of an axis, so it shows guides but does not snap.
+                                    val snap = if (symmetric) {
+                                        ResizeSnap(0.0, 0.0, isSmartGuideSnapSuppressed(event.keyboardModifiers))
+                                    } else {
+                                        snapResizeDelta(guideSpace, startUnion, edges, accumStageX, accumStageY, latestScale, event.keyboardModifiers)
+                                    }
+                                    val widthOnly = group == null && latestIsTextBox
+                                    val next = computeResizedFrame(
+                                        handle,
+                                        startFrame,
+                                        accumStageX + snap.x,
+                                        accumStageY + snap.y,
+                                        minHeightForWidth = if (group == null) latestTextFloor else null,
+                                        symmetric = symmetric,
+                                        widthOnly = widthOnly,
+                                    )
+                                    // A text box's frame has no height; its guides use the height it renders at.
+                                    val guideRect = if (widthOnly) next.copy(h = startFrame.h).toRect() else next.toRect()
+                                    smartGuides?.guides = if (guideSpace == null || snap.suppressed) {
+                                        SmartGuides.None
+                                    } else {
+                                        StageSmartGuideEngine.resizeGuides(guideSpace, guideRect, edges)
+                                    }
+                                    if (group != null) {
+                                        val nx = (next.x ?: 0.0).toFloat()
+                                        val ny = (next.y ?: 0.0).toFloat()
+                                        val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
+                                        controller.updateGroupResizeGesture(startUnion, nextUnion, group)
+                                    } else {
+                                        controller.updateResizeGesture(nodeId, next)
                                     }
                                 }
                             }
