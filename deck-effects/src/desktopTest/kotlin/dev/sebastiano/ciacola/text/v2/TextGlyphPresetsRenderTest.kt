@@ -125,6 +125,48 @@ class TextGlyphPresetsRenderTest {
     }
 
     /**
+     * Whole-node delivery guesses 1 em from the node height. On multi-line text the travel must
+     * still clear the mask, because `hairlineBuild` has no fade to hide what stays inside it.
+     */
+    @Test
+    fun `hairlineBuild hides multi-line whole-node text at the hidden ends`() {
+        val resolver = MagicTextV2TestSupport.createBundledFontResolver()
+        val measurer = MagicTextV2TestSupport.createMeasurer(density)
+        val renderer = MagicTextV2Renderer()
+        val config = MagicTextV2Config(fontResolver = resolver)
+        val style = resolver.resolveTextStyle(
+            "Inter",
+            TextStyle(color = Color.White, fontSize = 48.sp, lineHeight = 58.sp, fontWeight = FontWeight.Bold),
+        )
+        val styled = StyledTextV2(AnnotatedString("Hairline\nbuilds\nthree lines"), style, maxWidthPx = 860)
+        val canvasH = 520
+        for (kind in listOf(EffectBuildKind.Enter, EffectBuildKind.Exit)) {
+            // No piece slots: the node draws as one whole layout.
+            val build = TextContentV2.Build(
+                content = styled,
+                granularity = PartitionGranularity.Paragraph,
+                effect = EffectCallV2(TextGlyphPresetDeclarations.HAIRLINE_BUILD, kind, EffectArgs.Empty, CurveV2.Linear),
+                schedule = PieceScheduleV2(totalDurationMs = durationMs, slots = emptyMap(), defaultCurve = CurveV2.Linear),
+                elapsedMs = 0f,
+            )
+            val plan = renderer.planBuild(build, measurer, density, config = config)
+            assertTrue(plan.pieceTimings.isEmpty(), "the build draws the whole node")
+            assertTrue(plan.partition.wholeLayout.lineCount >= 3, "the text spans several lines")
+            fun render(elapsed: Float) = MagicTextV2TestSupport.renderCanvasToRgba(w, canvasH, density) {
+                drawBuildFrame(plan, build.copy(elapsedMs = elapsed), config)
+            }
+            val rest = MagicTextV2TestSupport.renderCanvasToRgba(w, canvasH, density) { drawText(plan.partition.wholeLayout) }
+            assertTrue(MagicTextV2TestSupport.countInkPixels(rest) > 1_000, "the resting text draws")
+            val hidden = if (kind == EffectBuildKind.Enter) 0f else durationMs.toFloat()
+            assertEquals(0, MagicTextV2TestSupport.countInkPixels(render(hidden)), "$kind at its hidden end draws nothing")
+            val shown = if (kind == EffectBuildKind.Enter) durationMs.toFloat() else 0f
+            assertSame(rest, render(shown), "$kind at its shown end is the resting text")
+            val mid = if (kind == EffectBuildKind.Enter) 0.2f else 0.8f
+            assertDiffers(rest, render(durationMs * mid), "$kind mid-travel")
+        }
+    }
+
+    /**
      * A steady `tint` override sends a piece through [PieceTint]'s cached raster once its transform
      * holds. That raster holds the plain glyphs, so glyph paint must keep drawing in a layer.
      */
