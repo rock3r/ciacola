@@ -13,7 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The Slide menu's `Skipped Slides` submenu lists every skipped slide, so a skipped slide with no
+ * The Edit ▸ Slide menu's `Skipped Slides` submenu lists every skipped slide, so a skipped slide with no
  * playing slide before it (the deck's first ones) can still be unskipped.
  */
 class StudioSkippedSlidesMenuTest {

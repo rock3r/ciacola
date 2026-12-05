@@ -51,7 +51,7 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
   - **`⌘-` / `⌘=`** (`Ctrl+-` / `Ctrl+=`): zoom speaker notes text size
   - **`⌘G`** or **`⌘K`** (`Ctrl+G` / `Ctrl+K`): quick-jump to slide `1..N`
   - **`N`**: edit the speaker notes (`⌘↩` / `Ctrl+Enter` saves, `Esc` cancels)
-  - **Present on Display** menu / toolbar: route the audience stage to a secondary display
+  - **Show ▸ Present on Display** menu / toolbar: route the audience stage to a secondary display
 - **Stage curtains (`B` or `.` / `W`):** toggle a solid blackout or whiteout screen over the audience stage. `Esc`, repeating the key, clicking the stage or advancing clears the curtain, and any other key without a modifier lifts it without moving on.
 - **Presenting with a clicker:** a presentation remote (a Logitech Spotlight or a generic clicker) works from whichever window has focus, the audience stage or Presenter View. Its start button sends **`F5`** or **`Shift+F5`**, which starts presenting from the current slide and, pressed again, stops. Next and previous send **`Page Down`** / **`Page Up`** (some clickers send the arrows, `Space`, `Enter` or `Backspace`), which step one build step at a time, across slide boundaries. Its blank-screen button sends **`B`** or **`.`**.
 - **Stepping back is instant:** going forward plays each build step and transition. Going back rests on the previous build step or slide at once, with no reverse animation, the way Keynote does. A back press while a step is still playing returns to where that step started.
@@ -74,9 +74,9 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). On a later Build Step the sliders author that step's `change` animation. In `Animate`, a `change` animation on that element shows `Axis targets`, and `axisWave` / `axisRise` animations show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
 ### Slide operations and the Slide inspector
-- **Slide menu:** in `Edit` mode, the **`Slide`** menu in the menu bar and the right-click menu of a slide offer **`Insert Slide`**, **`Duplicate Slide`**, **`Rename Slide…`**, **`Skip Slide`**, **`Move Slide Up`** / **`Move Slide Down`** and **`Delete Slide`**. Right-click a slide on the stage (outside any element), a card in the Overview grid, or a slide clip in the Timeline's slide band. The menu bar and the keyboard shortcuts act on the slide on stage. Each operation is one step for **Undo**.
+- **Slide menu:** in `Edit` mode, the **`Edit ▸ Slide`** submenu in the menu bar and the right-click menu of a slide offer **`Insert Slide`**, **`Duplicate Slide`**, **`Rename Slide…`**, **`Skip Slide`**, **`Move Slide Up`** / **`Move Slide Down`** and **`Delete Slide`**. Right-click a slide on the stage (outside any element), a card in the Overview grid, or a slide clip in the Timeline's slide band. The menu bar and the keyboard shortcuts act on the slide on stage. Each operation is one step for **Undo**.
 - **Shortcuts:** `⇧⌘N` insert, `⇧⌘D` duplicate, `⌥⌘R` rename, `⇧⌘H` skip, `⌥⌘↑` / `⌥⌘↓` move, and `⇧⌘⌫` delete. On Linux and Windows, use `Ctrl` instead of `⌘` and `Alt` instead of `⌥`. Some Linux desktops use `Ctrl+Alt+↑` / `Ctrl+Alt+↓` to switch workspaces; use the menu there.
-- **Skipped slides** do not play and do not appear in the Overview or the Timeline. To bring one back, choose it in **`Slide ▸ Skipped Slides`**, which lists every skipped slide. You can also right-click the slide before it and choose **`Unskip "…"`**. Studio does not let you skip or delete the last slide that plays.
+- **Skipped slides** do not play and do not appear in the Overview or the Timeline. To bring one back, choose it in **`Edit ▸ Slide ▸ Skipped Slides`**, which lists every skipped slide. You can also right-click the slide before it and choose **`Unskip "…"`**. Studio does not let you skip or delete the last slide that plays.
 - **Duplicate** inserts a copy after the slide. Every element in the copy gets a new id, and Studio updates the copy's own links (animation `after` steps, connectors, loupes, particle targets) to the new ids. It also updates the same links inside the copy's Change animations. Elements keep their Magic Move `match` keys, so keyed elements still morph between the original and the copy. Elements that paired only by id do not.
 - **Delete** fixes the references to the slide first. A reprise of the deleted slide becomes a normal slide with one Build Step that shows the same settled content, including clip playback, particle simulations and specimen tracks. A zoom element that targets the deleted slide targets the next slide instead. This includes a target set by a Change animation and a target set in a reprise's overrides. Loop settings stored for the slide are removed. If the slide before the deleted one uses a Magic Move transition, it now morphs into the slide after; the confirmation message names both slides. The message also names the slide before when it zooms out, because it now zooms out into the slide after. The message also says how many new issues the deck has. Open **Issues** (`F8`) to review them.
 - **Reorder in the Overview:** in `Edit` mode, drag a card in the Overview grid onto another card to move that slide there. Dragging is off while Quick Jump filters the grid.
@@ -94,7 +94,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ### Deck Theme & Motion (`F7`)
 - **`Deck Theme` (`F7`):** opens the right-aligned Theme sheet to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`.
-- **Theme ▸ Motion menu:** choose **`System`**, **`Full Motion`**, **`Reduced Motion`**, or **`Pause Ambient Loops`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`).
+- **Deck ▸ Theme ▸ Motion menu:** choose **`System`**, **`Full Motion`**, **`Reduced Motion`**, or **`Pause Ambient Loops`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`).
 
 ### Copying animations between elements
 - **Animation Painter:** in the `Animate` inspector, **`Copy Animations`** (`⇧⌘C` / `Ctrl+Shift+C`) takes the inspected element's enter, exit and emphasis animations, with their effects, args, channels, delivery, stagger, timing and repeats. Select another element and **`Paste Animations`** (`⇧⌘V` / `Ctrl+Shift+V`) to replace its enter, exit and emphasis animations with them, as one undoable step; its `change`, playback and particle animations stay.
@@ -115,11 +115,23 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - The status is real. While `:deck:reviewWait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `:deck:reviewResolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
-- Open the companion Review feed window with **`F4`** (its menu shortcut) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
+- Open the companion Review feed window with **`F4`** (or **Deck ▸ Review Comments ▸ Show Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 
 ---
 
 ## 5. Keyboard Shortcuts
+
+The menu bar shows each command with its shortcut. The menus are, in order:
+
+| Menu | What it holds |
+|---|---|
+| **File** | Open a deck, and **Export ▸ PDF…** / **Video (MP4)…** |
+| **Edit** | Undo, Redo, Add Build Step, Add Animation…, Ask Agent… |
+| **View** | Edit, Review and Present modes; the Timeline, Inspector, Deck Theme, Issues and Overview panels; Fullscreen and Scale; Reduced Motion and Pause Ambient Loops |
+| **Deck** | Switch decks, Insights Settings…, and the **Theme**, **Linter** and **Review Comments** submenus |
+| **Show** | Presenter View, Build Step navigation, Jump to Slide…, the screen curtains, displays and Clean Show Mode |
+| **Window** | Timeline docking and the detached Timeline window, and the inspector tabs |
+| **Help** | Keyboard Shortcuts… and Show Log File |
 
 Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts…**, for a searchable list of every shortcut in your OS's notation. Studio shortcuts yield to a focused text field and to a captured interactive specimen. The table below is generated from the same registry as that dialog.
 
@@ -232,8 +244,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 ## 6. Exporting (UI & Headless CLI)
 
 ### From the Menu Bar
-- **Export ▸ PDF…:** exports one high-resolution page per Build Step with an invisible selectable Unicode text layer.
-- **Export ▸ Video (MP4)…:** exports deterministic 60 fps H.264 video via `ffmpeg` (press `Esc` to cancel an active export).
+- **File ▸ Export ▸ PDF…:** exports one high-resolution page per Build Step with an invisible selectable Unicode text layer.
+- **File ▸ Export ▸ Video (MP4)…:** exports deterministic 60 fps H.264 video via `ffmpeg` (press `Esc` to cancel an active export).
 
 ### From the Command Line
 
@@ -263,10 +275,38 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 # this export plays every transition in reverse, to check how backward transitions look
 ./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
 
+# Capture a frame at any moment. Times are in milliseconds on the Studio Timeline.
+# Beat 2 of slide "beats", 0 ms, 120 ms and 240 ms into the transition that leads into it:
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=beats -Pciacola.beat=2 -Pciacola.atMs=0,120,240
+# Deck times, and a loop sampled at 0 ms and 1000 ms after its slide started:
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.timeMs=3600,9000
+./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopMs=0,1000
+
+# Capture an MP4 of a range: beat to beat, a deck time range, or one beat's loops for a while
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.from=beats:1 -Pciacola.to=shared-move:0
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.fromMs=3000 -Pciacola.toMs=6000 -Pciacola.fps=60
+./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopDurationMs=4000
+
 # Canonicalize or verify tracked *.deck.json files
 ./gradlew :deck:formatDecks
 ./gradlew :deck:verifyDecksCanonical
 ```
+
+`captureFrames` and `captureVideo` print one JSON summary on stdout. It lists the absolute path
+of every file with the slide, beat and deck time it shows, and the same summary is saved as
+`capture.json` next to the files. Without `-Pciacola.out`, the files go into a new temporary
+directory.
+
+- A slide is its ID or its number among the slides that are not skipped. Beats count from 0.
+- `-Pciacola.atMs` is the offset into the transition that leads into the beat. For beat 0 of a
+  slide, that transition is the slide change plus the slide's entrance. Without it, the frame
+  shows the beat at rest. An offset past the end of the transition shows the beat at rest.
+- Deck time follows the Studio Timeline, including its 1.5-second click holds between beats.
+- The loop clock is the time since the slide started. It follows the deck time unless you set
+  `-Pciacola.loopMs`.
+- `-Pciacola.request=<file.json>` runs a JSON capture request instead, with any mix of frames and
+  videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+- `exportVideo` and `renderSlides` are unchanged. Videos need `ffmpeg` on `PATH`.
 
 ---
 

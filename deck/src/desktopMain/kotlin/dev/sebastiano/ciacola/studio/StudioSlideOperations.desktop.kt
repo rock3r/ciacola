@@ -148,7 +148,7 @@ internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId
         val slides = store.document.slides
         val next = slides.drop(index + 1).firstOrNull { !it.skipped } ?: slides.take(index).lastOrNull { !it.skipped }
         next?.let { showSlide(it.id) }
-        showShortcutToast("Skipped ${slideName(doc.slide(target), target)} · unskip it from Slide ▸ Skipped Slides")
+        showShortcutToast("Skipped ${slideName(doc.slide(target), target)} · unskip it from Edit ▸ Slide ▸ Skipped Slides")
     } else {
         showSlide(target)
     }
@@ -178,7 +178,7 @@ private fun skippedSlidesAfter(document: DeckDocument, slideId: String): List<Sl
 }
 
 /**
- * The Slide menu's `Skipped Slides` submenu: one `(label, unskip)` row per skipped slide, in deck
+ * The Edit ▸ Slide menu's `Skipped Slides` submenu: one `(label, unskip)` row per skipped slide, in deck
  * order. A skipped slide shows nowhere else when no playing slide comes before it.
  */
 internal fun StudioWorkspaceController.skippedSlideMenuItems(): List<Pair<String, () -> Unit>> =
@@ -245,7 +245,7 @@ internal fun StudioWorkspaceController.registerSlideMenus() {
     TimelineSlideMenus.register(timelineController) { slideId -> slideMenuEntries(slideId) }
 }
 
-/** Runs one of [StudioActions.SlideOperations] on the presented slide (the Slide menu). */
+/** Runs one of [StudioActions.SlideOperations] on the presented slide (the Edit ▸ Slide menu). */
 internal fun StudioWorkspaceController.runSlideOperation(action: JewelAction) {
     when (action) {
         StudioActions.InsertSlide -> insertSlideAfter()

@@ -498,7 +498,8 @@ internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
         }
     }
 
-internal class FfmpegVideoFrameSink(
+/** [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath]. */
+class FfmpegVideoFrameSink(
     private val outputPath: Path,
     width: Int,
     height: Int,

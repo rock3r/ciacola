@@ -254,7 +254,8 @@ object StudioActions {
     val DeleteElements: JewelAction = command("stage.delete", "Delete the Selected Elements", "Stage")
     val BringElementsForward: JewelAction = command("stage.bringForward", "Bring the Selected Elements Forward", "Stage")
     val SendElementsBackward: JewelAction = command("stage.sendBackward", "Send the Selected Elements Backward", "Stage")
-    val AddAnimation: JewelAction = command("stage.addAnimation", "Add an Animation to the Selected Element", "Stage")
+    /** Opens the effect browser for the selected element on the current Build Step (`⇧⌘A` / `Ctrl+Shift+A`). */
+    val AddAnimation: JewelAction = command("stage.addAnimation", "Add Animation…", "Stage")
 
     /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
     val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")

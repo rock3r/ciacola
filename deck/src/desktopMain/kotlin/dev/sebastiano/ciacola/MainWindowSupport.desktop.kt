@@ -61,6 +61,7 @@ import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioMenus
 import dev.sebastiano.ciacola.studio.StudioMenuActions
+import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.overviewSlideOperationValues
 import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
@@ -392,6 +393,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     renderPipelines: MainRenderPipelines,
     studioWorkspace: StudioWorkspaceController,
     studioCommands: StudioMenuActions,
+    menuWindows: StudioMenuWindows,
     isDarkTheme: Boolean,
     ambientLoopsPaused: Boolean,
     textInputTracker: AuthoringTextInputFocusTracker,
@@ -431,7 +433,10 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                         holdDurationForState = renderPipelines.videoHoldDurationForState,
                         onRegisterExportActions = onRegisterExportActions,
                         exportObserver = ExportLogObserver,
-                        leadingMenus = { StudioMenus(studioWorkspace, studioCommands) },
+                        menuBar = { easel ->
+                            val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
+                            StudioMenus(studioWorkspace, studioCommands, sections)
+                        },
                         fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
                         windowHost = { onClose, state, title, content ->
                             SideEffect { windowMinimizedHolder[0] = state.isMinimized }

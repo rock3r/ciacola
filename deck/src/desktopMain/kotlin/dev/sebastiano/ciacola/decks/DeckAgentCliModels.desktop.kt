@@ -196,7 +196,8 @@ internal fun printAgentCliUsage() {
         Usage: DeckAgentCli <--lint | --verify-rewrite | --insights-ignore-list |
                              --insights-ignore-add | --insights-ignore-restore |
                              --render-slides | --export-video | --review-wait |
-                             --review-export | --review-resolve=<id> | --style-guides> [options]
+                             --review-export | --review-resolve=<id> | --style-guides |
+                             --capture-frames | --capture-video | --capture-request=<file>> [options]
 
         Options:
           --deck=<id|path>       Deck ID (e.g. foundation) or path to a .deck.json file
@@ -244,6 +245,10 @@ internal fun printAgentCliUsage() {
           --storyboard-dir=<dir> Override the .storyboard root holding the review queue
           --resolution=<text>    Note written next to a resolved comment
           --review-status=<applied|failed|queued>  Verdict to write (default: applied)
+
+        Capture modes render frames at any moment (slide, beat and offset into its transition,
+        or deck time on the Studio Timeline) and video ranges; run --capture-frames --help for
+        their flags. They print a JSON summary with the absolute path of every file.
 
         Exit codes for --verify-rewrite:
           0 = pass (meaning preserved), 1 = fail (meaning drifted or error), 2 = abstain (uncertain)
