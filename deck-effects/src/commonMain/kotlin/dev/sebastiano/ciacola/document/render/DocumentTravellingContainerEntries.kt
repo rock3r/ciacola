@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.offset
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
@@ -477,6 +478,7 @@ internal fun RenderTravellingChildEntry(
                         modifier = childMod,
                         surfaceProvider = if (hasAnySurface) ({ ev().resolvedNode.text?.surface }) else null,
                         verticalAlign = travellingVerticalAlign,
+                        autofitHeight = settledNode.autofitFrameHeight,
                     )
                 }
                 NodeKind.Shape -> {

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
@@ -682,6 +683,13 @@ internal fun DocumentNodeItem(
                             remember(evalProvider) { liveTextVerticalAlignment { evalProvider().resolvedNode.text } }
                         } else {
                             settledText.textAreaVerticalAlignment()
+                        },
+                        autofitHeight = settledNode.autofitFrameHeight,
+                        // A change build can change the frame height, so fit the text to the live frame.
+                        autofitHeightProvider = if (desc.hasBeatChangeBuild) {
+                            remember(evalProvider) { { evalProvider().resolvedNode.autofitFrameHeight } }
+                        } else {
+                            null
                         },
                     )
                 }
