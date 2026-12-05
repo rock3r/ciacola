@@ -104,6 +104,8 @@ internal class MainRenderPipelines(
     val videoHoldDurationForState: (Storyboard.Index) -> Duration,
     val windowMinimizedHolder: BooleanArray,
     val animaticBox: PlaybackAnimaticBox,
+    /** The storyboard the presentation warm-up draws; composed only while its notice is up. */
+    val warmUpStoryboard: @Composable () -> Storyboard,
 )
 
 @Composable
@@ -269,6 +271,22 @@ internal fun rememberMainRenderPipelines(
         lintController, insightsController, liveConfig, liveSession, animaticBox, { windowMinimizedHolder[0] },
     )
     val liveStoryboard = rememberDocumentStoryboard(session = liveSession, config = effectiveLiveConfig)
+    // Isolated RenderSession #7: the presentation warm-up draws the live slides without any
+    // authoring decorator, click handler or keyboard capture, and without the playback tracker.
+    val warmUpConfig = liveConfig.copy(
+        isEditMode = false,
+        clipScrubbing = true,
+        keyboardController = null,
+        onNodeClick = null,
+        onNodeDoubleClick = null,
+        stageDecorator = ContentDecorator.None,
+    )
+    val warmUpStoryboard: @Composable () -> Storyboard = {
+        val session = remember(store, activeDeck.id) {
+            RenderSession.forPresent(store = store, freeClockMillis = { freeClockState.longValue })
+        }
+        rememberDocumentStoryboard(session = session, config = warmUpConfig)
+    }
     // Isolated RenderSession #3: Overview thumbnails each receive their own Still RenderSession.
     val overviewStoryboard = remember(committedOverviewDoc, stillConfig) {
         buildPerThumbnailOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
@@ -305,6 +323,7 @@ internal fun rememberMainRenderPipelines(
         videoHoldDurationForState = videoHoldDurationForState,
         windowMinimizedHolder = windowMinimizedHolder,
         animaticBox = animaticBox,
+        warmUpStoryboard = warmUpStoryboard,
     )
 }
 

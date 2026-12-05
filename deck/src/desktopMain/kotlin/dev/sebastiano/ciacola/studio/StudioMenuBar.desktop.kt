@@ -23,6 +23,9 @@ class StudioMenuActions(
     val onToggleAmbientLoopsPaused: () -> Unit,
     /** Opens Quick Jump (the App Bar breadcrumb's action); `null` leaves the breadcrumb as plain text. */
     val onOpenQuickJump: (() -> Unit)? = null,
+    /** Whether presenting starts with a warm-up; `null` toggle hides the menu item. */
+    val presentationWarmUp: Boolean = false,
+    val onTogglePresentationWarmUp: (() -> Unit)? = null,
 )
 
 /**
@@ -236,6 +239,13 @@ private fun MenuScope.ViewItems(
         withShortcut,
         actions.onToggleAmbientLoopsPaused,
     )
+    actions.onTogglePresentationWarmUp?.let { toggle ->
+        CheckboxItem(
+            text = "Warm Up Before Presenting",
+            checked = actions.presentationWarmUp,
+            onCheckedChange = { toggle() },
+        )
+    }
 }
 
 @Composable

@@ -1,0 +1,122 @@
+package dev.sebastiano.ciacola.studio.warmup
+
+import dev.bnorm.storyboard.Storyboard
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PresentationWarmUpControllerTest {
+    private val units = (0 until 3).map { i ->
+        WarmUpUnit(i, 0, i, 0, i + 1, PresentationWarmUpPlanner.DefaultFractions)
+    }
+    private val start = Storyboard.Index(0, 1)
+
+    @Test
+    fun `a run covers the stage until every unit is drawn`() {
+        val controller = PresentationWarmUpController()
+        assertTrue(controller.begin(units, start))
+        assertEquals(WarmUpPhase.Running, controller.phase)
+        assertTrue(controller.isCovering)
+
+        units.forEach { controller.completeUnit(it, 1_000_000L) }
+
+        assertEquals(WarmUpPhase.Finished, controller.phase)
+        assertFalse(controller.isCovering)
+        assertEquals(100, controller.progress?.percent)
+        assertEquals(setOf(0, 1, 2), controller.warmedSegments)
+    }
+
+    @Test
+    fun `an empty plan finishes at once`() {
+        val controller = PresentationWarmUpController()
+        assertTrue(controller.begin(emptyList(), start))
+        assertEquals(WarmUpPhase.Finished, controller.phase)
+        assertFalse(controller.isCovering)
+    }
+
+    @Test
+    fun `begin is refused while a run covers the stage`() {
+        val controller = PresentationWarmUpController()
+        controller.begin(units, start)
+        assertFalse(controller.begin(units.take(1), Storyboard.Index(1, 0)))
+        assertEquals(units, controller.plan)
+        assertEquals(start, controller.startIndex)
+    }
+
+    @Test
+    fun `pause and resume keep the notice up`() {
+        val controller = PresentationWarmUpController()
+        controller.begin(units, start)
+        controller.togglePause()
+        assertEquals(WarmUpPhase.Paused, controller.phase)
+        assertTrue(controller.isCovering)
+        controller.togglePause()
+        assertEquals(WarmUpPhase.Running, controller.phase)
+    }
+
+    @Test
+    fun `present now stops the run and returns the stage to the start beat once`() {
+        val controller = PresentationWarmUpController()
+        val calls = mutableListOf<Storyboard.Index?>()
+        controller.onPresentNow = { calls += it }
+        controller.begin(units, start)
+        controller.completeUnit(units[0], 1L)
+        controller.pause()
+
+        assertTrue(controller.presentNow())
+        assertFalse(controller.presentNow())
+
+        assertEquals(listOf<Storyboard.Index?>(start), calls)
+        assertEquals(WarmUpPhase.Stopped, controller.phase)
+        assertFalse(controller.isCovering)
+        assertTrue(controller.hasUnwarmedUnits)
+    }
+
+    @Test
+    fun `present now does nothing when no run covers the stage`() {
+        val controller = PresentationWarmUpController()
+        var called = false
+        controller.onPresentNow = { called = true }
+        assertFalse(controller.presentNow())
+        assertFalse(called)
+        assertEquals(WarmUpPhase.Idle, controller.phase)
+    }
+
+    @Test
+    fun `units finished after present now do not move progress`() {
+        val controller = PresentationWarmUpController()
+        controller.begin(units, start)
+        controller.presentNow()
+        controller.completeUnit(units[0], 1L)
+        assertEquals(0, controller.progress?.completedUnits)
+        assertEquals(WarmUpPhase.Stopped, controller.phase)
+    }
+
+    @Test
+    fun `reset clears every trace of the run`() {
+        val controller = PresentationWarmUpController()
+        controller.begin(units, start)
+        controller.completeUnit(units[0], 1L)
+        controller.reset()
+
+        assertEquals(WarmUpPhase.Idle, controller.phase)
+        assertTrue(controller.plan.isEmpty())
+        assertNull(controller.startIndex)
+        assertNull(controller.progress)
+        assertEquals(0, controller.nextUnit)
+        assertTrue(controller.warmedSegments.isEmpty())
+        assertFalse(controller.hasUnwarmedUnits)
+    }
+
+    @Test
+    fun `awaitRunning reports whether the run may go on`() = runBlocking {
+        val controller = PresentationWarmUpController()
+        controller.begin(units, start)
+        assertTrue(controller.awaitRunning())
+        controller.presentNow()
+        assertFalse(controller.awaitRunning())
+    }
+}

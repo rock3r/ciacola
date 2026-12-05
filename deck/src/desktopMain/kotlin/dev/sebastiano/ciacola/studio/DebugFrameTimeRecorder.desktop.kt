@@ -114,6 +114,9 @@ internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Dou
         this[(ceil(fraction * size).toInt() - 1).coerceIn(0, lastIndex)]
 }
 
+private const val WARM_UP_START_GRACE_MS = 500L
+private const val WARM_UP_POLL_MS = 100L
+
 /** Names the window a frame belongs to: the beat on stage, or the transition towards it. */
 internal fun frameTimeWindowLabel(
     current: Storyboard.Index,
@@ -221,11 +224,13 @@ internal fun DebugFrameTimeRecorderEffect(
     slideIdAt: (sceneIndex: Int) -> String?,
     onEnterPresent: () -> Unit,
     onExitApplication: () -> Unit,
+    isWarmingUp: () -> Boolean = { false },
 ) {
     val recorder = DebugFrameTimeRecorder.instance ?: return
     val latestSlideIdAt by rememberUpdatedState(slideIdAt)
     val latestEnterPresent by rememberUpdatedState(onEnterPresent)
     val latestExit by rememberUpdatedState(onExitApplication)
+    val latestWarmingUp by rememberUpdatedState(isWarmingUp)
     DisposableEffect(recorder, animatic) {
         recorder.labelProvider = {
             frameTimeWindowLabel(animatic.currentIndex, animatic.targetIndex, latestSlideIdAt)
@@ -236,6 +241,9 @@ internal fun DebugFrameTimeRecorderEffect(
     LaunchedEffect(recorder, animatic) {
         delay(DebugFrameTimes.AUTO_ADVANCE_START_DELAY_MS)
         latestEnterPresent()
+        // Let a presentation warm-up start and finish before the measured run.
+        delay(WARM_UP_START_GRACE_MS)
+        while (isActive && latestWarmingUp()) delay(WARM_UP_POLL_MS)
         // The app restores the last viewed beat, so start the run from the first beat.
         animatic.jumpTo(animatic.storyboard.indices.first())
         delay(dwellMs)
