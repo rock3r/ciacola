@@ -169,4 +169,67 @@ class LoopStartTest {
         freeMs = 9_800L
         assertEquals(200L, ms("demo/beat"))
     }
+
+    @Test
+    fun `editing the start of a running loop applies the new start`() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(emptyMap()), initialLoad = DeckLoadState.Loaded)
+        var freeMs = 0L
+        val session = RenderSession.forPresent(store = store, freeClockMillis = { freeMs })
+        fun ms() = session.loopMillis("demo/live", declaredPeriodMs = periodMs)
+        fun setStart(start: LoopStartSpec) {
+            store.edit("Set loop start") { it.copy(loopConfigs = mapOf("demo/live" to LoopConfigSpec(start = start))) }
+        }
+
+        val s2Beat0 = FakeState(Storyboard.Index(1, 0))
+        val s2Beat1 = FakeState(Storyboard.Index(1, 1))
+        var target: Animatic.State<Int> by mutableStateOf(s2Beat0)
+        mainClock.autoAdvance = false
+        setContent {
+            val transition: Transition<Animatic.State<Int>> = updateTransition(target, label = "root")
+            transition.animateFloat(transitionSpec = { tween(1_000, easing = LinearEasing) }, label = "t") {
+                it.index.frameIndex.toFloat()
+            }.value
+            SideEffect { session.bindRootTransition(transition) }
+        }
+        waitForIdle()
+        fun goTo(state: Animatic.State<Int>) {
+            target = state
+            mainClock.advanceTimeByFrame()
+            mainClock.advanceTimeBy(2_000L)
+            waitForIdle()
+            assertTrue(session.currentClock().isResting, "Not settled: ${session.currentClock()}")
+        }
+
+        // A loop with the default start runs on s2, beat 0 (as in Studio's live loop preview).
+        freeMs = 1_000L
+        session.onLoopMounted("demo/live")
+        assertEquals(0L, ms())
+        freeMs = 1_400L
+        assertEquals(400L, ms())
+
+        // Editing it to start at beat 1 makes it wait, with the same session and mount.
+        setStart(LoopStartSpec(after = LoopStartAnchor.Beat, beat = 1))
+        freeMs = 1_600L
+        assertEquals(0L, ms(), "Waits for beat 1 after the edit")
+        goTo(s2Beat1)
+        freeMs = 4_000L
+        assertEquals(0L, ms())
+        freeMs = 4_300L
+        assertEquals(300L, ms())
+
+        // Stepping back before beat 1 resets it.
+        goTo(s2Beat0)
+        freeMs = 6_000L
+        assertEquals(0L, ms())
+
+        // A delay edit restarts the activation too.
+        goTo(s2Beat1)
+        freeMs = 7_000L
+        assertEquals(0L, ms())
+        setStart(LoopStartSpec(after = LoopStartAnchor.Beat, beat = 1, delayMs = 100L))
+        freeMs = 7_500L
+        assertEquals(0L, ms())
+        freeMs = 7_750L
+        assertEquals(150L, ms())
+    }
 }
