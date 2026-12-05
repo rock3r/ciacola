@@ -6,3 +6,4 @@ Exec=ciacola
 Icon=ciacola
 Terminal=false
 Categories=Office;Presentation;
+StartupWMClass=dev-sebastiano-ciacola-MainKt

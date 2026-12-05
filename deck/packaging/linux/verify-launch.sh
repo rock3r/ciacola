@@ -38,6 +38,7 @@ for size in 16 32 48 64 128 256 512; do
   test -s "$icon" || { echo "Icon is missing: $icon" >&2; exit 66; }
 done
 test -s "$app/ciacola.desktop" || { echo "Desktop entry is missing from $app" >&2; exit 66; }
+grep -qx "StartupWMClass=dev-sebastiano-ciacola-MainKt" "$app/ciacola.desktop" || { echo "Desktop entry has no StartupWMClass for the AWT window class" >&2; exit 66; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ciacola-verify.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
