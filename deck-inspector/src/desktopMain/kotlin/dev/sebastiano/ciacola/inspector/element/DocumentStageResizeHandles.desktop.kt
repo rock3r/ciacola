@@ -249,6 +249,10 @@ internal fun computeDimensionPillPlacement(
  * outside the selection frame with a 16dp hit area, white fill, 1dp accent border and a 1dp
  * contrasting halo. Each drag is ONE undo step. With [groupStartRects] (2+ nodes) the frame is the
  * multi-selection union and dragging a handle resizes every node proportionally.
+ *
+ * The frame is where the node draws. For a node with its own `scale` (or `origin`, `rotation`,
+ * `offset`), [drawnToLayout] maps drawn bounds back to the authored frame, so the dragged handle
+ * stays under the pointer while the node's frame changes by the pointer delta divided by its scale.
  */
 @Composable
 internal fun StageSelectionHandlesOverlay(
@@ -260,6 +264,7 @@ internal fun StageSelectionHandlesOverlay(
     stageScale: Float,
     controller: DocumentElementInspectorController,
     groupStartRects: Map<String, Rect>? = null,
+    drawnToLayout: ((Rect) -> Rect)? = null,
 ) {
     val density = LocalDensity.current
     val handlePx = with(density) { STAGE_HANDLE_SIZE.toPx() }
@@ -276,6 +281,7 @@ internal fun StageSelectionHandlesOverlay(
     val latestFrame by rememberUpdatedState(FrameSpec(x = frameX, y = frameY, w = frameW, h = frameH))
     val latestScale by rememberUpdatedState(stageScale.coerceAtLeast(0.05f))
     val latestGroup by rememberUpdatedState(groupStartRects)
+    val latestDrawnToLayout by rememberUpdatedState(drawnToLayout)
     val smartGuides = LocalStageSmartGuides.current
     val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
     // A text box hugs its text: only its width resizes, from the side handles.
@@ -309,6 +315,27 @@ internal fun StageSelectionHandlesOverlay(
                             val startFrame = latestFrame
                             // Multi-selection: resize the union proportionally (one undo step).
                             val group = latestGroup?.takeIf { it.size > 1 }
+                            // Drawn bounds to authored frame; a text box's frame has no height to map.
+                            val toLayout = latestDrawnToLayout.takeIf { group == null }
+                            fun layoutFrameOf(drawn: FrameSpec): FrameSpec {
+                                val map = toLayout ?: return drawn
+                                val r = map(drawn.copy(h = drawn.h ?: startFrame.h).toRect())
+                                val x = r.left.toDouble()
+                                val y = r.top.toDouble()
+                                val w = r.width.toDouble()
+                                val h = r.height.toDouble()
+                                return FrameSpec(x = x, y = y, w = w, h = if (drawn.h == null) null else h)
+                            }
+                            val startLayout = layoutFrameOf(startFrame)
+                            // The text floor is measured on the authored frame, then drawn at the node's scale.
+                            val drawnPerLayoutY = ((startFrame.h ?: 0.0) / (startLayout.h ?: 0.0)).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+                            val textFloor = latestTextFloor?.let { floor ->
+                                if (toLayout == null) {
+                                    floor
+                                } else {
+                                    { drawnWidth: Double -> floor(layoutFrameOf(startFrame.copy(w = drawnWidth)).w ?: drawnWidth) * drawnPerLayoutY }
+                                }
+                            }
                             val startUnion = Rect(
                                 (startFrame.x ?: 0.0).toFloat(),
                                 (startFrame.y ?: 0.0).toFloat(),
@@ -342,7 +369,7 @@ internal fun StageSelectionHandlesOverlay(
                                         gestureOpen = if (group != null) {
                                             controller.beginGroupResizeGesture(group.size)
                                         } else {
-                                            controller.beginResizeGesture(nodeId, startFrame)
+                                            controller.beginResizeGesture(nodeId, startLayout)
                                         }
                                     }
                                 }
@@ -363,7 +390,7 @@ internal fun StageSelectionHandlesOverlay(
                                         startFrame,
                                         accumStageX + snap.x,
                                         accumStageY + snap.y,
-                                        minHeightForWidth = if (group == null) latestTextFloor else null,
+                                        minHeightForWidth = if (group == null) textFloor else null,
                                         symmetric = symmetric,
                                         widthOnly = widthOnly,
                                     )
@@ -380,7 +407,7 @@ internal fun StageSelectionHandlesOverlay(
                                         val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
                                         controller.updateGroupResizeGesture(startUnion, nextUnion, group)
                                     } else {
-                                        controller.updateResizeGesture(nodeId, next)
+                                        controller.updateResizeGesture(nodeId, layoutFrameOf(next))
                                     }
                                 }
                             }

@@ -5,12 +5,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -235,6 +237,41 @@ object DocumentElementArrangeOps {
         nodeId: String,
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
     ): Rect? = resolveArrangeNode(controller, nodeId, stageBoundsProvider = stageBoundsProvider)?.stageBounds
+
+    /**
+     * Where [nodeId] draws on the stage: its layout bounds ([nodeStageBounds]) through its own
+     * layer transform and those of its ancestors (`scale` about `origin`, `rotation`, `offset`),
+     * with [NodeDrawTransform], as the renderer draws it. The selection outline, resize handles,
+     * hit testing, marquee and smart guides use these bounds; layout edits keep [nodeStageBounds].
+     *
+     * A node placed from measured stage bounds (no explicit `frame.x` / `frame.y`, or a flow child)
+     * already has its ancestors' layers in those bounds, so only its own transform is added.
+     */
+    fun nodeDrawnStageBounds(
+        controller: DocumentElementInspectorController,
+        nodeId: String,
+        stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
+        layoutOverride: Rect? = null,
+    ): Rect? {
+        val slide = controller.activeSlide() ?: return null
+        val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
+        val beat = controller.activeBeat
+        val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), beat)
+        val layout = layoutOverride ?: nodeStageBounds(controller, nodeId, stageBoundsProvider) ?: return null
+        var m = NodeDrawTransform.matrix(node, layout)
+        val placedFromFrame = node.frame?.x != null && node.frame?.y != null && !isFlowChild(chain)
+        if (placedFromFrame) {
+            for (idx in chain.lastIndex - 1 downTo 0) {
+                val anc = JsonMergePatch.resolveNodeAtBeat(chain[idx], beat)
+                if (!NodeDrawTransform.hasTransform(anc)) continue
+                val ancLayout = nodeStageBounds(controller, anc.id, stageBoundsProvider) ?: continue
+                // The ancestor's layer is a stage-space affine about its own layout box.
+                val toLocal = Affine2D.translation(-ancLayout.left.toDouble(), -ancLayout.top.toDouble())
+                m = NodeDrawTransform.matrix(anc, ancLayout) * toLocal * m
+            }
+        }
+        return NodeDrawTransform.mappedBounds(m, layout.width, layout.height)
+    }
 
     /**
      * Converts stage-coordinate [stageX] / [stageY] edits into a parent-local `frame` merge patch

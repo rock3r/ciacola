@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.modifier.modifierLocalConsumer
 import androidx.compose.ui.text.TextLayoutResult
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
+import dev.sebastiano.ciacola.document.NodeDrawTransform
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -79,6 +82,25 @@ internal fun resolveStageBounds(
         return runCatching { stageRoot.localBoundingBoxOf(c, clipBounds = false) }.getOrNull()
     }
     return runCatching { c.boundsInRoot() }.getOrNull()
+}
+
+/**
+ * Like [resolveStageBounds], plus [node]'s own layer transform (`offset`, `rotation`, `scale` about
+ * `origin`): the bounds the node draws at, through [NodeDrawTransform.drawnBoundsIn].
+ */
+internal fun resolveDrawnStageBounds(
+    coords: LayoutCoordinates?,
+    rootHolder: StageRootCoordinatesHolder?,
+    node: NodeSpec?,
+): Rect? {
+    if (node == null || !NodeDrawTransform.hasTransform(node)) return resolveStageBounds(coords, rootHolder)
+    val c = coords?.takeIf { it.isAttached } ?: return null
+    val root = if (rootHolder != null) {
+        rootHolder.coordinates?.takeIf { it.isAttached } ?: return null
+    } else {
+        runCatching { c.findRootCoordinates() }.getOrNull() ?: return null
+    }
+    return runCatching { NodeDrawTransform.drawnBoundsIn(root, c, node) }.getOrNull()
 }
 
 internal fun compositeBackgroundOver(fill: Color, parentBackground: Color): Color = when {

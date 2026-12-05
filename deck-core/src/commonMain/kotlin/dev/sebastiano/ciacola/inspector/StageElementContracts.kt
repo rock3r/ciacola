@@ -53,7 +53,17 @@ data class StageNodeSnapshot(
     val effectiveAlpha: Float = 1f,
     val parentElementId: String? = null,
     val shaderUniforms: List<StageShaderUniformSpec> = emptyList(),
-)
+    /**
+     * What the node draws, in stage coordinates: [stageBounds] after the node's own `offset`,
+     * `rotation` and `scale` about its `origin` (see `NodeDrawTransform`). `null` when it draws
+     * exactly at [stageBounds]. Chrome that outlines or hit-tests the node uses [drawnStageBounds];
+     * layout edits keep using [stageBounds].
+     */
+    val drawnBounds: Rect? = null,
+) {
+    /** The bounds the node draws at: [drawnBounds], or [stageBounds] when it has no own transform. */
+    val drawnStageBounds: Rect get() = drawnBounds ?: stageBounds
+}
 
 /**
  * ModifierLocal carrying a lazy stage visibility/spotlight alpha provider (`0f..1f`) down layout
@@ -119,6 +129,7 @@ class StageInspectionRegistry {
     private val contentAlphaProviders = mutableMapOf<String, () -> Float>()
     private val coordinatesProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val stageRootProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
+    private val drawnBoundsProviders = mutableMapOf<String, () -> Rect?>()
 
     private fun bumpBoundsVersion() {
         plainBoundsVersion += 1L
@@ -132,6 +143,7 @@ class StageInspectionRegistry {
         contentAlphaProvider: (() -> Float)? = null,
         coordinatesProvider: (() -> LayoutCoordinates?)? = null,
         stageRootProvider: (() -> LayoutCoordinates?)? = null,
+        drawnBoundsProvider: (() -> Rect?)? = null,
     ) {
         if (owner != null) {
             nodeOwners[snapshot.elementId] = owner
@@ -148,10 +160,15 @@ class StageInspectionRegistry {
         if (stageRootProvider != null) {
             stageRootProviders[snapshot.elementId] = stageRootProvider
         }
+        if (drawnBoundsProvider != null) {
+            drawnBoundsProviders[snapshot.elementId] = drawnBoundsProvider
+        }
         Snapshot.withoutReadObservation {
+            val drawnChanged = nodes[snapshot.elementId]?.drawnBounds != snapshot.drawnBounds
             if (nodes[snapshot.elementId] != snapshot) {
                 nodes[snapshot.elementId] = snapshot
             }
+            if (drawnChanged && recordedBounds[snapshot.elementId] == snapshot.stageBounds) bumpBoundsVersion()
             if (recordedBounds[snapshot.elementId] != snapshot.stageBounds) {
                 recordedBounds[snapshot.elementId] = snapshot.stageBounds
                 bumpBoundsVersion()
@@ -181,6 +198,17 @@ class StageInspectionRegistry {
         return recordedBounds[elementId]
     }
 
+    /**
+     * The live bounds [elementId] draws at, after its own transform (see
+     * [StageNodeSnapshot.drawnStageBounds]); falls back to the recorded snapshot.
+     */
+    fun liveDrawnStageBoundsOf(elementId: String): Rect? {
+        @Suppress("UNUSED_VARIABLE")
+        val version = boundsVersion
+        drawnBoundsProviders[elementId]?.invoke()?.let { return it }
+        return nodes[elementId]?.drawnStageBounds
+    }
+
     fun recordMetadata(meta: StageElementMetadata, owner: Any? = null) {
         if (owner != null) {
             metadataOwners[meta.elementId] = owner
@@ -201,6 +229,7 @@ class StageInspectionRegistry {
         contentAlphaProviders.remove(elementId)
         coordinatesProviders.remove(elementId)
         stageRootProviders.remove(elementId)
+        drawnBoundsProviders.remove(elementId)
         nodes.remove(elementId)
         metadata.remove(elementId)
         if (recordedBounds.remove(elementId) != null) {
@@ -215,6 +244,7 @@ class StageInspectionRegistry {
         contentAlphaProviders.remove(elementId)
             coordinatesProviders.remove(elementId)
             stageRootProviders.remove(elementId)
+            drawnBoundsProviders.remove(elementId)
             nodes.remove(elementId)
             if (recordedBounds.remove(elementId) != null) {
                 bumpBoundsVersion()
@@ -232,10 +262,11 @@ class StageInspectionRegistry {
             .map { snap ->
                 val liveAlpha = effectiveAlphaOf(snap.elementId)
                 val liveBounds = liveStageBoundsOf(snap.elementId) ?: snap.stageBounds
-                if (liveAlpha == snap.effectiveAlpha && liveBounds == snap.stageBounds) {
+                val liveDrawn = drawnBoundsProviders[snap.elementId]?.invoke() ?: snap.drawnBounds
+                if (liveAlpha == snap.effectiveAlpha && liveBounds == snap.stageBounds && liveDrawn == snap.drawnBounds) {
                     snap
                 } else {
-                    snap.copy(effectiveAlpha = liveAlpha, stageBounds = liveBounds)
+                    snap.copy(effectiveAlpha = liveAlpha, stageBounds = liveBounds, drawnBounds = liveDrawn)
                 }
             }
 
@@ -246,6 +277,7 @@ class StageInspectionRegistry {
         contentAlphaProviders.clear()
         coordinatesProviders.clear()
         stageRootProviders.clear()
+        drawnBoundsProviders.clear()
         nodes.clear()
         metadata.clear()
         if (recordedBounds.isNotEmpty()) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -235,16 +236,25 @@ fun DocumentStageDirectEditOverlay(
         }
     }
 
-    // The node's real stage bounds. Smart guides snap to these, never to the widened hit rect below.
+    // The node's layout bounds (its frame on the stage), for text baselines and the W × H readout.
     fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeStageBounds(
         controller = controller,
         nodeId = n.id,
         stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
     )
 
+    // Where the node draws: its layout bounds through its `scale` about `origin`, `rotation` and `offset`.
+    // Smart guides snap to these, never to the widened hit rect below.
+    fun nodeDrawnBounds(n: NodeSpec, layoutOverride: Rect? = null): Rect? = DocumentElementArrangeOps.nodeDrawnStageBounds(
+        controller = controller,
+        nodeId = n.id,
+        stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+        layoutOverride = layoutOverride,
+    )
+
     // Selection chrome and hit testing: at least 16 overlay px per side, so tiny nodes stay grabbable.
     fun nodeStageRect(n: NodeSpec, scale: Float = latestSafeScale): Rect? {
-        val bounds = nodeStageBounds(n) ?: return null
+        val bounds = nodeDrawnBounds(n) ?: return null
         val bw = bounds.width.coerceAtLeast(16f / scale)
         val bh = bounds.height.coerceAtLeast(16f / scale)
         return Rect(bounds.left, bounds.top, bounds.left + bw, bounds.top + bh)
@@ -254,7 +264,8 @@ fun DocumentStageDirectEditOverlay(
         buildStageSmartGuideSpace(
             controller = controller,
             nodes = latestResolvedNodes,
-            nodeRect = { nodeStageBounds(it) },
+            nodeRect = { nodeDrawnBounds(it) },
+            layoutRect = { nodeStageBounds(it) },
             alphaOf = { id -> inspectionRegistry?.nodes?.get(id)?.effectiveAlpha },
             movingIds = moving,
             stageWidth = latestStageWidth,
@@ -262,11 +273,17 @@ fun DocumentStageDirectEditOverlay(
         )
     }
     smartGuides.baselinesProvider = { id ->
-        latestResolvedNodes.firstOrNull { it.id == id }?.let { n -> nodeStageBounds(n)?.let { textBaselineOffsets(controller, n, it) } }
+        latestResolvedNodes.firstOrNull { it.id == id }?.let { n ->
+            val layout = nodeStageBounds(n) ?: return@let null
+            val drawn = nodeDrawnBounds(n) ?: layout
+            // Measured from the top of the drawn bounds, which is what the drag moves.
+            textBaselineOffsets(controller, n, layout)?.let { BaselineOffsets(it.first + layout.top - drawn.top, it.last + layout.top - drawn.top) }
+        }
     }
 
     fun buildSnapSnapshots(nodes: List<NodeSpec>): List<StageNodeSnapshot> {
-        val inspected = inspectionRegistry?.nodes?.values?.toList().orEmpty()
+        // The marquee picks what it touches on screen: each node's drawn bounds.
+        val inspected = inspectionRegistry?.nodes?.values?.map { it.copy(stageBounds = it.drawnStageBounds) }.orEmpty()
         if (inspected.isNotEmpty()) return inspected
         return nodes.mapNotNull { n ->
             val r = nodeStageRect(n) ?: return@mapNotNull null
@@ -493,7 +510,7 @@ fun DocumentStageDirectEditOverlay(
                                         if (movingSet.isNotEmpty()) {
                                             dragging = true
                                             dragStartBounds = StageArrangeMath.unionBounds(
-                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeStageBounds(it) },
+                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeDrawnBounds(it) },
                                             )
                                             guideSpace = smartGuides.spaceProvider(movingSet)
                                             movingBaselines = movingSet.singleOrNull()?.let { smartGuides.baselinesProvider(it) }
@@ -505,7 +522,7 @@ fun DocumentStageDirectEditOverlay(
                                     // Guides snap the selection's combined bounds; holding ⌘ / Ctrl turns snapping off.
                                     val snapResult = StageSmartGuideEngine.move(
                                         space = guideSpace ?: smartGuides.spaceProvider(movingSet),
-                                        startBounds = dragStartBounds ?: nodeStageBounds(hitNode) ?: Rect.Zero,
+                                        startBounds = dragStartBounds ?: nodeDrawnBounds(hitNode) ?: Rect.Zero,
                                         rawDelta = Offset(rawStageDx, rawStageDy),
                                         viewportScale = curScale,
                                         snapDisabled = isSmartGuideSnapSuppressed(event.keyboardModifiers),
@@ -563,6 +580,8 @@ fun DocumentStageDirectEditOverlay(
                 safeScale = safeScale,
                 overlaySizePx = overlaySizePx,
                 nodeRect = { nodeStageRect(it, safeScale) },
+                layoutRect = { nodeStageBounds(it) },
+                drawnRect = { n, layout -> nodeDrawnBounds(n, layout) },
             )
         }
 
@@ -664,6 +683,8 @@ private fun StageSelectionChrome(
     safeScale: Float,
     overlaySizePx: IntSize,
     nodeRect: (NodeSpec) -> Rect?,
+    layoutRect: (NodeSpec) -> Rect?,
+    drawnRect: (NodeSpec, Rect) -> Rect?,
 ) {
     val density = LocalDensity.current
     val accent = inspectorAccent()
@@ -675,18 +696,27 @@ private fun StageSelectionChrome(
 
     val slide = controller.activeSlide()
     val inspectionRegistry = LocalStageInspectionRegistry.current
+    // Drawn rects place the outline, handles and hit boxes; layout rects (the authored frame) feed
+    // the W × H readout and the resize math.
     val displayRects = LinkedHashMap<String, Rect>()
+    val layoutRects = LinkedHashMap<String, Rect>()
     for (node in resolvedNodes) {
         var r = nodeRect(node) ?: continue
+        var layout = layoutRect(node) ?: r
         if (node.id == controller.resizePreviewNodeId) {
             controller.resizePreviewFrame?.let { f ->
-                val x = (f.x ?: r.left.toDouble()).toFloat()
-                val y = (f.y ?: r.top.toDouble()).toFloat()
-                r = Rect(x, y, x + (f.w ?: r.width.toDouble()).toFloat(), y + (f.h ?: r.height.toDouble()).toFloat())
+                val x = (f.x ?: layout.left.toDouble()).toFloat()
+                val y = (f.y ?: layout.top.toDouble()).toFloat()
+                layout = Rect(x, y, x + (f.w ?: layout.width.toDouble()).toFloat(), y + (f.h ?: layout.height.toDouble()).toFloat())
+                r = drawnRect(node, layout) ?: layout
             }
         }
-        if (DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, node.id, movingIds)) r = r.translate(dx, dy)
+        if (DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, node.id, movingIds)) {
+            r = r.translate(dx, dy)
+            layout = layout.translate(dx, dy)
+        }
         displayRects[node.id] = r
+        layoutRects[node.id] = layout
     }
 
     // Per-node hit/test boxes (no chrome) keep stable test tags for automation.
@@ -747,7 +777,8 @@ private fun StageSelectionChrome(
             frameH = unionStage.height.toDouble(),
             stageScale = safeScale,
             controller = controller,
-            groupStartRects = selectedStageRects,
+            // The union frame is drawn bounds; the proportional resize maps each authored frame.
+            groupStartRects = selectedStageRects.keys.associateWith { layoutRects[it] ?: selectedStageRects.getValue(it) },
         )
     }
 
@@ -762,6 +793,13 @@ private fun StageSelectionChrome(
             frameH = singleRect.height.toDouble(),
             stageScale = safeScale,
             controller = controller,
+            // The handles sit on the drawn bounds; a drag maps back to the authored frame.
+            drawnToLayout = resolvedNodes.firstOrNull { it.id == single }
+                ?.takeIf { singleRect != layoutRects[single] }
+                ?.let { node ->
+                    val reference = layoutRects[single] ?: singleRect
+                    { drawn: Rect -> NodeDrawTransform.layoutForDrawn({ drawnRect(node, it) ?: it }, reference, drawn) }
+                },
         )
         resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
     }
@@ -771,10 +809,12 @@ private fun StageSelectionChrome(
     if (isMoving || resizingIds.isNotEmpty()) {
         val activeIds = if (isMoving) movingIds else resizingIds
         val activeStage = StageArrangeMath.unionBounds(activeIds.mapNotNull { displayRects[it] }) ?: return
+        // The readout shows the authored frame, not the scaled bounds it draws at.
+        val activeLayout = StageArrangeMath.unionBounds(activeIds.mapNotNull { layoutRects[it] }) ?: activeStage
         val text = if (isMoving) {
-            "X ${formatHalfUnit(activeStage.left.toDouble())}  Y ${formatHalfUnit(activeStage.top.toDouble())}"
+            "X ${formatHalfUnit(activeLayout.left.toDouble())}  Y ${formatHalfUnit(activeLayout.top.toDouble())}"
         } else {
-            "${formatHalfUnit(activeStage.width.toDouble())} × ${formatHalfUnit(activeStage.height.toDouble())}"
+            "${formatHalfUnit(activeLayout.width.toDouble())} × ${formatHalfUnit(activeLayout.height.toDouble())}"
         }
         StageDimensionPill(
             text = text,
