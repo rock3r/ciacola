@@ -101,17 +101,40 @@ internal fun buildStageSmartGuideSpace(
 }
 
 /**
- * Baselines of text node [node] whose on-stage bounds are [bounds], in stage units from the top of the bounds. The
- * measurer works in the node's own frame units; a scaled node scales its baselines by the bounds-to-frame ratio.
+ * Baselines of text node [node] whose on-stage bounds are [bounds], in stage units from the top of the bounds, where
+ * the stage draws them. The measurer works in the node's own frame units.
+ *
+ * A node with an explicit frame width has untransformed frame [bounds], so its baselines go through the same layer
+ * transform the renderer applies: `scale` about the `origin` (the centre by default), then the `offset`. A rotated
+ * node has no horizontal baseline. A node without a frame width has measured stage bounds, so its baselines scale by
+ * the bounds-to-layout width ratio.
  */
 internal fun textBaselineOffsets(controller: DocumentElementInspectorController, node: NodeSpec, bounds: Rect): BaselineOffsets? {
     val payload = node.text ?: return null
     val measurer = controller.textBaselineMeasurer ?: return null
-    val frameWidth = node.frame?.w ?: bounds.width.toDouble()
+    if (node.rotation % 360.0 != 0.0) return null
+    val explicitWidth = node.frame?.w
+    val frameWidth = explicitWidth ?: bounds.width.toDouble()
     if (frameWidth <= 0.0) return null
     val measured = runCatching { measurer.baselinesAt(payload, frameWidth) }.getOrNull() ?: return null
+    if (explicitWidth != null) {
+        return BaselineOffsets(
+            first = renderedBaselineOffset(measured.first, bounds.height.toDouble(), node).toFloat(),
+            last = renderedBaselineOffset(measured.last, bounds.height.toDouble(), node).toFloat(),
+        )
+    }
     val scale = (bounds.width / frameWidth.toFloat()).takeIf { it.isFinite() && it > 0f } ?: 1f
     return BaselineOffsets(first = measured.first.toFloat() * scale, last = measured.last.toFloat() * scale)
+}
+
+/**
+ * Where a baseline [baseline] units below the top of an untransformed frame [frameHeight] units tall lands, measured
+ * from that same top, after the renderer's node layer transform: vertical scale about the origin, then the offset.
+ */
+internal fun renderedBaselineOffset(baseline: Double, frameHeight: Double, node: NodeSpec): Double {
+    val scaleY = node.scale?.scaleY ?: 1.0
+    val originY = (node.origin?.y ?: 0.5) * frameHeight
+    return originY + (baseline - originY) * scaleY + (node.offset?.y ?: 0.0)
 }
 
 /** The guide colour: an orange from the Jewel palette, distinct from the blue selection accent. */
