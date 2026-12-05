@@ -4,6 +4,7 @@ import org.gradle.jvm.toolchain.JvmVendorSpec
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
 import io.github.fourlastor.construo.task.windows.ReplaceWinIconTask
+import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Duration
@@ -641,8 +642,17 @@ afterEvaluate {
         val decksDir = File(decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath))
         doFirst {
             // The app opens the first deck when it cannot find the requested one, which would
-            // train the cache on the wrong deck. Fail instead.
-            if (!File(decksDir, "$deck.deck.json").isFile) {
+            // train the cache on the wrong deck. Fail instead. Like the app's deck discovery, match
+            // the top-level "id" of each *.deck.json file, or its file name when it has no id.
+            val deckFiles = decksDir.listFiles { file ->
+                file.isFile && !file.name.startsWith(".") && file.name.endsWith(".deck.json")
+            }.orEmpty()
+            val found = deckFiles.any { file ->
+                val id = runCatching { (JsonSlurper().parse(file) as? Map<*, *>)?.get("id") as? String }
+                    .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                (id ?: file.name.removeSuffix(".deck.json")) == deck || file.name == "$deck.deck.json"
+            }
+            if (!found) {
                 throw GradleException(
                     "No deck '$deck' in $decksDir. Pass -Pciacola.aot.deck=<id> and, for a deck " +
                         "outside the repository, -Pciacola.decks.dir=<folder>.",
