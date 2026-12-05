@@ -401,7 +401,7 @@ private fun DocumentFlowChildSlot(
         ctx = itemCtx,
         parentAlreadyFading = parentAlreadyFading || desc.usesUnmatchedAlpha,
         maxWidthPx = Int.MAX_VALUE,
-        modifier = modifier,
+        modifier = modifier.flowChildTextBoxConstraints { evalProvider().resolvedNode },
     )
 }
 

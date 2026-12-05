@@ -522,11 +522,12 @@ internal fun TravellingFlowContainer(
                     val f = node.frame
                     val wPx = f?.w?.roundToInt()?.coerceAtLeast(0)
                     val hPx = node.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
+                    // A text box lays out as in a stack: unbounded in width without a width, and in height.
                     val fallbackConstraints = Constraints(
                         minWidth = wPx ?: 0,
-                        maxWidth = wPx ?: innerConstraints.maxWidth,
+                        maxWidth = wPx ?: if (node.isWidthlessTextBox) Constraints.Infinity else innerConstraints.maxWidth,
                         minHeight = hPx ?: 0,
-                        maxHeight = hPx ?: innerConstraints.maxHeight,
+                        maxHeight = hPx ?: if (node.text?.isTextBox == true) Constraints.Infinity else innerConstraints.maxHeight,
                     )
                     val pl = measurables[i].measure(fallbackConstraints)
                     placeables += pl

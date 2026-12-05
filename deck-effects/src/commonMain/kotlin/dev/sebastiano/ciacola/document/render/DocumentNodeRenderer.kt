@@ -673,7 +673,12 @@ internal fun DocumentNodeItem(
                         modifier = nodeModifier,
                         surfaceProvider = surfaceProvider,
                         maxWidthPxProvider = maxWidthPxProvider,
-                        verticalAlign = settledText.textAreaVerticalAlignment(),
+                        // A change build can change the alignment or turn the area into a box, so read it live.
+                        verticalAlign = if (desc.hasBeatChangeBuild) {
+                            remember(evalProvider) { liveTextVerticalAlignment { evalProvider().resolvedNode.text } }
+                        } else {
+                            settledText.textAreaVerticalAlignment()
+                        },
                     )
                 }
             }

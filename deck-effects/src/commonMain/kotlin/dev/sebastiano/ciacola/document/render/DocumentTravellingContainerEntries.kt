@@ -297,10 +297,15 @@ internal fun RenderTravellingChildEntry(
                             minWidth = fwPx ?: constraints.minWidth,
                             maxWidth = fwPx ?: if (rn.isWidthlessTextBox) Constraints.Infinity else constraints.maxWidth,
                             minHeight = fhPx ?: constraints.minHeight,
-                            maxHeight = fhPx ?: constraints.maxHeight,
+                            maxHeight = fhPx ?: if (rn.text?.isTextBox == true) Constraints.Infinity else constraints.maxHeight,
                         )
                         val p = measurable.measure(c)
-                        layout(p.width, p.height) { p.place(0, 0) }
+                        // A text box can lay out past the parent's constraints. Report a size inside them
+                        // and place the box at the start, so the text runs past the edge instead of
+                        // being centred on it.
+                        val w = if (fwPx == null) p.width.coerceIn(constraints.minWidth, constraints.maxWidth) else p.width
+                        val h = if (fhPx == null) p.height.coerceIn(constraints.minHeight, constraints.maxHeight) else p.height
+                        layout(w, h) { p.place(0, 0) }
                     }
                 } else {
                     var sized = m

@@ -194,6 +194,14 @@ internal fun TextPayload?.textAreaVerticalBias(): Float = when {
  * text does not jump on the first frame. [progress] is read at layout time, so the move only
  * re-places the text.
  */
+/**
+ * The vertical alignment of [text], read at layout time. A change build that changes `verticalAlign`,
+ * or turns a text area into a text box, moves the text on the frame it applies, not when the step
+ * settles. A text box, or no text, aligns to the top, which places the text as no alignment does.
+ */
+internal fun liveTextVerticalAlignment(text: () -> TextPayload?): Alignment.Vertical =
+    Alignment.Vertical { size, space -> (text()?.textAreaVerticalAlignment() ?: Alignment.Top).align(size, space) }
+
 internal fun travellingTextVerticalAlignment(
     from: TextPayload?,
     to: TextPayload?,
