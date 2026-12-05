@@ -6,8 +6,11 @@ package dev.sebastiano.ciacola.document
  * - `TRANSITION_ELEMENTS_IGNORED`: `elements` only applies to a `magicMove` transition.
  * - `TRANSITION_ELEMENT_UNPAIRED`: the key is not the destination id of a matched pair, so the
  *   override never plays.
- * - `TRANSITION_ELEMENT_BAD_RANGE`: a negative `durationMs`.
- * - `INVALID_MOTION_PATH`: a `path` that does not parse.
+ * - `INVALID_MOTION_PATH`: a `path` that does not parse, or has a number too large to be finite.
+ *
+ * Each override's `durationMs` and `curve` get the shared timing checks at load (see
+ * `DeckValidationHelpers.validateTransition`), so a negative duration or an out-of-range spring
+ * never reaches playback.
  */
 internal object MagicMoveElementValidation {
 
@@ -37,14 +40,6 @@ internal object MagicMoveElementValidation {
                         "TRANSITION_ELEMENT_UNPAIRED",
                         "$addr/$key",
                         "No element with id '$key' travels in this Magic Move, so its override never plays.",
-                    )
-                }
-                if ((element.durationMs ?: 0) < 0) {
-                    issues += DocumentIssue(
-                        IssueSeverity.LintError,
-                        "TRANSITION_ELEMENT_BAD_RANGE",
-                        "$addr/$key/durationMs",
-                        "'durationMs' must not be negative (got ${element.durationMs}).",
                     )
                 }
                 val path = element.path

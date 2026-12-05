@@ -90,7 +90,11 @@ class MagicMoveElementSchemaTest {
         fun codes(t: TransitionSpec) = mutableListOf<DocumentIssue>()
             .also { MagicMoveElementValidation.validate(twoSlides(t), it) }
             .map { it.code to it.address }
-        val bad = mapOf("ghost" to MagicMoveElementSpec(durationMs = -1), "card" to MagicMoveElementSpec(path = "M 0 0 Q"))
+        val bad = mapOf(
+            "ghost" to MagicMoveElementSpec(durationMs = 800),
+            "card" to MagicMoveElementSpec(path = "M 0 0 Q"),
+            "far" to MagicMoveElementSpec(path = "M 0 0 L 1e400 0"),
+        )
         assertEquals(
             listOf("TRANSITION_ELEMENTS_IGNORED" to "a/transition/elements"),
             codes(TransitionSpec(type = TransitionType.Dissolve, elements = bad)),
@@ -98,12 +102,47 @@ class MagicMoveElementSchemaTest {
         assertEquals(
             setOf(
                 "TRANSITION_ELEMENT_UNPAIRED" to "a/transition/elements/ghost",
-                "TRANSITION_ELEMENT_BAD_RANGE" to "a/transition/elements/ghost/durationMs",
+                "TRANSITION_ELEMENT_UNPAIRED" to "a/transition/elements/far",
                 "INVALID_MOTION_PATH" to "a/transition/elements/card/path",
+                "INVALID_MOTION_PATH" to "a/transition/elements/far/path",
             ),
             codes(TransitionSpec(type = TransitionType.MagicMove, elements = bad)).toSet(),
         )
         assertEquals(emptyList(), codes(TransitionSpec(type = TransitionType.MagicMove, elements = mapOf("card" to MagicMoveElementSpec(durationMs = 800)))))
+    }
+
+    /** Decodes [doc] as printed JSON with [element] spliced in as `card`'s override. */
+    private fun decodeWith(element: String): DeckDecodeResult {
+        val printed = CanonicalJson.print(
+            twoSlides(TransitionSpec(type = TransitionType.MagicMove, elements = mapOf("card" to MagicMoveElementSpec(durationMs = 1)))),
+        )
+        val marker = "\"card\": {"
+        val start = printed.indexOf(marker)
+        val end = printed.indexOf('}', start)
+        assertTrue(start >= 0 && end > start, printed)
+        return DeckDocumentCodec.decode(printed.substring(0, start) + "\"card\": $element" + printed.substring(end + 1))
+    }
+
+    @Test
+    fun `an element's out-of-range spring is rejected at load with its address`() {
+        val result = assertIs<DeckDecodeResult.Failure>(decodeWith("""{ "curve": { "spring": { "damping": 0.8, "stiffness": -1 } } }"""))
+        val error = result.errors.single { it.code == "SPRING_STIFFNESS_OUT_OF_RANGE" }
+        assertEquals("a/transition/elements/card", error.address)
+        assertTrue("-1" in error.message, error.message)
+    }
+
+    @Test
+    fun `an element's negative duration is rejected at load like the transition's`() {
+        val result = assertIs<DeckDecodeResult.Failure>(decodeWith("""{ "durationMs": -5 }"""))
+        assertEquals("a/transition/elements/card", result.errors.single { it.code == "NEGATIVE_DURATION_MS" }.address)
+    }
+
+    @Test
+    fun `a valid element override with a spring still loads`() {
+        val result = assertIs<DeckDecodeResult.Success>(decodeWith("""{ "curve": { "spring": { "damping": 0.8, "stiffness": 300 } }, "path": "M 0 0 L 300 0" }"""))
+        val element = result.document.slides[0].transition!!.elements.getValue("card")
+        assertEquals(Curve.Spring(damping = 0.8, stiffness = 300.0), element.curve)
+        assertEquals("M 0 0 L 300 0", element.path)
     }
 
     @Test

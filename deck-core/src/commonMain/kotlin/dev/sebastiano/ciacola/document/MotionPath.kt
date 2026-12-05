@@ -239,7 +239,9 @@ class MotionPath private constructor(val segments: List<Segment>) {
             var lastControl: Point? = null
             var lastQuad: Point? = null
             fun isCommand(t: String) = t.length == 1 && t[0].isLetter()
-            fun num(): Double = tokens.getOrNull(i++)?.takeUnless(::isCommand)?.toDoubleOrNull() ?: throw IllegalArgumentException()
+            // A number too large for a Double (such as 1e400) parses as infinity: malformed here.
+            fun num(): Double = tokens.getOrNull(i++)?.takeUnless(::isCommand)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+                ?: throw IllegalArgumentException()
             fun pt(rel: Boolean): Point {
                 val x = num()
                 val y = num()
