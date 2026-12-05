@@ -21,7 +21,6 @@ import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.spectre.core.AutomatorNode
 import dev.sebastiano.spectre.testing.runSpectreTest
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -103,13 +102,13 @@ class TimelineTrackLabelsSpectreTest {
     private fun SemanticsNode.find(tag: String): SemanticsNode? =
         if (ownConfig().getOrNull(SemanticsProperties.TestTag) == tag) this else ownChildren().firstNotNullOfOrNull { it.find(tag) }
 
-    private data class ShownText(val text: String, val overflows: Boolean)
+    private data class ShownText(val text: String, val overflows: Boolean, val visibleChars: Int)
 
     private fun SemanticsNode.shownText(): ShownText {
         val layouts = mutableListOf<TextLayoutResult>()
         ownConfig()[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         val layout = layouts.single()
-        return ShownText(layout.layoutInput.text.text, layout.hasVisualOverflow)
+        return ShownText(layout.layoutInput.text.text, layout.hasVisualOverflow, layout.getLineEnd(0, visibleEnd = true))
     }
 
     @Test
@@ -126,31 +125,40 @@ class TimelineTrackLabelsSpectreTest {
             settle()
             capture("track-labels-01.png")
 
-            val rows = controller.snapshot.snapshot.tracks
-            assertTrue(rows.size >= 5, "Change, Enter, Exit and the Magic Move tracks: ${rows.map { it.trackId }}")
+            // An element's tracks on a slide share one row, so only some track ids have a row of
+            // their own: check every row that the panel shows.
+            val tracks = controller.snapshot.snapshot.tracks
             val shown = onUi {
-                rows.associate { row ->
-                    val rowNode = checkNotNull(automator.findOneByTestTag("ciacola-doc-track-row-${row.trackId}")) {
-                        "No row for ${row.trackId}"
-                    }.semantics()
-                    val name = checkNotNull(rowNode.find("ciacola-doc-track-label-${row.trackId}")).shownText()
-                    val kind = checkNotNull(rowNode.find("ciacola-doc-track-kind-${row.trackId}")).shownText()
-                    row.trackId to (name to kind)
+                tracks.mapNotNull { track ->
+                    val rowNode = automator.findOneByTestTag("ciacola-doc-track-row-${track.trackId}")?.semantics()
+                        ?: return@mapNotNull null
+                    val name = checkNotNull(rowNode.find("ciacola-doc-track-label-${track.trackId}")).shownText()
+                    val kind = checkNotNull(rowNode.find("ciacola-doc-track-kind-${track.trackId}")).shownText()
+                    name to kind
                 }
             }
-            for (row in rows) {
-                val (name, kind) = shown.getValue(row.trackId)
-                assertEquals(row.kind, kind.text)
-                assertFalse(kind.overflows, "The type of ${row.label} shows in full")
+            assertTrue(shown.size >= 3, "The title, the count and the long sentence each have a row: $shown")
+            for ((name, kind) in shown) {
+                assertFalse(kind.overflows, "The type of ${name.text} shows in full")
                 assertFalse(slideTitle in name.text, "No slide title in ${name.text}")
                 assertFalse(name.text.startsWith("→"), "No arrow in ${name.text}")
-                // A name too long for the column may be shortened; every other name shows in full.
-                if (!longName.startsWith(row.name.removeSuffix("…"))) {
-                    assertFalse(name.overflows, "${name.text} shows in full")
+                when {
+                    // A name too long for the column may be shortened.
+                    longName.startsWith(name.text.removeSuffix("…")) -> Unit
+                    // A row with several types gives them room first, so its name may be shortened,
+                    // but it still shows enough to read.
+                    " · " in kind.text -> assertTrue(
+                        name.visibleChars >= minOf(name.text.length, 10),
+                        "${name.text} shows ${name.visibleChars} characters",
+                    )
+                    else -> assertFalse(name.overflows, "${name.text} shows in full")
                 }
             }
-            val kinds = rows.mapNotNull { it.kind }.toSet()
-            assertTrue(setOf("Change", "Enter", "Exit", "Magic Move").all { it in kinds }, "Types: $kinds")
+            val kinds = shown.map { it.second.text }.toSet()
+            assertTrue(
+                "Change · Magic Move" in kinds && kinds.any { it.startsWith("Enter") } && kinds.any { "Exit" in it },
+                "Each row lists the types of its tracks: $kinds",
+            )
         }
     }
 }

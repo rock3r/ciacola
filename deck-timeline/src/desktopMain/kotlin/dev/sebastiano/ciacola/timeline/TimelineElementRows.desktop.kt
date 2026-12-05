@@ -14,8 +14,8 @@ import dev.sebastiano.ciacola.document.TrackKind
  * the Animate pane still work on one build or move at a time.
  *
  * Only element tracks merge: slide-wide transition tracks, specimen parameter tracks and loop rows
- * stay as they are. A row with one track keeps its own label; a merged row is labelled with the
- * element's name from [elementName].
+ * stay as they are. A row with one track keeps its own label; a merged row shows the element's
+ * name from [elementName], then the types of its tracks in order (`Change · Magic Move`).
  *
  * The merged row takes the id, the position and the category of the element's first track.
  */
@@ -39,8 +39,9 @@ internal fun groupTrackRowsByElement(
             out += row
             continue
         }
-        val label = refs[row.trackId]?.let(elementName) ?: row.label
-        out += row.copy(label = label, blocks = group.flatMap { it.blocks }.sortedBy { it.startMs })
+        val name = refs[row.trackId]?.let(elementName) ?: row.name
+        val kind = group.mapNotNull { it.kind }.distinct().joinToString(" · ").ifEmpty { null }
+        out += row.copy(label = name, name = name, kind = kind, blocks = group.flatMap { it.blocks }.sortedBy { it.startMs })
     }
     return out
 }

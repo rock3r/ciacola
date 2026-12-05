@@ -115,6 +115,8 @@ class TimelineElementRowsTest {
         assertEquals(1, titleRows.size)
         val titleRow = titleRows.single()
         assertEquals("It is just alpha", titleRow.label, "A merged row is named after its element")
+        assertEquals("It is just alpha", titleRow.name)
+        assertEquals("Change · Magic Move", titleRow.kind, "The row lists the types of its tracks in order")
         assertEquals(
             setOf(controller.changeRef().trackId, controller.moveRef().trackId),
             titleRow.memberTrackIds().toSet(),
@@ -126,6 +128,7 @@ class TimelineElementRowsTest {
         val cardRow = rows.single { row -> row.memberTrackIds().any { (controller.snapshot.trackRefsByTrackId[it]?.referencedNodeId()) == "card" } }
         assertEquals(2, cardRow.blocks.size)
         assertEquals("Card", cardRow.label)
+        assertEquals("Enter · Exit", cardRow.kind)
 
         // Nothing was lost or listed twice.
         assertEquals(ungrouped.flatMap { it.blocks }.map { it.id }.toSet(), rows.flatMap { it.blocks }.map { it.id }.toSet())
