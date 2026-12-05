@@ -488,10 +488,12 @@ fun WarpCodeAdapter(
         val liveHeightPx = liveNode?.frame?.h?.roundToInt()?.coerceAtLeast(1) ?: fixedHeightPx
         val fillBoxWidth = liveFit == "fillWidth" || liveFit == "compact"
         val resolvedMaxW = liveWidthPx ?: constraints.maxWidth
+        // The card fills a declared frame height (text stays top-aligned), so what is drawn matches
+        // the node's frame and its Studio outline. Width still follows `fit`.
         val innerConstraints = Constraints(
             minWidth = if (fillBoxWidth && liveWidthPx != null) resolvedMaxW else 0,
             maxWidth = resolvedMaxW,
-            minHeight = 0,
+            minHeight = liveHeightPx ?: 0,
             maxHeight = liveHeightPx ?: constraints.maxHeight,
         )
         val placeable = measurables.first().measure(innerConstraints)
