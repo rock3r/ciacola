@@ -35,6 +35,17 @@ class DesktopExportActions(
     val exportVideo: () -> Unit,
 )
 
+/** Easel's own menu items, for an app that lays out the menu bar itself (`DesktopEasel(menuBar = …)`). */
+class EaselMenuItems internal constructor(
+    private val windowItems: @Composable MenuScope.(includeOverview: Boolean) -> Unit,
+) {
+    /** The `Easel` menu's items: Overview (unless [includeOverview] is `false`), Fullscreen and Scale. */
+    @Composable
+    fun MenuScope.WindowItems(includeOverview: Boolean = true) {
+        windowItems(includeOverview)
+    }
+}
+
 private val StoryWindowMinimumSize = Dimension(640, 420)
 
 @Composable
@@ -68,6 +79,12 @@ fun ApplicationScope.DesktopEasel(
     exportObserver: ExportObserver? = null,
     /** Application menus placed ahead of the Easel menu (e.g. File, Edit, View). */
     leadingMenus: @Composable MenuBarScope.() -> Unit = {},
+    /**
+     * Replaces the whole default menu bar ([leadingMenus], Easel, Export and one menu per window)
+     * when set, so an app can order its menus itself. It places Easel's own items with [EaselMenuItems]
+     * and each window's items with `EaselWindow.Menu()`.
+     */
+    menuBar: (@Composable MenuBarScope.(EaselMenuItems) -> Unit)? = null,
     fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
     /** Hoisted overview visibility, so an app can open the overview itself or redefine what Esc does. */
     overview: OverviewVisibility? = null,
@@ -124,7 +141,21 @@ fun ApplicationScope.DesktopEasel(
 
     @Composable
     fun FrameWindowScope.Toolbar() {
-        MenuBar {
+        if (menuBar != null) {
+            val storyboard = animatic.storyboard
+            val items = remember(storyboard, storyWindowState, storyWindow, overviewVisibility, fullscreenShortcut) {
+                EaselMenuItems { includeOverview ->
+                    DesktopMenuItems(
+                        storyboard,
+                        storyWindowState,
+                        storyWindow,
+                        overviewVisibility.takeIf { includeOverview },
+                        fullscreenShortcut,
+                    )
+                }
+            }
+            MenuBar { menuBar(items) }
+        } else MenuBar {
             leadingMenus()
             DesktopMenu(animatic.storyboard, storyWindowState, storyWindow, overviewVisibility, fullscreenShortcut)
             ExportMenu(

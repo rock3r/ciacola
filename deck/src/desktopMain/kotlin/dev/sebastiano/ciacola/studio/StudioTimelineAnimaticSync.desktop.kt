@@ -3,9 +3,7 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -671,25 +669,4 @@ internal fun timelineLoopActivationOriginMillis(
         ?: row.blocks.lastOrNull { it.startMs.toLong() <= rawMs }
         ?: row.blocks.firstOrNull()
     return block?.startMs?.toLong()
-}
-
-@Composable
-internal fun rememberFreeLoopClockMillis(
-    deckKey: String,
-    animate: Boolean,
-): LongState {
-    val freeClockMs = remember(deckKey) { mutableLongStateOf(0L) }
-    LaunchedEffect(deckKey, animate) {
-        if (!animate) return@LaunchedEffect
-        var prevNanos = -1L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (prevNanos >= 0L) {
-                    freeClockMs.longValue += ((nanos - prevNanos) / 1_000_000L).coerceAtLeast(0L)
-                }
-                prevNanos = nanos
-            }
-        }
-    }
-    return freeClockMs
 }
