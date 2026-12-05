@@ -93,9 +93,10 @@ class PresentationWarmUp internal constructor(
  * and only while Studio is idle. It holds while [isBusy] and for a short time after any mouse or key
  * input, and it stops a unit part-way when a hold starts.
  *
- * The first pass starts shortly after the deck loads. After an edit ([contentVersion] changes), a
- * new pass draws only the units whose slides changed, once Studio has been idle for a moment.
- * [presenting] holds the work: Present never waits for it.
+ * The first pass starts shortly after the deck loads. An edit ([contentVersion] changes) holds the
+ * work at once. Once Studio has been idle for a moment, a new plan queues only the units whose slides
+ * changed: the units already drawn stay drawn, and the progress keeps counting them. [presenting]
+ * holds the work: Present never waits for it.
  *
  * [sceneKey] gives everything that decides how a slide by scene index looks (see
  * [presentationWarmUpSceneKey]), so the warm-up can tell which units changed.
@@ -138,6 +139,8 @@ fun rememberPresentationWarmUp(
             return@LaunchedEffect
         }
         val firstPass = controller.phase == WarmUpPhase.Idle
+        // The queued units may describe slides that changed: draw nothing until the new plan is in.
+        controller.onContentChanged()
         delay(if (firstPass) FIRST_PASS_DELAY_MS else IDLE_AFTER_EDIT_MS)
         snapshotFlow { controller.heldByActivity || controller.presenting }.first { !it }
         val live = latestAnimatic
@@ -147,8 +150,14 @@ fun rememberPresentationWarmUp(
             it.sceneIndex == current.sceneIndex && it.frameIndex == current.frameIndex
         }.coerceAtLeast(0)
         val plan = PresentationWarmUpPlanner.plan(states, startState = startState, sceneKey = latestSceneKey)
-        val queued = controller.schedule(plan)
-        log.info("Presentation warm-up scheduled: {} of {} units", queued, plan.size)
+        val scheduled = controller.schedule(plan)
+        log.info(
+            "Presentation warm-up scheduled: {} of {} units to draw, {} kept warm, {} requeued by edits",
+            scheduled.queued,
+            scheduled.total,
+            scheduled.kept,
+            scheduled.changed,
+        )
     }
 
     return remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
@@ -189,7 +198,8 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
     // A hold removes the hidden stage, so renderers with their own frame loop (particles) stop too.
-    // The loop below then waits in awaitCanRun and seeks again once the stage is back.
+    // The loop below then waits in awaitCanRun, and seeks again once the stage is back. A unit that a
+    // hold stopped part-way goes on from its next point.
     WarmUpContentWhileRunning(controller) { Easel(warm, modifier = Modifier.fillMaxSize()) }
     LaunchedEffect(warm, controller) {
         var activeTotal = 0L
@@ -198,8 +208,9 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
         while (controller.awaitCanRun()) {
             val unit = controller.nextUnit ?: break
             val t0 = System.nanoTime()
-            val finished = if (unit.segment >= warm.stateDescriptors.size) {
-                true
+            val firstPoint = controller.resumePoint(unit)
+            val nextPoint = if (unit.segment >= warm.stateDescriptors.size) {
+                unit.fractions.size
             } else {
                 drawWarmUpPoints(
                     fractions = unit.fractions,
@@ -207,11 +218,15 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
                     canContinue = { controller.canRun && controller.nextUnit == unit },
                     seek = { fraction -> warm.seekToSegment(unit.segment, fraction, rebuildScene = false) },
                     awaitFrame = ::awaitOneFrame,
+                    firstPoint = firstPoint,
                 )
             }
-            // Held part-way (the user started to drag, scrub, type or present): drop the unit's
-            // progress and draw it again from its first point once Studio is idle.
-            if (!finished) continue
+            if (nextPoint < unit.fractions.size) {
+                // Held part-way (the user started to drag, type, edit or present): keep the points
+                // drawn so far, and go on from the next one once Studio is idle.
+                controller.pauseUnit(unit, nextPoint, System.nanoTime() - t0)
+                continue
+            }
             val active = System.nanoTime() - t0
             activeTotal += active
             drawn++
@@ -289,7 +304,7 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
         val percent = progress?.percent ?: 0
         val status = when {
             controller.userPaused -> "Paused at $percent%"
-            controller.heldByActivity -> "$percent% · Waiting while you edit"
+            controller.heldByActivity || controller.awaitingPlan -> "$percent% · Waiting while you edit"
             else -> "$percent% · ${WarmUpProgress.formatEta(progress?.etaMillis)}"
         }
         Text(status, color = colors.text.info, modifier = Modifier.testTag("ciacola-warmup-status"))

@@ -43,7 +43,7 @@ class PresentationWarmUpKeysTest {
         val first = plan(document)
         controller.schedule(first)
         first.forEach { controller.completeUnit(it, 1L) }
-        assertEquals(first.size, controller.schedule(plan(edited)), "a theme edit re-warms every unit")
+        assertEquals(first.size, controller.schedule(plan(edited)).queued, "a theme edit re-warms every unit")
     }
 
     @Test
@@ -79,26 +79,33 @@ class PresentationWarmUpKeysTest {
     }
 
     @Test
-    fun `points stop before the next point once a hold starts`() = runBlocking {
+    fun `points stop before the next point once a hold starts, and go on from there`() = runBlocking {
         val seeks = mutableListOf<Float>()
         var frames = 0
         var allowed = 2
-        val finished = drawWarmUpPoints(
-            fractions = listOf(0f, 0.25f, 0.5f, 0.75f),
+        val fractions = listOf(0f, 0.25f, 0.5f, 0.75f)
+        val stoppedAt = drawWarmUpPoints(
+            fractions = fractions,
             framesPerPoint = 2,
             canContinue = { allowed-- > 0 },
             seek = { seeks += it },
             awaitFrame = { frames++ },
         )
-        assertFalse(finished)
+        assertEquals(2, stoppedAt, "the hold stops the unit before its third point")
         assertEquals(listOf(0f, 0.25f), seeks, "only the points before the hold are drawn")
         assertEquals(4, frames)
 
         seeks.clear()
-        assertTrue(
-            drawWarmUpPoints(listOf(0f, 0.5f), framesPerPoint = 1, canContinue = { true }, seek = { seeks += it }, awaitFrame = {}),
+        val finishedAt = drawWarmUpPoints(
+            fractions = fractions,
+            framesPerPoint = 1,
+            canContinue = { true },
+            seek = { seeks += it },
+            awaitFrame = {},
+            firstPoint = stoppedAt,
         )
-        assertEquals(listOf(0f, 0.5f), seeks)
+        assertEquals(fractions.size, finishedAt)
+        assertEquals(listOf(0.5f, 0.75f), seeks, "the unit goes on from where the hold stopped it")
     }
 
     @Test
