@@ -60,8 +60,8 @@ private const val FIRST_PASS_DELAY_MS = 1_000L
 /** Studio must stay unedited this long before a pass re-warms the changed segments. */
 private const val IDLE_AFTER_EDIT_MS = 2_000L
 
-/** A drag counts as finished this long after the mouse button is released. */
-private const val DRAG_SETTLE_MS = 400L
+/** Studio counts as idle this long after the last mouse or key input. */
+private const val INPUT_SETTLE_MS = 400L
 
 private const val ACTIVITY_POLL_MS = 100L
 
@@ -89,15 +89,16 @@ class PresentationWarmUp internal constructor(
  * The warm-up draws every beat and every slide transition at fixed points in a separate, hidden
  * window, with its own animatic and render session ([warmStoryboard]), so nothing it does reaches
  * the live stage. That warms the work shared by the whole process (class loading and compiled code,
- * text and image caches). It runs at low priority: one unit at a time with a pause in between, and
- * held while [isBusy] or while the user drags with the mouse.
+ * text and image caches). It runs at low priority: one point at a time with a pause between units,
+ * and only while Studio is idle. It holds while [isBusy] and for a short time after any mouse or key
+ * input, and it stops a unit part-way when a hold starts.
  *
  * The first pass starts shortly after the deck loads. After an edit ([contentVersion] changes), a
  * new pass draws only the units whose slides changed, once Studio has been idle for a moment.
  * [presenting] holds the work: Present never waits for it.
  *
- * [sceneKey] gives the content of a slide by scene index (for example the slide spec and the theme
- * name), so the warm-up can tell which units changed.
+ * [sceneKey] gives everything that decides how a slide by scene index looks (see
+ * [presentationWarmUpSceneKey]), so the warm-up can tell which units changed.
  */
 @Composable
 fun rememberPresentationWarmUp(
@@ -117,14 +118,16 @@ fun rememberPresentationWarmUp(
 
     SideEffect { controller.presenting = presenting }
 
-    val mouse = remember { MouseDragTracker() }
-    DisposableEffect(mouse) {
-        mouse.install()
-        onDispose { mouse.uninstall() }
+    val input = remember(controller) {
+        InputActivityTracker(onInput = { if (!controller.heldByActivity) controller.heldByActivity = true })
     }
-    LaunchedEffect(controller, mouse) {
+    DisposableEffect(input) {
+        input.install()
+        onDispose { input.uninstall() }
+    }
+    LaunchedEffect(controller, input) {
         while (true) {
-            controller.heldByActivity = latestBusy() || mouse.isDragging(System.nanoTime())
+            controller.heldByActivity = latestBusy() || input.activity.isActive(System.nanoTime())
             delay(ACTIVITY_POLL_MS)
         }
     }
@@ -173,7 +176,7 @@ fun PresentationWarmUpWindow(warmUp: PresentationWarmUp) {
         resizable = false,
     ) {
         SideEffect { window.isAutoRequestFocus = false }
-        WarmUpRunner(controller, warmUp.storyboard())
+        PresentationWarmUpIsolation { WarmUpRunner(controller, warmUp.storyboard()) }
     }
 }
 
@@ -193,12 +196,20 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
         while (controller.awaitCanRun()) {
             val unit = controller.nextUnit ?: break
             val t0 = System.nanoTime()
-            if (unit.segment < warm.stateDescriptors.size) {
-                for (fraction in unit.fractions) {
-                    warm.seekToSegment(unit.segment, fraction, rebuildScene = false)
-                    repeat(FRAMES_PER_POINT) { withFrameNanos { } }
-                }
+            val finished = if (unit.segment >= warm.stateDescriptors.size) {
+                true
+            } else {
+                drawWarmUpPoints(
+                    fractions = unit.fractions,
+                    framesPerPoint = FRAMES_PER_POINT,
+                    canContinue = { controller.canRun && controller.nextUnit == unit },
+                    seek = { fraction -> warm.seekToSegment(unit.segment, fraction, rebuildScene = false) },
+                    awaitFrame = ::awaitOneFrame,
+                )
             }
+            // Held part-way (the user started to drag, scrub, type or present): drop the unit's
+            // progress and draw it again from its first point once Studio is idle.
+            if (!finished) continue
             val active = System.nanoTime() - t0
             activeTotal += active
             drawn++
@@ -216,6 +227,10 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
             delay(UNIT_GAP_MS)
         }
     }
+}
+
+private suspend fun awaitOneFrame() {
+    withFrameNanos { }
 }
 
 /**
@@ -290,17 +305,21 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
 }
 
 /**
- * Watches the mouse in every window of the app, so the warm-up can hold while the user drags:
- * moving a node, scrubbing the timeline, resizing a panel.
+ * Watches mouse and key input in every window of the app, so the warm-up holds while the user works
+ * in Studio: dragging a node, scrubbing the timeline, resizing a panel, moving the pointer, typing.
+ * [onInput] runs on the event thread for every input event, so the hold starts at once instead of at
+ * the next poll.
  */
-private class MouseDragTracker : AWTEventListener {
-    @Volatile private var buttonDown = false
-
-    @Volatile private var lastReleaseNanos = 0L
+private class InputActivityTracker(private val onInput: () -> Unit) : AWTEventListener {
+    val activity = InputActivity(settleNanos = INPUT_SETTLE_MS * 1_000_000L)
 
     fun install() {
         runCatching {
-            Toolkit.getDefaultToolkit().addAWTEventListener(this, AWTEvent.MOUSE_EVENT_MASK)
+            Toolkit.getDefaultToolkit().addAWTEventListener(
+                this,
+                AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK or
+                    AWTEvent.MOUSE_WHEEL_EVENT_MASK or AWTEvent.KEY_EVENT_MASK,
+            )
         }
     }
 
@@ -309,15 +328,12 @@ private class MouseDragTracker : AWTEventListener {
     }
 
     override fun eventDispatched(event: AWTEvent) {
+        val now = System.nanoTime()
         when (event.id) {
-            MouseEvent.MOUSE_PRESSED -> buttonDown = true
-            MouseEvent.MOUSE_RELEASED -> {
-                buttonDown = false
-                lastReleaseNanos = System.nanoTime()
-            }
+            MouseEvent.MOUSE_PRESSED -> activity.onButtonPressed(now)
+            MouseEvent.MOUSE_RELEASED -> activity.onButtonReleased(now)
+            else -> activity.onInput(now)
         }
+        onInput()
     }
-
-    fun isDragging(nowNanos: Long): Boolean =
-        buttonDown || (lastReleaseNanos != 0L && nowNanos - lastReleaseNanos < DRAG_SETTLE_MS * 1_000_000L)
 }

@@ -117,3 +117,50 @@ class PresentationWarmUpController {
         return canRun
     }
 }
+
+/**
+ * Draws one unit, one point at a time: seeks to each fraction and waits [framesPerPoint] frames.
+ * Checks [canContinue] before every point, so a hold stops the unit after at most one point instead
+ * of after the whole unit. Returns `false` when it stopped early.
+ */
+internal suspend fun drawWarmUpPoints(
+    fractions: List<Float>,
+    framesPerPoint: Int,
+    canContinue: () -> Boolean,
+    seek: suspend (fraction: Float) -> Unit,
+    awaitFrame: suspend () -> Unit,
+): Boolean {
+    for (fraction in fractions) {
+        if (!canContinue()) return false
+        seek(fraction)
+        repeat(framesPerPoint) { awaitFrame() }
+    }
+    return true
+}
+
+/**
+ * Tells whether the user is using Studio: a mouse button is down, or there was any mouse or key
+ * input in the last [settleNanos]. The warm-up holds while this is active.
+ */
+internal class InputActivity(private val settleNanos: Long) {
+    @Volatile private var buttonDown = false
+
+    @Volatile private var lastInputNanos = Long.MIN_VALUE
+
+    fun onButtonPressed(nowNanos: Long) {
+        buttonDown = true
+        lastInputNanos = nowNanos
+    }
+
+    fun onButtonReleased(nowNanos: Long) {
+        buttonDown = false
+        lastInputNanos = nowNanos
+    }
+
+    fun onInput(nowNanos: Long) {
+        lastInputNanos = nowNanos
+    }
+
+    fun isActive(nowNanos: Long): Boolean =
+        buttonDown || (lastInputNanos != Long.MIN_VALUE && nowNanos - lastInputNanos < settleNanos)
+}

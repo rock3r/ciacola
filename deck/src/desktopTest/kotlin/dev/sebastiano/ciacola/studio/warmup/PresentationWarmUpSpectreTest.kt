@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Point
 import java.awt.event.KeyEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -103,6 +104,44 @@ class PresentationWarmUpSpectreTest {
             assertNull(automator.findOneByTestTag("ciacola-warmup-notice"), "no notice on stage")
             assertNull(automator.findOneByTestTag("ciacola-warmup-ready"), "no ready text on stage")
             assertNavigationWorks(Storyboard.Index(0, 0))
+        }
+    }
+
+    @Test
+    fun selectingAndDraggingAStageElementWorksDuringTheWarmUp(): Unit = runSpectreTest(timeout = 180.seconds) {
+        val studio = qa.launchStudio(
+            deckId = DeckCatalog.FOUNDATION_ID,
+            timelineDocked = true,
+            worker = "warmup-select-drag",
+            presentationWarmUp = true,
+        )
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            // Let the warm-up draw the displayed slide and move on to the next ones, as it does in use.
+            automator.waitUntil(description = "the warm-up draws past the displayed slide", timeout = 20.seconds) {
+                completedUnits() >= 4 || warmUpController.phase == WarmUpPhase.Ready
+            }
+            val eyebrowId = "s1:eyebrow"
+            assertTrue(stageInspectionRegistry.nodes.containsKey(eyebrowId), "the live stage still owns its nodes")
+            val boundsBefore = checkNotNull(stageInspectionRegistry.liveStageBoundsOf(eyebrowId))
+
+            automator.click(checkNotNull(automator.findOneByTestTag("ciacola-studio-tab-design")))
+            settle()
+            val eyebrow = stageText("FOUNDATION / PROVISIONAL", exact = true)
+            automator.click(eyebrow)
+            settle()
+            assertEquals(eyebrowId, elementController.selectedNodeId, "a click on the stage selects the element")
+
+            val from = eyebrow.centerOnScreen
+            awtDrag(from, Point(from.x + 80, from.y + 40), steps = 16)
+            settle()
+            assertTrue(store.canUndo, "the drag moved the element")
+            assertEquals(eyebrowId, elementController.selectedNodeId, "the element stays selected")
+            val boundsAfter = checkNotNull(stageInspectionRegistry.liveStageBoundsOf(eyebrowId))
+            assertTrue(
+                boundsAfter.left > boundsBefore.left && boundsAfter.top > boundsBefore.top,
+                "the live bounds follow the drag ($boundsBefore -> $boundsAfter)",
+            )
         }
     }
 

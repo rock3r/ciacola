@@ -106,6 +106,7 @@ import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
 import dev.sebastiano.ciacola.studio.warmup.loadPresentationWarmUpEnabled
 import dev.sebastiano.ciacola.studio.warmup.persistPresentationWarmUpEnabled
+import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
 import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
@@ -488,8 +489,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         enabled = warmUpEnabled,
         presenting = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present,
         contentVersion = store.revision to themeController.activeThemeName,
-        sceneKey = { sceneIndex ->
-            store.document.slides.filterNot { it.skipped }.getOrNull(sceneIndex) to themeController.activeThemeName
+        sceneKey = remember(store.document, themeController.activeThemeName) {
+            presentationWarmUpSceneKey(store.document, themeController.activeThemeName)
         },
         isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
         warmStoryboard = renderPipelines.warmUpStoryboard,

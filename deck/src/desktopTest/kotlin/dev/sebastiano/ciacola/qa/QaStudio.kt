@@ -111,6 +111,7 @@ import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpController
+import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
 import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveInitialDeckId
 import dev.sebastiano.ciacola.studio.saveSpeakerNote
@@ -1551,7 +1552,7 @@ fun launchStudio(
                     enabled = true,
                     presenting = studioWorkspace.mode == StudioMode.Present,
                     contentVersion = store.revision,
-                    sceneKey = { sceneIndex -> store.document.slides.filterNot { it.skipped }.getOrNull(sceneIndex) },
+                    sceneKey = presentationWarmUpSceneKey(store.document, warmUpConfig.themeName),
                     isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
                     warmStoryboard = { rememberDocumentStoryboard(session = warmUpSession, config = warmUpConfig) },
                 )
@@ -1587,6 +1588,8 @@ fun launchStudio(
                 CompositionLocalProvider(
                     LocalAuthoringTextInputTracker provides textInputTracker,
                     LocalStageInteractiveRegistry provides stageInteractiveRegistry,
+                    // As in the app: every window under the Studio shell (the warm-up window included) sees it.
+                    LocalStageInspectionRegistry provides stageInspectionRegistry,
                     LocalStageDragPreview provides stageDragPreview,
                 ) {
                     CiacolaJewelTheme(isDark = activePreset == DeckThemePreset.StageDark) {
