@@ -11,6 +11,10 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlotPhase
+import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.TextMorphSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.TextPayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -80,6 +84,70 @@ class TextMorphSequencedPhasesTest {
         val phases = controller.resolvedTextMorphPhases(controller.morphRef())
         assertEquals(160, phases.move.delayMs)
         assertEquals(480, phases.enter.delayMs)
+    }
+
+    @Test
+    fun resizingKeepsAManuallyPlacedWordAtItsAbsoluteStart() {
+        // Place the entering word by hand at 600 ms: the bar then ends at 600 + 200 = 800 ms.
+        val probe = DocumentTimelineController(store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded))
+        val entering = probe.morphRef().trackPlan.pieces!!.slots.single { it.phase == SlotPhase.Enter }.address
+        val manual = TextMorphSpec(stagger = Stagger(manual = mapOf(entering to 600)))
+        val base = doc()
+        val node = base.slides[0].nodes.single()
+        val withManual = base.copy(
+            slides = listOf(
+                base.slides[0].copy(
+                    nodes = listOf(node.copy(builds = listOf((node.builds.single() as Build.Change).copy(morph = manual)))),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(withManual, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertEquals(800, controller.morphRef().trackPlan.durationMs)
+
+        assertTrue(controller.resizeTrackBarDuration(controller.morphRef(), 1_000, useActiveGesture = false))
+        assertEquals(1_000, controller.morphRef().trackPlan.durationMs, "The replanned bar ends where it was dropped")
+        val slot = controller.morphRef().trackPlan.pieces!!.slots.single { it.address == entering }
+        assertEquals(600, slot.startMs, "The manual start does not move")
+    }
+
+    @Test
+    fun resizingADefaultMagicMoveMorphWritesTheTransitionDuration() {
+        fun textNode(text: String) = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain(text)),
+        )
+        val deck = DeckDocument(
+            id = "mm",
+            title = "Magic Move",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(textNode("one two three")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 500),
+                ),
+                SlideSpec(id = "s2", nodes = listOf(textNode("one four three"))),
+            ),
+        )
+        val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun ref() = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
+        assertEquals(500, ref().trackPlan.durationMs)
+
+        assertTrue(controller.resizeTrackBarDuration(ref(), 800, useActiveGesture = false))
+        val tr = store.document.slides[0].transition!!
+        assertEquals(800, tr.durationMs)
+        assertNull(tr.phases?.move?.durationMs, "No move override: the defaults stay proportional")
+        assertEquals(800, ref().trackPlan.durationMs)
+
+        // A second resize still scales the whole sequence.
+        assertTrue(controller.resizeTrackBarDuration(ref(), 600, useActiveGesture = false))
+        assertEquals(600, ref().trackPlan.durationMs)
     }
 
     @Test

@@ -565,8 +565,10 @@ internal object DocumentTimelineMutationSupport {
 
     /**
      * Mutation plan for resizing a text-morph timeline bar to a requested total span.
-     * - [fallbackDurationMs]: updated `build.durationMs` (slide build) or
-     *   `transition.phases.move.durationMs` (cross-slide transition) when inherited phases control the span.
+     * - [fallbackDurationMs]: the morph's new base duration `D`, written to `build.durationMs` (slide
+     *   build), or to the field the transition's `D` comes from: `transition.phases.move.durationMs`
+     *   when that is set, else `transition.durationMs` ([baseIsTransitionDuration]). Writing `D` where
+     *   it already lives keeps every default proportional.
      * - [morphPhaseDurations]: explicit per-phase durations to persist on the morph's `phases` when
      *   explicit phase durations control or bound the span.
      */
@@ -575,6 +577,8 @@ internal object DocumentTimelineMutationSupport {
         val morphPhaseDurations: Map<SlotPhase, Int> = emptyMap(),
         /** Delays pinned to their current value, so writing durations does not move a phase's start. */
         val morphPhaseDelays: Map<SlotPhase, Int> = emptyMap(),
+        /** A transition's `D` lives in `transition.durationMs`, not in an explicit move phase. */
+        val baseIsTransitionDuration: Boolean = false,
     )
 
     /**
@@ -656,6 +660,7 @@ internal object DocumentTimelineMutationSupport {
             fallbackCurve = fallbackCurve,
             phasesForBase = { effectivePhases },
             baseIsEditable = fallbackCurve !is Curve.Spring,
+            manualAddresses = resolvedMorph?.stagger?.manual?.keys.orEmpty(),
         )
     }
 
@@ -709,7 +714,16 @@ internal object DocumentTimelineMutationSupport {
                 if (moveTracksBase) relativeParentPhases?.copy(move = parentMove?.copy(durationMs = base)) else effectivePhases
             },
             baseIsEditable = moveCurve !is Curve.Spring,
-        )
+            manualAddresses = resolvedMorph?.stagger?.manual?.keys.orEmpty(),
+        )?.let { plan ->
+            // Without an explicit move duration, `D` is the transition's own duration. Writing it
+            // there, not as a new move phase, keeps the defaults proportional on the next plan.
+            if (plan.fallbackDurationMs != null && tr.phases?.move?.durationMs == null) {
+                plan.copy(baseIsTransitionDuration = true)
+            } else {
+                plan
+            }
+        }
     }
 
     /** Applies a [TextMorphResizePlan] to a slide build's timing and/or `build.morph.phases`. */

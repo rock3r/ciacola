@@ -167,6 +167,11 @@ internal object DocumentTimelineTrackEdits {
                         ) { d ->
                             DocumentTimelineMutationSupport.applyTransitionTextMorphResizeDoc(d, c.activeThemeName, ref, plan)
                         }
+                        plan.fallbackDurationMs != null && plan.baseIsTransitionDuration -> c.updateTransitionDuration(
+                            fromSlideId = ref.fromSlideId,
+                            durationMs = plan.fallbackDurationMs,
+                            useActiveGesture = useActiveGesture,
+                        )
                         plan.fallbackDurationMs != null -> c.updateTransitionPhaseTiming(
                             fromSlideId = ref.fromSlideId,
                             phase = phase,

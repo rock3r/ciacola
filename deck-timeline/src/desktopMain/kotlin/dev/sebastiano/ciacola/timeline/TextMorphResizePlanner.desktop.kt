@@ -34,6 +34,7 @@ internal object TextMorphResizePlanner {
         fallbackCurve: Curve,
         phasesForBase: (Int) -> Phases?,
         baseIsEditable: Boolean,
+        manualAddresses: Set<String> = emptySet(),
     ): DocumentTimelineMutationSupport.TextMorphResizePlan? {
         val clamped = requestedSpanMs.coerceAtLeast(0)
         if (pieces.slots.isEmpty()) return DocumentTimelineMutationSupport.TextMorphResizePlan(fallbackDurationMs = clamped)
@@ -56,20 +57,35 @@ internal object TextMorphResizePlanner {
 
         val current = resolveAt(currentBaseDurationMs)
         val present = SlotPhase.entries.filter { phase -> pieces.slots.any { it.phase == phase } }
-        // Per-piece stagger sits on top of the phase delay and does not depend on `D`.
+        // A cascaded piece starts at its stagger offset on top of the phase delay; that offset does
+        // not depend on `D`. A piece with a manual start (`stagger.manual`) starts at that absolute
+        // time, whatever the phase delay, as SegmentPlanner places it. Only its duration follows `D`.
         val staggerTail = present.associateWith { phase ->
-            pieces.slots.filter { it.phase == phase }.maxOf { it.startMs } - current.getValue(phase).delayMs
+            pieces.slots.filter { it.phase == phase && it.address !in manualAddresses }
+                .maxOfOrNull { it.startMs - current.getValue(phase).delayMs }
         }
+        val manualStart = present.associateWith { phase ->
+            pieces.slots.filter { it.phase == phase && it.address in manualAddresses }.maxOfOrNull { it.startMs }
+        }
+
+        /** The latest start of any piece of [phase] when the phase starts at [delayMs]. */
+        fun lastStart(phase: SlotPhase, delayMs: Int): Int = maxOf(
+            staggerTail.getValue(phase)?.let { it + delayMs } ?: Int.MIN_VALUE,
+            manualStart.getValue(phase) ?: Int.MIN_VALUE,
+        )
+
+        fun endOf(phase: SlotPhase, timing: TextMorphPhaseDefaults.PhaseTiming): Int =
+            lastStart(phase, timing.delayMs) + timing.durationMs
 
         fun spanAt(base: Int): Int {
             val resolved = resolveAt(base)
-            return present.maxOf { phase -> staggerTail.getValue(phase) + resolved.getValue(phase).endMs }
+            return present.maxOf { phase -> endOf(phase, resolved.getValue(phase)) }
         }
 
         val editable = present.filter { current.getValue(it).curve !is Curve.Spring }
         if (editable.isEmpty()) return null
         val springFloorMs = present.filter { current.getValue(it).curve is Curve.Spring }
-            .maxOfOrNull { staggerTail.getValue(it) + current.getValue(it).endMs } ?: 0
+            .maxOfOrNull { endOf(it, current.getValue(it)) } ?: 0
         val targetSpanMs = maxOf(clamped, springFloorMs)
         if (targetSpanMs == currentSpanMs) {
             return if (clamped == currentSpanMs) DocumentTimelineMutationSupport.TextMorphResizePlan() else null
@@ -90,7 +106,7 @@ internal object TextMorphResizePlanner {
 
         // Explicit edit: pin every present phase's start, then stretch or trim the phases that end
         // at (when growing) or past (when shrinking) the target.
-        val ends = editable.associateWith { staggerTail.getValue(it) + current.getValue(it).endMs }
+        val ends = editable.associateWith { endOf(it, current.getValue(it)) }
         val changed = if (targetSpanMs > currentSpanMs) {
             val lastEnd = ends.values.max()
             editable.filter { ends.getValue(it) == lastEnd }
@@ -99,8 +115,7 @@ internal object TextMorphResizePlanner {
         }
         if (changed.isEmpty()) return null
         val durations = changed.associateWith { phase ->
-            val lastStart = staggerTail.getValue(phase) + current.getValue(phase).delayMs
-            (targetSpanMs - lastStart).coerceAtLeast(0)
+            (targetSpanMs - lastStart(phase, current.getValue(phase).delayMs)).coerceAtLeast(0)
         }
         val currentPhases = phasesForBase(currentBaseDurationMs)
         val pinnedDelays = present.filter { phase ->
