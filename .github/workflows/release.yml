@@ -1,7 +1,8 @@
 name: Release
 
-# Runs when a v<semver> tag is pushed. It checks the project, builds a signed and notarized
-# macOS app, and attaches it to a draft GitHub release. A person publishes the draft.
+# Runs when a v<semver> tag is pushed. It checks the project, builds signed and notarized macOS
+# apps (Apple silicon and Intel) and unsigned Windows and Linux apps, and attaches all of them to a
+# draft GitHub release. A person publishes the draft.
 # See docs/RELEASING.md.
 
 on:
@@ -48,7 +49,7 @@ jobs:
         run: ./gradlew check --no-parallel --continue -x wasmJsBrowserTest
 
   macos-release-artifacts:
-    name: Build signed and notarized macOS app
+    name: Build signed and notarized macOS apps
     needs:
       - release-gate
     uses: ./.github/workflows/macos-release-artifacts.yml
@@ -64,23 +65,90 @@ jobs:
       APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
       APPLE_NOTARY_API_ISSUER: ${{ secrets.APPLE_NOTARY_API_ISSUER }}
 
+  desktop-release-artifacts:
+    name: Build unsigned ${{ matrix.zip }} app
+    needs:
+      - release-gate
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each platform builds its own uber jar and trains its own AOT cache on a matching runner.
+          - target: windowsX64
+            zip: windows-x64
+            runner: windows-latest
+          - target: linuxX64
+            zip: linux-x64
+            runner: ubuntu-latest
+          - target: linuxArm64
+            zip: linux-arm64
+            runner: ubuntu-24.04-arm
+    env:
+      RELEASE_VERSION: ${{ needs.release-gate.outputs.version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install a virtual display and OpenGL libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb unzip libegl1 libgl1 libgl1-mesa-dri
+
+      - name: Build the app with a trained AOT cache (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            ./gradlew :deck:packageCiacola${{ matrix.target }} -Pciacola.version="$RELEASE_VERSION"
+
+      - name: Build the app with a trained AOT cache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./gradlew.bat :deck:packageCiacola${{ matrix.target }} "-Pciacola.version=$env:RELEASE_VERSION"
+
+      - name: Name the zip after the release
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "deck/build/construo/dist/Ciacola-${{ matrix.zip }}.zip" \
+            "$RUNNER_TEMP/release/Ciacola-$RELEASE_VERSION-${{ matrix.zip }}.zip"
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ciacola-${{ matrix.zip }}
+          path: ${{ runner.temp }}/release/Ciacola-${{ needs.release-gate.outputs.version }}-${{ matrix.zip }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    name: Attach the app to a draft GitHub release
+    name: Attach the apps to a draft GitHub release
     runs-on: ubuntu-latest
     needs:
       - release-gate
       - macos-release-artifacts
+      - desktop-release-artifacts
     permissions:
       contents: write
     env:
       RELEASE_VERSION: ${{ needs.release-gate.outputs.version }}
 
     steps:
-      - name: Download the signed app
+      - name: Download the apps
         uses: actions/download-artifact@v4
         with:
-          name: ciacola-macos-arm64
+          pattern: ciacola-*
           path: ${{ runner.temp }}/release
+          merge-multiple: true
 
       - name: Create or update the draft release
         env:
@@ -95,6 +163,10 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --draft "${prerelease[@]}" \
               --title "Ciacola $RELEASE_VERSION" --verify-tag
-          gh release upload "$GITHUB_REF_NAME" \
-            "$RUNNER_TEMP/release/Ciacola-$RELEASE_VERSION-macos-arm64.zip" \
-            --clobber
+          files=()
+          for platform in macos-arm64 macos-x64 windows-x64 linux-x64 linux-arm64; do
+            file="$RUNNER_TEMP/release/Ciacola-$RELEASE_VERSION-$platform.zip"
+            test -s "$file" || { echo "Missing $file" >&2; exit 1; }
+            files+=("$file")
+          done
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

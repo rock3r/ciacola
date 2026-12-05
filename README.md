@@ -82,7 +82,7 @@ CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
 | [Deck Schema Reference](docs/DECK-SCHEMA.md) | Authoritative `<deckId>.deck.json` v1 schema, animations (`builds`), transitions, curves, and specimen payloads |
 | [Architecture & Foundation Notes](docs/DECK-FOUNDATION.md) | Module DAG, `DeckDocumentStore` & atomic sync, isolated `RenderSession`s, source attribution, and verification record |
 | [MagicText v2 Seam](docs/MAGIC-TEXT-V2-SEAM.md) | `DeckTextRenderer` contract, `MagicTextDiff`, and Two-Condition Admission character-safety design |
-| [Releasing](docs/RELEASING.md) | Building the macOS app package, the AOT cache, and the signed and notarized release |
+| [Releasing](docs/RELEASING.md) | Building the app packages for macOS, Windows and Linux, their AOT caches, and the release (signed and notarized on macOS) |
 
 ---
 
