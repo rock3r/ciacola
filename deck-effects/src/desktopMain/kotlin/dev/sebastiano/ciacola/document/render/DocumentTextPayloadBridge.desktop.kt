@@ -99,6 +99,7 @@ actual fun DocumentTextPayloadView(
         themeTypography = themeTypography,
         colorResolver = colorResolver,
         fontResolverHandle = fontResolverHandle,
+        density = density,
         maxWidthPx = maxWidthPx,
         autofitHeight = autofitHeight,
         maxWidthPxProvider = maxWidthPxProvider,

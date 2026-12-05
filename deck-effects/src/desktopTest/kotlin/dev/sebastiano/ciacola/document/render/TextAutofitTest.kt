@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Density
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -19,6 +20,7 @@ import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.autofitFrameHeight
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
@@ -74,6 +76,17 @@ class TextAutofitTest {
         assertSame(long, documentTextFitter(twoThemes, fontResolverHandle = null).fit(long, 400.0, 240.0), "small body text fits")
         val fitted = documentTextFitter(twoThemes, fontResolverHandle = null, themeName = "dark").fit(long, 400.0, 240.0)
         assertTrue(checkNotNull(fitted.size) < 60.0, "the active theme's 60-unit body text shrinks, was ${fitted.size}")
+    }
+
+    @Test
+    fun `the fit measures at the render font scale`() = runComposeUiTest {
+        setContent {}
+        val atScale1 = documentTextFitter(doc, fontResolverHandle = null).fit(long, 400.0, 240.0)
+        val fitterAtScale2 = documentTextFitter(doc, fontResolverHandle = null, density = Density(2f, fontScale = 2f))
+        assertNotSame(atScale1, fitterAtScale2.fit(atScale1, 400.0, 240.0), "text that fits at font scale 1 overflows at font scale 2")
+        val atScale2 = fitterAtScale2.fit(long, 400.0, 240.0)
+        assertSame(atScale2, fitterAtScale2.fit(atScale2, 400.0, 240.0), "the font scale 2 fit fits at font scale 2")
+        assertTrue(checkNotNull(atScale2.size) < checkNotNull(atScale1.size), "font scale 2 needs a smaller size")
     }
 
     @Test

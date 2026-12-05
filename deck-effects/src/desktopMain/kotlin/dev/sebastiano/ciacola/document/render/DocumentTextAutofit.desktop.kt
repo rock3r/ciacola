@@ -2,7 +2,11 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -37,29 +41,49 @@ const val MIN_AUTOFIT_SCALE = 0.05
  * [documentTextHeightMeasurer]. It searches the font scale with a fixed number of halving steps,
  * so the cost per fit is bounded, and it remembers the last answer for each input.
  */
-fun documentTextFitter(document: DeckDocument, fontResolverHandle: Any?, themeName: String? = null): DocumentTextFitter {
+fun documentTextFitter(
+    document: DeckDocument,
+    fontResolverHandle: Any?,
+    themeName: String? = null,
+    density: Density = Density(DocumentRenderConfig().baseDensity),
+): DocumentTextFitter {
     val themeSpec = resolveActiveThemeSpec(document, themeName)
     val theme = resolveDeckTheme(document, themeName)
     val colorResolver = DocumentColorResolver(themeSpec = themeSpec, baseTheme = theme, fontResolverHandle = fontResolverHandle)
-    return documentTextFitter(theme, themeSpec?.typography.orEmpty(), colorResolver, fontResolverHandle)
+    return documentTextFitter(
+        theme = theme,
+        themeTypography = themeSpec?.typography.orEmpty(),
+        colorResolver = colorResolver,
+        fontResolverHandle = fontResolverHandle,
+        styleDensity = density,
+        measureDensity = density,
+        fontFamilyResolver = createFontFamilyResolver(),
+        layoutDirection = LayoutDirection.Ltr,
+    )
 }
 
 /**
- * A [DocumentTextFitter] that styles text with the given [theme], [themeTypography] and
- * [colorResolver]: the ones the text is drawn with, so the fit measures the text that renders.
+ * A [DocumentTextFitter] that takes every styling and measuring input from the render path: the
+ * [theme], [themeTypography] and [colorResolver] the text is drawn with, the [styleDensity] it is
+ * styled with, and the [measureDensity] (font scale included), [fontFamilyResolver] and
+ * [layoutDirection] it is laid out with. So the fit measures the text that renders.
  */
 internal fun documentTextFitter(
     theme: DeckTheme,
     themeTypography: Map<String, TextStyleOverride>,
     colorResolver: DocumentColorResolver,
     fontResolverHandle: Any?,
+    styleDensity: Density,
+    measureDensity: Density,
+    fontFamilyResolver: FontFamily.Resolver,
+    layoutDirection: LayoutDirection,
 ): DocumentTextFitter {
-    val density = Density(DocumentRenderConfig().baseDensity)
+    val density = styleDensity
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val textMeasurer = TextMeasurer(
-        defaultFontFamilyResolver = createFontFamilyResolver(),
-        defaultDensity = density,
-        defaultLayoutDirection = LayoutDirection.Ltr,
+        defaultFontFamilyResolver = fontFamilyResolver,
+        defaultDensity = measureDensity,
+        defaultLayoutDirection = layoutDirection,
     )
     fun styled(payload: TextPayload, innerWidth: Int) = buildStyledTextV2(
         payload = payload,
@@ -75,7 +99,7 @@ internal fun documentTextFitter(
         val padding = payload.surface?.padding
         val innerWidth = (frameWidth - (padding?.left ?: 0.0) - (padding?.right ?: 0.0)).roundToInt().coerceAtLeast(1)
         val s = styled(payload, innerWidth)
-        val layout = textMeasurer.measure(text = s.text, style = s.style, constraints = Constraints(maxWidth = innerWidth), density = density)
+        val layout = textMeasurer.measure(text = s.text, style = s.style, constraints = Constraints(maxWidth = innerWidth), density = measureDensity)
         return layout.size.height + (padding?.top ?: 0.0) + (padding?.bottom ?: 0.0)
     }
     val cache = HashMap<Triple<TextPayload, Double, Double>, TextPayload>()
@@ -161,15 +185,30 @@ internal fun rememberAutofitRenderState(
     themeTypography: Map<String, TextStyleOverride>,
     colorResolver: DocumentColorResolver,
     fontResolverHandle: Any?,
+    density: Density,
     maxWidthPx: Int,
     autofitHeight: Double?,
     maxWidthPxProvider: (() -> Int)? = null,
     autofitHeightProvider: (() -> Double?)? = null,
 ): () -> DocumentTextRenderState {
     if (autofitHeightProvider == null && (autofitHeight == null || maxWidthPx == Int.MAX_VALUE)) return renderState
-    // The fit styles the text with the theme it renders with, not the document's default theme.
-    val fitter = remember(theme, themeTypography, colorResolver, fontResolverHandle) {
-        documentTextFitter(theme, themeTypography, colorResolver, fontResolverHandle)
+    // The fit styles and measures the text with the same inputs the renderer uses: the theme it
+    // renders with (not the document's default theme), the scene density and font scale, and the
+    // composition's font family resolver and layout direction.
+    val measureDensity = LocalDensity.current
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val layoutDirection = LocalLayoutDirection.current
+    val fitter = remember(theme, themeTypography, colorResolver, fontResolverHandle, density, measureDensity, fontFamilyResolver, layoutDirection) {
+        documentTextFitter(
+            theme = theme,
+            themeTypography = themeTypography,
+            colorResolver = colorResolver,
+            fontResolverHandle = fontResolverHandle,
+            styleDensity = density,
+            measureDensity = measureDensity,
+            fontFamilyResolver = fontFamilyResolver,
+            layoutDirection = layoutDirection,
+        )
     }
     return remember(renderState, fitter, maxWidthPx, autofitHeight, maxWidthPxProvider, autofitHeightProvider) {
         {
