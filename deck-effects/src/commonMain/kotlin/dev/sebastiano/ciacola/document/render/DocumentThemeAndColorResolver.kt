@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -527,8 +528,12 @@ fun buildEffectArgs(
     return EffectArgs(out)
 }
 
-/** `colorPulse` without a `color` arg tints towards the slide's accent. */
+/**
+ * `colorPulse` without a `color` arg tints towards the slide's accent; the glyph presets take their
+ * theme colours from [withThemeGlyphColors].
+ */
 internal fun EffectArgs.withThemeTint(effectId: String, colorResolver: DocumentColorResolver): EffectArgs {
+    if (effectId in TextGlyphPresetDeclarations.ids) return withThemeGlyphColors(effectId, colorResolver)
     if (effectId != MotionPresetDeclarations.COLOR_PULSE || values["color"] is Color) return this
     val accent = colorResolver.resolveOrNull("accent") ?: return this
     return EffectArgs(values + ("color" to accent))
