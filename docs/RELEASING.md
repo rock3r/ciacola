@@ -68,7 +68,10 @@ macOS and Linux use `deck/packaging/train-aot-cache.sh`. Windows uses
 `deck/packaging/windows/train-aot-cache.ps1`, which does the same steps in PowerShell.
 
 The run opens real windows and takes a few minutes. On Linux it needs a display; the workflows run
-it under `xvfb-run`. It uses a scratch home folder (`-Dciacola.home.dir`), so it does not change
+it under `xvfb-run`. Linux also needs the EGL and OpenGL libraries that Skiko loads (`libegl1`,
+`libgl1` and `libgl1-mesa-dri` on Ubuntu). GitHub's arm64 Ubuntu image does not include
+`libEGL.so.1`, so the workflows install these packages. The same libraries must be present on a
+Linux machine that runs the packaged app. It uses a scratch home folder (`-Dciacola.home.dir`), so it does not change
 the preferences, logs or recovery files of the machine that builds it. Use
 `-Pciacola.aot.deck=<deck id>` to train with a different bundled deck.
 

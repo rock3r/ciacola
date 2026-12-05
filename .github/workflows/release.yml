@@ -100,9 +100,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Install a virtual display
+      - name: Install a virtual display and OpenGL libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb unzip
+        run: sudo apt-get update && sudo apt-get install -y xvfb unzip libegl1 libgl1 libgl1-mesa-dri
 
       - name: Build the app with a trained AOT cache (Linux)
         if: runner.os == 'Linux'

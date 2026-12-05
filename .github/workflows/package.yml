@@ -64,9 +64,9 @@ jobs:
         if: runner.os == 'macOS'
         run: .github/scripts/select-xcode.sh
 
-      - name: Install a virtual display
+      - name: Install a virtual display and OpenGL libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb unzip
+        run: sudo apt-get update && sudo apt-get install -y xvfb unzip libegl1 libgl1 libgl1-mesa-dri
 
       - name: Build the app with a trained AOT cache (macOS)
         if: runner.os == 'macOS'
