@@ -185,20 +185,21 @@ internal class GridPropertyEditor(
     private fun current(): Map<String, Double> =
         targets.mapNotNull { t -> property.read(controller, t)?.let { t.id to it } }.toMap()
 
-    private fun target(id: String): EditTarget? = targets.firstOrNull { it.id == id }
-
-    private fun patchesFor(desired: Map<String, Double>): Map<String, JsonObject> {
+    private fun patchesFor(desired: Map<String, Double>, from: List<EditTarget> = targets): Map<String, JsonObject> {
         property.writeBatch?.let { return it(controller, desired) }
-        return desired.mapNotNull { (id, v) -> target(id)?.let { id to property.patchFor(controller, v, it) } }.toMap()
+        return desired.mapNotNull { (id, v) ->
+            from.firstOrNull { it.id == id }?.let { id to property.patchFor(controller, v, it) }
+        }.toMap()
     }
 
     private fun patchesFrom(values: Map<String, Double>, delta: Double): Map<String, JsonObject> =
         patchesFor(values.mapValues { (_, v) -> v + delta })
 
-    fun commit(value: Double) {
+    /** Sets [value] on [to]: by default the current selection, or the one a typed entry was made for. */
+    fun commit(value: Double, to: List<EditTarget> = targets) {
         controller.applyPatchesToNodes(
             property.undoLabel,
-            patchesFor(targets.associate { it.id to value }),
+            patchesFor(to.associate { it.id to value }, from = to),
         )
     }
 
@@ -273,11 +274,13 @@ internal fun GridPropertyField(
         mixed = shared == null,
         placeholder = editor.placeholder(),
         // A typed value sets every selected element; drags and arrows move each one by the same amount.
-        onValueChange = { v, _ -> editor.commit(v) },
+        // A typed entry goes to the elements selected when it was typed, also if the selection moves first.
+        onValueChange = { v, _ -> editor.commit(v, to = targets) },
         onNudge = { delta, inGesture -> if (inGesture) editor.scrub(delta) else editor.step(delta) },
         onBeginGesture = editor::scrubStart,
         onCommitGesture = editor::scrubEnd,
         tag = property.tag,
+        editTarget = targets.map { it.id },
         modifier = modifier,
         labelWidth = property.labelWidth,
         step = property.step,

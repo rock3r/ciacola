@@ -93,6 +93,7 @@ internal fun LoopStartRows(controller: DocumentTimelineController, ref: Document
         step = 50,
         range = 0..MAX_LOOP_START_DELAY_MS.toInt(),
         tag = "loop-start-delay",
+        editTarget = ref.loopId,
         onValueChange = { v, inGesture ->
             controller.setLoopStart(ref.loopId, start.copy(delayMs = v.toLong()), useActiveGesture = inGesture)
         },

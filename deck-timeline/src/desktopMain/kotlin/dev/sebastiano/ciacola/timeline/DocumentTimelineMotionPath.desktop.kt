@@ -175,6 +175,7 @@ internal fun BuildPathInspectorSection(
                     value = (build.alignOffset ?: 0.0).roundToInt(),
                     onValueChange = { v, g -> controller.setPathAlign(ref, true, v.toDouble(), useActiveGesture = g) },
                     tag = "track-path-offset",
+                    editTarget = ref.trackId,
                     step = 1,
                     range = -360..360,
                     suffix = "°",

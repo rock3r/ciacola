@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -370,6 +371,70 @@ class InspectorNumberFieldTest {
         runOnIdle { other.requestFocus() }
         waitForIdle()
         assertEquals(mapOf("a" to 350, "b" to 200), values.toMap())
+    }
+
+    @Test
+    fun aTypedEntryGoesToItsOwnTargetWhenTheEditTargetChangesToOneWithTheSameValue() = runComposeUiTest {
+        var target by mutableStateOf("a")
+        val values = mutableMapOf("a" to 200, "b" to 200)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                val current = target
+                InspectorNumberField(
+                    label = "Duration",
+                    value = values.getValue(current),
+                    onValueChange = { v, _ -> values[current] = v },
+                    tag = "d",
+                    editTarget = current,
+                    modifier = Modifier.width(200.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-d", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("350")
+        waitForIdle()
+        runOnIdle { target = "b" }
+        waitForIdle()
+        assertEquals(mapOf("a" to 350, "b" to 200), values.toMap(), "the switch commits the edit to its own target")
+        input.assertTextEquals("200")
+        input.performTextReplacement("420")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(mapOf("a" to 350, "b" to 420), values.toMap(), "a later edit goes to the target now shown")
+    }
+
+    @Test
+    fun aTypedEntryLeavingTheCompositionIsCheckedAgainstTheLatestRange() = runComposeUiTest {
+        var shown by mutableStateOf(true)
+        var max by mutableIntStateOf(500)
+        val commits = mutableListOf<Int>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                if (shown) {
+                    InspectorNumberField(
+                        label = "Pause",
+                        value = 100,
+                        range = 0..max,
+                        onValueChange = { v, _ -> commits += v },
+                        tag = "p",
+                        modifier = Modifier.width(200.dp),
+                    )
+                }
+            }
+        }
+        // The period grows, so the pause may now be longer than the first range allowed.
+        runOnIdle { max = 2_000 }
+        waitForIdle()
+        val input = onNodeWithTag("ciacola-scrub-input-p", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("1500")
+        waitForIdle()
+        runOnIdle { shown = false }
+        waitForIdle()
+        assertEquals(listOf(1_500), commits)
     }
 
     @Test

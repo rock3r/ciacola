@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -115,6 +116,24 @@ class BuildTimingCommitTest {
         waitForIdle()
         assertEquals(350, controller.build().durationMs, "the edit lands on the build it was typed for")
         assertEquals(asideBefore, controller.build("s1:aside").durationMs, "the newly selected build is untouched")
+    }
+
+    @Test
+    fun `a typed duration goes to its own build when the selection moves to a build of the same duration`() = runComposeUiTest {
+        val controller = showProseBuild()
+        val same = controller.build().durationMs!!
+        runOnIdle { controller.updateBuildTiming("s001", "s1:aside", 0, durationMs = same) }
+        waitForIdle()
+        typeInto("track-duration", "350")
+        runOnIdle { controller.selectTrack(controller.trackOf("s1:aside")) }
+        waitForIdle()
+        assertEquals(350, controller.build().durationMs, "the switch commits the edit to the build it was typed for")
+        assertEquals(same.toString(), shownDuration(), "the field then shows the newly selected build")
+        onNodeWithTag("ciacola-scrub-input-track-duration").performTextReplacement("420")
+        onNodeWithTag("ciacola-scrub-input-track-duration").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(350, controller.build().durationMs, "a later edit does not change the first build")
+        assertEquals(420, controller.build("s1:aside").durationMs)
     }
 
     @Test

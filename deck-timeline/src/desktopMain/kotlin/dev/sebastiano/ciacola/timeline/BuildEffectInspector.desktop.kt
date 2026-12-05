@@ -274,6 +274,7 @@ internal fun BuildDelayField(controller: DocumentTimelineController, ref: Docume
         label = "Delay",
         value = build.delayMs ?: 0,
         tag = "track-delay",
+        editTarget = ref.trackId,
         onValueChange = { v, g ->
             controller.updateBuildTiming(ref.slideId, ref.nodeId, ref.buildIndex, delayMs = v, useActiveGesture = g)
         },
