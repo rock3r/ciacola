@@ -125,13 +125,17 @@ object SimScript {
      *
      * Simulation time starts at [originMs] (slide ms, when the node appeared; see
      * [SimAppearance]), less [preRollMs]. An event from before that start fires on the first step.
+     * Events keep the order of their real times, so events that all fire on the first step still
+     * apply in the order they would have happened; declaration order only breaks exact ties.
      */
     fun schedule(events: List<BeatSimEvent>, clock: SimClock, preRollMs: Double, originMs: Double = 0.0): SimSchedule {
         val through = clock.scheduledThroughBeat
         if (events.isEmpty() || through < 0) return SimSchedule.EMPTY
-        val resolved = events.filter { it.beat <= through }.map { e ->
-            e.event(SimTime.ticksAt(clock.segmentStartMs(e.beat) + e.delayMs - originMs + preRollMs))
-        }
+        val resolved = events.filter { it.beat <= through }
+            .map { e -> e to clock.segmentStartMs(e.beat) + e.delayMs - originMs + preRollMs }
+            // sortedBy is stable, so declaration order breaks exact ties.
+            .sortedBy { (_, ms) -> ms }
+            .map { (e, ms) -> e.event(SimTime.ticksAt(ms)) }
         return SimSchedule(resolved)
     }
 }

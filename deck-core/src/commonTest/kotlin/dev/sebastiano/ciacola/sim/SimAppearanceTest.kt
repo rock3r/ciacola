@@ -148,4 +148,34 @@ class SimAppearanceTest {
         val warm = SimScript.schedule(events, c, preRollMs = 500.0, originMs = onBeat1.originMs(c))
         assertEquals(listOf(0L, SimTime.ticksAt(600.0)), warm.events.map { it.tick })
     }
+
+    @Test
+    fun buildsBeforeTheAppearanceKeepTheirTimeOrderOnTheFirstStep() {
+        val c = clock()
+        c.playheadAt(1600.0)
+        // On beat 0 a stop (500 ms in) is declared before a start (no delay): really, the emitter
+        // starts and then stops. The node enters on beat 1 with no pre-warm, so both fire on step 0.
+        val events = listOf(
+            BeatSimEvent(0, 500) { tick -> SimEvent.EmitterSwitch(tick, 0, false) },
+            BeatSimEvent(0, 0) { tick -> SimEvent.EmitterSwitch(tick, 0, true) },
+        )
+        val schedule = SimScript.schedule(events, c, preRollMs = 0.0, originMs = onBeat1.originMs(c))
+        assertEquals(
+            listOf(SimEvent.EmitterSwitch(0L, 0, true), SimEvent.EmitterSwitch(0L, 0, false)),
+            schedule.events,
+        )
+        // So the emitter ends up stopped and the system stays empty.
+        val sim = ParticleSimulation(fountain())
+        sim.schedule = schedule
+        assertEquals(0, sim.at(c, onBeat1, 2500.0).particles.count)
+        // Exact ties keep declaration order.
+        val tied = listOf(
+            BeatSimEvent(0, 0) { tick -> SimEvent.EmitterSwitch(tick, 0, false) },
+            BeatSimEvent(0, 0) { tick -> SimEvent.EmitterSwitch(tick, 0, true) },
+        )
+        assertEquals(
+            listOf(false, true),
+            SimScript.schedule(tied, c, 0.0, onBeat1.originMs(c)).events.map { (it as SimEvent.EmitterSwitch).on },
+        )
+    }
 }
