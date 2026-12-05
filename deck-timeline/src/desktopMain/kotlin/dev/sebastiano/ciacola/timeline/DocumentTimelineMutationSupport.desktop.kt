@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.MagicMoveElementTiming
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
@@ -719,6 +720,16 @@ internal object DocumentTimelineMutationSupport {
         // is also the base the defaults scale from: resizing then rewrites that shared duration.
         val parentMove = relativeParentPhases?.move
         val moveTracksBase = resolvedMorph?.phases == null && parentMove?.durationMs != null
+        // A move track's new base is written as the element's own duration (`transition.elements`).
+        // Each candidate is then planned as it will be after that write: the element's duration drops
+        // the inherited move phase duration, so the bar ends at the requested length.
+        val writesElementDuration = ref.trackPlan.kind == TrackKind.TransitionMove
+        val parentPhasesAfterWrite: (Int) -> Phases? = { base ->
+            MagicMoveElementTiming.textParentPhases(
+                (element ?: MagicMoveElementSpec()).copy(durationMs = base),
+                relativeTransitionParentPhases(tr.phases),
+            )
+        }
         return TextMorphResizePlanner.plan(
             pieces = pieces,
             currentSpanMs = planned.durationMs,
@@ -726,7 +737,13 @@ internal object DocumentTimelineMutationSupport {
             currentBaseDurationMs = baseDurationMs,
             fallbackCurve = moveCurve,
             phasesForBase = { base ->
-                if (moveTracksBase) relativeParentPhases?.copy(move = parentMove?.copy(durationMs = base)) else effectivePhases
+                when {
+                    resolvedMorph?.phases != null -> effectivePhases
+                    // The current base is the schedule as it is now; every other base is a write.
+                    writesElementDuration -> if (base == baseDurationMs) effectivePhases else parentPhasesAfterWrite(base)
+                    moveTracksBase -> relativeParentPhases?.copy(move = parentMove?.copy(durationMs = base))
+                    else -> effectivePhases
+                }
             },
             baseIsEditable = moveCurve !is Curve.Spring,
             manualAddresses = resolvedMorph?.stagger?.manual?.keys.orEmpty(),

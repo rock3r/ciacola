@@ -320,6 +320,43 @@ class TextMorphSequencedPhasesTest {
     }
 
     @Test
+    fun resizingAMorphWithAnExplicitMovePhaseEndsAtTheRequestedLength() {
+        fun textNode(text: String) = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain(text)),
+        )
+        val deck = DeckDocument(
+            id = "mm-move-phase",
+            title = "Explicit move phase",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(textNode("one two")),
+                    transition = TransitionSpec(
+                        type = TransitionType.MagicMove,
+                        phases = Phases(move = Timing(durationMs = 500, curve = Curve.Linear)),
+                    ),
+                ),
+                SlideSpec(id = "s2", nodes = listOf(textNode("one three"))),
+            ),
+        )
+        val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun ref() = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
+
+        assertTrue(controller.resizeTrackBarDuration(ref(), 1_900, useActiveGesture = false))
+        val transition = store.document.slides[0].transition!!
+        assertTrue(transition.elements["t"]?.durationMs != null, "The resize is the element's own duration")
+        assertEquals(500, transition.phases?.move?.durationMs, "The shared move phase is untouched")
+        assertEquals(1_900, ref().trackPlan.durationMs, "The bar ends at the requested length")
+    }
+
+    @Test
     fun editingOnePhaseKeepsTheOthersSequenced() {
         val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store = store)

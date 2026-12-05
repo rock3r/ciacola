@@ -120,7 +120,12 @@ object NodeKeyEdits {
                 }
                 if (s.id in leadingInto) {
                     // `text` keys and a zoom out's `via` name the arriving node, on the renamed slide.
-                    t = t.copy(text = t.text.followIdRename(oldId, newId, oldStillUsed = stillHasOld(next)))
+                    // Per element move overrides are keyed by the destination id too.
+                    val destinationOldStillUsed = stillHasOld(next)
+                    t = t.copy(
+                        text = t.text.followIdRename(oldId, newId, oldStillUsed = destinationOldStillUsed),
+                        elements = t.elements.followIdRename(oldId, newId, oldStillUsed = destinationOldStillUsed),
+                    )
                     if (ZoomNavigation.isZoomOut(t) && t.via == oldId) t = t.copy(via = newId)
                 }
                 s = s.copy(transition = t)
