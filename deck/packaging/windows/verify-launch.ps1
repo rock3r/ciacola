@@ -43,7 +43,7 @@ try {
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $psi.Environment['JAVA_TOOL_OPTIONS'] = "-XX:AOTMode=on -Dciacola.home.dir=$home_ -Dciacola.deck=$deck " +
+    $psi.Environment['JAVA_TOOL_OPTIONS'] = "-XX:AOTMode=on -Dciacola.home.dir=`"$home_`" -Dciacola.deck=$deck " +
         '-Dciacola.debug.autoAdvanceMs=50 -Dciacola.debug.exitAfterAutoAdvance=true'
 
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()

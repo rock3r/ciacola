@@ -33,7 +33,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/ciacola-verify.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home"
 
-export JAVA_TOOL_OPTIONS="-XX:AOTMode=on -Dciacola.home.dir=$work/home -Dciacola.deck=$deck \
+export JAVA_TOOL_OPTIONS="-XX:AOTMode=on -Dciacola.home.dir=\"$work/home\" -Dciacola.deck=$deck \
 -Dciacola.debug.autoAdvanceMs=50 -Dciacola.debug.exitAfterAutoAdvance=true -Dapple.awt.UIElement=true"
 
 cd "$work"
