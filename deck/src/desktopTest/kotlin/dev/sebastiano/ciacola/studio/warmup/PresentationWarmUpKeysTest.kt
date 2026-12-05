@@ -154,7 +154,8 @@ class PresentationWarmUpKeysTest {
             i != aIndex && plain(visible[i]) && allNodes(visible[i].nodes).any { n -> n.text?.let { it.font == null } == true }
         } ?: visible.indices.first { it != aIndex && plain(visible[it]) }
         val b = visible[bIndex]
-        val c = visible.first { it.id != a.id && it.id != b.id && plain(it) }
+        val cIndex = visible.indices.first { it != aIndex && it != bIndex && plain(visible[it]) }
+        val c = visible[cIndex]
 
         /**
          * The test deck, with [a] using palette `warmup-a`, loops under its id and the declared font
@@ -185,6 +186,25 @@ class PresentationWarmUpKeysTest {
         /** [doc] with the font declaration of [family] edited. */
         fun withFontEdited(doc: DeckDocument, family: String = FAMILY): DeckDocument =
             doc.copy(fonts = doc.fonts.map { if (it.family == family) it.copy(weight = 700) else it })
+
+        /** [doc] with a shared loop of the specimen [SPECIMEN]. */
+        fun withSpecimenLoop(doc: DeckDocument): DeckDocument =
+            doc.copy(loopPeriodsMs = doc.loopPeriodsMs + (specimenLoopKey to 1_000L))
+
+        val specimenLoopKey = "$SPECIMEN/spin"
+
+        /**
+         * Checks that slide [b] shows the specimen [SPECIMEN] in [doc]: its key holds every font
+         * (a specimen draws text in code), and the specimen's loop is in its key and not in [c]'s.
+         */
+        fun assertBShowsSpecimen(doc: DeckDocument) {
+            val before = keys(doc)
+            val font = keys(withFontEdited(doc))
+            assertNotEquals(before[bIndex], font[bIndex], "a slide that shows a specimen uses every font")
+            val loop = keys(doc.copy(loopPeriodsMs = doc.loopPeriodsMs + (specimenLoopKey to 2_000L)))
+            assertNotEquals(before[bIndex], loop[bIndex], "the specimen's loop is in b's key")
+            assertEquals(before[cIndex], loop[cIndex], "the specimen's loop is attributed, so c's key keeps")
+        }
 
         /** [doc] with slide [b] changed by [change]. */
         fun withB(doc: DeckDocument, change: (SlideSpec) -> SlideSpec): DeckDocument =
@@ -333,8 +353,80 @@ class PresentationWarmUpKeysTest {
         assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "the overridden thumbnail shows the edited target")
     }
 
+    @Test
+    fun `editing a slide that a zoom target shows changes the key of the slide that shows the target`() {
+        val slides = TwoSlides()
+        // Slide b's thumbnail shows slide c, and c's thumbnail shows slide a.
+        val toC = NodeSpec(id = "warmup-zoom-c", zoom = ZoomPayload(target = slides.c.id))
+        val toA = NodeSpec(id = "warmup-zoom-a", zoom = ZoomPayload(target = slides.a.id))
+        val base = slides.base().let { doc ->
+            doc.copy(
+                slides = doc.slides.map {
+                    when (it.id) {
+                        slides.b.id -> it.copy(nodes = it.nodes + toC)
+                        slides.c.id -> it.copy(nodes = it.nodes + toA)
+                        else -> it
+                    }
+                },
+            )
+        }
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "b's thumbnail of c shows the edited a")
+    }
+
+    @Test
+    fun `editing the hub of a reprise that a zoom thumbnail shows changes the key of the slide that shows it`() {
+        val slides = TwoSlides()
+        // Slide b's thumbnail shows slide c, which reprises slide a and inherits a's palette.
+        val toC = NodeSpec(id = "warmup-zoom-c", zoom = ZoomPayload(target = slides.c.id))
+        val base = slides.base().let { doc ->
+            doc.copy(
+                slides = doc.slides.map {
+                    when (it.id) {
+                        slides.b.id -> it.copy(nodes = it.nodes + toC)
+                        slides.c.id -> it.copy(reprise = slides.a.id, palette = null)
+                        else -> it
+                    }
+                },
+            )
+        }
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "b's thumbnail of reprise c uses hub a's palette")
+    }
+
+    @Test
+    fun `a specimen that a change build sets counts as shown by the slide`() {
+        val slides = TwoSlides()
+        val node = NodeSpec(id = "warmup-node", builds = listOf(Build.Change(beat = 0, set = specimenPatch())))
+        val base = slides.withB(slides.withSpecimenLoop(slides.base())) { it.copy(nodes = it.nodes + node) }
+        slides.assertBShowsSpecimen(base)
+    }
+
+    @Test
+    fun `a specimen that a reprise override sets counts as shown by the reprise`() {
+        val slides = TwoSlides()
+        // Slide b reprises hub c; b's override turns one of c's nodes into a specimen.
+        val c = slides.c
+        val node = NodeSpec(id = "warmup-node")
+        val base = slides.withSpecimenLoop(slides.base()).let { doc ->
+            doc.copy(
+                slides = doc.slides.map {
+                    when (it.id) {
+                        c.id -> it.copy(nodes = it.nodes + node)
+                        slides.b.id -> it.copy(reprise = c.id, overrides = mapOf(node.id to specimenPatch()))
+                        else -> it
+                    }
+                },
+            )
+        }
+        slides.assertBShowsSpecimen(base)
+    }
+
     private fun zoomTargetPatch(target: String): JsonObject =
         buildJsonObject { put("zoom", buildJsonObject { put("target", target) }) }
+
+    private fun specimenPatch(): JsonObject =
+        buildJsonObject { put("specimen", buildJsonObject { put("ref", SPECIMEN) }) }
 
     private fun states(): List<Animatic.StateDescriptor> =
         (0 until sceneCount).map { Animatic.StateDescriptor(it, it, 0, isBoundaryStart = false, isBoundaryEnd = false) }
@@ -347,5 +439,6 @@ class PresentationWarmUpKeysTest {
 
     private companion object {
         const val FAMILY = "Warmup Test Sans"
+        const val SPECIMEN = "warmup-specimen"
     }
 }

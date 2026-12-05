@@ -100,7 +100,10 @@ private data class DeckEntries(
 private class SlideReferences(private val document: DeckDocument, theme: DeckThemeSpec?) {
     private val slidesById: Map<String, SlideSpec> = document.slides.associateBy { it.id }
     private val slideIds: Set<String> = slidesById.keys
-    private val specimenRefs: Set<String> = document.slides.flatMapTo(HashSet()) { specimenRefsOf(it.nodes) }
+    private val statesCache = HashMap<String, List<NodeSpec>?>()
+    private val specimenRefs: Set<String> = document.slides.flatMapTo(HashSet()) { slide ->
+        specimenRefsIn(statesOf(slide) ?: allNodes(slide.nodes))
+    }
     private val themeStrings: Set<String> = theme?.let { stringsOf(json.encodeToJsonElement(DeckThemeSpec.serializer(), it)) }
         .orEmpty()
     private val namedFamilies: Set<String> = buildSet {
@@ -120,7 +123,7 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
     fun lookOf(slide: SlideSpec, deckWide: DeckWideLook): SceneLook {
         val shown = shownSlides(slide)
         val ids = shown.mapTo(HashSet()) { it.id }
-        val refs = shown.flatMapTo(HashSet()) { specimenRefsOf(it.nodes) }
+        val refs = shown.flatMapTo(HashSet()) { specimenRefsIn(statesOf(it) ?: allNodes(it.nodes)) }
         val prefixes = (ids + refs).map { "$it/" }
         fun usesLoop(key: String) = !attributable(key) || prefixes.any { key.startsWith(it) }
         val fonts = if (refs.isNotEmpty()) {
@@ -142,30 +145,57 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
     }
 
     /**
-     * [slide], then the slide it reprises and every zoom target it or that slide shows.
+     * [slide], then every slide it shows: the slide it reprises and the targets of its zoom
+     * thumbnails, and in turn the slides those show.
      *
-     * Zoom targets come from the base nodes, from every state a `change` build sets, and from the
-     * reprise as the renderer resolves it (the hub settled on its last beat, with the reprise's
-     * `overrides` merged on). When a target cannot be resolved, the slide may show any slide, so
-     * every slide of the deck is in its key.
+     * Zoom targets come from every state in [statesOf]. When a slide's states cannot be resolved,
+     * it may show any slide, so every slide of the deck is in its key.
      */
     private fun shownSlides(slide: SlideSpec): List<SlideSpec> {
         val shown = LinkedHashMap<String, SlideSpec>()
-        shown[slide.id] = slide
-        val hub = slide.reprise?.let { slidesById[it] }
-        if (hub != null) shown.putIfAbsent(hub.id, hub)
-        val resolvedReprise = if (hub != null) ZoomNavigation.resolveReprise(slide, slidesById) else null
-        for (source in listOfNotNull(slide, hub, resolvedReprise)) {
-            val targets = zoomTargetsShownBy(source.nodes)
-            if (targets == null) {
+        val queue = ArrayDeque(listOf(slide))
+        while (queue.isNotEmpty()) {
+            val next = queue.removeFirst()
+            if (shown.putIfAbsent(next.id, next) != null) continue
+            next.reprise?.let { slidesById[it] }?.let(queue::add)
+            val states = statesOf(next)
+            if (states == null) {
                 document.slides.forEach { shown.putIfAbsent(it.id, it) }
                 break
             }
-            for (target in targets) {
-                slidesById[target]?.let { shown.putIfAbsent(it.id, it) }
-            }
+            states.forEach { node -> node.zoom?.target?.let { slidesById[it] }?.let(queue::add) }
         }
         return shown.values.toList()
+    }
+
+    /**
+     * Every node [slide] can draw, in every state, flattened: the authored nodes, each node after
+     * each of its `change` builds (resolved with the renderer's [JsonMergePatch.resolveNodeAfterBuild]),
+     * and, for a reprise, the nodes as [ZoomNavigation.resolveReprise] resolves them (the hub settled
+     * on its last beat, with the reprise's `overrides` merged on). `null` when a state does not
+     * resolve.
+     *
+     * Of the references that feed a key, only node fields can change between states: zoom targets
+     * and specimen refs come from here. A palette is a slide field, which no build or override
+     * touches. Loop ids start with a shown slide id or a specimen ref, and font names are read from
+     * the slide JSON, which holds every build patch and override.
+     */
+    private fun statesOf(slide: SlideSpec): List<NodeSpec>? = statesCache.getOrPut(slide.id) {
+        try {
+            val out = ArrayList<NodeSpec>()
+            fun walk(raw: NodeSpec) {
+                out += allNodes(listOf(raw))
+                raw.builds.forEachIndexed { index, build ->
+                    if (build is Build.Change) out += allNodes(listOf(JsonMergePatch.resolveNodeAfterBuild(raw, index)))
+                }
+                raw.children.forEach(::walk)
+            }
+            slide.nodes.forEach(::walk)
+            if (slide.reprise != null) ZoomNavigation.resolveReprise(slide, slidesById).nodes.forEach(::walk)
+            out
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun attributable(loopKey: String): Boolean {
@@ -195,34 +225,10 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
     private companion object {
         val json = Json { encodeDefaults = false }
 
-        fun specimenRefsOf(nodes: List<NodeSpec>): List<String> =
-            nodes.flatMap { listOfNotNull(it.specimen?.ref) + specimenRefsOf(it.children) }
+        /** [nodes] and all their descendants. */
+        fun allNodes(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + allNodes(it.children) }
 
-        /**
-         * The zoom targets of [nodes] in every state they can show: as authored, and after each of
-         * their `change` builds (resolved with the renderer's [JsonMergePatch.resolveNodeAfterBuild]).
-         * `null` when a build state does not resolve.
-         */
-        fun zoomTargetsShownBy(nodes: List<NodeSpec>): Set<String>? {
-            val out = LinkedHashSet<String>()
-            fun collect(node: NodeSpec) {
-                node.zoom?.target?.let(out::add)
-                node.children.forEach(::collect)
-            }
-            fun walk(raw: NodeSpec) {
-                collect(raw)
-                raw.builds.forEachIndexed { index, build ->
-                    if (build is Build.Change) collect(JsonMergePatch.resolveNodeAfterBuild(raw, index))
-                }
-                raw.children.forEach(::walk)
-            }
-            return try {
-                nodes.forEach(::walk)
-                out
-            } catch (_: Exception) {
-                null
-            }
-        }
+        fun specimenRefsIn(nodes: List<NodeSpec>): List<String> = nodes.mapNotNull { it.specimen?.ref }
 
         /**
          * Every string value in [element] as a [familyKey], and each part of it split at commas (a
