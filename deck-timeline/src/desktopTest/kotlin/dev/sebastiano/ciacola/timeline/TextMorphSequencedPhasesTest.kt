@@ -117,7 +117,7 @@ class TextMorphSequencedPhasesTest {
     }
 
     @Test
-    fun resizingADefaultMagicMoveMorphWritesTheTransitionDuration() {
+    fun resizingADefaultMagicMoveMorphWritesOnlyThatElementsDuration() {
         fun textNode(text: String) = NodeSpec(
             id = "t",
             frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
@@ -146,7 +146,8 @@ class TextMorphSequencedPhasesTest {
 
         assertTrue(controller.resizeTrackBarDuration(ref(), 800, useActiveGesture = false))
         val tr = store.document.slides[0].transition!!
-        assertEquals(800, tr.durationMs)
+        assertEquals(500, tr.durationMs, "The shared transition duration is untouched")
+        assertEquals(800, tr.elements["t"]?.durationMs, "The element owns its new duration")
         assertNull(tr.phases?.move?.durationMs, "No move override: the defaults stay proportional")
         assertEquals(800, ref().trackPlan.durationMs)
 

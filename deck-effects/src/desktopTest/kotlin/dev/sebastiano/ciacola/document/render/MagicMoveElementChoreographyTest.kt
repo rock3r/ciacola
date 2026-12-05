@@ -132,6 +132,22 @@ class MagicMoveElementChoreographyTest {
     }
 
     @Test
+    fun `an invalid path falls back to a straight move without throwing`() = withGraphics {
+        for (bad in listOf("not a path", "M 0 0 C 1", "M NaN 0 L 1 1", "Q", "M 0 0 L 1e40 1e40")) {
+            val doc = deck(base.copy(elements = mapOf("one" to MagicMoveElementSpec(path = bad))))
+            assertNear(Offset(0f, 200f), positionAt(doc, "one", 0f), "start for '$bad'")
+            assertNear(Offset(400f, 200f), positionAt(doc, "one", 600f), "end for '$bad'")
+            val mid = positionAt(doc, "one", 300f)
+            assertTrue(mid.x.isFinite() && mid.y.isFinite(), "finite midpoint for '$bad': $mid")
+        }
+        for (bad in listOf("not a path", "M 0 0 C 1", "Q")) {
+            val doc = deck(base.copy(elements = mapOf("one" to MagicMoveElementSpec(path = bad))))
+            assertNear(Offset(200f, 200f), positionAt(doc, "one", 300f), "unparsable '$bad' moves straight")
+        }
+        assertEquals(Offset.Zero, magicMovePathOffset("M 0 0 L 10 10", Float.NaN))
+    }
+
+    @Test
     fun `stepping forward then backward gives the same frames`() = withGraphics {
         val doc = deck(
             base.copy(

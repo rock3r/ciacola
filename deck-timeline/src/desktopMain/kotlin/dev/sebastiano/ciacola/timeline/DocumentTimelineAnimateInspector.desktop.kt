@@ -874,7 +874,10 @@ private fun SelectedTrackInspectorSection(
         BuildEffectInspectorSection(controller, ref)
     }
 
-    InspectorSection(
+    // A travelling element edits its own move: delay, duration, easing and path.
+    val moveElement = ref.magicMoveElement()
+    if (moveElement != null) MagicMoveElementSection(controller, moveElement)
+    if (moveElement == null) InspectorSection(
         title = "Timing",
         testTag = "ciacola-animate-section-track-timing",
         trailing = { SectionOverflowMenu("track", overflow, targetKey = ref.trackId) },
@@ -953,7 +956,7 @@ private fun SelectedTrackInspectorSection(
         }
     }
 
-    InspectorSection(title = "Curve", testTag = "ciacola-animate-section-track-curve") {
+    if (moveElement == null) InspectorSection(title = "Curve", testTag = "ciacola-animate-section-track-curve") {
         DocumentTimelineCurveEditor(
             targetKey = ref.trackId,
             curve = plan.curve,

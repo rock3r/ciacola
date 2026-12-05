@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MagicMoveElementTiming
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.PieceSchedule
@@ -701,17 +702,19 @@ internal object DocumentTimelineMutationSupport {
             ?.let { JsonMergePatch.resolveNodeAtBeat(it, fromLastBeat) }
         val toNode = findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)
         val resolvedMorph = tr.text[ref.nodeId] ?: toNode?.text?.morph ?: fromNode?.text?.morph
-        val relativeParentPhases = relativeTransitionParentPhases(tr.phases)
+        // A Magic Move element's own duration and curve (`transition.elements`) are its morph base.
+        val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
+        val relativeParentPhases = MagicMoveElementTiming.textParentPhases(element, relativeTransitionParentPhases(tr.phases))
         val effectivePhases = resolvedMorph?.phases ?: relativeParentPhases
         val themeMotion = resolveActiveTheme(doc, themeName)?.motion
         val defaultCurve = tr.curve ?: themeMotion?.curve ?: Curve.EaseInOut
-        val moveCurve = tr.phases?.move?.curve ?: defaultCurve
-
-        val baseDurationMs = when (moveCurve) {
-            is Curve.Spring -> CurveEvaluator.springSettleDurationMs(moveCurve.damping, moveCurve.stiffness)
+        val sharedCurve = tr.phases?.move?.curve ?: defaultCurve
+        val sharedDurationMs = when (sharedCurve) {
+            is Curve.Spring -> CurveEvaluator.springSettleDurationMs(sharedCurve.damping, sharedCurve.stiffness)
             else -> tr.phases?.move?.durationMs ?: tr.durationMs ?: themeMotion?.durationMs
                 ?: SEGMENT_PLANNER_DEFAULT_DURATION_MS
         }
+        val (moveCurve, baseDurationMs) = MagicMoveElementTiming.resolve(element, sharedCurve, sharedDurationMs)
         // Without its own phases, the morph's move inherits the transition's move duration, which
         // is also the base the defaults scale from: resizing then rewrites that shared duration.
         val parentMove = relativeParentPhases?.move
@@ -730,7 +733,7 @@ internal object DocumentTimelineMutationSupport {
         )?.let { plan ->
             // Without an explicit move duration, `D` is the transition's own duration. Writing it
             // there, not as a new move phase, keeps the defaults proportional on the next plan.
-            if (plan.fallbackDurationMs != null && tr.phases?.move?.durationMs == null) {
+            if (plan.fallbackDurationMs != null && (element?.durationMs != null || tr.phases?.move?.durationMs == null)) {
                 plan.copy(baseIsTransitionDuration = true)
             } else {
                 plan

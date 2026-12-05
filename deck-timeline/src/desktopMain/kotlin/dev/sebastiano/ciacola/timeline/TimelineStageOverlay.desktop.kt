@@ -31,7 +31,6 @@ import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
-import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.LocalRenderSession
@@ -180,28 +179,11 @@ fun DocumentTimelineStageOverlay(
         }
     }
 
-    // Resolve cross-slide start/end bounds when a TransitionTrackBar is selected.
-    val motionEndpoints: Pair<Rect, Rect>? = remember(selectedRef, controller.store.document) {
-        if (selectedRef is DocumentTimelineTrackRef.TransitionTrackBar) {
-            val doc = controller.store.document
-            val fromSlide = doc.slides.firstOrNull { it.id == selectedRef.fromSlideId }
-            val toSlide = doc.slides.firstOrNull { it.id == selectedRef.toSlideId }
-            if (fromSlide != null && toSlide != null) {
-                val match = CrossSlideGeometry.matchCrossSlidePairs(fromSlide, toSlide, doc.stage)
-                    .pairs
-                    .firstOrNull { it.nodeId == selectedRef.nodeId }
-                if (match != null) {
-                    val s = rectFromFrame(match.fromNode)
-                    val e = rectFromFrame(match.toNode)
-                    if (s != null && e != null) s to e else null
-                } else {
-                    null
-                }
-            } else {
-                null
-            }
-        } else {
-            null
+    // The selected travelling element's move, from its laid-out endpoints (containers and flow
+    // layout included), and its own path when it has one.
+    val motionPreview: MagicMoveStagePreview? = remember(selectedRef, controller.store.document, controller.activeThemeName) {
+        (selectedRef as? DocumentTimelineTrackRef.TransitionTrackBar)?.let {
+            magicMoveStagePreview(controller.store.document, controller.activeThemeName, it)
         }
     }
 
@@ -220,12 +202,14 @@ fun DocumentTimelineStageOverlay(
         val scaleY = size.height / stageH
 
         // 1. Draw cross-slide motion path preview if selected track is a travelling transition node.
-        //    Only while hovering the track or during an active drag — never as a marker at rest.
-        if (motionEndpoints != null && decision.drawMotionPath) {
-            val (fromR, toR) = motionEndpoints
-            val s = Offset(fromR.center.x * scaleX, fromR.center.y * scaleY)
-            val e = Offset(toR.center.x * scaleX, toR.center.y * scaleY)
-            val path = Path().apply {
+        //    Only while hovering the track or during an active drag; a bent path also shows while
+        //    its bar is selected, so the author sees the arc they chose.
+        if (motionPreview != null && (decision.drawMotionPath || motionPreview.pathData != null)) {
+            val s = Offset(motionPreview.start.x * scaleX, motionPreview.start.y * scaleY)
+            val e = Offset(motionPreview.end.x * scaleX, motionPreview.end.y * scaleY)
+            val path = motionPreview.pathData?.let {
+                stagePathFrom(it, motionPreview.start, motionPreview.end, scaleX, scaleY)
+            } ?: Path().apply {
                 moveTo(s.x, s.y)
                 lineTo(e.x, e.y)
             }
