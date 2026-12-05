@@ -320,7 +320,6 @@ private fun ColorPopoverContent(
                     .trackAuthoringTextInputFocus()
                     // Enter commits the hex value; the field owns it ahead of the stage and timeline keys.
                     .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitHex)
-                    .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter)), onInvoke = ::commitHex)
                     .testTag("ciacola-$tagPrefix-input"),
             )
         }

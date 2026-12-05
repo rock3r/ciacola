@@ -410,7 +410,6 @@ fun Modifier.storyNavigationBindings(
         .shortcut(StudioActions.Continue, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Forward) }
         .shortcut(StudioActions.GoBack, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Backward) }
         .claimShortcut(EnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
-        .claimShortcut(NumPadEnterStroke, enabled = specimenFocused, onInvoke = ::enterSpecimen)
         // Esc inside an entered specimen takes the keyboard back: the nearest step of the Escape chain.
         .shortcut(StudioActions.Cancel, enabled = captured, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
             kb?.exitInteractive()
@@ -418,7 +417,6 @@ fun Modifier.storyNavigationBindings(
 }
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
-private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
 
 /**
  * App Bar deck switcher (`<title> ▾`) allowing instant switching across [entries] (defaulting to

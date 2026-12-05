@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -696,7 +697,7 @@ private fun Modifier.onOverviewNavigation(
             val currentColumnIndex = overview.currentColumnIndex
             if (isGridMode) {
                 val pos = navigableColumns.indexOfFirst { it.index == currentColumnIndex }
-                when (event.key) {
+                when (event.key.toMainKeyboardKey()) {
                     Key.Enter -> {
                         onExitOverview(overview.currentItem.index)
                         return true
@@ -738,7 +739,7 @@ private fun Modifier.onOverviewNavigation(
                 }
             }
 
-            when (event.key) {
+            when (event.key.toMainKeyboardKey()) {
                 Key.Enter -> {
                     onExitOverview(overview.currentItem.index)
                     return true

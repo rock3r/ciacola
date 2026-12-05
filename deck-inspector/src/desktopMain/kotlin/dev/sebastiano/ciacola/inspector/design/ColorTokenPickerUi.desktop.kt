@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.bnorm.storyboard.easel.isEnterKey
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -574,4 +575,4 @@ internal fun ColorPresetSwatchStrip(
 
 /** A key-down of Enter or Space, which opens a colour swatch's popover. */
 private fun KeyEvent.opensSwatch(): Boolean =
-    type == KeyEventType.KeyDown && (key == Key.Enter || key == Key.NumPadEnter || key == Key.Spacebar)
+    type == KeyEventType.KeyDown && (key.isEnterKey() || key == Key.Spacebar)

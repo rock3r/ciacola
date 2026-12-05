@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import dev.bnorm.storyboard.easel.isEnterKey
 import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -256,7 +257,7 @@ private fun QuickJumpField(
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                         .onPreviewKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+                            if (ev.type == KeyEventType.KeyDown && ev.key.isEnterKey()) {
                                 onSubmit()
                                 true
                             } else {

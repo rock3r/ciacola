@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.ui
 
+import dev.bnorm.storyboard.easel.isEnterKey
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.selection.selectableGroup
@@ -108,7 +109,7 @@ private fun Modifier.rovingFocusGroupNode(
             step != null -> moveTo(state, state.current + step, step, count, isItemEnabled)
             event.key == Key.MoveHome -> moveTo(state, 0, 1, count, isItemEnabled)
             event.key == Key.MoveEnd -> moveTo(state, count - 1, -1, count, isItemEnabled)
-            event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar ->
+            event.key.isEnterKey() || event.key == Key.Spacebar ->
                 if (isItemEnabled(state.current)) onActivate(state.current, event)
         }
     }

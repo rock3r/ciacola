@@ -18,13 +18,12 @@ fun Modifier.onStoryNavigation(
         if (isTextInputActive()) return false
         when (event.type) {
             KeyEventType.KeyDown -> {
-                when (event.key) {
+                when (event.key.toMainKeyboardKey()) {
                     // Presentation clickers send PageDown/PageUp (some send Space/Enter).
                     Key.DirectionRight,
                     Key.DirectionDown,
                     Key.PageDown,
                     Key.Enter,
-                    Key.NumPadEnter,
                     Key.Spacebar,
                         -> {
                         coroutineScope.launch {

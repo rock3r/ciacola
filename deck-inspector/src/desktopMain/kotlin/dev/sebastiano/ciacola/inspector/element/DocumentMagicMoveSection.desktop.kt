@@ -150,7 +150,6 @@ private fun NodeIdField(controller: DocumentElementInspectorController, slideId:
                 .height(InspectorTokens.RowHeight)
                 .elementTextEdit(edit, controller)
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
                 .shortcut(StudioActions.Cancel) { edit.revert() }
                 .semantics { contentDescription = "Element id" }
                 .testTag(MagicMoveSectionTags.ID_FIELD),
@@ -191,7 +190,6 @@ private fun NodeMatchField(controller: DocumentElementInspectorController, slide
                 .height(InspectorTokens.RowHeight)
                 .elementTextEdit(edit, controller)
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
                 .shortcut(StudioActions.Cancel) { edit.revert() }
                 .semantics { contentDescription = "Magic Move match key" }
                 .testTag(MagicMoveSectionTags.MATCH_FIELD),

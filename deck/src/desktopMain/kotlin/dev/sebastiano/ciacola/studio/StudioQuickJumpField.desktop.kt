@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import dev.bnorm.storyboard.easel.isEnterKey
 import dev.bnorm.storyboard.easel.overview.OverviewQuickJumpField
 import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Text
@@ -40,7 +41,7 @@ private fun StudioQuickJumpField(field: OverviewQuickJumpField) {
             .fillMaxWidth()
             .focusRequester(field.focusRequester)
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+                if (ev.type == KeyEventType.KeyDown && ev.key.isEnterKey()) {
                     onSubmit()
                     true
                 } else {

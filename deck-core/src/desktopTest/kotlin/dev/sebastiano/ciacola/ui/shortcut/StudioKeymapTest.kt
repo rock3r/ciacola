@@ -255,4 +255,46 @@ class StudioKeymapTest {
         val ctrlLeft = JewelKeySequence(JewelKeyStroke(Key.DirectionLeft, ctrl = true))
         assertTrue(linux.keymap.actionIdsFor(ctrlLeft).isEmpty(), "Ctrl+← stays word-left on Linux and Windows")
     }
+
+    @Test
+    fun numPadKeysResolveToTheSameActionsAsTheirMainKeys() {
+        for (keymap in listOf(linux, mac)) {
+            val isMac = keymap.isMac
+            fun actions(key: Key, primary: Boolean = false, alt: Boolean = false) = keymap.keymap.actionIdsFor(
+                JewelKeySequence(JewelKeyStroke(key, ctrl = primary && !isMac, meta = primary && isMac, alt = alt)),
+            ).toSet()
+            val twins = listOf(
+                Triple(Key.Enter, Key.NumPadEnter, false),
+                Triple(Key.Enter, Key.NumPadEnter, true),
+                Triple(Key.Zero, Key.NumPad0, false),
+                Triple(Key.Minus, Key.NumPadSubtract, false),
+                Triple(Key.Minus, Key.NumPadSubtract, true),
+                Triple(Key.Plus, Key.NumPadAdd, false),
+                Triple(Key.Plus, Key.NumPadAdd, true),
+                Triple(Key.Equals, Key.NumPadEquals, false),
+                Triple(Key.Period, Key.NumPadDot, false),
+                Triple(Key.Slash, Key.NumPadDivide, true),
+            )
+            for ((main, numPad, primary) in twins) {
+                val expected = actions(main, primary)
+                assertTrue(expected.isNotEmpty(), "$main (primary=$primary) has a binding")
+                assertEquals(expected, actions(numPad, primary), "$numPad (primary=$primary) on ${if (isMac) "macOS" else "Linux"}")
+            }
+            val digits = listOf(Key.One, Key.Five, Key.Nine)
+            val numPadDigits = listOf(Key.NumPad1, Key.NumPad5, Key.NumPad9)
+            for ((main, numPad) in digits.zip(numPadDigits)) {
+                assertEquals(actions(main, primary = true, alt = true), actions(numPad, primary = true, alt = true))
+            }
+            // The menu accelerator and the shortcut text stay on the main key.
+            assertEquals(Key.Zero, keymap.strokeFor(StudioActions.TimelineFit)?.key)
+        }
+    }
+
+    @Test
+    fun shortcutReferenceLeavesOutTheNumPadTwins() {
+        for (isMac in listOf(false, true)) {
+            val keys = StudioShortcutReference.rows(isMac).flatMap { it.keys }
+            assertTrue(keys.none { "NumPad" in it || "⌨" in it }, "numpad twins listed: $keys")
+        }
+    }
 }

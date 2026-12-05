@@ -185,7 +185,6 @@ internal fun DocumentInlineTextEditorPopover(
                 // cannot commit it, and the one that commits it cannot reopen it from the stage.
                 .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
-                .claimShortcut(NumPadEnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                 // Esc cancels the edit and returns to the stage.
                 .shortcut(StudioActions.Cancel) {
                     controller.cancelInlineTextEdit()
@@ -211,5 +210,4 @@ internal fun DocumentInlineTextEditorPopover(
 }
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
-private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
