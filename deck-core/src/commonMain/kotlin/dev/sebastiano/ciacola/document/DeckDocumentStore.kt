@@ -266,10 +266,34 @@ class DeckDocumentStore(
     }
 
     /**
+     * Runs on the UI thread before every [edit] and [begin], outside the state lock. The Studio sets
+     * it to save an open stage text session first, so that session's open transaction does not refuse
+     * the new edit, and the typed text becomes its own undo step. A re-entrant call is skipped.
+     */
+    var beforeEdit: (() -> Unit)? = null
+    private var runningBeforeEdit = false
+
+    private fun runBeforeEdit() {
+        val hook = beforeEdit ?: return
+        if (runningBeforeEdit) return
+        runningBeforeEdit = true
+        try {
+            hook()
+        } finally {
+            runningBeforeEdit = false
+        }
+    }
+
+    /**
      * Starts an explicit gesture transaction.
      * Returns `null` when read-only, not loaded, or when another transaction is already open.
      */
-    fun begin(label: String): EditTransaction? = mutateState {
+    fun begin(label: String): EditTransaction? {
+        runBeforeEdit()
+        return beginTransaction(label)
+    }
+
+    private fun beginTransaction(label: String): EditTransaction? = mutateState {
         if (load != DeckLoadState.Loaded || isReadOnly || activeTransaction != null) {
             return@mutateState null
         }

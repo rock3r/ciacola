@@ -18,6 +18,8 @@ import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -449,7 +451,7 @@ class StudioWorkspaceController(
             StudioMode.Review -> {
                 val capturedNodeId = elementController.selectedNodeId
                 cancelAnyActiveGesture()
-                elementController.cancelInlineTextEdit()
+                elementController.saveInlineTextEdit()
                 elementController.selectNode(null)
                 onCaptureReviewTargetNodeId?.invoke(capturedNodeId)
                 themeSheetOpen = false
@@ -464,8 +466,8 @@ class StudioWorkspaceController(
                 lintController.pauseForPresenting()
                 insightsController?.pauseForPresenting()
                 onCaptureReviewTargetNodeId?.invoke(null)
+                elementController.saveOpenTextEdits() // Before anything cancels: typed text is kept.
                 cancelAnyActiveGesture()
-                elementController.cancelInlineTextEdit()
                 elementController.selectNode(null)
                 themeSheetOpen = false
                 insightsSettingsOpen = false
@@ -647,7 +649,7 @@ class StudioWorkspaceController(
         // The composer takes the keyboard; a half-finished drag or inline text edit must not stay
         // live underneath it.
         cancelAnyActiveGesture()
-        elementController.cancelInlineTextEdit()
+        elementController.saveInlineTextEdit()
         return open(nodeId)
     }
 
@@ -660,6 +662,7 @@ class StudioWorkspaceController(
     /**
      * Unified undo on [DeckDocumentStore]. Mid-gesture undo cancels the active gesture first, except
      * a live inspector text edit, which is committed so this undoes it as one step (and redo restores it).
+     * While the stage text editor is open it does nothing, so the edit stays open with its text.
      */
     fun undo(): Boolean = undoImpl()
 

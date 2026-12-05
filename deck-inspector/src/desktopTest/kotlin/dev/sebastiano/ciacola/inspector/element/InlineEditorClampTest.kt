@@ -608,7 +608,7 @@ class InlineEditorClampTest {
     }
 
     @Test
-    fun disablingOverlayOrBlockingProviderMidEditCancelsActiveSessionWithoutStealingFocus() = runComposeUiTest {
+    fun disablingOverlayOrBlockingProviderMidEditClosesActiveSessionWithoutStealingFocus() = runComposeUiTest {
         val controller = newHeldEnterController()
         var overlayEnabled by mutableStateOf(true)
         var editBlocked by mutableStateOf(false)
@@ -642,7 +642,7 @@ class InlineEditorClampTest {
         onNodeWithTag("test-stage-root").requestFocus()
         waitForIdle()
 
-        // Disabling the overlay mid-edit cancels the session and keeps the original text intact.
+        // Disabling the overlay mid-edit (Review or Present) closes the session and saves the typed text.
         onNodeWithTag("test-stage-root").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals("s1:headline", controller.inlineEditingNodeId)
@@ -654,9 +654,9 @@ class InlineEditorClampTest {
         assertNull(controller.inlineEditingNodeId)
         onNodeWithTag("ciacola-doc-inline-text-popover").assertDoesNotExist()
         assertEquals(restoresBeforeDisable, restoreCalls, "Disabling overlay must not yank focus back to stage")
-        assertEquals("Initial", controller.store.document.slides.first().nodes.first { it.id == "s1:headline" }.text?.value?.plainText)
+        assertEquals("Initial Draft", controller.store.document.slides.first().nodes.first { it.id == "s1:headline" }.text?.value?.plainText)
 
-        // Blocking provider turning true while enabled also cancels any active inline edit.
+        // Blocking provider turning true while enabled also closes any active inline edit.
         runOnIdle { overlayEnabled = true }
         waitForIdle()
         onNodeWithTag("test-stage-root").requestFocus()
