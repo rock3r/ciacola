@@ -34,7 +34,10 @@ internal object NodeRefPatchRename {
             b = b.updateObject("set") { rename(it, oldId, newId) }
             // A `by: child` delivery keys its manual stagger delays by child id.
             if ((b["by"] as? JsonPrimitive)?.content == "child") {
-                b = b.updateObject("stagger") { stagger -> stagger.updateObject("manual") { it.renameKey(oldId, newId) } }
+                // The patch is one node on one slide, where the old id is gone after the rename.
+                b = b.updateObject("stagger") { stagger ->
+                    stagger.updateObject("manual") { JsonObject(it.followIdRename(oldId, newId, oldStillUsed = false)) }
+                }
             }
             b
         }
@@ -70,11 +73,6 @@ internal object NodeRefPatchRename {
         if (!value.isString) return this
         val updated = transform(value.content)
         return if (updated == value.content) this else JsonObject(this + (key to JsonPrimitive(updated)))
-    }
-
-    private fun JsonObject.renameKey(oldKey: String, newKey: String): JsonObject {
-        if (oldKey !in this) return this
-        return JsonObject(entries.associate { (k, v) -> (if (k == oldKey) newKey else k) to v })
     }
 
     private fun JsonObject.renameValues(keys: Set<String>, oldId: String, newId: String): JsonObject {

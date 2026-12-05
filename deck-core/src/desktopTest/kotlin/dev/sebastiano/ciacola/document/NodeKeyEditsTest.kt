@@ -650,6 +650,78 @@ class NodeKeyEditsTest {
         assertTrue(checked >= 4, "The fixture offers suggestions to check ($checked)")
     }
 
+    /** a → b by Magic Move, with one manual stagger delay keyed "old" and a text morph keyed "old". */
+    private fun sharedIdDeck(aNode: NodeSpec, bNode: NodeSpec) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "shared",
+        slides = listOf(
+            SlideSpec(
+                id = "a",
+                nodes = listOf(aNode),
+                transition = TransitionSpec(
+                    type = TransitionType.MagicMove,
+                    stagger = Stagger(ms = 40, manual = mapOf("old" to 120)),
+                    text = mapOf("old" to TextMorphSpec(by = MorphBy.Word)),
+                ),
+            ),
+            SlideSpec(id = "b", nodes = listOf(bNode)),
+        ),
+    )
+
+    private fun transitionStarts(doc: DeckDocument): Map<Pair<TrackKind, String>, Long> =
+        SegmentPlanner.planTransition(doc, "a", "b").tracks
+            .filter { it.kind == TrackKind.TransitionExit || it.kind == TrackKind.TransitionEnter }
+            .associate { (it.kind to it.nodeId) to it.startMs.toLong() }
+
+    @Test
+    fun `renaming the arriving element keeps the delay of an exiting element that still has the old id`() {
+        // Different match keys: "old" on a exits and "old" on b enters, both delayed by manual["old"].
+        val doc = sharedIdDeck(box("old", match = "x"), box("old", match = "y"))
+        val before = transitionStarts(doc)
+        assertEquals(before[TrackKind.TransitionExit to "old"], before[TrackKind.TransitionEnter to "old"], "$before")
+
+        val renamed = NodeKeyEdits.renameNode(doc, "b", "old", "hero")
+        val t = renamed.slides[0].transition!!
+        // The exiting "old" still needs its key; the arriving element's delay follows it to "hero".
+        assertEquals(mapOf("old" to 120, "hero" to 120), t.stagger!!.manual)
+        val after = transitionStarts(renamed)
+        assertEquals(before[TrackKind.TransitionExit to "old"], after[TrackKind.TransitionExit to "old"], "$after")
+        assertEquals(before[TrackKind.TransitionEnter to "old"], after[TrackKind.TransitionEnter to "hero"], "$after")
+        // A text morph names only the arriving element, so its key moves and the old one goes.
+        assertEquals(setOf("hero"), t.text.keys)
+    }
+
+    @Test
+    fun `renaming an element whose id nothing else shares moves the delay and drops the old key`() {
+        val doc = sharedIdDeck(box("other"), box("old"))
+        val t = NodeKeyEdits.renameNode(doc, "b", "old", "hero").slides[0].transition!!
+        assertEquals(mapOf("hero" to 120), t.stagger!!.manual)
+        assertEquals(setOf("hero"), t.text.keys)
+    }
+
+    @Test
+    fun `renaming the leaving element keeps the key the arriving element with the old id needs`() {
+        val doc = sharedIdDeck(box("old", match = "x"), box("old", match = "y"))
+        val t = NodeKeyEdits.renameNode(doc, "a", "old", "hero").slides[0].transition!!
+        assertEquals(mapOf("old" to 120, "hero" to 120), t.stagger!!.manual)
+        // The text morph names the arriving "old" on b, which was not renamed.
+        assertEquals(setOf("old"), t.text.keys)
+    }
+
+    @Test
+    fun `a reprise override follows the rename and leaves no old key`() {
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "reprise",
+            slides = listOf(
+                SlideSpec(id = "hub", nodes = listOf(box("old"))),
+                SlideSpec(id = "again", reprise = "hub", overrides = mapOf("old" to Json.parseToJsonElement("{\"opacity\":0.5}").jsonObject)),
+            ),
+        )
+        val renamed = NodeKeyEdits.renameNode(doc, "hub", "old", "hero")
+        assertEquals(setOf("hero"), renamed.slides[1].overrides.keys)
+    }
+
     @Test
     fun `rename reads the zoom direction trimmed and without case`() {
         for (direction in listOf("OUT", " out ")) {

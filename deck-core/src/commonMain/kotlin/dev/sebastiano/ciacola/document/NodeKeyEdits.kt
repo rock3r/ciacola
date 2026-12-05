@@ -72,20 +72,24 @@ object NodeKeyEdits {
             add(slideId)
             document.slides.filter { it.reprise == slideId }.forEach { add(it.id) }
         }
-        val renamed = findNode(owner.nodes, oldId) ?: return document
         val slidesById = document.slides.associateBy { it.id }
         fun shownNodes(slide: SlideSpec?): List<NodeSpec> =
             if (slide == null) emptyList() else flatten(ZoomNavigation.resolveReprise(slide, slidesById).nodes)
-        // A transition's `text` keys and its moving pairs' stagger keys name the node on the slide it
-        // arrives at (SegmentPlanner looks them up by the destination's id). Its other stagger keys name
-        // the nodes leaving. So: which slides lead into a showing slide, and what the next slide shows.
+        // Whether another element still has the old id on [slide] after the rename: the showing slides
+        // lose it (ids are unique on a slide), any other slide keeps what it shows.
+        fun stillHasOld(slide: SlideSpec?): Boolean =
+            slide != null && slide.id !in showing && shownNodes(slide).any { it.id == oldId }
+        // A transition's keys can name elements on the slide it leaves and on the slide it enters: its
+        // `text` keys and its moving pairs' stagger keys name the arriving node (SegmentPlanner looks them
+        // up by the destination's id), its exit stagger keys the leaving nodes. So for each slide: the
+        // next slide, and which slides lead into a showing slide.
+        val nextOf = HashMap<String, SlideSpec>()
         val leadingInto = HashSet<String>()
-        val nextShowsOld = HashSet<String>()
         val active = document.slides.filter { !it.skipped }
         for ((i, slide) in active.withIndex()) {
             val next = active.getOrNull(i + 1) ?: continue
+            nextOf[slide.id] = next
             if (next.id in showing) leadingInto += slide.id
-            if (shownNodes(next).any { it.id == oldId }) nextShowsOld += slide.id
         }
 
         val slides = document.slides.map { slide ->
@@ -94,29 +98,32 @@ object NodeKeyEdits {
                 s = s.copy(nodes = s.nodes.map { renameInTree(it, oldId, newId) })
             }
             if (s.id in showing) {
-                s = s.copy(
-                    beats = s.beats.map { b -> b.copy(stagger = b.stagger?.renameManualKey(oldId, newId)) },
-                    // Into another showing slide (a hub and its reprise), the key names the renamed node
-                    // on both sides, so it is renamed either way.
-                    transition = s.transition?.renameOwnKeys(
-                        oldId,
-                        newId,
-                        renameStagger = s.id !in nextShowsOld || s.id in leadingInto,
-                    ),
-                )
+                // Beat stagger keys name nodes on this slide only, where the old id is gone.
+                s = s.copy(beats = s.beats.map { b -> b.copy(stagger = b.stagger?.followRename(oldId, newId, oldStillUsed = false)) })
             }
             if (s.reprise == slideId) {
                 // Overrides are node patches keyed by id: rename the key and every reference inside each patch.
                 s = s.copy(
-                    overrides = s.overrides.renameKey(oldId, newId).mapValues { (_, patch) -> NodeRefPatchRename.rename(patch, oldId, newId) },
+                    overrides = s.overrides.followIdRename(oldId, newId, oldStillUsed = false)
+                        .mapValues { (_, patch) -> NodeRefPatchRename.rename(patch, oldId, newId) },
                 )
             }
-            if (s.id in leadingInto) {
-                // A stagger key names the arriving node only when no other node here could own it: this
-                // slide has no node of that id, or that node pairs with the renamed one by a match key.
-                val sourceOld = shownNodes(slide).firstOrNull { it.id == oldId }
-                val staggerMeansIncoming = sourceOld == null || (sourceOld.match != null && CrossSlideGeometry.pairsWith(sourceOld, renamed))
-                s = s.copy(transition = s.transition?.renameIncomingKeys(oldId, newId, renameStagger = staggerMeansIncoming))
+            val transition = s.transition
+            if (transition != null && (s.id in showing || s.id in leadingInto)) {
+                // The transition's stagger keys cover both slides: an element that still has the old id on
+                // either side (an exiting `old` while the arriving one was renamed) keeps its delay.
+                val next = nextOf[s.id]
+                val staggerOldStillUsed = stillHasOld(slide) || stillHasOld(next)
+                var t = transition.copy(stagger = transition.stagger?.followRename(oldId, newId, staggerOldStillUsed))
+                if (s.id in showing && t.type == TransitionType.Zoom && !ZoomNavigation.isZoomOut(t) && t.via == oldId) {
+                    t = t.copy(via = newId) // A zoom in leaves through the renamed node.
+                }
+                if (s.id in leadingInto) {
+                    // `text` keys and a zoom out's `via` name the arriving node, on the renamed slide.
+                    t = t.copy(text = t.text.followIdRename(oldId, newId, oldStillUsed = stillHasOld(next)))
+                    if (ZoomNavigation.isZoomOut(t) && t.via == oldId) t = t.copy(via = newId)
+                }
+                s = s.copy(transition = t)
             }
             s
         }
@@ -342,37 +349,39 @@ object NodeKeyEdits {
      * fragments or chart pieces, which are not node ids.
      */
     private fun Build.renameChildStaggerKey(oldId: String, newId: String): Build = when (this) {
-        is Build.Enter -> if (by == DeliveryBy.Child) copy(stagger = stagger?.renameManualKey(oldId, newId)) else this
-        is Build.Exit -> if (by == DeliveryBy.Child) copy(stagger = stagger?.renameManualKey(oldId, newId)) else this
-        is Build.Emphasis -> if (by == DeliveryBy.Child) copy(stagger = stagger?.renameManualKey(oldId, newId)) else this
+        // Child ids are unique on the slide, so after the rename no child keeps the old id.
+        is Build.Enter -> if (by == DeliveryBy.Child) copy(stagger = stagger?.followRename(oldId, newId, oldStillUsed = false)) else this
+        is Build.Exit -> if (by == DeliveryBy.Child) copy(stagger = stagger?.followRename(oldId, newId, oldStillUsed = false)) else this
+        is Build.Emphasis -> if (by == DeliveryBy.Child) copy(stagger = stagger?.followRename(oldId, newId, oldStillUsed = false)) else this
         else -> this
     }
 
-    private fun Stagger.renameManualKey(oldId: String, newId: String): Stagger =
-        if (oldId in manual) copy(manual = manual.renameKey(oldId, newId)) else this
-
-    /**
-     * Keys of a transition leaving a slide that shows the renamed node: its zoom-in `via`, and its
-     * stagger key when [renameStagger] (the next slide has no node of that id, so the key can only
-     * mean this node leaving). `text` keys name nodes on the next slide, so they stay.
-     */
-    private fun TransitionSpec.renameOwnKeys(oldId: String, newId: String, renameStagger: Boolean): TransitionSpec = copy(
-        stagger = if (renameStagger) stagger?.renameManualKey(oldId, newId) else stagger,
-        via = if (type == TransitionType.Zoom && !ZoomNavigation.isZoomOut(this) && via == oldId) newId else via,
-    )
-
-    /**
-     * Keys of a transition arriving at a slide that shows the renamed node: `text` morphs and the
-     * zoom-out `via` always name the arriving node; the stagger key only when [renameStagger].
-     */
-    private fun TransitionSpec.renameIncomingKeys(oldId: String, newId: String, renameStagger: Boolean): TransitionSpec = copy(
-        text = text.renameKey(oldId, newId),
-        stagger = if (renameStagger) stagger?.renameManualKey(oldId, newId) else stagger,
-        via = if (ZoomNavigation.isZoomOut(this) && via == oldId) newId else via,
-    )
-
-    private fun <V> Map<String, V>.renameKey(oldKey: String, newKey: String): Map<String, V> {
-        if (oldKey !in this) return this
-        return entries.associate { (k, v) -> (if (k == oldKey) newKey else k) to v }
+    private fun Stagger.followRename(oldId: String, newId: String, oldStillUsed: Boolean): Stagger {
+        val next = manual.followIdRename(oldId, newId, oldStillUsed)
+        return if (next === manual) this else copy(manual = next)
     }
+}
+
+/**
+ * Follows a rename of [oldId] to [newId] in a map keyed by node id. Every id-keyed map a rename
+ * touches goes through here (stagger `manual` delays, transition `text` morphs, reprise `overrides`,
+ * and the same maps inside node patches), so the rule lives in one place:
+ * - the value is copied to [newId] (an entry [newId] already has is kept);
+ * - the [oldId] entry stays when [oldStillUsed]: the map covers more than one slide (a transition's
+ *   keys name elements on the slide it leaves and the one it enters), and an element on one of them
+ *   still has the old id;
+ * - otherwise the [oldId] entry is removed, because nothing uses it any more.
+ */
+internal fun <V> Map<String, V>.followIdRename(oldId: String, newId: String, oldStillUsed: Boolean): Map<String, V> {
+    if (oldId !in this) return this
+    val out = LinkedHashMap<String, V>()
+    for ((k, v) in this) {
+        if (k != oldId) {
+            out[k] = v
+            continue
+        }
+        if (oldStillUsed) out[k] = v
+        if (newId !in this) out[newId] = v
+    }
+    return out
 }
