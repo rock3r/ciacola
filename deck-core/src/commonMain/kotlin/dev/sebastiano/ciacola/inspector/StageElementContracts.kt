@@ -116,6 +116,7 @@ class StageInspectionRegistry {
     private val nodeOwners = mutableMapOf<String, Any>()
     private val metadataOwners = mutableMapOf<String, Any>()
     private val alphaProviders = mutableMapOf<String, () -> Float>()
+    private val contentAlphaProviders = mutableMapOf<String, () -> Float>()
     private val coordinatesProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val stageRootProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
 
@@ -128,6 +129,7 @@ class StageInspectionRegistry {
         snapshot: StageNodeSnapshot,
         owner: Any? = null,
         alphaProvider: (() -> Float)? = null,
+        contentAlphaProvider: (() -> Float)? = null,
         coordinatesProvider: (() -> LayoutCoordinates?)? = null,
         stageRootProvider: (() -> LayoutCoordinates?)? = null,
     ) {
@@ -136,6 +138,9 @@ class StageInspectionRegistry {
         }
         if (alphaProvider != null) {
             alphaProviders[snapshot.elementId] = alphaProvider
+        }
+        if (contentAlphaProvider != null) {
+            contentAlphaProviders[snapshot.elementId] = contentAlphaProvider
         }
         if (coordinatesProvider != null) {
             coordinatesProviders[snapshot.elementId] = coordinatesProvider
@@ -156,6 +161,14 @@ class StageInspectionRegistry {
 
     fun effectiveAlphaOf(elementId: String): Float =
         alphaProviders[elementId]?.invoke()?.coerceIn(0f, 1f) ?: nodes[elementId]?.effectiveAlpha ?: 1f
+
+    /**
+     * The alpha that [elementId] applies to its children. It is [effectiveAlphaOf] unless the node
+     * registered a separate content alpha. A loupe does: its own alpha is its lens, which its build
+     * drives, while its children fade only with the loupe's opacity.
+     */
+    fun contentAlphaOf(elementId: String): Float =
+        contentAlphaProviders[elementId]?.invoke()?.coerceIn(0f, 1f) ?: effectiveAlphaOf(elementId)
 
     fun liveStageBoundsOf(elementId: String): Rect? {
         @Suppress("UNUSED_VARIABLE")
@@ -185,6 +198,7 @@ class StageInspectionRegistry {
         nodeOwners.remove(elementId)
         metadataOwners.remove(elementId)
         alphaProviders.remove(elementId)
+        contentAlphaProviders.remove(elementId)
         coordinatesProviders.remove(elementId)
         stageRootProviders.remove(elementId)
         nodes.remove(elementId)
@@ -198,6 +212,7 @@ class StageInspectionRegistry {
         if (nodeOwners[elementId] === owner) {
             nodeOwners.remove(elementId)
             alphaProviders.remove(elementId)
+        contentAlphaProviders.remove(elementId)
             coordinatesProviders.remove(elementId)
             stageRootProviders.remove(elementId)
             nodes.remove(elementId)
@@ -228,6 +243,7 @@ class StageInspectionRegistry {
         nodeOwners.clear()
         metadataOwners.clear()
         alphaProviders.clear()
+        contentAlphaProviders.clear()
         coordinatesProviders.clear()
         stageRootProviders.clear()
         nodes.clear()

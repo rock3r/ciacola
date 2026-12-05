@@ -277,12 +277,17 @@ object CrossSlideGeometry {
         val hForPivot = nf.h ?: 0.0
         matrix *= nodeLocalTransform(node, nf.x, nf.y, wForPivot, hForPivot)
 
-        val nodeAvailableWidth = nf.w ?: (availableWidth - nf.x).coerceAtLeast(0.0)
+        val nodeAvailableWidth = when {
+            nf.w != null -> nf.w
+            // A text box without a width is one line, so it never wraps at the parent width.
+            node.isWidthlessTextBox -> Double.POSITIVE_INFINITY
+            else -> (availableWidth - nf.x).coerceAtLeast(0.0)
+        }
         return DocumentTransformResult.Determined(
             affine = matrix,
             decomposed = matrix.decompose(shearTolerance),
             width = nf.w,
-            height = nf.h,
+            height = if (node.text?.isTextBox == true) null else nf.h,
             availableWidth = nodeAvailableWidth,
         )
     }
@@ -380,7 +385,7 @@ object CrossSlideGeometry {
                                     val linear = computeDocumentLinearTransform(fromSlide, fromId!!, fromBeat) ?: Affine2D.Identity
                                     fromAffine = linear
                                     dFrom = linear.decompose(shearTolerance)
-                                    fromAvailW = fromNode.frame?.w ?: stage.width.toDouble()
+                                    fromAvailW = fromNode.frame?.w ?: if (fromNode.isWidthlessTextBox) Double.POSITIVE_INFINITY else stage.width.toDouble()
                                 }
 
                                 val toAffine: Affine2D
@@ -394,7 +399,7 @@ object CrossSlideGeometry {
                                     val linear = computeDocumentLinearTransform(toSlide, id, 0) ?: Affine2D.Identity
                                     toAffine = linear
                                     dTo = linear.decompose(shearTolerance)
-                                    toAvailW = toNode.frame?.w ?: stage.width.toDouble()
+                                    toAvailW = toNode.frame?.w ?: if (toNode.isWidthlessTextBox) Double.POSITIVE_INFINITY else stage.width.toDouble()
                                 }
 
                                 if (dFrom == null || dTo == null) {

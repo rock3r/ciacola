@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.offset
-import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
@@ -25,6 +24,9 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import kotlin.math.roundToInt
 
@@ -297,15 +299,17 @@ private fun TravellingStackChildrenLayout(
                 val xPx = (frame?.x ?: 0.0).roundToInt()
                 val yPx = (frame?.y ?: 0.0).roundToInt()
                 val wPx = frame?.w?.roundToInt()?.coerceAtLeast(0)
-                val hPx = frame?.h?.roundToInt()?.coerceAtLeast(0)
+                val hPx = node.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
 
                 val childMaxW = when {
                     wPx != null -> wPx
+                    node.isWidthlessTextBox -> Constraints.Infinity
                     hasExplicitPos -> (boxW - xPx).coerceAtLeast(0)
                     else -> boxW
                 }
                 val childMaxH = when {
                     hPx != null -> hPx
+                    node.text?.isTextBox == true -> Constraints.Infinity
                     hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                     else -> boxH
                 }
@@ -517,12 +521,13 @@ internal fun TravellingFlowContainer(
                     val node = evalCaches[i]?.evaluate?.invoke()?.resolvedNode ?: entry.settledLayoutNode
                     val f = node.frame
                     val wPx = f?.w?.roundToInt()?.coerceAtLeast(0)
-                    val hPx = f?.h?.roundToInt()?.coerceAtLeast(0)
+                    val hPx = node.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
+                    // A text box lays out as in a stack: unbounded in width without a width, and in height.
                     val fallbackConstraints = Constraints(
                         minWidth = wPx ?: 0,
-                        maxWidth = wPx ?: innerConstraints.maxWidth,
+                        maxWidth = wPx ?: if (node.isWidthlessTextBox) Constraints.Infinity else innerConstraints.maxWidth,
                         minHeight = hPx ?: 0,
-                        maxHeight = hPx ?: innerConstraints.maxHeight,
+                        maxHeight = hPx ?: if (node.text?.isTextBox == true) Constraints.Infinity else innerConstraints.maxHeight,
                     )
                     val pl = measurables[i].measure(fallbackConstraints)
                     placeables += pl

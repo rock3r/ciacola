@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,6 +23,7 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -161,7 +164,57 @@ expect fun DocumentTextPayloadView(
     modifier: Modifier,
     surfaceProvider: (() -> SurfaceSpec?)? = null,
     maxWidthPxProvider: (() -> Int)? = null,
+    /** Where the text sits inside a text area's frame; `null` keeps it at the top, as before. */
+    verticalAlign: Alignment.Vertical? = null,
 )
+
+/**
+ * The vertical alignment of a text area's text, or `null` for the top: the default, which adds no
+ * modifier so existing text renders exactly as before. Text boxes hug their text and need none.
+ */
+fun TextPayload.textAreaVerticalAlignment(): Alignment.Vertical? = when {
+    isTextBox -> null
+    verticalAlign == TextVerticalAligns.MIDDLE -> Alignment.CenterVertically
+    verticalAlign == TextVerticalAligns.BOTTOM -> Alignment.Bottom
+    else -> null
+}
+
+/** The bias of a text's vertical placement in its frame: -1 at the top, 0 in the middle, 1 at the bottom. */
+internal fun TextPayload?.textAreaVerticalBias(): Float = when {
+    this == null || isTextBox -> -1f
+    verticalAlign == TextVerticalAligns.MIDDLE -> 0f
+    verticalAlign == TextVerticalAligns.BOTTOM -> 1f
+    else -> -1f
+}
+
+/**
+ * The vertical alignment of a text that Magic Move carries from [from] to [to]. When both ends sit
+ * the same way, this is the plain alignment of [to] (`null` for the top). Otherwise the placement
+ * moves from the source alignment at progress 0 to the destination alignment at progress 1, so the
+ * text does not jump on the first frame. [progress] is read at layout time, so the move only
+ * re-places the text.
+ */
+/**
+ * The vertical alignment of [text], read at layout time. A change build that changes `verticalAlign`,
+ * or turns a text area into a text box, moves the text on the frame it applies, not when the step
+ * settles. A text box, or no text, aligns to the top, which places the text as no alignment does.
+ */
+internal fun liveTextVerticalAlignment(text: () -> TextPayload?): Alignment.Vertical =
+    Alignment.Vertical { size, space -> (text()?.textAreaVerticalAlignment() ?: Alignment.Top).align(size, space) }
+
+internal fun travellingTextVerticalAlignment(
+    from: TextPayload?,
+    to: TextPayload?,
+    progress: () -> Float,
+): Alignment.Vertical? {
+    val fromBias = from.textAreaVerticalBias()
+    val toBias = to.textAreaVerticalBias()
+    if (fromBias == toBias) return (to ?: from)?.textAreaVerticalAlignment()
+    return Alignment.Vertical { size, space ->
+        val p = progress().coerceIn(0f, 1f)
+        BiasAlignment.Vertical(fromBias + (toBias - fromBias) * p).align(size, space)
+    }
+}
 
 /** Renders a document `shape` node (`rect`, `ellipse`, `line`, `path`) with optional Path-tier `lineDraw`. */
 @Composable

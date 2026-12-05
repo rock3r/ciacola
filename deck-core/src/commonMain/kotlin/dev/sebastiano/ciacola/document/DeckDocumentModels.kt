@@ -345,7 +345,41 @@ data class TextPayload(
     val morph: TextMorphSpec? = null,
     /** Per-tag axis coordinates merged over the theme typography role's axes. */
     val axes: Map<String, Double> = emptyMap(),
-)
+    /**
+     * [TextLayouts.AREA] (the default when absent) keeps the text inside a fixed frame;
+     * [TextLayouts.BOX] makes the height follow the text, with `frame.w` as the wrap width.
+     */
+    val layout: String? = null,
+    /** Where text sits vertically inside a text area: [TextVerticalAligns] (default top). Boxes ignore it. */
+    val verticalAlign: String? = null,
+) {
+    /** True for a text box, whose height always follows its text. */
+    val isTextBox: Boolean get() = layout == TextLayouts.BOX
+}
+
+/** The frame height layout uses for this node: `null` for a text box, whose height follows its text. */
+val NodeSpec.layoutFrameHeight: Double? get() = if (text?.isTextBox == true) null else frame?.h
+
+/** True for a text box without `frame.w`: it is one line, as wide as its text. */
+val NodeSpec.isWidthlessTextBox: Boolean get() = text?.isTextBox == true && frame?.w == null
+
+/** Values of [TextPayload.layout], named after Keynote's two kinds of text. */
+object TextLayouts {
+    /** A text box: the height follows the text and `frame.w` is the wrap width. */
+    const val BOX = "box"
+
+    /** A text area: a fixed frame with the text inside it. Existing text nodes are areas. */
+    const val AREA = "area"
+    val ALL: Set<String> = setOf(BOX, AREA)
+}
+
+/** Values of [TextPayload.verticalAlign]. */
+object TextVerticalAligns {
+    const val TOP = "top"
+    const val MIDDLE = "middle"
+    const val BOTTOM = "bottom"
+    val ALL: Set<String> = setOf(TOP, MIDDLE, BOTTOM)
+}
 
 @Immutable
 @Serializable

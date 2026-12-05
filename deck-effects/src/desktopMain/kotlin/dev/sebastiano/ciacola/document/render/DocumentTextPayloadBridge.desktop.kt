@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -14,8 +15,10 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -63,6 +66,7 @@ import dev.sebastiano.ciacola.text.v2.PieceScheduleV2
 import dev.sebastiano.ciacola.text.v2.PieceSlotV2
 import dev.sebastiano.ciacola.text.v2.StyledTextV2
 import dev.sebastiano.ciacola.text.v2.TextContentV2
+import dev.sebastiano.ciacola.text.v2.TwoConditionPartitioner
 import dev.sebastiano.ciacola.theme.DeckTheme
 import kotlin.math.roundToInt
 
@@ -82,6 +86,7 @@ actual fun DocumentTextPayloadView(
     modifier: Modifier,
     surfaceProvider: (() -> SurfaceSpec?)?,
     maxWidthPxProvider: (() -> Int)?,
+    verticalAlign: Alignment.Vertical?,
 ) {
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
@@ -123,6 +128,12 @@ actual fun DocumentTextPayloadView(
         surfaceProvider = surfaceProvider,
         reducedMotion = reducedMotion,
     )
+
+    // A text area aligned to the middle or bottom measures its text at its natural height and places
+    // it inside the frame (and inside the surface padding). The top adds nothing, as before.
+    val textMeasurer = rememberTextMeasurer()
+    val alignMod = verticalAlign?.let { align -> Modifier.alignTextVertically(align) { holder.morphAlignHeightPx(textMeasurer) } }
+        ?: Modifier
 
     val providedRenderer = LocalDeckTextRenderer.current
 
@@ -188,17 +199,32 @@ actual fun DocumentTextPayloadView(
                     assetsRootDir = assetsRootDir,
                     modifier = Modifier.matchParentSize(),
                 )
-                InvokeTextRenderer(padMod)
+                InvokeTextRenderer(padMod.then(alignMod))
             }
         } else {
             // Apply surface chrome + deferred padding directly on the text node so `modifier`'s
             // semantics tags remain attached to the `GetTextLayoutResult` node.
-            InvokeTextRenderer(chromeMod.then(padMod))
+            InvokeTextRenderer(chromeMod.then(padMod).then(alignMod))
         }
     } else {
-        InvokeTextRenderer(modifier)
+        InvokeTextRenderer(modifier.then(alignMod))
     }
 }
+
+/**
+ * Like `wrapContentHeight(align)`, but places the content by [alignHeightPx] when it gives a height,
+ * instead of by the measured height. A Magic Move uses it to keep each end of a morph where that end
+ * rests in a middle or bottom aligned text area.
+ */
+private fun Modifier.alignTextVertically(align: Alignment.Vertical, alignHeightPx: () -> Int?): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+        val height = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+        val contentHeight = alignHeightPx() ?: placeable.height
+        layout(placeable.width, height) {
+            placeable.place(0, align.align(contentHeight, height))
+        }
+    }
 
 /**
  * Memoizes structural `StyledTextV2` and `PieceScheduleV2` conversions across frames and exposes
@@ -410,6 +436,63 @@ private class DeferredTextPayloadHolder {
         }
     }
 
+    private fun morphEndpoints(
+        state: DocumentTextRenderState.Morph,
+        livePad: Int,
+        liveMaxW: Int,
+    ): Pair<StyledTextV2, StyledTextV2> {
+        val fromMaxW = when {
+            state.fromMaxWidthIsInner -> state.fromMaxWidthPx
+            state.fromMaxWidthPx != Int.MAX_VALUE -> (state.fromMaxWidthPx - livePad).coerceAtLeast(1)
+            else -> liveMaxW
+        }
+        val toMaxW = when {
+            state.toMaxWidthIsInner -> state.toMaxWidthPx
+            state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - livePad).coerceAtLeast(1)
+            else -> liveMaxW
+        }
+        return getOrBuildStyledA(state.from, fromMaxW, minWidthPx = state.fromMinWidthPx) to
+            getOrBuildStyledB(state.to, toMaxW, minWidthPx = state.toMinWidthPx)
+    }
+
+    private fun morphElapsedMs(state: DocumentTextRenderState.Morph): Float = resolveLiveElapsedMs(
+        expectedSegment = state.clockSegment,
+        trackStartMs = state.trackStartMs,
+        totalDurationMs = state.totalDurationMs,
+        fallbackElapsedMs = state.elapsedMs,
+    )
+
+    private var cachedHeightFrom: StyledTextV2? = null
+    private var cachedHeightTo: StyledTextV2? = null
+    private var cachedHeightsPx: Pair<Int, Int> = 0 to 0
+
+    /**
+     * The height to align a morph by, or `null` to align by the measured height. A morph that keeps
+     * the larger endpoint's height (`interpolateLayoutSize = false`) draws each endpoint from the top
+     * of that envelope, so aligning the envelope moves the shorter endpoint away from where it rests.
+     * This returns the height of each endpoint at its end of the morph, and a blend between them.
+     */
+    fun morphAlignHeightPx(measurer: TextMeasurer): Int? {
+        @Suppress("UNUSED_VARIABLE")
+        val gen = bindGeneration.intValue
+        val state = renderStateProvider?.invoke() as? DocumentTextRenderState.Morph ?: return null
+        if (state.interpolateLayoutSize) return null
+        val livePad = livePadPx()
+        val (fromStyled, toStyled) = morphEndpoints(state, livePad, liveInnerMaxWidthPx(livePad))
+        if (fromStyled !== cachedHeightFrom || toStyled !== cachedHeightTo) {
+            cachedHeightFrom = fromStyled
+            cachedHeightTo = toStyled
+            cachedHeightsPx = TwoConditionPartitioner.measureWholeParagraph(fromStyled, measurer).size.height to
+                TwoConditionPartitioner.measureWholeParagraph(toStyled, measurer).size.height
+        }
+        val (fromH, toH) = cachedHeightsPx
+        if (fromH == toH) return fromH
+        val total = state.totalDurationMs.coerceAtLeast(1).toFloat()
+        val fraction = (morphElapsedMs(state) / total).coerceIn(0f, 1f)
+        val p = state.moveCurve.sample(fraction, total).coerceIn(0f, 1f)
+        return (fromH + (toH - fromH) * p).roundToInt()
+    }
+
     fun resolveV2Content(): TextContentV2 {
         @Suppress("UNUSED_VARIABLE")
         val gen = bindGeneration.intValue
@@ -430,18 +513,7 @@ private class DeferredTextPayloadHolder {
                     state.by == MorphBy.Character ||
                     state.from.morph?.by == MorphBy.Character ||
                     state.to.morph?.by == MorphBy.Character
-                val fromMaxW = when {
-                    state.fromMaxWidthIsInner -> state.fromMaxWidthPx
-                    state.fromMaxWidthPx != Int.MAX_VALUE -> (state.fromMaxWidthPx - livePad).coerceAtLeast(1)
-                    else -> liveMaxW
-                }
-                val toMaxW = when {
-                    state.toMaxWidthIsInner -> state.toMaxWidthPx
-                    state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - livePad).coerceAtLeast(1)
-                    else -> liveMaxW
-                }
-                val fromStyled = getOrBuildStyledA(state.from, fromMaxW, minWidthPx = state.fromMinWidthPx)
-                val toStyled = getOrBuildStyledB(state.to, toMaxW, minWidthPx = state.toMinWidthPx)
+                val (fromStyled, toStyled) = morphEndpoints(state, livePad, liveMaxW)
                 val schedV2 = cachedMorphSchedV2?.takeIf {
                     cachedMorphRawSched === state.schedule &&
                         cachedMorphTotalMs == state.totalDurationMs &&
@@ -456,12 +528,7 @@ private class DeferredTextPayloadHolder {
                     cachedMorphCurve = state.moveCurve
                     cachedMorphSchedV2 = it
                 }
-                val liveElapsed = resolveLiveElapsedMs(
-                    expectedSegment = state.clockSegment,
-                    trackStartMs = state.trackStartMs,
-                    totalDurationMs = state.totalDurationMs,
-                    fallbackElapsedMs = state.elapsedMs,
-                )
+                val liveElapsed = morphElapsedMs(state)
                 TextContentV2.Morph(
                     from = fromStyled,
                     to = toStyled,

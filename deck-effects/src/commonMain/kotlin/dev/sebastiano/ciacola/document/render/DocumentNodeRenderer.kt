@@ -37,8 +37,6 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
-import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
-import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
@@ -55,7 +53,11 @@ import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
+import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
@@ -269,15 +271,18 @@ internal fun DocumentStackChildrenLayout(
             val xPx = (frame?.x ?: 0.0).roundToInt()
             val yPx = (frame?.y ?: 0.0).roundToInt()
             val wPx = frame?.w?.roundToInt()?.coerceAtLeast(0)
-            val hPx = frame?.h?.roundToInt()?.coerceAtLeast(0)
+            val hPx = resolvedNode.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
 
             val childMaxW = when {
                 wPx != null -> wPx
+                resolvedNode.isWidthlessTextBox -> Constraints.Infinity
                 hasExplicitPos -> (boxW - xPx).coerceAtLeast(0)
                 else -> boxW
             }
             val childMaxH = when {
                 hPx != null -> hPx
+                // A text box hugs its text: it is never cut to the space left in its parent.
+                resolvedNode.text?.isTextBox == true -> Constraints.Infinity
                 hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                 else -> boxH
             }
@@ -364,6 +369,15 @@ internal fun DocumentNodeItem(
         },
         enabled = !isGhost,
         nodeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode }) else null,
+        // A loupe's build drives its lens, not its children: they fade only with its opacity.
+        contentAlphaProvider = if (settledNode.kind == NodeKind.Loupe) {
+            {
+                val opacity = evalProvider().resolvedNode.opacity.toFloat().coerceIn(0f, 1f)
+                opacity * if (desc.usesUnmatchedAlpha) ctx.unmatchedAlphaProvider(rawNode.id).coerceIn(0f, 1f) else 1f
+            }
+        } else {
+            null
+        },
     )
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
@@ -390,9 +404,10 @@ internal fun DocumentNodeItem(
 
     nodeModifier = if (desc.hasBeatChangeBuild) {
         nodeModifier.layout { measurable, constraints ->
-            val f = evalProvider().resolvedNode.frame
-            val fwPx = f?.w?.roundToInt()?.coerceAtLeast(0)
-            val fhPx = f?.h?.roundToInt()?.coerceAtLeast(0)
+            val resolved = evalProvider().resolvedNode
+            val fwPx = resolved.frame?.w?.roundToInt()?.coerceAtLeast(0)
+            // A text box's height follows its text, so a stored frame.h is ignored.
+            val fhPx = resolved.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
             val resolvedConstraints = Constraints(
                 minWidth = fwPx ?: constraints.minWidth,
                 maxWidth = fwPx ?: constraints.maxWidth,
@@ -410,7 +425,7 @@ internal fun DocumentNodeItem(
         nodeModifier.let { m ->
             val f = settledNode.frame
             val fw = f?.w
-            val fh = f?.h
+            val fh = settledNode.layoutFrameHeight
             var sized = m
             if (fw != null) sized = sized.requiredWidth(fw.toStageDp(density))
             if (fh != null) sized = sized.requiredHeight(fh.toStageDp(density))
@@ -638,7 +653,7 @@ internal fun DocumentNodeItem(
                     null
                 }
                 val maxWidthPxProvider: (() -> Int)? = if (desc.hasBeatChangeBuild) {
-                    remember(evalProvider, maxWidthPx) { { evalProvider().resolvedNode.frame?.w?.roundToInt() ?: maxWidthPx } }
+                    remember(evalProvider, maxWidthPx) { { evalProvider().resolvedNode.textMaxWidthPx(maxWidthPx) } }
                 } else {
                     null
                 }
@@ -654,10 +669,16 @@ internal fun DocumentNodeItem(
                         reducedMotion = ctx.reducedMotion,
                         deckId = ctx.document.id,
                         assetsRootDir = ctx.config.assetsRootDir,
-                        maxWidthPx = settledNode.frame?.w?.roundToInt() ?: maxWidthPx,
+                        maxWidthPx = settledNode.textMaxWidthPx(maxWidthPx),
                         modifier = nodeModifier,
                         surfaceProvider = surfaceProvider,
                         maxWidthPxProvider = maxWidthPxProvider,
+                        // A change build can change the alignment or turn the area into a box, so read it live.
+                        verticalAlign = if (desc.hasBeatChangeBuild) {
+                            remember(evalProvider) { liveTextVerticalAlignment { evalProvider().resolvedNode.text } }
+                        } else {
+                            settledText.textAreaVerticalAlignment()
+                        },
                     )
                 }
             }

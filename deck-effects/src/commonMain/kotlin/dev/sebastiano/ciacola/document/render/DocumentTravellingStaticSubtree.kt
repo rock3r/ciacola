@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
-import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
@@ -34,8 +33,17 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import kotlin.math.roundToInt
+
+/**
+ * The content alpha of a node in a static overlay. Its descendants register their whole alpha,
+ * the ancestors' alpha included, so the node adds nothing for them.
+ */
+internal val NO_EXTRA_CONTENT_ALPHA: () -> Float = { 1f }
 
 /**
  * Renders an unmatched (exiting-only or entering-only) static overlay subtree inside
@@ -75,7 +83,7 @@ internal fun RenderStaticOverlaySubtree(
         val slotPool = LocalMovableSpecimenSlotPool.current
         val lastKnown = if (geo == null && node.kind == NodeKind.Specimen) slotPool?.lastKnownSize(slide.id, node.id) else null
         val rawW = if (suppressWidthAxis) null else (geo?.widthPx ?: lastKnown?.width ?: node.frame?.w?.roundToInt())
-        val rawH = if (suppressHeightAxis) null else (geo?.heightPx ?: lastKnown?.height ?: node.frame?.h?.roundToInt())
+        val rawH = if (suppressHeightAxis) null else (geo?.heightPx ?: lastKnown?.height ?: node.layoutFrameHeight?.roundToInt())
         val ghostW = if (rawW == 0 && node.frame?.w == null && containsUnsizedZeroSpecimen(node, slide.id, slotPool)) null else rawW
         val ghostH = if (rawH == 0 && node.frame?.h == null && containsUnsizedZeroSpecimen(node, slide.id, slotPool)) null else rawH
         var ghostMod = modifier
@@ -161,6 +169,9 @@ internal fun RenderStaticOverlaySubtree(
                 beatIndex = ctx.beatIndex,
                 effectiveAlphaProvider = childEffectiveAlphaProvider ?: { nodeAlpha },
                 enabled = true,
+                // Each descendant registers the whole alpha of its chain, this node's included, so
+                // Studio must not multiply it in again for the children.
+                contentAlphaProvider = NO_EXTRA_CONTENT_ALPHA,
             ),
         )
     } else {
@@ -189,8 +200,9 @@ internal fun RenderStaticOverlaySubtree(
                 reducedMotion = ctx.reducedMotion,
                 deckId = ctx.document.id,
                 assetsRootDir = ctx.config.assetsRootDir,
-                maxWidthPx = node.frame?.w?.roundToInt() ?: maxWidthPx,
+                maxWidthPx = node.textMaxWidthPx(maxWidthPx),
                 modifier = effectiveMod,
+                verticalAlign = payload.textAreaVerticalAlignment(),
             )
         }
         NodeKind.Shape -> DocumentShapePayloadView(
@@ -345,7 +357,7 @@ internal fun RenderStaticOverlaySubtree(
                                         toSlideTransition = toSlideTransition,
                                         ctx = ctx,
                                         maxWidthPx = Int.MAX_VALUE,
-                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx),
+                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx).flowChildTextBoxConstraints { child },
                                         suppressWidthAxis = hasWeight,
                                         parentContentCoordsHolder = contentCoordsHolder,
                                         parentNodeId = node.id,
@@ -380,7 +392,7 @@ internal fun RenderStaticOverlaySubtree(
                                         toSlideTransition = toSlideTransition,
                                         ctx = ctx,
                                         maxWidthPx = Int.MAX_VALUE,
-                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx),
+                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx).flowChildTextBoxConstraints { child },
                                         suppressHeightAxis = hasWeight,
                                         parentContentCoordsHolder = contentCoordsHolder,
                                         parentNodeId = node.id,
@@ -511,14 +523,16 @@ private fun StaticOverlayStackChildren(
             val xPx = (frame?.x ?: 0.0).roundToInt()
             val yPx = (frame?.y ?: 0.0).roundToInt()
             val wPx = frame?.w?.roundToInt()?.coerceAtLeast(0)
-            val hPx = frame?.h?.roundToInt()?.coerceAtLeast(0)
+            val hPx = child.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
             val childMaxW = when {
                 wPx != null -> wPx
+                child.isWidthlessTextBox -> Constraints.Infinity
                 hasExplicitPos -> (boxW - xPx).coerceAtLeast(0)
                 else -> boxW
             }
             val childMaxH = when {
                 hPx != null -> hPx
+                child.text?.isTextBox == true -> Constraints.Infinity
                 hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                 else -> boxH
             }
@@ -571,7 +585,7 @@ private fun staticOverlayNodeModifier(
 ): Modifier {
     var mod = base
     val fw = node.frame?.w
-    val fh = node.frame?.h
+    val fh = node.layoutFrameHeight
     if (fw != null) mod = mod.requiredWidth(fw.toStageDp(density))
     if (fh != null) mod = mod.requiredHeight(fh.toStageDp(density))
     val scope = ctx.loupeDecorationScope

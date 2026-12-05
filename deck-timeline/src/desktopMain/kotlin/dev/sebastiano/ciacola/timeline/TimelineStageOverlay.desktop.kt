@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -37,6 +38,10 @@ import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageOutlineStyle
+import dev.sebastiano.ciacola.inspector.stageAncestorIdsOf
+import dev.sebastiano.ciacola.inspector.stageOutlineStyleFor
+import dev.sebastiano.ciacola.inspector.visibleAlphaOf
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 
 /** Dark-navy fill for stage selection label chips (>= 15:1 WCAG contrast with white text on both themes). */
@@ -159,6 +164,22 @@ fun DocumentTimelineStageOverlay(
             else -> TimelineDisplayNames.humanizeId(targetNodeId)
         }
 
+    val targetAncestorIds = remember(selectedRef, controller.store.document) {
+        val slideId = trackRefSlideId(selectedRef)
+        val slide = controller.store.document.slides.firstOrNull { it.id == slideId }
+        slide?.let { stageAncestorIdsOf(it.nodes, targetNodeId) }.orEmpty()
+    }
+
+    // Derived, so the outline redraws only when the node crosses the "not visible now" line, not on
+    // every alpha change during playback.
+    val notVisibleNowState = remember(inspectionRegistry, targetNodeId, targetAncestorIds) {
+        derivedStateOf {
+            inspectionRegistry != null &&
+                stageOutlineStyleFor(inspectionRegistry.visibleAlphaOf(targetNodeId, targetAncestorIds)) ==
+                StageOutlineStyle.NotVisibleNow
+        }
+    }
+
     // Resolve cross-slide start/end bounds when a TransitionTrackBar is selected.
     val motionEndpoints: Pair<Rect, Rect>? = remember(selectedRef, controller.store.document) {
         if (selectedRef is DocumentTimelineTrackRef.TransitionTrackBar) {
@@ -254,11 +275,18 @@ fun DocumentTimelineStageOverlay(
 
         val pad = 6.dp.toPx()
         val stroke = 2.5.dp.toPx()
-        val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()), 0f)
+        // A node that shows nothing at the playhead (not entered yet, or fully exited) keeps its rest
+        // frame, drawn faded with short dashes so it reads as "not visible now".
+        val notVisibleNow = notVisibleNowState.value
+        val dash = if (notVisibleNow) {
+            PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), 0f)
+        } else {
+            PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()), 0f)
+        }
         val inflated = Rect(mapped.left - pad, mapped.top - pad, mapped.right + pad, mapped.bottom + pad)
         // Outline only: a fill wash over an absent node's ghost covers real slide content.
         drawRoundRect(
-            color = accent,
+            color = if (notVisibleNow) accent.copy(alpha = NOT_VISIBLE_NOW_OUTLINE_ALPHA) else accent,
             topLeft = inflated.topLeft,
             size = inflated.size,
             cornerRadius = CornerRadius(8.dp.toPx()),
@@ -325,16 +353,21 @@ private fun rectFromFrame(node: NodeSpec): Rect? {
     return Rect(x, y, x + w, y + h)
 }
 
+/** The hover outline of a node that is not visible at the playhead keeps this share of the accent alpha. */
+private const val NOT_VISIBLE_NOW_OUTLINE_ALPHA = 0.5f
+
+private fun trackRefSlideId(ref: DocumentTimelineTrackRef): String = when (ref) {
+    is DocumentTimelineTrackRef.SlideBuildTrack -> ref.slideId
+    is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.slideId
+    is DocumentTimelineTrackRef.TransitionTrackBar -> ref.fromSlideId
+    is DocumentTimelineTrackRef.LoopTrackBar -> ref.slideId
+}
+
 private fun findFallbackNodeBounds(
     doc: dev.sebastiano.ciacola.document.DeckDocument,
     ref: DocumentTimelineTrackRef,
 ): Rect? {
-    val slideId = when (ref) {
-        is DocumentTimelineTrackRef.SlideBuildTrack -> ref.slideId
-        is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.slideId
-        is DocumentTimelineTrackRef.TransitionTrackBar -> ref.fromSlideId
-        is DocumentTimelineTrackRef.LoopTrackBar -> ref.slideId
-    }
+    val slideId = trackRefSlideId(ref)
     val nodeId = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> ref.nodeId
         is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.nodeId

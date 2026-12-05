@@ -24,6 +24,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import kotlin.math.roundToInt
 
 internal sealed interface TravellingChildEntry {
@@ -288,22 +290,27 @@ internal fun RenderTravellingChildEntry(
             if (ctx.lookaheadStore == null) {
                 if (entry is TravellingChildEntry.Matched) {
                     m.layout { measurable, constraints ->
-                        val f = evalProvider!!.invoke().resolvedNode.frame
-                        val fwPx = f?.w?.roundToInt()?.coerceAtLeast(0)
-                        val fhPx = f?.h?.roundToInt()?.coerceAtLeast(0)
+                        val rn = evalProvider!!.invoke().resolvedNode
+                        val fwPx = rn.frame?.w?.roundToInt()?.coerceAtLeast(0)
+                        val fhPx = rn.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
                         val c = Constraints(
                             minWidth = fwPx ?: constraints.minWidth,
-                            maxWidth = fwPx ?: constraints.maxWidth,
+                            maxWidth = fwPx ?: if (rn.isWidthlessTextBox) Constraints.Infinity else constraints.maxWidth,
                             minHeight = fhPx ?: constraints.minHeight,
-                            maxHeight = fhPx ?: constraints.maxHeight,
+                            maxHeight = fhPx ?: if (rn.text?.isTextBox == true) Constraints.Infinity else constraints.maxHeight,
                         )
                         val p = measurable.measure(c)
-                        layout(p.width, p.height) { p.place(0, 0) }
+                        // A text box can lay out past the parent's constraints. Report a size inside them
+                        // and place the box at the start, so the text runs past the edge instead of
+                        // being centred on it.
+                        val w = if (fwPx == null) p.width.coerceIn(constraints.minWidth, constraints.maxWidth) else p.width
+                        val h = if (fhPx == null) p.height.coerceIn(constraints.minHeight, constraints.maxHeight) else p.height
+                        layout(w, h) { p.place(0, 0) }
                     }
                 } else {
                     var sized = m
                     val fw = settledNode.frame?.w
-                    val fh = settledNode.frame?.h
+                    val fh = settledNode.layoutFrameHeight
                     if (fw != null) sized = sized.requiredWidth(fw.toStageDp(density))
                     if (fh != null) sized = sized.requiredHeight(fh.toStageDp(density))
                     sized
@@ -449,6 +456,9 @@ internal fun RenderTravellingChildEntry(
                     }
                     val textSurface = settledNode.text?.surface ?: entry.toNode.text?.surface ?: entry.fromNode.text?.surface
                     val hasAnySurface = entry.fromNode.text?.surface != null || entry.toNode.text?.surface != null
+                    val travellingVerticalAlign = remember(entry.fromNode.text, entry.toNode.text, ev) {
+                        travellingTextVerticalAlignment(entry.fromNode.text, entry.toNode.text) { ev().moveProgress }
+                    }
                     DocumentTextPayloadView(
                         renderState = lazyTextRenderState,
                         surface = textSurface,
@@ -460,9 +470,10 @@ internal fun RenderTravellingChildEntry(
                         reducedMotion = ctx.reducedMotion,
                         deckId = ctx.document.id,
                         assetsRootDir = ctx.config.assetsRootDir,
-                        maxWidthPx = settledNode.frame?.w?.roundToInt() ?: maxWidthPx,
+                        maxWidthPx = settledNode.textMaxWidthPx(maxWidthPx),
                         modifier = childMod,
                         surfaceProvider = if (hasAnySurface) ({ ev().resolvedNode.text?.surface }) else null,
+                        verticalAlign = travellingVerticalAlign,
                     )
                 }
                 NodeKind.Shape -> {

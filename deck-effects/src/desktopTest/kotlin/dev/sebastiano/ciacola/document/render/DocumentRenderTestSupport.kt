@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,6 +27,8 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.StageSize
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.math.abs
@@ -230,6 +233,8 @@ internal class DocumentStageHarness(
     sceneMode: SceneMode = SceneMode.Preview,
     extraOverlayContent: (@Composable (Storyboard, Animatic) -> Unit)? = null,
     backwardNavigation: BackwardNavigation = BackwardNavigation.Animated,
+    /** When set, the stage registers its nodes here, as it does in Studio. */
+    inspectionRegistry: StageInspectionRegistry? = null,
 ) : AutoCloseable {
     val store: DeckDocumentStore = DeckDocumentStore(
         initialDocument = initialDocument,
@@ -273,9 +278,13 @@ internal class DocumentStageHarness(
             _storyboard = sb
             val a = rememberAnimatic(initialIndex = initialIndex, backwardNavigation = backwardNavigation, storyboard = { sb })
             _animatic = a
-            Box(Modifier.fillMaxSize()) {
-                Easel(a, mode = sceneMode)
-                extraOverlayContent?.invoke(sb, a)
+            CompositionLocalProvider(
+                LocalStageInspectionRegistry provides inspectionRegistry,
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    Easel(a, mode = sceneMode)
+                    extraOverlayContent?.invoke(sb, a)
+                }
             }
         }
     }
