@@ -300,6 +300,12 @@ class InsightsConfigStoreAndCredentialsTest {
         val timedOut = DefaultInsightsCommandRunner.run(listOf("sh", "-c", "sleep 5"), timeoutMs = 150L)
         assertEquals(-1, timedOut.exitCode)
         assertTrue("timed out" in timedOut.stderr.lowercase())
+
+        // The shell cannot replace itself with `sleep` here, so `sleep` is its child. Stopping the
+        // child first would make the shell write "Killed" to stderr and hide the timeout message.
+        val timedOutWithChild = DefaultInsightsCommandRunner.run(listOf("sh", "-c", "sleep 5; true"), timeoutMs = 150L)
+        assertEquals(-1, timedOutWithChild.exitCode)
+        assertTrue("timed out" in timedOutWithChild.stderr.lowercase(), timedOutWithChild.stderr)
     }
 
     @Test

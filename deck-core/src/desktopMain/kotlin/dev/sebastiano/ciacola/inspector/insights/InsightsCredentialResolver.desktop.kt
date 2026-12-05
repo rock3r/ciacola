@@ -118,21 +118,32 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
     /**
      * Stops [process] and every process it started. A `!command` runs through a shell, and the
      * real helper (which may show an authorization prompt) is a child of that shell: stopping
-     * only the shell would leave the helper running. Children are stopped first, then the shell.
+     * only the shell would leave the helper running.
+     *
+     * The tree is read before anything is stopped, because a stopped parent's children are moved
+     * to another parent and no longer show up as its descendants. Parents are stopped before their
+     * children: a shell that sees its child stopped writes a report such as `Killed` to stderr,
+     * which would replace the timeout message.
      */
     internal fun destroyProcessTree(process: Process) {
         val stopped = LinkedHashSet<ProcessHandle>()
-        repeat(TREE_KILL_PASSES) {
-            val descendants = runCatching { process.descendants().toList() }.getOrDefault(emptyList())
-                .filter { it !in stopped }
-            if (descendants.isEmpty()) return@repeat
-            descendants.asReversed().forEach { it.destroyForcibly() }
-            stopped += descendants
-        }
+        var pending = descendantsOf(process.toHandle())
         process.destroyForcibly()
+        repeat(TREE_KILL_PASSES) {
+            if (pending.isEmpty()) return@repeat
+            // Read the next level before stopping this one, for processes started in the meantime.
+            val next = pending.flatMap(::descendantsOf).distinct().filter { it !in stopped && it !in pending }
+            // descendants() lists parents before their children.
+            pending.forEach { it.destroyForcibly() }
+            stopped += pending
+            pending = next
+        }
         process.waitFor(500L, TimeUnit.MILLISECONDS)
         stopped.forEach { runCatching { it.onExit().get(500L, TimeUnit.MILLISECONDS) } }
     }
+
+    private fun descendantsOf(handle: ProcessHandle): List<ProcessHandle> =
+        runCatching { handle.descendants().toList() }.getOrDefault(emptyList())
 }
 
 /**
