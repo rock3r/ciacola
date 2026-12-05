@@ -73,7 +73,7 @@ object RepeatDefaults {
 
     /**
      * Copies per node that hold 60 fps at 1920×1080: `RepeatRenderTest.frameBudget` measured a
-     * 399-copy field at about 13 ms p95 on Metal. Lint warns `REPEAT_OVER_BUDGET` above it.
+     * 399-copy field at about 8 to 13 ms p95 on Metal. Lint warns `REPEAT_OVER_BUDGET` above it.
      */
     const val COPY_BUDGET: Int = 400
 
@@ -192,7 +192,8 @@ object RepeaterMath {
         val cy = (rows - 1) / 2f
         val maxDist = sqrt(cx * cx + cy * cy).takeIf { it > 0f } ?: 1f
         data class Cell(val c: Int, val r: Int, val dist: Float)
-        val cells = ArrayList<Cell>(cols * rows)
+        // Long arithmetic: columns × rows can overflow Int, and a huge grid must not size the list.
+        val cells = ArrayList<Cell>(minOf(cols.toLong() * rows.toLong(), RepeatDefaults.COPY_HARD_CAP.toLong()).toInt())
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val dc = c - cx

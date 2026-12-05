@@ -145,6 +145,28 @@ class RepeatRenderTest {
     }
 
     @Test
+    fun `overlapping translucent copies fade one by one`() {
+        // Two white copies at half opacity, 50 px apart on a 100 px node: they overlap by half.
+        val spec = RepeatSpec(count = 2, step = Vec2(50.0, 0.0), opacity = RepeatRamp(0.5, 0.5), original = false)
+        val px = renderOnce(400, 200) {
+            Box(Modifier.offset(50.dp, 50.dp).size(100.dp, 100.dp).documentRepeat(spec, resolver) { null }.background(Color.White))
+        }
+        val single = px.argb(125, 100) shr 16 and 0xFF
+        val overlap = px.argb(175, 100) shr 16 and 0xFF
+        assertTrue(single in 120L..135L, "one copy is half-opaque white: $single")
+        assertTrue(overlap in 185L..197L, "two copies blend to about 75% white, not 50%: $overlap")
+    }
+
+    @Test
+    fun `a huge grid draws its capped copies without throwing`() {
+        val spec = RepeatSpec(layout = RepeatLayouts.GRID, columns = 50_000, rows = 50_000, spacing = Vec2(4.0, 4.0), original = false)
+        val px = renderOnce(400, 400) {
+            Box(Modifier.offset(198.dp, 198.dp).size(2.dp, 2.dp).documentRepeat(spec, resolver) { null }.background(Color.White))
+        }
+        assertEquals(400, px.width)
+    }
+
+    @Test
     fun `a motion turns the copies at draw time`() {
         val spec = RepeatSpec(count = 1, step = Vec2(100.0, 0.0), colors = RepeatColorRamp("#00FF00", "#00FF00"))
         val px = renderOnce(400, 400) {
@@ -162,6 +184,19 @@ class RepeatRenderTest {
         Case("depth stack, 30 copies, turning", 60) { frame ->
             Box(Modifier.fillMaxSize().background(Color(0xFF0B0D12))) {
                 val spec = RepeatSpec(count = 30, step = Vec2(4.0, 4.0), colors = RepeatColorRamp("#FF6B5E", "#1A1426"))
+                Box(
+                    Modifier.offset(160.dp, 380.dp).size(1600.dp, 280.dp)
+                        .documentRepeat(spec, resolver) { RepeatMotion(turnDeg = 3f * frame()) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("DEPTH", style = TextStyle(color = Color(0xFFF4F1EA), fontSize = 240.sp, fontWeight = FontWeight.ExtraBold))
+                }
+            }
+        },
+        Case("depth stack, 30 copies, fading, turning", 60) { frame ->
+            // Translucent copies each take their own offscreen layer (see drawCopies).
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0D12))) {
+                val spec = RepeatSpec(count = 30, step = Vec2(4.0, 4.0), opacity = RepeatRamp(0.9, 0.2), colors = RepeatColorRamp("#FF6B5E", "#1A1426"))
                 Box(
                     Modifier.offset(160.dp, 380.dp).size(1600.dp, 280.dp)
                         .documentRepeat(spec, resolver) { RepeatMotion(turnDeg = 3f * frame()) },

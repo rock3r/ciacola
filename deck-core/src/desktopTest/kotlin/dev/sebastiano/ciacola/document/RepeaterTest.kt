@@ -88,6 +88,20 @@ class RepeaterTest {
         assertEquals(RepeatDefaults.COPY_HARD_CAP, RepeaterMath.layout(grid, 1f, 1f).size)
     }
 
+    @Test
+    fun `a huge grid loads, warns over budget and lays out only the hard cap`() {
+        // 50000 × 50000 overflows an Int; the layout must not multiply or allocate that many cells.
+        val json = """
+            {"format": 1, "id": "huge", "slides": [{"id": "s0", "nodes": [
+              {"id": "w", "text": {"value": "X"}, "repeat": {"layout": "grid", "columns": 50000, "rows": 50000}}
+            ]}]}
+        """.trimIndent()
+        val result = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(json))
+        assertTrue(result.lintIssues.any { it.code == "REPEAT_OVER_BUDGET" }, "lint: ${result.lintIssues.map { it.code }}")
+        val spec = result.document.slides.single().nodes.single().repeat!!
+        assertEquals(RepeatDefaults.COPY_HARD_CAP, RepeaterMath.layout(spec, 10f, 10f).size)
+    }
+
     private fun issuesFor(node: NodeSpec): List<DocumentIssue> {
         val doc = DeckDocument(
             id = "repeat",

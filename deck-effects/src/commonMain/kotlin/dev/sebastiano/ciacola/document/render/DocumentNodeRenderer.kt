@@ -521,8 +521,9 @@ internal fun DocumentNodeItem(
             nodeAlpha * layerAlpha.coerceIn(0f, 1f)
         }
 
-    // A node that is or holds a particles system fades without cutting particles to its frame.
-    val holdsParticles = remember(settledNode) { containsParticles(settledNode) }
+    // A node that is or holds a particles system or repeat copies fades without cutting what it
+    // draws outside its frame.
+    val holdsParticles = remember(settledNode, rawNode) { containsParticles(settledNode) || containsRepeater(rawNode) }
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
     if (desc.settledHasNodeTransform || desc.hasBeatChangeBuild || dragPreview != null) {

@@ -427,13 +427,17 @@ placed under the title node:
 ```
 
 **Performance.** The copy budget is 400 copies per node. Lint warns `REPEAT_OVER_BUDGET` above it,
-and the renderer never draws more than 2,000. The budget was measured with
-`RepeatRenderTest.frameBudget` at 1920×1080 on an Apple Silicon Mac (Metal), with p95 frame times
-of about 7 ms for a 30-copy depth stack turning every frame, 11 ms for the 104-copy sample letter
-field, and 13 ms for a 399-copy field whose cells do not overlap. Up to 47 copies replay the
-content as vectors, so a depth stack stays sharp at any size. From 48 copies on, the renderer
-draws the content once per frame into a bitmap at 2× stage resolution (sharp up to 4K output) and
-draws each copy from that bitmap. Copies that overlap a lot cost more than this budget suggests:
+and the renderer never draws more than 2,000. A grid with more cells than that keeps the first
+2,000 in reading order. The budget was measured with `RepeatRenderTest.frameBudget` at 1920×1080
+on an Apple Silicon Mac (Metal). Typical p95 frame times were 3 ms for an opaque 30-copy depth
+stack turning every frame, 7 ms for the same stack with an opacity ramp, 7 to 11 ms for the
+104-copy sample letter field, and 8 to 13 ms for a 399-copy field whose cells do not overlap. The
+times vary from run to run. Up to 47 copies replay the content as vectors, so a depth stack stays
+sharp at any size. Each translucent copy then draws in its own offscreen layer, so overlapping
+copies blend one by one; this is why a faded depth stack costs about twice an opaque one. From 48
+copies on, the renderer draws the content once per frame into a bitmap at 2× stage resolution
+(sharp up to 4K output) and draws each copy from that bitmap. Copies that overlap a lot cost more
+than this budget suggests:
 a 399-copy field of large words packed on top of each other measured over 60 ms.
 
 The Design inspector has a **Repeat** section to turn copies on and off, pick the layout, and set

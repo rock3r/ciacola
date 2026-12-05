@@ -47,15 +47,23 @@ internal fun usesRepeater(node: NodeSpec): Boolean =
     }
 
 /**
+ * True when [node] or a node inside it draws repeat copies. Copies land outside the node frame, so a
+ * fade on such a node must not use a translucent graphics layer, which would cut them to the frame
+ * (see [unboundedFade]).
+ */
+internal fun containsRepeater(node: NodeSpec): Boolean = usesRepeater(node) || node.children.any(::containsRepeater)
+
+/**
  * Draws the node's content again for each copy of its `repeat` (or of a repeater preset's default
  * repeat while [motion] borrows one), then the original on top.
  *
  * The content is recorded once per frame into a graphics layer. A few copies (a depth stack) replay
  * that layer per copy with a translate, rotate and scale, so they stay sharp at any output size.
  * Copies that need a colour or an opacity are drawn inside an offscreen layer whose paint tints
- * (`SrcIn`, so each copy takes one solid colour and keeps its alpha) and fades them; consecutive
- * copies with the same quantised colour and opacity share one layer, so a 30-copy depth stack costs
- * at most [COLOR_BANDS] layers rather than 30.
+ * (`SrcIn`, so each copy takes one solid colour and keeps its alpha) and fades them. Consecutive
+ * opaque copies with the same quantised colour share one layer, so an opaque 30-copy depth stack
+ * costs at most [COLOR_BANDS] layers rather than 30. A translucent copy gets a layer of its own, so
+ * overlapping copies blend copy by copy, as on the bitmap path.
  *
  * Many copies (a letter field) would need one offscreen layer each, which costs far more than a
  * frame. From [SPRITE_MIN_COPIES] copies on, the content is instead drawn once per frame into a
@@ -139,8 +147,16 @@ private fun DrawScope.drawCopies(content: GraphicsLayer, copies: List<RepeatCopy
                 } else {
                     null
                 }
-                withPaintLayer(inkBounds(copies.subList(i, j)), paint) {
-                    for (k in i until j) drawCopy(content, copies[k])
+                if (alphaBand == ALPHA_BANDS) {
+                    // Opaque copies can share a layer: the tint gives the same pixels either way.
+                    withPaintLayer(inkBounds(copies.subList(i, j)), paint) {
+                        for (k in i until j) drawCopy(content, copies[k])
+                    }
+                } else {
+                    // A translucent copy fades on its own, so overlapping copies blend like the sprite path.
+                    for (k in i until j) {
+                        withPaintLayer(inkBounds(copies.subList(k, k + 1)), paint) { drawCopy(content, copies[k]) }
+                    }
                 }
             }
         }
