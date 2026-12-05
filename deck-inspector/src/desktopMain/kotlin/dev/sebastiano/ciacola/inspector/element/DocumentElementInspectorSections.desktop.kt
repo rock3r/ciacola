@@ -398,6 +398,8 @@ internal fun DocumentTextSection(
             }
         }
 
+        TextLayoutControls(controller, textPayload)
+
         // Variable font axes: one slider per `fvar` axis of the node's face (none for static fonts).
         // At a build beat the sliders author the beat's change patch, which animates along its curve.
         val weightInEffect = (textPayload.weight ?: roleStyle?.weight ?: DeckThemes.defaultRoleWeight(textPayload.style))?.toDouble()
