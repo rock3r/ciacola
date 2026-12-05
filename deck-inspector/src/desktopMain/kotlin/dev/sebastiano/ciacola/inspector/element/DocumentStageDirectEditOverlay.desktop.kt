@@ -222,12 +222,16 @@ fun DocumentStageDirectEditOverlay(
         }
     }
 
+    // The node's real stage bounds. Smart guides snap to these, never to the widened hit rect below.
+    fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeStageBounds(
+        controller = controller,
+        nodeId = n.id,
+        stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+    )
+
+    // Selection chrome and hit testing: at least 16 overlay px per side, so tiny nodes stay grabbable.
     fun nodeStageRect(n: NodeSpec, scale: Float = latestSafeScale): Rect? {
-        val bounds = DocumentElementArrangeOps.nodeStageBounds(
-            controller = controller,
-            nodeId = n.id,
-            stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-        ) ?: return null
+        val bounds = nodeStageBounds(n) ?: return null
         val bw = bounds.width.coerceAtLeast(16f / scale)
         val bh = bounds.height.coerceAtLeast(16f / scale)
         return Rect(bounds.left, bounds.top, bounds.left + bw, bounds.top + bh)
@@ -237,7 +241,7 @@ fun DocumentStageDirectEditOverlay(
         buildStageSmartGuideSpace(
             controller = controller,
             nodes = latestResolvedNodes,
-            nodeRect = { nodeStageRect(it) },
+            nodeRect = { nodeStageBounds(it) },
             alphaOf = { id -> inspectionRegistry?.nodes?.get(id)?.effectiveAlpha },
             movingIds = moving,
             stageWidth = latestStageWidth,
@@ -245,7 +249,7 @@ fun DocumentStageDirectEditOverlay(
         )
     }
     smartGuides.baselinesProvider = { id ->
-        latestResolvedNodes.firstOrNull { it.id == id }?.let { n -> nodeStageRect(n)?.let { textBaselineOffsets(controller, n, it) } }
+        latestResolvedNodes.firstOrNull { it.id == id }?.let { n -> nodeStageBounds(n)?.let { textBaselineOffsets(controller, n, it) } }
     }
 
     fun buildSnapSnapshots(nodes: List<NodeSpec>): List<StageNodeSnapshot> {
@@ -476,7 +480,7 @@ fun DocumentStageDirectEditOverlay(
                                         if (movingSet.isNotEmpty()) {
                                             dragging = true
                                             dragStartBounds = StageArrangeMath.unionBounds(
-                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeStageRect(it, curScale) },
+                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeStageBounds(it) },
                                             )
                                             guideSpace = smartGuides.spaceProvider(movingSet)
                                             movingBaselines = movingSet.singleOrNull()?.let { smartGuides.baselinesProvider(it) }
@@ -488,7 +492,7 @@ fun DocumentStageDirectEditOverlay(
                                     // Guides snap the selection's combined bounds; holding ⌘ / Ctrl turns snapping off.
                                     val snapResult = StageSmartGuideEngine.move(
                                         space = guideSpace ?: smartGuides.spaceProvider(movingSet),
-                                        startBounds = dragStartBounds ?: nodeStageRect(hitNode, curScale) ?: Rect.Zero,
+                                        startBounds = dragStartBounds ?: nodeStageBounds(hitNode) ?: Rect.Zero,
                                         rawDelta = Offset(rawStageDx, rawStageDy),
                                         viewportScale = curScale,
                                         snapDisabled = isSmartGuideSnapSuppressed(event.keyboardModifiers),

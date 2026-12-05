@@ -9,7 +9,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -60,5 +68,49 @@ class StageSmartGuidesOverlayTest {
         }
         waitForIdle()
         assertEquals(52.0, frameOf(store, "a").x)
+    }
+
+    @Test
+    fun aTinyTargetSnapsByItsRealEdgesNotItsWidenedHitArea() = runComposeUiTest {
+        fun rect(id: String, frame: FrameSpec) =
+            NodeSpec(id = id, frame = frame, shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#FF0000")))
+        val doc = DeckDocument(
+            id = "tiny-target",
+            title = "Tiny",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        rect("a", FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0)),
+                        // 10 units wide: at half zoom its hit area widens to 16 overlay px, so 32 / density units.
+                        rect("tiny", FrameSpec(x = 600.0, y = 400.0, w = 10.0, h = 10.0)),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
+                }
+            }
+        }
+        waitForIdle()
+        val px = density.density
+        // Drag "a" right by 512 units: its left edge lands at 612, 2 units from the tiny node's real right edge (610).
+        // The widened hit area would offer a centre at 600 + 8 or 16 and a right edge at 616 or 632 instead.
+        onNodeWithTag("ciacola-doc-stage-direct-edit").performMouseInput {
+            moveTo(Offset(100f * px, 75f * px))
+            press()
+            repeat(8) { moveBy(Offset(32f * px, 0f)) }
+            release()
+        }
+        waitForIdle()
+        assertEquals(610.0, frameOf(store, "a").x)
+        assertEquals(100.0, frameOf(store, "a").y)
     }
 }
