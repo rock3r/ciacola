@@ -125,6 +125,29 @@ class InspectorNumberFieldTest {
     }
 
     @Test
+    fun numPadEnterCommitsLikeEnter() = runComposeUiTest {
+        var value by mutableIntStateOf(175)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "Start",
+                    value = value,
+                    onValueChange = { next, _ -> value = next },
+                    tag = "start",
+                    modifier = Modifier.width(200.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-start", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("321")
+        input.performKeyInput { pressKey(Key.NumPadEnter) }
+        waitForIdle()
+        assertEquals(321, value)
+    }
+
+    @Test
     fun arrowsStepADecimalFieldAndShiftStepsTenTimesAsFar() = runComposeUiTest {
         var value by mutableDoubleStateOf(0.2)
         setKeymapContent {

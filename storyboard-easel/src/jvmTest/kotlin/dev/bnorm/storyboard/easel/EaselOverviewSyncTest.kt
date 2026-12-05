@@ -57,6 +57,28 @@ class EaselOverviewSyncTest {
         assertEquals(Storyboard.Index(1, 2), animatic.currentIndex, "Enter must not clobber the scrubbed position")
     }
 
+    /** Numpad Enter picks the selected slide like Enter does. */
+    @Test
+    fun numPadEnterClosesTheOverviewOnTheSelectedSlide() = runComposeUiTest {
+        lateinit var animatic: Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            EaselOverview(animatic) { Easel(animatic) }
+        }
+        waitForIdle()
+        fun overviewOpen() = onAllNodesWithText("Scene 2").fetchSemanticsNodes().isNotEmpty()
+
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+        waitUntil(conditionDescription = "Esc opens the overview", timeoutMillis = 5_000) { overviewOpen() }
+        mainClock.advanceTimeBy(1_000)
+
+        onRoot().performKeyInput { pressKey(Key.NumPadDirectionRight) }
+        mainClock.advanceTimeBy(500)
+        onRoot().performKeyInput { pressKey(Key.NumPadEnter) }
+        waitUntil(conditionDescription = "numpad Enter closes the overview", timeoutMillis = 5_000) { !overviewOpen() }
+        assertEquals(1, animatic.currentIndex.sceneIndex, "the numpad arrow and Enter must pick the next slide")
+    }
+
     /** The menu bar's Overview item toggles the grid through a hoisted [OverviewVisibility]. */
     @Test
     fun hoistedVisibilityOpensAndClosesTheOverview() = runComposeUiTest {

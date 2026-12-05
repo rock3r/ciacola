@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
+import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -389,7 +390,7 @@ internal fun QuickSlideJumpOverlay(
                 .padding(14.dp)
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyDown) {
-                        when (ev.key) {
+                        when (ev.key.toMainKeyboardKey()) {
                             Key.DirectionDown -> {
                                 if (matches.isNotEmpty()) {
                                     highlightedIndex = (highlightedIndex + 1).coerceAtMost(matches.lastIndex)
@@ -406,7 +407,7 @@ internal fun QuickSlideJumpOverlay(
                                 true
                             }
 
-                            Key.Enter, Key.NumPadEnter -> {
+                            Key.Enter -> {
                                 submitJump()
                                 true
                             }

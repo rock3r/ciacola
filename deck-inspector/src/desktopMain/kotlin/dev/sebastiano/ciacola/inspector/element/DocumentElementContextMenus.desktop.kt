@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
@@ -641,7 +642,7 @@ internal object DocumentElementInspectorKeys {
         allowNudge: Boolean = true,
     ): Boolean {
         if (ev.type == KeyEventType.KeyUp) {
-            if (controller.swallowNextEnterKeyUp && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+            if (controller.swallowNextEnterKeyUp && ev.key.isEnterKey()) {
                 controller.swallowNextEnterKeyUp = false
                 return true
             }
@@ -657,7 +658,7 @@ internal object DocumentElementInspectorKeys {
             !ev.isCtrlPressed &&
             !ev.isMetaPressed &&
             !ev.isShiftPressed &&
-            (ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+            ev.key.isEnterKey()
         ) {
             if (controller.swallowNextEnterKeyUp) return true
             if (controller.startInlineEditForSelection()) {

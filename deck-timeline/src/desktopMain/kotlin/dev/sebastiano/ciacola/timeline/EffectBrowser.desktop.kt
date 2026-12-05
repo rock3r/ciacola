@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
@@ -130,7 +131,7 @@ internal fun EffectBrowserPopup(
                         .focusRequester(searchFocus)
                         // Enter in the field takes the first match, as in Quick Jump.
                         .onPreviewKeyEvent { ev ->
-                            val enter = ev.key == Key.Enter || ev.key == Key.NumPadEnter
+                            val enter = ev.key.isEnterKey()
                             if (ev.type == KeyEventType.KeyDown && enter) {
                                 groups.firstOrNull()?.entries?.firstOrNull()?.let(::pick)
                                 true

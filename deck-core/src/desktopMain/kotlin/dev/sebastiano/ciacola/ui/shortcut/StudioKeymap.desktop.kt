@@ -4,6 +4,7 @@ package dev.sebastiano.ciacola.ui.shortcut
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
+import dev.bnorm.storyboard.easel.toNumPadKey
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.DefaultJewelActionRegistry
 import org.jetbrains.jewel.foundation.shortcut.InMemoryJewelKeymap
@@ -379,14 +380,12 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 ),
             )
 
+            // Every binding also gets its numpad twin (numpad Enter, digits, + and -), so the numpad
+            // works like the main keys without listing both.
             fun define(action: JewelAction, vararg sequences: JewelKeySequence) =
-                JewelActionDefinition(action, sequences.toList())
+                JewelActionDefinition(action, sequences.flatMap { listOfNotNull(it, it.numPadTwin()) }.distinct())
 
             val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
-            val numPadDigits = listOf(
-                Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5,
-                Key.NumPad6, Key.NumPad7, Key.NumPad8, Key.NumPad9,
-            )
             return listOf(
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
                 define(StudioActions.ExportPdf),
@@ -444,17 +443,15 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     stroke(Key.F5),
                     stroke(Key.F5, shift = true),
                     stroke(Key.Enter, primary = true),
-                    stroke(Key.NumPadEnter, primary = true),
                 ),
                 define(
                     StudioActions.SaveEdit,
                     stroke(Key.Enter, primary = true),
-                    stroke(Key.NumPadEnter, primary = true),
                 ),
                 define(StudioActions.NextStep, stroke(Key.PageDown)),
                 define(StudioActions.PreviousStep, stroke(Key.PageUp)),
                 define(StudioActions.Advance, stroke(Key.DirectionRight), stroke(Key.DirectionDown)),
-                define(StudioActions.Continue, stroke(Key.Spacebar), stroke(Key.Enter), stroke(Key.NumPadEnter)),
+                define(StudioActions.Continue, stroke(Key.Spacebar), stroke(Key.Enter)),
                 define(StudioActions.GoBack, stroke(Key.DirectionLeft), stroke(Key.DirectionUp), stroke(Key.Backspace)),
                 define(StudioActions.Blackout, stroke(Key.B), stroke(Key.Period)),
                 define(StudioActions.Whiteout, stroke(Key.W)),
@@ -468,20 +465,18 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(
                     StudioActions.NotesFontSmaller,
                     stroke(Key.Minus, primary = true),
-                    stroke(Key.NumPadSubtract, primary = true),
                 ),
                 define(
                     StudioActions.NotesFontLarger,
                     stroke(Key.Equals, primary = true),
                     stroke(Key.Equals, primary = true, shift = true),
                     stroke(Key.Plus, primary = true),
-                    stroke(Key.NumPadAdd, primary = true),
                 ),
                 define(StudioActions.EditNotes, stroke(Key.N)),
                 define(StudioActions.Cancel, stroke(Key.Escape)),
                 // Stage authoring. Enter, Space, the arrows and Backspace also step slides while
                 // presenting; the stage binds these only in Studio, where presenting keys are off.
-                define(StudioActions.EditText, stroke(Key.Enter), stroke(Key.NumPadEnter)),
+                define(StudioActions.EditText, stroke(Key.Enter)),
                 define(StudioActions.SelectAllElements, stroke(Key.A, primary = true)),
                 define(StudioActions.CutElements, stroke(Key.X, primary = true)),
                 define(StudioActions.CopyElements, stroke(Key.C, primary = true)),
@@ -515,10 +510,9 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     stroke(Key.Equals, shift = true),
                     stroke(Key.Plus),
                     stroke(Key.Plus, shift = true),
-                    stroke(Key.NumPadAdd),
                 ),
-                define(StudioActions.TimelineZoomOut, stroke(Key.Minus), stroke(Key.NumPadSubtract)),
-                define(StudioActions.TimelineFit, stroke(Key.Zero), stroke(Key.NumPad0)),
+                define(StudioActions.TimelineZoomOut, stroke(Key.Minus)),
+                define(StudioActions.TimelineFit, stroke(Key.Zero)),
                 define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace)),
                 // The focused inspector divider's arrows; its binding is the nearer one, so it wins there.
                 define(StudioActions.InspectorSplitterLeft, stroke(Key.DirectionLeft)),
@@ -532,7 +526,6 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(
                     StudioActions.ReviewQueueComment,
                     stroke(Key.Enter, primary = true, shift = true),
-                    stroke(Key.NumPadEnter, primary = true, shift = true),
                 ),
             ) + StudioActions.Nudges.map { nudge ->
                 define(
@@ -542,15 +535,29 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     }.toTypedArray(),
                 )
             } + StudioActions.SwitchToDeck.mapIndexed { index, action ->
-                define(
-                    action,
-                    stroke(digits[index], primary = true, alt = true),
-                    stroke(numPadDigits[index], primary = true, alt = true),
-                )
+                define(action, stroke(digits[index], primary = true, alt = true))
             }
         }
     }
 }
+
+/**
+ * This one-stroke binding with its key swapped for the numpad key that stands for it (`5` becomes
+ * numpad `5`, `-` numpad `-`), or `null` when the numpad has no such key. Also `null` when the keymap
+ * already treats the two as one stroke, as it does for numpad Enter and the numpad arrows.
+ */
+internal fun JewelKeySequence.numPadTwin(): JewelKeySequence? {
+    if (second != null) return null
+    val numPadKey = first.key.toNumPadKey() ?: return null
+    val twin = JewelKeySequence(
+        JewelKeyStroke(numPadKey, ctrl = first.ctrl, shift = first.shift, alt = first.alt, meta = first.meta),
+    )
+    return twin.takeIf { it != this }
+}
+
+/** Whether this binding is only the [numPadTwin] of another of [bindings], so key lists can leave it out. */
+internal fun JewelKeySequence.isNumPadTwinIn(bindings: List<JewelKeySequence>): Boolean =
+    bindings.any { it != this && it.numPadTwin() == this }
 
 /**
  * Display text for a shortcut that is not a keymap action (local field, popup and pane keys),

@@ -126,7 +126,6 @@ private fun SlideTitleRow(controller: DocumentElementInspectorController, slide:
                 .elementTextEdit(edit, controller)
                 // Enter saves the title; the field owns it ahead of the stage and timeline keys.
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
                 // Esc puts the saved title back.
                 .shortcut(StudioActions.Cancel) { edit.revert() }
                 .testTag("ciacola-doc-slide-title"),
@@ -265,7 +264,6 @@ private fun ImageRows(
                 .height(InspectorTokens.RowHeight)
                 .elementTextEdit(edit, controller)
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
                 .shortcut(StudioActions.Cancel) { edit.revert() }
                 .testTag("ciacola-doc-slide-image-src"),
         )

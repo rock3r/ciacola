@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.easel.LocalEaselColors
+import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.bnorm.storyboard.text.DefaultTextStyle
 import dev.bnorm.storyboard.text.LocalContentColor
 import dev.bnorm.storyboard.text.ProvideTextStyle
@@ -337,7 +338,7 @@ private fun SliderTrack(
                 val range = latestRange
                 val span = range.endInclusive - range.start
                 val step = if (event.isShiftPressed) span / 10f else span / 100f
-                val delta = when (event.key) {
+                val delta = when (event.key.toMainKeyboardKey()) {
                     Key.DirectionRight, Key.DirectionUp -> step
                     Key.DirectionLeft, Key.DirectionDown -> -step
                     else -> return@onKeyEvent false

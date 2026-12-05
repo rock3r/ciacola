@@ -441,7 +441,6 @@ fun InspectorNumberField(
                         if (nudge != null) nudge(delta, false) else emit(next, inGesture = false)
                     }
                     .claimShortcut(EnterStroke) { commitTyped() }
-                    .claimShortcut(NumPadEnterStroke) { commitTyped() }
                     // Esc reverts the edit and leaves the field.
                     .shortcut(StudioActions.Cancel) {
                         revert()
@@ -517,7 +516,6 @@ private fun Modifier.scrub(scrubber: NumberScrubber, key: Any, active: () -> Boo
     }
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
-private val NumPadEnterStroke = JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))
 
 /** `Up` or `Down` with any of Shift and Alt (they scale the step), not Ctrl or Meta. */
 private fun isNumberFieldStepKey(event: KeyEvent): Boolean =

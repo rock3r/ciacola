@@ -222,7 +222,6 @@ private fun HighlightLinesField(
             .elementTextEdit(edit, controller)
             // Enter writes the lines; the field owns it ahead of the stage and timeline keys.
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
-            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
             .testTag("ciacola-doc-code-highlight"),
     )
 }

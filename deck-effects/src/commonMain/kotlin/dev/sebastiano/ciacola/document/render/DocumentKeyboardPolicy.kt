@@ -21,6 +21,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -127,6 +128,9 @@ class DocumentKeyboardCaptureController(
     ): Boolean {
         if (type != KeyEventType.KeyDown) return false
         if (isExternalTextInputFocused) return false
+        // The numpad's keys work like the main keys they stand for.
+        val mainKey = key.toMainKeyboardKey()
+        if (mainKey != key) return handlePreviewKey(mainKey, type, onAdvance, isExternalTextInputFocused)
 
         // PageUp / PageDown ALWAYS navigate the deck, even while captured.
         when (key) {
@@ -151,7 +155,7 @@ class DocumentKeyboardCaptureController(
         }
 
         // Non-captured mode: Enter on a focused "keyboard" specimen enters interactive mode.
-        if ((key == Key.Enter || key == Key.NumPadEnter) &&
+        if (key == Key.Enter &&
             focusedKeyboardSlideId != null &&
             focusedKeyboardNodeId != null
         ) {
@@ -165,7 +169,6 @@ class DocumentKeyboardCaptureController(
             Key.DirectionDown,
             Key.Spacebar,
             Key.Enter,
-            Key.NumPadEnter,
             -> {
                 onAdvance(AdvanceDirection.Forward)
                 true

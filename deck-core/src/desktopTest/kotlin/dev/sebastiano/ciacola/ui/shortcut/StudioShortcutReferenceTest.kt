@@ -31,11 +31,19 @@ class StudioShortcutReferenceTest {
         val mac = StudioKeymap(isMac = true)
         assertEquals(KeyShortcut(Key.F1), linux.keyShortcut(StudioActions.KeyboardShortcuts))
         assertEquals(
-            listOf(JewelKeySequence(JewelKeyStroke(Key.F1)), JewelKeySequence(JewelKeyStroke(Key.Slash, ctrl = true))),
+            listOf(
+                JewelKeySequence(JewelKeyStroke(Key.F1)),
+                JewelKeySequence(JewelKeyStroke(Key.Slash, ctrl = true)),
+                JewelKeySequence(JewelKeyStroke(Key.NumPadDivide, ctrl = true)),
+            ),
             linux.keymap.shortcutsFor(StudioActions.KeyboardShortcuts.id),
         )
         assertEquals(
-            listOf(JewelKeySequence(JewelKeyStroke(Key.F1)), JewelKeySequence(JewelKeyStroke(Key.Slash, meta = true))),
+            listOf(
+                JewelKeySequence(JewelKeyStroke(Key.F1)),
+                JewelKeySequence(JewelKeyStroke(Key.Slash, meta = true)),
+                JewelKeySequence(JewelKeyStroke(Key.NumPadDivide, meta = true)),
+            ),
             mac.keymap.shortcutsFor(StudioActions.KeyboardShortcuts.id),
         )
         assertEquals("Help", StudioActions.KeyboardShortcuts.category)

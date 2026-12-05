@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.bnorm.storyboard.easel.isEnterKey
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -1061,7 +1062,7 @@ private fun Modifier.trackPointerActivation(tracker: PointerActivationTracker): 
         .onFocusChanged { if (!it.isFocused) tracker.fromPointer = false }
         .onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown &&
-                (event.key == Key.Spacebar || event.key == Key.Enter || event.key == Key.NumPadEnter)
+                (event.key == Key.Spacebar || event.key.isEnterKey())
             ) {
                 tracker.fromPointer = false
             }

@@ -386,7 +386,6 @@ private fun HexField(
             }
             // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { tryCommit() }
-            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { tryCommit() }
             // Esc reverts the colour and leaves the field.
             .shortcut(StudioActions.Cancel) {
                 revert()
