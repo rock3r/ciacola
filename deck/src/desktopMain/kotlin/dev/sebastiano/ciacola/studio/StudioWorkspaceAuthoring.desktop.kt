@@ -318,6 +318,9 @@ fun StudioWorkspaceSyncEffects(
     // switchMode asks for stage focus in the same frame that the mode swaps the chrome, so the request
     // misses when that chrome held the keyboard (a clicker's F5 while an inspector field is focused, or
     // Shift+F5 back to Edit). Ask again once the new mode has composed, so the clicker's next key lands.
+    // The new mode can take a few frames to settle: the stage moves in the tree (its focus is cleared)
+    // and the presenting surface asks for focus for itself. Keep asking until the stage holds focus
+    // for a few frames in a row, but never take it from a text field.
     val mode = workspace.mode
     val lastMode = remember { mutableStateOf(mode) }
     LaunchedEffect(mode) {
@@ -325,6 +328,17 @@ fun StudioWorkspaceSyncEffects(
             lastMode.value = mode
             withFrameNanos { }
             workspace.onRestoreStageFocus?.invoke()
+            var held = 0
+            repeat(STAGE_FOCUS_SETTLE_FRAMES) {
+                withFrameNanos { }
+                if (workspace.isTextInputActiveProvider()) return@LaunchedEffect
+                if (workspace.isStageFocusedProvider()) {
+                    if (++held >= STAGE_FOCUS_HELD_FRAMES) return@LaunchedEffect
+                } else {
+                    held = 0
+                    workspace.onRestoreStageFocus?.invoke()
+                }
+            }
         }
     }
 
@@ -530,3 +544,9 @@ internal fun importImageAssetWithResult(
         )
     }
 }
+
+/** How many frames after a mode change Studio keeps putting the keyboard back on the stage. */
+private const val STAGE_FOCUS_SETTLE_FRAMES = 30
+
+/** How many frames in a row the stage must keep focus before Studio stops checking. */
+private const val STAGE_FOCUS_HELD_FRAMES = 3

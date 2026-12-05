@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,15 +24,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.rememberWindowState
+import androidx.compose.ui.awt.LocalAwtWindow
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
@@ -68,14 +67,17 @@ private const val ACTIVITY_POLL_MS = 100L
 /** How long "Presentation ready" stays in the Studio notice. */
 private const val READY_NOTICE_MS = 5_000L
 
-/** Where the warm-up window sits: far off every screen, so nobody sees it. */
-private const val OFF_SCREEN_X_DP = -6_000
+/** How often the warm-up checks that the frames it waits for still come. */
+private const val WATCH_POLL_MS = 100L
+
+/** Width to height of the preview box; the slide is letterboxed inside it. */
+private const val PREVIEW_ASPECT = 16f / 9f
 
 private val log = LoggerFactory.getLogger("dev.sebastiano.ciacola.WarmUp")
 
 /**
  * The background presentation warm-up of one Story window: its [controller], plus what the Studio
- * shell shows for it ([PresentationWarmUpWindow] and [PresentationWarmUpNotice]).
+ * shell shows for it ([PresentationWarmUpNotice], with its live preview).
  */
 @Stable
 class PresentationWarmUp internal constructor(
@@ -86,11 +88,12 @@ class PresentationWarmUp internal constructor(
 /**
  * Warms the deck in the background while it is open in Studio.
  *
- * The warm-up draws every beat and every slide transition at fixed points in a separate, hidden
- * window, with its own animatic and render session ([warmStoryboard]), so nothing it does reaches
- * the live stage. That warms the work shared by the whole process (class loading and compiled code,
- * text and image caches). It runs at low priority: one point at a time with a pause between units,
- * and only while Studio is idle. It holds while [isBusy] and for a short time after any mouse or key
+ * The warm-up draws every beat and every slide transition at fixed points in the small preview of
+ * the Studio notice ([PresentationWarmUpPreview]), with its own animatic and render session
+ * ([warmStoryboard]), so nothing it does reaches the live stage. That warms the work shared by the
+ * whole process (class loading and compiled code, text and image caches) and the GPU context of the
+ * Studio window, which is also the window that presents. It runs at low priority: one point at a
+ * time with a pause between units, only while Studio is idle, and only while Studio is visible. It holds while [isBusy] and for a short time after any mouse or key
  * input, and it stops a unit part-way when a hold starts.
  *
  * The first pass starts shortly after the deck loads. An edit ([contentVersion] changes) holds the
@@ -164,28 +167,56 @@ fun rememberPresentationWarmUp(
 }
 
 /**
- * The hidden window the warm-up draws in. The Studio shell composes it; it exists only while units
- * are left and Studio is not presenting, and sizes itself like the Story window.
+ * The live preview in the Studio notice, and the place where the warm-up draws. It shows the slide
+ * the warm-up is drawing, small, and draws nothing while the work is held.
+ *
+ * The warm-up draws here, in the Studio window, and not in a separate hidden window, because the
+ * Studio window is also the window that presents: each window has its own GPU context, so drawing
+ * here warms the context that Present uses. It also means the warm-up gets frames only while Studio
+ * is visible. [WarmUpSurfaceWatch] notices when Studio is minimised, covered or on another Space,
+ * and pauses the work until frames come back.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun PresentationWarmUpWindow(warmUp: PresentationWarmUp) {
+internal fun PresentationWarmUpPreview(warmUp: PresentationWarmUp, modifier: Modifier = Modifier) {
     val controller = warmUp.controller
-    if (controller.phase != WarmUpPhase.Warming || controller.presenting) return
-    val density = LocalDensity.current
-    val size = LocalWindowInfo.current.containerSize
-    if (size.width <= 0 || size.height <= 0) return
-    val dpSize = with(density) { DpSize(size.width.toDp(), size.height.toDp()) }
-    val state = rememberWindowState(size = dpSize, position = WindowPosition(OFF_SCREEN_X_DP.dp, 0.dp))
-    Window(
-        onCloseRequest = {},
-        title = "Ciacola warm-up",
-        state = state,
-        undecorated = true,
-        focusable = false,
-        resizable = false,
+    val watch = remember(controller) {
+        WarmUpSurfaceWatch(onHiddenChanged = { hidden ->
+            controller.surfaceHidden = hidden
+            log.info("Presentation warm-up {}", if (hidden) "paused: Studio is not visible" else "resumed: Studio is visible")
+        })
+    }
+    val window = LocalAwtWindow.current
+    DisposableEffect(window, watch) {
+        val stop = window?.watchWarmUpSurface(watch)
+        onDispose {
+            stop?.invoke()
+            controller.surfaceHidden = false
+        }
+    }
+    // Asks for frames while they are too slow, only to notice when they are back to normal.
+    if (watch.stalled && !watch.windowHidden) {
+        LaunchedEffect(watch) {
+            while (true) withFrameNanos { watch.onFrame(System.nanoTime()) }
+        }
+    }
+    // Notices frames that stopped while the warm-up waits for one.
+    LaunchedEffect(watch) {
+        while (true) {
+            delay(WATCH_POLL_MS)
+            watch.check(System.nanoTime())
+        }
+    }
+    val colors = JewelTheme.globalColors
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(PREVIEW_ASPECT)
+            .clipToBounds()
+            .border(1.dp, colors.borders.normal)
+            .testTag("ciacola-warmup-preview"),
     ) {
-        SideEffect { window.isAutoRequestFocus = false }
-        PresentationWarmUpIsolation { WarmUpRunner(controller, warmUp.storyboard()) }
+        PresentationWarmUpIsolation { WarmUpRunner(controller, warmUp.storyboard(), watch) }
     }
 }
 
@@ -194,45 +225,52 @@ fun PresentationWarmUpWindow(warmUp: PresentationWarmUp) {
  * fraction of a segment, not a moment of real time.
  */
 @Composable
-private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: Storyboard) {
+private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: Storyboard, watch: WarmUpSurfaceWatch) {
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
-    // A hold removes the hidden stage, so renderers with their own frame loop (particles) stop too.
-    // The loop below then waits in awaitCanRun, and seeks again once the stage is back. A unit that a
-    // hold stopped part-way goes on from its next point.
+    // A hold removes the stage, so renderers with their own frame loop (particles) stop too. The loop
+    // below then waits in awaitCanRun, and seeks again once the stage is back. A unit that a hold
+    // stopped part-way goes on from its next point.
     WarmUpContentWhileRunning(controller) { Easel(warm, modifier = Modifier.fillMaxSize()) }
-    LaunchedEffect(warm, controller) {
+    LaunchedEffect(warm, controller, watch) {
         var activeTotal = 0L
         val startedAt = System.nanoTime()
         var drawn = 0
         while (controller.awaitCanRun()) {
             val unit = controller.nextUnit ?: break
             val t0 = System.nanoTime()
+            val paused0 = watch.pausedNanos(t0)
+            watch.beginFrames(t0)
             val firstPoint = controller.resumePoint(unit)
-            val nextPoint = if (unit.segment >= warm.stateDescriptors.size) {
-                unit.fractions.size
-            } else {
-                drawWarmUpPoints(
-                    fractions = unit.fractions,
-                    framesPerPoint = FRAMES_PER_POINT,
-                    canContinue = { controller.canRun && controller.nextUnit == unit },
-                    seek = { fraction -> warm.seekToSegment(unit.segment, fraction, rebuildScene = false) },
-                    awaitFrame = ::awaitOneFrame,
-                    firstPoint = firstPoint,
-                )
+            val nextPoint = try {
+                if (unit.segment >= warm.stateDescriptors.size) {
+                    unit.fractions.size
+                } else {
+                    drawWarmUpPoints(
+                        fractions = unit.fractions,
+                        framesPerPoint = FRAMES_PER_POINT,
+                        canContinue = { controller.canRun && controller.nextUnit == unit },
+                        seek = { fraction -> warm.seekToSegment(unit.segment, fraction, rebuildScene = false) },
+                        awaitFrame = { withFrameNanos { watch.onFrame(System.nanoTime()) } },
+                        firstPoint = firstPoint,
+                    )
+                }
+            } finally {
+                watch.endFrames()
             }
+            // Only the time Studio was visible is work: a pause while it was hidden never counts.
+            val active = watch.activeNanos(t0, paused0, System.nanoTime())
             if (nextPoint < unit.fractions.size) {
-                // Held part-way (the user started to drag, type, edit or present): keep the points
-                // drawn so far, and go on from the next one once Studio is idle.
-                controller.pauseUnit(unit, nextPoint, System.nanoTime() - t0)
+                // Held part-way (the user started to drag, type, edit or present, or Studio is not
+                // visible): keep the points drawn so far, and go on from the next one later.
+                controller.pauseUnit(unit, nextPoint, active)
                 continue
             }
-            val active = System.nanoTime() - t0
             activeTotal += active
             drawn++
             controller.completeUnit(unit, active)
             if (controller.phase == WarmUpPhase.Ready) {
-                // Log now: Ready removes this window, which cancels the loop at its next suspension.
+                // Log now: Ready removes the notice and this preview, which cancels the loop.
                 log.info(
                     "Presentation warm-up finished: {} units, {} ms active, {} ms in all",
                     drawn,
@@ -246,14 +284,10 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
     }
 }
 
-private suspend fun awaitOneFrame() {
-    withFrameNanos { }
-}
-
 /**
- * The small Studio notice: what the warm-up is doing, how far it got, Pause/Resume and Present now.
- * When the whole deck is drawn it says "Presentation ready" for a few seconds, then goes away. It is
- * never shown while presenting.
+ * The small Studio notice: what the warm-up is doing, a live preview of the slide it draws, how far
+ * it got, Pause/Resume and Present now. When the whole deck is drawn it says "Presentation ready"
+ * for a few seconds, then goes away. It is never shown while presenting.
  */
 @Composable
 fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Unit, modifier: Modifier = Modifier) {
@@ -297,17 +331,16 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
             return@Column
         }
         Text("Optimising presentation")
+        PresentationWarmUpPreview(warmUp)
         HorizontalProgressBar(
             progress = progress?.fraction ?: 0f,
             modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-progress"),
         )
-        val percent = progress?.percent ?: 0
-        val status = when {
-            controller.userPaused -> "Paused at $percent%"
-            controller.heldByActivity || controller.awaitingPlan -> "$percent% · Waiting while you edit"
-            else -> "$percent% · ${WarmUpProgress.formatEta(progress?.etaMillis)}"
-        }
-        Text(status, color = colors.text.info, modifier = Modifier.testTag("ciacola-warmup-status"))
+        Text(
+            warmUpStatusText(controller),
+            color = colors.text.info,
+            modifier = Modifier.testTag("ciacola-warmup-status"),
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { controller.togglePause() },
@@ -318,6 +351,17 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
                 modifier = Modifier.testTag("ciacola-warmup-present-now"),
             ) { Text("Present now") }
         }
+    }
+}
+
+/** The status line of the notice. A pause by the user wins over a pause because Studio is hidden. */
+internal fun warmUpStatusText(controller: PresentationWarmUpController): String {
+    val percent = controller.progress?.percent ?: 0
+    return when {
+        controller.userPaused -> "Paused at $percent%"
+        controller.surfaceHidden -> "$percent% · Paused while Studio is not visible"
+        controller.heldByActivity || controller.awaitingPlan -> "$percent% · Waiting while you edit"
+        else -> "$percent% · ${WarmUpProgress.formatEta(controller.progress?.etaMillis)}"
     }
 }
 
