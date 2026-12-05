@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -61,6 +62,10 @@ import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
+import dev.sebastiano.ciacola.inspector.StageOutlineStyle
+import dev.sebastiano.ciacola.inspector.stageAncestorIdsOf
+import dev.sebastiano.ciacola.inspector.stageOutlineStyleFor
+import dev.sebastiano.ciacola.inspector.visibleAlphaOf
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.relativeLuminance
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
@@ -86,6 +91,14 @@ internal fun DrawScope.drawHaloOutline(rect: Rect, accent: Color, halo: Color, s
         size = rect.size,
         style = Stroke(width = strokePx, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4f * strokePx, 3f * strokePx)) else null),
     )
+}
+
+/**
+ * Draws the selection outline of a node that shows nothing at the playhead (not entered yet, or fully
+ * exited): the same rest frame, dashed and faded, so it reads as "this node is not visible now".
+ */
+internal fun DrawScope.drawNotVisibleNowOutline(rect: Rect, accent: Color, halo: Color, strokePx: Float) {
+    drawHaloOutline(rect, accent.copy(alpha = accent.alpha * 0.55f), halo.copy(alpha = halo.alpha * 0.4f), strokePx, dashed = true)
 }
 
 /**
@@ -638,6 +651,7 @@ private fun StageSelectionChrome(
     val dy = controller.dragPreviewDeltaY.toFloat()
 
     val slide = controller.activeSlide()
+    val inspectionRegistry = LocalStageInspectionRegistry.current
     val displayRects = LinkedHashMap<String, Rect>()
     for (node in resolvedNodes) {
         var r = nodeRect(node) ?: continue
@@ -669,11 +683,27 @@ private fun StageSelectionChrome(
     val unionStage = if (selectedStageRects.size > 1) StageArrangeMath.unionBounds(selectedStageRects.values) else null
     val union = unionStage?.scaled(safeScale)
     if (selectedRects.isNotEmpty() && controller.inlineEditingNodeId == null) {
+        val selectedAncestors = selectedStageRects.keys.associateWith { stageAncestorIdsOf(slide?.nodes.orEmpty(), it) }
+        // Derived and read in the draw scope: the outline redraws only when the selection crosses the
+        // "not visible now" line, without recomposing and without redrawing on every alpha change.
+        val notVisibleNowState = remember(inspectionRegistry, selectedAncestors) {
+            derivedStateOf {
+                inspectionRegistry != null && selectedAncestors.all { (id, ancestors) ->
+                    stageOutlineStyleFor(inspectionRegistry.visibleAlphaOf(id, ancestors)) == StageOutlineStyle.NotVisibleNow
+                }
+            }
+        }
         // Clipped to the slide: the outline never spills onto the pasteboard (#206).
         Canvas(Modifier.fillMaxSize().clipToBounds().testTag("ciacola-doc-stage-selection-outline")) {
             val stroke = 1.5.dp.toPx()
+            val notVisibleNow = notVisibleNowState.value
             // Multi-selection: ONE union frame (no per-node outlines competing with it).
-            drawHaloOutline(union ?: selectedRects.first(), accent, halo, stroke)
+            val outline = union ?: selectedRects.first()
+            if (notVisibleNow) {
+                drawNotVisibleNowOutline(outline, accent, halo, stroke)
+            } else {
+                drawHaloOutline(outline, accent, halo, stroke)
+            }
         }
         if (union != null) {
             Box(

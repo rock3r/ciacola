@@ -50,6 +50,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -269,7 +270,7 @@ internal fun DocumentStackChildrenLayout(
             val xPx = (frame?.x ?: 0.0).roundToInt()
             val yPx = (frame?.y ?: 0.0).roundToInt()
             val wPx = frame?.w?.roundToInt()?.coerceAtLeast(0)
-            val hPx = frame?.h?.roundToInt()?.coerceAtLeast(0)
+            val hPx = resolvedNode.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
 
             val childMaxW = when {
                 wPx != null -> wPx
@@ -390,9 +391,10 @@ internal fun DocumentNodeItem(
 
     nodeModifier = if (desc.hasBeatChangeBuild) {
         nodeModifier.layout { measurable, constraints ->
-            val f = evalProvider().resolvedNode.frame
-            val fwPx = f?.w?.roundToInt()?.coerceAtLeast(0)
-            val fhPx = f?.h?.roundToInt()?.coerceAtLeast(0)
+            val resolved = evalProvider().resolvedNode
+            val fwPx = resolved.frame?.w?.roundToInt()?.coerceAtLeast(0)
+            // A text box's height follows its text, so a stored frame.h is ignored.
+            val fhPx = resolved.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
             val resolvedConstraints = Constraints(
                 minWidth = fwPx ?: constraints.minWidth,
                 maxWidth = fwPx ?: constraints.maxWidth,
@@ -410,7 +412,7 @@ internal fun DocumentNodeItem(
         nodeModifier.let { m ->
             val f = settledNode.frame
             val fw = f?.w
-            val fh = f?.h
+            val fh = settledNode.layoutFrameHeight
             var sized = m
             if (fw != null) sized = sized.requiredWidth(fw.toStageDp(density))
             if (fh != null) sized = sized.requiredHeight(fh.toStageDp(density))
@@ -658,6 +660,7 @@ internal fun DocumentNodeItem(
                         modifier = nodeModifier,
                         surfaceProvider = surfaceProvider,
                         maxWidthPxProvider = maxWidthPxProvider,
+                        verticalAlign = settledText.textAreaVerticalAlignment(),
                     )
                 }
             }

@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,6 +22,7 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -161,7 +163,20 @@ expect fun DocumentTextPayloadView(
     modifier: Modifier,
     surfaceProvider: (() -> SurfaceSpec?)? = null,
     maxWidthPxProvider: (() -> Int)? = null,
+    /** Where the text sits inside a text area's frame; `null` keeps it at the top, as before. */
+    verticalAlign: Alignment.Vertical? = null,
 )
+
+/**
+ * The vertical alignment of a text area's text, or `null` for the top: the default, which adds no
+ * modifier so existing text renders exactly as before. Text boxes hug their text and need none.
+ */
+fun TextPayload.textAreaVerticalAlignment(): Alignment.Vertical? = when {
+    isTextBox -> null
+    verticalAlign == TextVerticalAligns.MIDDLE -> Alignment.CenterVertically
+    verticalAlign == TextVerticalAligns.BOTTOM -> Alignment.Bottom
+    else -> null
+}
 
 /** Renders a document `shape` node (`rect`, `ellipse`, `line`, `path`) with optional Path-tier `lineDraw`. */
 @Composable

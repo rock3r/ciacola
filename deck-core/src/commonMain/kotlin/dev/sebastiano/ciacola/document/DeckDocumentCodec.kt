@@ -515,6 +515,8 @@ object DeckDocumentCodec {
                 validateSpecimenNode(spec, slide, addr, specimens, issues)
             }
 
+            node.text?.let { text -> validateTextLayoutFields(text, addr, issues) }
+
             node.loupe?.let { loupe ->
                 DeckLoupeValidation.validateLoupePayload(node, loupe, addr, issues)
             }
@@ -594,6 +596,19 @@ object DeckDocumentCodec {
                     issues = issues,
                 )
             }
+        }
+    }
+
+    private fun validateTextLayoutFields(text: TextPayload, addr: String, issues: MutableList<DocumentIssue>) {
+        if (text.layout != null && text.layout !in TextLayouts.ALL) {
+            issues += lintError("INVALID_TEXT_LAYOUT", addr, "Text layout must be one of ${TextLayouts.ALL.joinToString()}, got '${text.layout}'.")
+        }
+        if (text.verticalAlign != null && text.verticalAlign !in TextVerticalAligns.ALL) {
+            issues += lintError(
+                "INVALID_TEXT_VERTICAL_ALIGN",
+                addr,
+                "Text verticalAlign must be one of ${TextVerticalAligns.ALL.joinToString()}, got '${text.verticalAlign}'.",
+            )
         }
     }
 

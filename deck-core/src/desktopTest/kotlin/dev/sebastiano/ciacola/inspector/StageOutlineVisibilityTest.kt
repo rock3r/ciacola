@@ -1,0 +1,64 @@
+package dev.sebastiano.ciacola.inspector
+
+import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.NodeSpec
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** Outlines of nodes that show nothing at the playhead use the "not visible now" style. */
+class StageOutlineVisibilityTest {
+
+    private fun snapshot(id: String) = StageNodeSnapshot(
+        elementId = id,
+        kind = "text",
+        label = id,
+        sceneIndex = 0,
+        beatIndex = 0,
+        stageBounds = Rect(0f, 0f, 100f, 50f),
+        resolvedText = "",
+    )
+
+    @Test
+    fun `a node that has not entered or has fully exited is not visible now`() {
+        assertEquals(StageOutlineStyle.NotVisibleNow, stageOutlineStyleFor(0f))
+        assertEquals(StageOutlineStyle.NotVisibleNow, stageOutlineStyleFor(0.005f))
+        assertEquals(StageOutlineStyle.Visible, stageOutlineStyleFor(0.2f), "a node mid-fade still shows")
+        assertEquals(StageOutlineStyle.Visible, stageOutlineStyleFor(1f))
+    }
+
+    @Test
+    fun `the live alpha drives the style as the playhead moves`() {
+        val registry = StageInspectionRegistry()
+        var alpha = 0f
+        registry.record(snapshot("heading"), alphaProvider = { alpha })
+
+        assertEquals(StageOutlineStyle.NotVisibleNow, stageOutlineStyleFor(registry.visibleAlphaOf("heading")), "not entered yet")
+        alpha = 0.5f
+        assertEquals(StageOutlineStyle.Visible, stageOutlineStyleFor(registry.visibleAlphaOf("heading")), "mid-enter")
+        alpha = 0f
+        assertEquals(StageOutlineStyle.NotVisibleNow, stageOutlineStyleFor(registry.visibleAlphaOf("heading")), "fully exited")
+    }
+
+    @Test
+    fun `a child of a hidden container is not visible now`() {
+        val registry = StageInspectionRegistry()
+        var groupAlpha = 0f
+        registry.record(snapshot("group"), alphaProvider = { groupAlpha })
+        registry.record(snapshot("label"), alphaProvider = { 1f })
+        val nodes = listOf(NodeSpec(id = "group", stack = ContainerPayload(children = listOf(NodeSpec(id = "label")))))
+        val ancestors = stageAncestorIdsOf(nodes, "label")
+
+        assertEquals(listOf("group"), ancestors)
+        assertEquals(0f, registry.visibleAlphaOf("label", ancestors))
+        groupAlpha = 1f
+        assertEquals(1f, registry.visibleAlphaOf("label", ancestors))
+    }
+
+    @Test
+    fun `nodes the registry does not know count as visible`() {
+        val registry = StageInspectionRegistry()
+        assertEquals(StageOutlineStyle.Visible, stageOutlineStyleFor(registry.visibleAlphaOf("missing")))
+        assertEquals(emptyList(), stageAncestorIdsOf(emptyList(), "missing"))
+    }
+}

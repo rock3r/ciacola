@@ -3,10 +3,12 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.animation.core.Transition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -82,7 +84,11 @@ actual fun DocumentTextPayloadView(
     modifier: Modifier,
     surfaceProvider: (() -> SurfaceSpec?)?,
     maxWidthPxProvider: (() -> Int)?,
+    verticalAlign: Alignment.Vertical?,
 ) {
+    // A text area aligned to the middle or bottom measures its text at its natural height and places
+    // it inside the frame (and inside the surface padding). The top adds nothing, as before.
+    val alignMod = verticalAlign?.let { Modifier.wrapContentHeight(it) } ?: Modifier
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
     val themeTypography = colorResolver.themeSpec?.typography ?: activeThemeSpec?.typography.orEmpty()
@@ -188,15 +194,15 @@ actual fun DocumentTextPayloadView(
                     assetsRootDir = assetsRootDir,
                     modifier = Modifier.matchParentSize(),
                 )
-                InvokeTextRenderer(padMod)
+                InvokeTextRenderer(padMod.then(alignMod))
             }
         } else {
             // Apply surface chrome + deferred padding directly on the text node so `modifier`'s
             // semantics tags remain attached to the `GetTextLayoutResult` node.
-            InvokeTextRenderer(chromeMod.then(padMod))
+            InvokeTextRenderer(chromeMod.then(padMod).then(alignMod))
         }
     } else {
-        InvokeTextRenderer(modifier)
+        InvokeTextRenderer(modifier.then(alignMod))
     }
 }
 
