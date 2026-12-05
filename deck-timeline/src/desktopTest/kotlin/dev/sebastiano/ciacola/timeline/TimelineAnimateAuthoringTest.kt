@@ -176,17 +176,17 @@ class TimelineAnimateAuthoringTest {
         onNodeWithText("Paste Animations", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-builds-copy", useUnmergedTree = true).assertIsNotEnabled()
 
-        // 1. Click DefaultButton("Add Animation…") -> opens grouped PopupMenu.
+        // 1. Click DefaultButton("Add Animation…") -> opens the effect browser, grouped by build kind.
         onNodeWithTag("ciacola-animate-add-empty-button", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-animate-add-menu", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithText("Enter", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithText("Emphasis", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithText("Exit", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithText("Change", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-add-anim-change", useUnmergedTree = true).assertIsDisplayed()
 
-        // Open Enter submenu and pick Dissolve.
-        onNodeWithTag("ciacola-add-anim-group-enter", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        // Pick Dissolve from the Enter effects.
+        onNodeWithTag("ciacola-add-anim-group-enter", useUnmergedTree = true).performClick()
         mainClock.advanceTimeBy(400)
         waitForIdle()
         onNodeWithTag("ciacola-add-anim-enter-dissolve", useUnmergedTree = true).performClick()
@@ -205,7 +205,7 @@ class TimelineAnimateAuthoringTest {
         // 2. Add a second animation (Emphasis -> Jiggle) on Beat 1 from the header '+' IconActionButton.
         onNodeWithTag("ciacola-animate-add-button", useUnmergedTree = true).performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
         mainClock.advanceTimeBy(400)
         waitForIdle()
         onNodeWithTag("ciacola-add-anim-emphasis-jiggle", useUnmergedTree = true).performClick()
@@ -465,7 +465,7 @@ class TimelineAnimateAuthoringTest {
 
         onNodeWithTag("ciacola-animate-add-button", useUnmergedTree = true).performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
         mainClock.advanceTimeBy(400)
         waitForIdle()
         onNodeWithTag("ciacola-add-anim-emphasis-jiggle", useUnmergedTree = true).performClick()
