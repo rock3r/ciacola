@@ -169,6 +169,76 @@ class ReviewFeedCardsLayoutTest {
     }
 
     @Test
+    fun deliveredCommentOffersNoRetrySend() = runComposeUiTest {
+        val tempDir = Files.createTempDirectory("ciacola-review-card-delivered-")
+        try {
+            val fakeAgentSuccess = createFakeAgentApi(tempDir, exitCode = 0)
+            val store = ReviewCommentStore(
+                storyboardDir = Files.createDirectories(tempDir.resolve(".storyboard")),
+                workspaceRoot = tempDir,
+                defaultDeckId = "test-deck",
+                envProvider = { key ->
+                    when (key) {
+                        "CIACOLA_AGENTAPI_BIN" -> fakeAgentSuccess.toAbsolutePath().toString()
+                        "CIACOLA_CONVERSATION_ID" -> "conv-delivered"
+                        else -> null
+                    }
+                },
+                systemPropertyProvider = { null },
+            ).apply { saveConfig(config.copy(conversationId = "conv-delivered")) }
+            val delivered = SlideReviewComment(
+                id = "rc-delivered",
+                sceneIndex = 0,
+                frameIndex = 0,
+                sceneCount = 1,
+                frameCount = 1,
+                sceneTitle = "Slide One",
+                stageX = 120f,
+                stageY = 140f,
+                target = ReviewTargetHit(kind = "Text", label = "Headline", textSnippet = "Headline copy", bounds = null),
+                note = "Delivered comments are with the agent and must not offer a retry",
+                status = ReviewCommentStatus.Queued,
+                createdAt = "2026-12-05T10:00:00Z",
+            )
+            runBlocking { store.submitComment(delivered, dispatchImmediate = true) }
+            assertEquals(
+                ReviewCommentStatus.Applying,
+                store.comments.toList().first { it.id == delivered.id }.status,
+                "A successful dispatch must leave the comment with the agent",
+            )
+
+            setContent {
+                val coordinator = rememberReviewStageCoordinator()
+                val storyboard = Storyboard.build(title = "ReviewDelivered") {
+                    scene(frames = listOf(0)) { Box(Modifier) }
+                }
+                val animatic = rememberAnimatic(storyboard = { storyboard })
+                val window = rememberSlideReviewWindow(
+                    animatic = animatic,
+                    store = store,
+                    stageCoordinator = coordinator,
+                ).also { it.visible = true }
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(460.dp, 450.dp)) { window.Content() }
+                }
+            }
+            waitForIdle()
+
+            onNodeWithTag("ciacola-review-card-actions-${delivered.id}", useUnmergedTree = true).assertExists()
+            assertEquals(
+                0,
+                onAllNodesWithTag("ciacola-review-retry-${delivered.id}", useUnmergedTree = true)
+                    .fetchSemanticsNodes().size,
+                "A comment already with the agent must not offer Retry Send or Send Now",
+            )
+            onNodeWithTag("ciacola-review-mark-applied-${delivered.id}", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("ciacola-review-resolve-${delivered.id}", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun unconfiguredAgentSetAgentAndResolveFourButtonRowFitsAt460DpWidth() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("ciacola-review-set-agent-460-")
         try {
