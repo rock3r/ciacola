@@ -188,7 +188,9 @@ fun PresentationWarmUpWindow(warmUp: PresentationWarmUp) {
 private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: Storyboard) {
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
-    Easel(warm, modifier = Modifier.fillMaxSize())
+    // A hold removes the hidden stage, so renderers with their own frame loop (particles) stop too.
+    // The loop below then waits in awaitCanRun and seeks again once the stage is back.
+    WarmUpContentWhileRunning(controller) { Easel(warm, modifier = Modifier.fillMaxSize()) }
     LaunchedEffect(warm, controller) {
         var activeTotal = 0L
         val startedAt = System.nanoTime()

@@ -44,3 +44,17 @@ internal fun PresentationWarmUpIsolation(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/**
+ * Composes the hidden renderers only while [controller] may draw.
+ *
+ * Some renderers keep their own frame loop whatever the warm-up does, for example the particles
+ * canvas, which simulates and draws on every frame. Stopping the steps through segments is not
+ * enough to make a hold cheap. So any hold (Pause, input, a drag or scrub, presenting) removes the
+ * content, and with it every renderer and clock inside. The content is composed again when the
+ * work goes on. When nothing is left to draw, the content is removed for good.
+ */
+@Composable
+internal fun WarmUpContentWhileRunning(controller: PresentationWarmUpController, content: @Composable () -> Unit) {
+    if (controller.canRun) content()
+}
