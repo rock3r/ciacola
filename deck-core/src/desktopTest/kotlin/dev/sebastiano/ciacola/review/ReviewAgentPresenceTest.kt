@@ -140,6 +140,68 @@ class ReviewAgentPresenceTest {
     }
 
     @Test
+    fun requestsPushedToTheAgentCountAsWorkNotAsAnAgentThatIsGone() {
+        // The reported case: the last wait ended 8 minutes ago, then the agent's conversation
+        // accepted two pushed requests, which touched the beat.
+        val status = reviewAgentStatus(beat(2, listening = false), emptyList(), now, pushedCount = 2)
+        assertEquals(ReviewAgentStatus.Working(2, now.minusSeconds(2)), status)
+        assertEquals("Agent working", status.shortLabel(now))
+    }
+
+    @Test
+    fun pushedRequestsAddToClaimedOnes() {
+        val status = reviewAgentStatus(beat(2, listening = false), listOf(claim("a", minutesAgo = 1)), now, pushedCount = 2)
+        assertEquals(3, (status as ReviewAgentStatus.Working).requestCount)
+    }
+
+    @Test
+    fun anOldClaimDoesNotHideAFreshPush() {
+        // A claim from an earlier session, older than the working window, and a push just now.
+        val status = reviewAgentStatus(
+            beat(2, listening = false),
+            listOf(claim("leftover", minutesAgo = 120)),
+            now,
+            pushedCount = 2,
+        )
+        assertEquals(ReviewAgentStatus.Working(2, now.minusSeconds(2)), status)
+    }
+
+    @Test
+    fun pushedRequestsWithNoRecentSignOfLifeReadAsAway() {
+        val old = 2 * 3600L
+        assertEquals(
+            ReviewAgentStatus.Away(now.minusSeconds(old)),
+            reviewAgentStatus(beat(old, listening = false), emptyList(), now, pushedCount = 1),
+        )
+        assertEquals(ReviewAgentStatus.NotSeen, reviewAgentStatus(null, emptyList(), now, pushedCount = 1))
+    }
+
+    @Test
+    fun touchRecordsASignOfLifeWithoutHidingARunningWaiter() {
+        val dir = Files.createTempDirectory("agent-heartbeat")
+        val file = dir.resolve(ReviewAgentHeartbeat.FILE_NAME)
+
+        assertTrue(ReviewAgentHeartbeat.touch(file, now))
+        assertEquals(ReviewAgentHeartbeat.Beat(now.toString(), listening = false), ReviewAgentHeartbeat.read(file))
+
+        ReviewAgentHeartbeat.write(file, now.minusSeconds(10), listening = true)
+        ReviewAgentHeartbeat.touch(file, now)
+        assertEquals(
+            ReviewAgentHeartbeat.Beat(now.toString(), listening = true),
+            ReviewAgentHeartbeat.read(file),
+            "a waiter that beat 10 s ago is still running",
+        )
+
+        ReviewAgentHeartbeat.write(file, now.minusSeconds(8 * 60), listening = true)
+        ReviewAgentHeartbeat.touch(file, now)
+        assertEquals(
+            ReviewAgentHeartbeat.Beat(now.toString(), listening = false),
+            ReviewAgentHeartbeat.read(file),
+            "a waiter silent for 8 min is gone",
+        )
+    }
+
+    @Test
     fun aHeartbeatThatCannotBeWrittenReportsFalseInsteadOfThrowing() {
         val dir = Files.createTempDirectory("agent-heartbeat")
         // A non-empty directory where the file should be: the atomic replace fails.

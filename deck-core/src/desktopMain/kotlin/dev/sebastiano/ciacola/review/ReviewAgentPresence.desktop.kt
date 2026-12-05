@@ -19,8 +19,14 @@ import kotlinx.serialization.json.Json
  * it is not waiting yet. A beat older than [FRESH_FOR] means the waiter is gone, whatever its
  * `listening` flag says — a killed process cannot clear its own flag.
  *
- * Only agents write this file and only the deck reads it. It is advisory: losing it, or reading a
- * half-written copy, only makes the deck say "not seen" for a few seconds, so it takes no lock.
+ * Every other way a request reaches an agent records a sign of life too, through [touch]:
+ * `:deck:reviewExport`, and the deck itself when the agent's conversation accepts a pushed request
+ * (Send). Without that, an agent that got its requests by push read as "not listening" while it
+ * was working on them.
+ *
+ * Agents and the deck write this file; only the deck reads it. It is advisory: losing it, or
+ * reading a half-written copy, only makes the deck say "not seen" for a few seconds, so it takes
+ * no lock.
  */
 object ReviewAgentHeartbeat {
 
@@ -59,6 +65,21 @@ object ReviewAgentHeartbeat {
     fun write(file: Path, now: Instant, listening: Boolean): Boolean = runCatching {
         ReviewQueueFile.writeAtomically(file, pretty.encodeToString(Beat(now.toString(), listening)) + "\n")
     }.isSuccess
+
+    /**
+     * Records a sign of life at [now] that is not a wait: a request was delivered some other way.
+     *
+     * Keeps `listening = true` only when the current beat is a fresh listening one, so a delivery
+     * never hides a waiter that is still running. A stale listening beat is a waiter that is gone,
+     * and turns into `listening = false`.
+     */
+    fun touch(file: Path, now: Instant, freshFor: Duration = FRESH_FOR): Boolean {
+        val current = read(file)
+        val currentAt = current?.seenAtInstant()
+        val stillListening = current?.listening == true && currentAt != null &&
+            Duration.between(currentAt, now) <= freshFor
+        return write(file, now, listening = stillListening)
+    }
 }
 
 /** What the deck can honestly say about the author's coding agent. */
@@ -94,16 +115,22 @@ sealed interface ReviewAgentStatus {
 }
 
 /**
- * Works out [ReviewAgentStatus] from the two signals the protocol provides: the [heartbeat] a
- * waiter writes, and the [activeClaims] an agent holds on requests that are still open.
+ * Works out [ReviewAgentStatus] from the signals the protocol provides: the [heartbeat] a waiter
+ * writes, the [activeClaims] an agent holds on requests that are still open, and [pushedCount],
+ * the open requests the deck pushed to the agent's conversation, which carry no claim.
  *
  * Callers pass only claims on open requests (queued or being applied): a claim left on a request
  * that is already resolved says nothing about the agent now.
+ *
+ * A pushed request counts as work while the last sign of life is within [workingFor]. A
+ * successful push records that sign ([ReviewAgentHeartbeat.touch]), so an agent that got its
+ * requests by push reads as working on them, not as gone.
  */
 fun reviewAgentStatus(
     heartbeat: ReviewAgentHeartbeat.Beat?,
     activeClaims: List<ReviewClaim>,
     now: Instant,
+    pushedCount: Int = 0,
     freshFor: Duration = ReviewAgentHeartbeat.FRESH_FOR,
     workingFor: Duration = ReviewAgentStatus.WORKING_FOR,
 ): ReviewAgentStatus {
@@ -113,17 +140,21 @@ fun reviewAgentStatus(
         Duration.between(beatAt, now) <= freshFor
     val latestClaimAt = activeClaims.mapNotNull { it.claimedAtInstant() }.maxOrNull()
     val lastSign = listOfNotNull(beatAt, latestClaimAt).maxOrNull()
+    val pushedRecent = pushedCount > 0 && beatAt != null && Duration.between(beatAt, now) <= workingFor
 
     if (activeClaims.isNotEmpty()) {
         // Claims with no time at all predate timestamps; there is nothing to age them by, so
         // report them as work in progress, which is what the review panel already says.
         val claimsRecent = latestClaimAt == null || Duration.between(latestClaimAt, now) <= workingFor
-        if (claimsRecent) return ReviewAgentStatus.Working(activeClaims.size, latestClaimAt)
+        if (claimsRecent) return ReviewAgentStatus.Working(activeClaims.size + pushedCount, latestClaimAt)
+        // Old claims are an earlier session's leftovers; a fresh push is the agent's current work.
+        if (pushedRecent) return ReviewAgentStatus.Working(pushedCount, beatAt)
         // Old claims and a waiter running again: the agent is back for more, and the old
         // requests are somebody's leftovers rather than its current work.
         if (listeningNow) return ReviewAgentStatus.Listening(beatAt!!)
         return ReviewAgentStatus.Away(lastSign!!, heldCount = activeClaims.size)
     }
+    if (pushedRecent) return ReviewAgentStatus.Working(pushedCount, beatAt)
     if (listeningNow) return ReviewAgentStatus.Listening(beatAt!!)
     if (lastSign != null) return ReviewAgentStatus.Away(lastSign)
     return ReviewAgentStatus.NotSeen

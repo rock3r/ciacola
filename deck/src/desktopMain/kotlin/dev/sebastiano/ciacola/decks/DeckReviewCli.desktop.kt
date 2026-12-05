@@ -359,13 +359,20 @@ internal object DeckReviewCli {
     fun isPendingStatus(status: ReviewCommentStatus): Boolean =
         status == ReviewCommentStatus.Queued || status == ReviewCommentStatus.Failed
 
-    /** Prints the queued comments without blocking and without recording them taken. */
+    /**
+     * Prints the queued comments without blocking and without recording them taken.
+     *
+     * An agent reading its requests this way is alive, so it touches [heartbeatFile] (see
+     * [ReviewAgentHeartbeat.touch]) and the deck shows it as seen just now.
+     */
     fun runExport(
         commentsFile: Path,
         takenFile: Path,
         includeTaken: Boolean,
         jsonOutput: Boolean,
         out: (String) -> Unit = ::println,
+        heartbeatFile: Path? = null,
+        now: () -> Instant = Instant::now,
     ): Int {
         // Nothing to read, so nothing to lock: a read-only command on a mistyped deck id should
         // not leave a directory and a lock file behind to prove it was mistyped.
@@ -373,6 +380,7 @@ internal object DeckReviewCli {
             out(if (jsonOutput) encodeComments(emptyList()) else "")
             return EXIT_OK
         }
+        heartbeatFile?.let { ReviewAgentHeartbeat.touch(it, now()) }
         val dir = commentsFile.toAbsolutePath().parent
         val selected = ReviewQueueFile.withLock(dir) {
             val comments = readComments(commentsFile)

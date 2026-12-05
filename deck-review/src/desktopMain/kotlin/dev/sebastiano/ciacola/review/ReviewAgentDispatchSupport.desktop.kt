@@ -161,6 +161,10 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
         )
     } else {
         ReviewQueueLog.sent(sentIds, CiacolaLoggers.elapsedMs(sendStartNanos))
+        // The agent's conversation just accepted these requests, which is the freshest sign of
+        // life there is. Only a wait or a resolve used to record one, so an agent that got its
+        // requests this way read as "not listening" while it was working on them.
+        ReviewAgentHeartbeat.touch(agentHeartbeatFile, Instant.now())
         postNotice(
             kind = ReviewNoticeKind.Delivered,
             text = deliveredNotice(numbers),

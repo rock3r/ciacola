@@ -5,6 +5,7 @@ import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,9 @@ private fun Modifier.hideOnPressUntilExit(onHidden: (Boolean) -> Unit): Modifier
 val TooltipAboveComponent: TooltipPlacement =
     TooltipPlacement.ComponentRect(anchor = Alignment.TopCenter, alignment = Alignment.TopCenter, offset = DpOffset(0.dp, (-6).dp))
 
+/** How wide a tooltip's detail text grows before it wraps, like the IDE's help tooltips. */
+val TooltipDetailMaxWidth = 320.dp
+
 /** The body of a [ShortcutTooltip], for components that take a tooltip slot of their own. */
 @Composable
 fun ShortcutTooltipContent(description: String, shortcut: String?, detail: String? = null) {
@@ -87,7 +91,12 @@ fun ShortcutTooltipContent(description: String, shortcut: String?, detail: Strin
             }
         }
         if (!detail.isNullOrEmpty()) {
-            Text(detail, color = info, modifier = Modifier.testTag("ciacola-tooltip-detail"))
+            // A detail is a sentence or two; unbounded, it renders as one line across the window.
+            Text(
+                detail,
+                color = info,
+                modifier = Modifier.widthIn(max = TooltipDetailMaxWidth).testTag("ciacola-tooltip-detail"),
+            )
         }
     }
 }

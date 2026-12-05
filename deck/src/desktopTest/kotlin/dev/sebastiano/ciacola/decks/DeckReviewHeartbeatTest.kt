@@ -118,6 +118,26 @@ class DeckReviewHeartbeatTest {
     }
 
     @Test
+    fun exportingRequestsCountsAsASignOfLife() {
+        val dir = dirWith(comment("rc-1"))
+        val heartbeat = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME)
+        val at = Instant.parse("2026-12-04T10:05:00Z")
+
+        val exit = DeckReviewCli.runExport(
+            commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
+            takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
+            includeTaken = false,
+            jsonOutput = false,
+            out = {},
+            heartbeatFile = heartbeat,
+            now = { at },
+        )
+
+        assertEquals(DeckReviewCli.EXIT_OK, exit)
+        assertEquals(ReviewAgentHeartbeat.Beat(at.toString(), listening = false), ReviewAgentHeartbeat.read(heartbeat))
+    }
+
+    @Test
     fun aWaitWithoutAHeartbeatFileWritesNone() {
         val dir = dirWith()
         var now = 0L

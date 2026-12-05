@@ -134,6 +134,7 @@ internal fun runReviewExportMode(
             takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
             includeTaken = includeTaken,
             jsonOutput = jsonOutput,
+            heartbeatFile = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME),
         )
     }
 }

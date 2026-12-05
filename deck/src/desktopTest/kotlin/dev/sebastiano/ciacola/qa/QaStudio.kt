@@ -1485,6 +1485,7 @@ fun launchStudio(
                         breadcrumb = breadcrumb,
                         presenterOpen = presenterWindow.visible,
                         onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
+                        reviewStore = reviewStore,
                         deckSwitcher = {
                             DeckSwitcherDropdown(
                                 activeDeck = activeDeck,
