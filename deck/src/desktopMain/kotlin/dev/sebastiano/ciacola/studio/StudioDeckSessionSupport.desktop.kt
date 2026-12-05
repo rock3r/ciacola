@@ -333,12 +333,16 @@ internal fun wireReviewAndWorkspaceCallbacks(
     reviewStageCoordinator.holdToInspectAllowedProvider = {
         !(studioWorkspace.isStudioOpen && studioWorkspace.mode == StudioMode.Edit)
     }
+    // Nodes off stage at the playhead (not entered yet, or exited) take no review hover, click or pin.
+    reviewStageCoordinator.offStageNodeIdsProvider = { stageInspectionRegistry.offStageIds }
     // Both fallbacks use where each node draws (its own `scale` about `origin` included), not its layout frame.
     reviewStageCoordinator.fallbackNodeIdResolver = { stagePoint, dragRect ->
+        val offStage = stageInspectionRegistry.offStageIds
         stageInspectionRegistry.nodes.values
             .filter { snap ->
                 val drawn = snap.drawnStageBounds
-                snap.effectiveAlpha > 0.01f &&
+                snap.elementId !in offStage &&
+                    snap.effectiveAlpha > 0.01f &&
                     drawn.width > 0f &&
                     drawn.height > 0f &&
                     if (dragRect != null) drawn.overlaps(dragRect) else drawn.contains(stagePoint)
@@ -348,7 +352,8 @@ internal fun wireReviewAndWorkspaceCallbacks(
     }
     reviewStageCoordinator.fallbackNodeBoundsResolver = { nodeId ->
         stageInspectionRegistry.nodes[nodeId]?.takeIf {
-            it.effectiveAlpha > 0.01f && it.drawnStageBounds.width > 0f && it.drawnStageBounds.height > 0f
+            nodeId !in stageInspectionRegistry.offStageIds &&
+                it.effectiveAlpha > 0.01f && it.drawnStageBounds.width > 0f && it.drawnStageBounds.height > 0f
         }?.drawnStageBounds
     }
     studioWorkspace.onCaptureReviewTargetNodeId = { nodeId -> reviewStageCoordinator.preferredTargetNodeId = nodeId }

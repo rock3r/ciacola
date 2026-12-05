@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.inspector.StageOutlineStyle
 import dev.sebastiano.ciacola.inspector.stageAncestorIdsOf
@@ -162,9 +163,14 @@ fun DocumentStageDirectEditOverlay(
     val slide = controller.activeSlide()
     val stageWidth = controller.store.document.stage.width.toFloat().coerceAtLeast(1f)
     val stageHeight = controller.store.document.stage.height.toFloat().coerceAtLeast(1f)
-    val resolvedNodes = remember(slide, controller.activeBeat, controller.store.revision) {
+    // Only nodes on stage at the playhead take hover, clicks, marquee and drags and get an outline. A node
+    // whose build-in has not started, or whose build-out has finished, is skipped, so the pointer reaches
+    // what is visible under it. The renderer's timeline decides; a node it has not registered falls back
+    // to its presence on the active build.
+    val offStageIds = inspectionRegistry?.offStageIds.orEmpty()
+    val resolvedNodes = remember(slide, controller.activeBeat, controller.store.revision, offStageIds) {
         controller.activeSlideNodes()
-            .filter { JsonMergePatch.isNodePresentAtBeat(it, controller.activeBeat) }
+            .filter { stageNodeIsInteractive(it, controller.activeBeat, inspectionRegistry, offStageIds) }
             .map { JsonMergePatch.resolveNodeAtBeat(it, controller.activeBeat) }
     }
     val topLevelIds = remember(slide) { slide?.nodes?.mapTo(HashSet()) { it.id }.orEmpty() }
@@ -642,6 +648,22 @@ fun DocumentStageDirectEditOverlay(
         }
     }
     }
+}
+
+/**
+ * Whether [node] takes stage hit testing and selection chrome: it is not in [offStageIds] (the
+ * registry's timeline says it has not entered yet, or has exited). A node the registry has no timeline
+ * state for falls back to its presence on [activeBeat].
+ */
+internal fun stageNodeIsInteractive(
+    node: NodeSpec,
+    activeBeat: Int,
+    registry: StageInspectionRegistry?,
+    offStageIds: Set<String>,
+): Boolean = when {
+    node.id in offStageIds -> false
+    registry != null && registry.hasOnStageState(node.id) -> true
+    else -> JsonMergePatch.isNodePresentAtBeat(node, activeBeat)
 }
 
 /**

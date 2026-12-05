@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -127,6 +128,8 @@ class StageInspectionRegistry {
     private val metadataOwners = mutableMapOf<String, Any>()
     private val alphaProviders = mutableMapOf<String, () -> Float>()
     private val contentAlphaProviders = mutableMapOf<String, () -> Float>()
+    private val onStageProviders = mutableMapOf<String, () -> Boolean>()
+    private val contentOnStageProviders = mutableMapOf<String, () -> Boolean>()
     private val coordinatesProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val stageRootProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val drawnBoundsProviders = mutableMapOf<String, () -> Rect?>()
@@ -144,6 +147,8 @@ class StageInspectionRegistry {
         coordinatesProvider: (() -> LayoutCoordinates?)? = null,
         stageRootProvider: (() -> LayoutCoordinates?)? = null,
         drawnBoundsProvider: (() -> Rect?)? = null,
+        onStageProvider: (() -> Boolean)? = null,
+        contentOnStageProvider: (() -> Boolean)? = null,
     ) {
         if (owner != null) {
             nodeOwners[snapshot.elementId] = owner
@@ -153,6 +158,12 @@ class StageInspectionRegistry {
         }
         if (contentAlphaProvider != null) {
             contentAlphaProviders[snapshot.elementId] = contentAlphaProvider
+        }
+        if (onStageProvider != null) {
+            onStageProviders[snapshot.elementId] = onStageProvider
+        }
+        if (contentOnStageProvider != null) {
+            contentOnStageProviders[snapshot.elementId] = contentOnStageProvider
         }
         if (coordinatesProvider != null) {
             coordinatesProviders[snapshot.elementId] = coordinatesProvider
@@ -186,6 +197,54 @@ class StageInspectionRegistry {
      */
     fun contentAlphaOf(elementId: String): Float =
         contentAlphaProviders[elementId]?.invoke()?.coerceIn(0f, 1f) ?: effectiveAlphaOf(elementId)
+
+    /**
+     * Whether [elementId] is on stage at the playhead by the timeline: its build-in has started and
+     * its build-out has not finished. Opacity plays no part. A node that registered no provider
+     * counts as on stage. Ancestors are not considered here; see [offStageIds].
+     */
+    fun isOnStage(elementId: String): Boolean = onStageProviders[elementId]?.invoke() ?: true
+
+    /**
+     * Whether the children of [elementId] can be on stage. It is [isOnStage] unless the node
+     * registered a separate provider. A loupe does: its build drives its lens, and its children
+     * keep drawing before the lens enters.
+     */
+    fun isContentOnStage(elementId: String): Boolean =
+        contentOnStageProviders[elementId]?.invoke() ?: isOnStage(elementId)
+
+    /** Whether [elementId] registered an on-stage provider, so [isOnStage] reflects the timeline. */
+    fun hasOnStageState(elementId: String): Boolean = elementId in onStageProviders
+
+    private val offStageState = derivedStateOf { computeOffStageIds() }
+
+    /**
+     * The registered nodes that are off stage at the playhead: their own build-in has not started or
+     * their build-out has finished, or a container they sit in is off stage. Studio draws no outline
+     * or handles for them and stage hit testing skips them.
+     *
+     * The set is derived state: it is computed at most once per frame (when the playhead or the
+     * registered nodes change) and shared by every reader, however many pointer events read it.
+     */
+    val offStageIds: Set<String> get() = offStageState.value
+
+    private fun computeOffStageIds(): Set<String> {
+        val ids = nodes.keys.toList()
+        if (ids.isEmpty()) return emptySet()
+        val contentOnStage = HashMap<String, Boolean>()
+        fun chainContentOnStage(id: String?, depth: Int): Boolean {
+            if (id == null || depth > MAX_PARENT_DEPTH) return true
+            contentOnStage[id]?.let { return it }
+            val result = isContentOnStage(id) && chainContentOnStage(nodes[id]?.parentElementId, depth + 1)
+            contentOnStage[id] = result
+            return result
+        }
+        val off = HashSet<String>()
+        for (id in ids) {
+            if (!isOnStage(id) || !chainContentOnStage(nodes[id]?.parentElementId, 0)) off += id
+        }
+        return off
+    }
 
     fun liveStageBoundsOf(elementId: String): Rect? {
         @Suppress("UNUSED_VARIABLE")
@@ -227,6 +286,8 @@ class StageInspectionRegistry {
         metadataOwners.remove(elementId)
         alphaProviders.remove(elementId)
         contentAlphaProviders.remove(elementId)
+        onStageProviders.remove(elementId)
+        contentOnStageProviders.remove(elementId)
         coordinatesProviders.remove(elementId)
         stageRootProviders.remove(elementId)
         drawnBoundsProviders.remove(elementId)
@@ -241,7 +302,9 @@ class StageInspectionRegistry {
         if (nodeOwners[elementId] === owner) {
             nodeOwners.remove(elementId)
             alphaProviders.remove(elementId)
-        contentAlphaProviders.remove(elementId)
+            contentAlphaProviders.remove(elementId)
+            onStageProviders.remove(elementId)
+            contentOnStageProviders.remove(elementId)
             coordinatesProviders.remove(elementId)
             stageRootProviders.remove(elementId)
             drawnBoundsProviders.remove(elementId)
@@ -275,6 +338,8 @@ class StageInspectionRegistry {
         metadataOwners.clear()
         alphaProviders.clear()
         contentAlphaProviders.clear()
+        onStageProviders.clear()
+        contentOnStageProviders.clear()
         coordinatesProviders.clear()
         stageRootProviders.clear()
         drawnBoundsProviders.clear()
@@ -286,6 +351,9 @@ class StageInspectionRegistry {
         }
     }
 }
+
+/** Guards the parent walk in [StageInspectionRegistry.offStageIds] against a cycle in parent ids. */
+private const val MAX_PARENT_DEPTH = 64
 
 val LocalStageInspectionRegistry = staticCompositionLocalOf<StageInspectionRegistry?> { null }
 

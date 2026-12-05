@@ -379,6 +379,9 @@ internal fun DocumentNodeItem(
         } else {
             null
         },
+        onStageProvider = { evalProvider().isOnStage },
+        // Children of a loupe keep drawing before its lens enters, so they stay on stage.
+        contentOnStageProvider = if (settledNode.kind == NodeKind.Loupe) ({ true }) else null,
     )
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)

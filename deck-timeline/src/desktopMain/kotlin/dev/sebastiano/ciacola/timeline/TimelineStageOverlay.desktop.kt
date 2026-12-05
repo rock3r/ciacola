@@ -179,6 +179,13 @@ fun DocumentTimelineStageOverlay(
         }
     }
 
+    // A node that is not on stage at the playhead (its build-in has not started, or its build-out has
+    // finished) gets no outline and no label: the stage shows nothing there to point at. Derived, so the
+    // overlay redraws only when the node crosses that line.
+    val offStageState = remember(inspectionRegistry, targetNodeId) {
+        derivedStateOf { inspectionRegistry != null && targetNodeId in inspectionRegistry.offStageIds }
+    }
+
     // The selected travelling element's move, from its laid-out endpoints (containers and flow
     // layout included), and its own path when it has one.
     val motionPreview: MagicMoveStagePreview? = remember(selectedRef, controller.store.document, controller.activeThemeName) {
@@ -227,7 +234,7 @@ fun DocumentTimelineStageOverlay(
 
         // 2. Highlight live stage bounds for the selected track's node — skipped when the stage
         //    selection chrome already outlines that node (one outline per selection).
-        if (!decision.drawOutline) return@Canvas
+        if (!decision.drawOutline || offStageState.value) return@Canvas
         @Suppress("UNUSED_VARIABLE")
         val boundsRev = inspectionRegistry?.boundsVersion
         @Suppress("UNUSED_VARIABLE")
