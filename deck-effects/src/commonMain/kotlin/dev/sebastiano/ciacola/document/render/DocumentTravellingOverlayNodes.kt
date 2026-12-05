@@ -201,8 +201,8 @@ internal fun DocumentTravellingOverlayNode(
             val toT = lookaheadStore?.get(toSlideId, pair.nodeId)?.decomposed ?: pair.toTransform
             val t = DecomposedTransform.lerp(fromT, toT, p.toDouble())
             transformOrigin = TransformOrigin(0f, 0f)
-            translationX = t.tx.toFloat()
-            translationY = t.ty.toFloat()
+            translationX = t.tx.toFloat() + eval.pathOffset.x
+            translationY = t.ty.toFloat() + eval.pathOffset.y
             rotationZ = t.rotationDeg.toFloat()
             scaleX = t.scaleX.toFloat()
             scaleY = t.scaleY.toFloat()

@@ -38,6 +38,7 @@ internal object TransitionValidation {
         }
 
         ZoomNavigationValidation.validate(document, issues)
+        MagicMoveElementValidation.validate(document, issues)
 
         val keysBySlide = slides.associate { it.id to keyedNodes(it) }
         for ((i, slide) in slides.withIndex()) {

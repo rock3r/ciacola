@@ -102,6 +102,9 @@ object DeckAgentCli {
         if (DeckAgentCliCapture.handles(args)) {
             return DeckAgentCliCapture.run(args)
         }
+        if (DeckMagicMovePairsCli.handles(args)) {
+            return DeckMagicMovePairsCli.run(args)
+        }
         if ("--help" in args || "-h" in args || args.isEmpty()) {
             printAgentCliUsage()
             return if (args.isEmpty()) 1 else 0

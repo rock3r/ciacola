@@ -890,4 +890,25 @@ data class TransitionSpec(
     val unmatchedEnter: String? = null,
     /** `zoom`: the id of the zoom node on the hub side (this slide zooming in, the next zooming out). */
     val via: String? = null,
+    /**
+     * Magic Move: per matched element move overrides, keyed by the destination node's id. An element
+     * without an entry moves on the transition's shared move phase. Per element delays live in
+     * `stagger.manual`.
+     */
+    val elements: Map<String, MagicMoveElementSpec> = emptyMap(),
 )
+
+/**
+ * One matched element's own Magic Move: its move [durationMs] and [curve] replace the transition's
+ * move phase for this element, and it travels along [path] (SVG path data in stage units, relative to
+ * its start position) instead of a straight line. Unset fields keep the transition's values.
+ */
+@Immutable
+@Serializable
+data class MagicMoveElementSpec(
+    val durationMs: Int? = null,
+    val curve: Curve? = null,
+    val path: String? = null,
+) {
+    val isEmpty: Boolean get() = durationMs == null && curve == null && path == null
+}

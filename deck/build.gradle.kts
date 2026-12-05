@@ -229,6 +229,20 @@ val requestedScopeProp = ciacolaArgProp("ciacola.scope")
 val requestedNoteProp = ciacolaArgProp("ciacola.note")
 val requestedDeleteWhenEmptyProp = ciacolaArgProp("ciacola.deleteWhenEmpty")
 
+tasks.register<JavaExec>("magicMovePairs") {
+    description =
+        "Prints the elements that travel at each Magic Move boundary, with key, kind and source " +
+            "(match or id). Ids only, never slide text. Use -Pciacola.deck=<id|path>."
+    group = "help"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    args("--magic-move-pairs", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+}
+
 tasks.register<JavaExec>("lintDeck") {
     description =
         "Lints a .deck.json deck using DocumentDeckLintEngine " +

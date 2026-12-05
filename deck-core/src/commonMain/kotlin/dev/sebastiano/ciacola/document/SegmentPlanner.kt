@@ -310,6 +310,8 @@ object SegmentPlanner {
         for (pair in matchResult.pairs) {
             val st = staggerDelayFor(pair.nodeId, moveRanks, stagger)
             val trackStart = moveBaseDelay + st
+            val element = transition.elements[pair.nodeId]
+            val (elCurve, elDur) = MagicMoveElementTiming.resolve(element, moveCurve, moveDur)
             if (pair.kind == NodeKind.Text) {
                 val fromText = pair.fromNode.text?.value?.plainText.orEmpty()
                 val toText = pair.toNode.text?.value?.plainText.orEmpty()
@@ -320,16 +322,16 @@ object SegmentPlanner {
                         fromText = fromText,
                         toText = toText,
                         morph = effectiveMorph,
-                        parentPhases = relativeParentPhases,
-                        fallbackCurve = moveCurve,
-                        fallbackDurationMs = moveDur,
+                        parentPhases = MagicMoveElementTiming.textParentPhases(element, relativeParentPhases),
+                        fallbackCurve = elCurve,
+                        fallbackDurationMs = elDur,
                     )
                     tracks += TrackPlan(
                         nodeId = pair.nodeId,
                         buildId = null,
                         startMs = trackStart,
                         endMs = trackStart + schedule.spanMs,
-                        curve = moveCurve,
+                        curve = elCurve,
                         pieces = schedule,
                         kind = TrackKind.TransitionMove,
                     )
@@ -340,8 +342,8 @@ object SegmentPlanner {
                 nodeId = pair.nodeId,
                 buildId = null,
                 startMs = trackStart,
-                endMs = trackStart + moveDur,
-                curve = moveCurve,
+                endMs = trackStart + elDur,
+                curve = elCurve,
                 pieces = null,
                 kind = TrackKind.TransitionMove,
             )

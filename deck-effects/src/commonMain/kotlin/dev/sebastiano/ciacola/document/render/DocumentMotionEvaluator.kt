@@ -88,6 +88,8 @@ data class EvaluatedTravellingNode(
     val specimenToParams: Map<String, JsonElement>?,
     val specimenParamProgress: Float,
     val shapeReferenceSize: Size? = null,
+    /** Stage-unit offset from the straight move onto the element's `transition.elements` path. */
+    val pathOffset: Offset = Offset.Zero,
 )
 
 /** Evaluated travelling state for a matched descendant inside a matched cross-slide container. */
@@ -594,6 +596,7 @@ object DocumentMotionEvaluator {
             specimenToParams = pair.toNode.specimen?.params,
             specimenParamProgress = moveP,
             shapeReferenceSize = shapeRefSize,
+            pathOffset = magicMovePathOffset(transitionSpec.elements[pair.nodeId]?.path, moveP),
         )
     }
 
