@@ -1,0 +1,186 @@
+package dev.sebastiano.ciacola.document
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** Renaming a node id with its references, and the Magic Move `match` key edits and suggestions. */
+class NodeKeyEditsTest {
+
+    private fun box(id: String, match: String? = null, builds: List<Build> = emptyList()) = NodeSpec(
+        id = id,
+        match = match,
+        frame = FrameSpec(0.0, 0.0, 100.0, 100.0),
+        shape = ShapePayload(geometry = ShapeGeometry.Rect),
+        builds = builds,
+    )
+
+    private fun zoomNode(id: String, target: String) = NodeSpec(
+        id = id,
+        frame = FrameSpec(0.0, 0.0, 400.0, 225.0),
+        zoom = ZoomPayload(target = target),
+    )
+
+    /** A hub with a zoom node and a box referenced from everywhere a node id can be referenced. */
+    private fun referenceDeck(): DeckDocument = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "refs",
+        loopPeriodsMs = mapOf("hub/old/time" to 4000L, "hub/other/time" to 3000L),
+        loopConfigs = mapOf("hub/old/time" to LoopConfigSpec(pauseMs = 100L)),
+        slides = listOf(
+            SlideSpec(
+                id = "hub",
+                beats = listOf(BeatSpec(), BeatSpec(stagger = Stagger(ms = 40, manual = mapOf("old" to 120)))),
+                nodes = listOf(
+                    box("old", builds = listOf(Build.Enter(beat = 1, id = "in", effect = "dissolve"))),
+                    box("other", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "old#in"))),
+                    box("third", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "old"))),
+                    NodeSpec(id = "link", connector = ConnectorPayload(from = "old", to = "other")),
+                    NodeSpec(id = "lens", loupe = LoupePayload(target = "inner", children = listOf(box("inner")))),
+                    zoomNode("old-zoom", target = "section"),
+                ),
+                transition = TransitionSpec(type = TransitionType.Zoom, via = "old-zoom"),
+            ),
+            SlideSpec(
+                id = "section",
+                nodes = listOf(box("body")),
+                transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "old-zoom"),
+            ),
+            SlideSpec(
+                id = "hub-2",
+                reprise = "hub",
+                overrides = mapOf("old-zoom" to kotlinx.serialization.json.buildJsonObject { }),
+                transition = TransitionSpec(type = TransitionType.MagicMove, text = emptyMap()),
+            ),
+        ),
+    )
+
+    @Test
+    fun `rename updates after links, connectors, manual stagger and loop keys in one document`() {
+        val doc = referenceDeck()
+        val renamed = NodeKeyEdits.renameNode(doc, "hub", "old", "hero")
+        val hub = renamed.slides.first { it.id == "hub" }
+        val ids = hub.nodes.map { it.id }
+        assertTrue("hero" in ids && "old" !in ids)
+        assertEquals("hero#in", hub.nodes.first { it.id == "other" }.builds.single().after)
+        assertEquals("hero", hub.nodes.first { it.id == "third" }.builds.single().after)
+        assertEquals("hero", hub.nodes.first { it.id == "link" }.connector!!.from)
+        assertEquals(mapOf("hero" to 120), hub.beats[1].stagger!!.manual)
+        assertEquals(setOf("hub/hero/time", "hub/other/time"), renamed.loopPeriodsMs.keys)
+        assertEquals(setOf("hub/hero/time"), renamed.loopConfigs.keys)
+        // The renamed deck still validates without dangling references.
+        val codes = DeckDocumentCodec.validate(renamed).map { it.code }
+        assertFalse(codes.any { it.startsWith("DANGLING") }, "unexpected issues: $codes")
+    }
+
+    @Test
+    fun `rename follows zoom via on the hub, the zoom out into it, and reprise overrides`() {
+        val renamed = NodeKeyEdits.renameNode(referenceDeck(), "hub", "old-zoom", "to-section")
+        val hub = renamed.slides.first { it.id == "hub" }
+        assertEquals("to-section", hub.transition!!.via)
+        // The section zooms out into the reprise, which shows the hub's nodes.
+        assertEquals("to-section", renamed.slides.first { it.id == "section" }.transition!!.via)
+        assertEquals(setOf("to-section"), renamed.slides.first { it.id == "hub-2" }.overrides.keys)
+    }
+
+    @Test
+    fun `rename follows a loupe target and nested children`() {
+        val renamed = NodeKeyEdits.renameNode(referenceDeck(), "hub", "inner", "detail")
+        val lens = renamed.slides.first().nodes.first { it.id == "lens" }
+        assertEquals("detail", lens.loupe!!.target)
+        assertEquals(listOf("detail"), lens.children.map { it.id })
+    }
+
+    @Test
+    fun `id problems are blank, reserved characters and duplicates on the slide only`() {
+        val doc = referenceDeck()
+        assertEquals(NodeIdProblem.Blank, NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "  "))
+        assertEquals(NodeIdProblem.ReservedCharacter, NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "a#b"))
+        assertEquals(NodeIdProblem.ReservedCharacter, NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "a/b"))
+        assertEquals(NodeIdProblem.Duplicate, NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "other"))
+        // Nested ids count too.
+        assertEquals(NodeIdProblem.Duplicate, NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "inner"))
+        // The same id on another slide is allowed: that is how unkeyed nodes pair.
+        assertNull(NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "body"))
+        assertNull(NodeKeyEdits.nodeIdProblem(doc, "hub", "old", "old"))
+        // An invalid rename leaves the document as it is.
+        assertSame(doc, NodeKeyEdits.renameNode(doc, "hub", "old", "other"))
+    }
+
+    @Test
+    fun `rename is one undoable store edit`() {
+        val store = DeckDocumentStore(initialDocument = referenceDeck(), initialLoad = DeckLoadState.Loaded)
+        assertTrue(store.edit("Rename element id") { NodeKeyEdits.renameNode(it, "hub", "old", "hero") })
+        assertEquals(listOf("Rename element id"), store.undoHistoryLabels())
+        store.undo()
+        assertTrue(store.document.slides.first().nodes.any { it.id == "old" })
+        assertEquals(setOf("hub/old/time", "hub/other/time"), store.document.loopPeriodsMs.keys)
+    }
+
+    private fun pairingDeck(): DeckDocument = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "pairs",
+        slides = listOf(
+            SlideSpec(id = "a", nodes = listOf(box("logo"), box("title", match = "hero")), transition = TransitionSpec(type = TransitionType.MagicMove)),
+            SlideSpec(id = "skip", skipped = true, nodes = listOf(box("hidden"))),
+            SlideSpec(id = "b", nodes = listOf(box("card"), box("logo")), transition = TransitionSpec(type = TransitionType.Dissolve)),
+            SlideSpec(id = "c", nodes = listOf(box("footer", match = "foot"))),
+        ),
+    )
+
+    @Test
+    fun `suggestions list neighbour keys and ids, Magic Move first, without the pair it already has`() {
+        val suggestions = NodeKeyEdits.matchSuggestions(pairingDeck(), "b", "card")
+        assertEquals(listOf("hero", "logo", "foot"), suggestions.map { it.key })
+        val hero = suggestions.first()
+        assertTrue(hero.keyed && hero.magicMove && hero.neighbour == MatchNeighbour.Previous && hero.slideIndex == 0)
+        val foot = suggestions.last()
+        assertTrue(foot.keyed && !foot.magicMove && foot.neighbour == MatchNeighbour.Next)
+        // The skipped slide is not a neighbour.
+        assertFalse(suggestions.any { it.slideId == "skip" })
+        // "logo" on b already pairs with "logo" on a by id, so it is not offered to itself.
+        assertEquals(listOf("hero", "foot"), NodeKeyEdits.matchSuggestions(pairingDeck(), "b", "logo").map { it.key })
+    }
+
+    @Test
+    fun `picking a keyed suggestion sets the key, an unkeyed one keys both nodes so they pair`() {
+        val doc = pairingDeck()
+        val suggestions = NodeKeyEdits.matchSuggestions(doc, "b", "card")
+        val keyed = NodeKeyEdits.pairWith(doc, "b", "card", suggestions.first { it.key == "hero" })
+        assertEquals("hero", keyed.slides[2].nodes.first { it.id == "card" }.match)
+        assertEquals(CrossSlideGeometry.matchCrossSlidePairs(keyed.slides[0], keyed.slides[2]).pairs.map { it.fromNodeId to it.nodeId }.toSet(), setOf("title" to "card", "logo" to "logo"))
+
+        val byId = NodeKeyEdits.pairWith(doc, "b", "card", suggestions.first { it.key == "logo" })
+        assertEquals("logo", byId.slides[2].nodes.first { it.id == "card" }.match)
+        assertEquals("logo", byId.slides[0].nodes.first { it.id == "logo" }.match)
+        assertTrue(CrossSlideGeometry.matchCrossSlidePairs(byId.slides[0], byId.slides[2]).pairs.any { it.fromNodeId == "logo" && it.nodeId == "card" })
+    }
+
+    @Test
+    fun `a blank match key removes the key`() {
+        val doc = NodeKeyEdits.setMatchKey(pairingDeck(), "a", "title", "   ")
+        assertNull(doc.slides[0].nodes.first { it.id == "title" }.match)
+        assertEquals("k", NodeKeyEdits.setMatchKey(doc, "a", "title", " k ").slides[0].nodes.first { it.id == "title" }.match)
+    }
+
+    @Test
+    fun `a refused edit is counted, labelled and dismissable`() {
+        val store = DeckDocumentStore(initialDocument = pairingDeck(), initialLoad = DeckLoadState.Loaded)
+        assertFalse(store.edit("Break ids") { d -> d.copy(slides = d.slides.map { s -> if (s.id == "a") s.copy(nodes = s.nodes + box("logo")) else s }) })
+        assertEquals(1L, store.rejectedEditCount)
+        assertEquals("Break ids", store.lastRejectedEditLabel)
+        assertTrue(store.lastRejectedEditErrors.any { it.code == "DUPLICATE_NODE_ID" })
+        assertFalse(store.edit("Break ids") { d -> d.copy(slides = d.slides + d.slides[0]) })
+        assertEquals(2L, store.rejectedEditCount)
+        store.dismissRejectedEdit()
+        assertTrue(store.lastRejectedEditErrors.isEmpty())
+        assertNull(store.lastRejectedEditLabel)
+        // An accepted edit clears it too.
+        assertFalse(store.edit("Break again") { d -> d.copy(slides = d.slides + d.slides[0]) })
+        assertTrue(store.edit("Retitle") { d -> d.copy(title = "ok") })
+        assertTrue(store.lastRejectedEditErrors.isEmpty())
+    }
+}

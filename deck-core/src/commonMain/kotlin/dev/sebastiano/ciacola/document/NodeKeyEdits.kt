@@ -1,0 +1,226 @@
+package dev.sebastiano.ciacola.document
+
+/** Why a new node id cannot be used; [message] is a short sentence for the inspector. */
+enum class NodeIdProblem(val message: String) {
+    Blank("An id cannot be empty."),
+    ReservedCharacter("An id cannot contain # or /."),
+    Duplicate("Another element on this slide already uses this id."),
+}
+
+/** Which neighbour of the edited slide a [MatchSuggestion] comes from. */
+enum class MatchNeighbour { Previous, Next }
+
+/**
+ * A pairing key found on a neighbouring slide: the [key] that node pairs by (its `match`, or its id
+ * when it has none). [keyed] tells whether the neighbour already carries it as a `match` key;
+ * [magicMove] whether a Magic Move joins the two slides.
+ */
+data class MatchSuggestion(
+    val key: String,
+    val slideId: String,
+    val slideIndex: Int,
+    val nodeId: String,
+    val keyed: Boolean,
+    val neighbour: MatchNeighbour,
+    val magicMove: Boolean,
+)
+
+/**
+ * Edits of a node's Magic Move keys: its `id` (renamed with every reference to it) and its `match`
+ * pairing key (see DECK-SCHEMA, "Magic Move pairing"). Every function is pure; the caller wraps
+ * it in one undoable store edit.
+ *
+ * Node ids are unique within a slide, not across the deck: the same id on two neighbouring slides
+ * is how unkeyed nodes pair in a Magic Move.
+ */
+object NodeKeyEdits {
+
+    /** The problem with renaming [oldId] on [slideId] to [newId], or `null` when it is fine. */
+    fun nodeIdProblem(document: DeckDocument, slideId: String, oldId: String, newId: String): NodeIdProblem? {
+        if (newId.isBlank()) return NodeIdProblem.Blank
+        if ('#' in newId || '/' in newId) return NodeIdProblem.ReservedCharacter
+        if (newId == oldId) return null
+        val slide = document.slides.firstOrNull { it.id == slideId } ?: return null
+        return if (newId in allIds(slide.nodes)) NodeIdProblem.Duplicate else null
+    }
+
+    /**
+     * Renames node [oldId] on [slideId] to [newId] and updates every reference to it: connector
+     * ends, loupe and particle targets, physics text and node bodies, `after` links, manual stagger
+     * delays, transition text morphs, zoom `via` nodes (on this slide and on reprises of it, and on
+     * the slide before each that zooms out into it), reprise overrides, and loop keys.
+     *
+     * Returns [document] unchanged when the rename is not valid (see [nodeIdProblem]).
+     */
+    fun renameNode(document: DeckDocument, slideId: String, oldId: String, newId: String): DeckDocument {
+        if (oldId == newId || nodeIdProblem(document, slideId, oldId, newId) != null) return document
+        val owner = document.slides.firstOrNull { it.id == slideId } ?: return document
+        if (oldId !in allIds(owner.nodes)) return document
+
+        // The slides that show these nodes: this one and every reprise of it.
+        val showing = buildSet {
+            add(slideId)
+            document.slides.filter { it.reprise == slideId }.forEach { add(it.id) }
+        }
+        // Each slide before a showing slide, whose transition leads into it.
+        val leadingInto = HashMap<String, String>()
+        val active = document.slides.filter { !it.skipped }
+        for ((i, slide) in active.withIndex()) {
+            val next = active.getOrNull(i + 1) ?: continue
+            if (next.id in showing) leadingInto[slide.id] = next.id
+        }
+
+        val slides = document.slides.map { slide ->
+            var s = slide
+            if (s.id == slideId) {
+                s = s.copy(
+                    nodes = s.nodes.map { renameInTree(it, oldId, newId) },
+                    beats = s.beats.map { b -> b.copy(stagger = b.stagger?.renameManualKey(oldId, newId)) },
+                )
+            }
+            if (s.id in showing) {
+                s = s.copy(
+                    transition = s.transition?.renameOwnKeys(oldId, newId),
+                    overrides = if (s.reprise == slideId) s.overrides.renameKey(oldId, newId) else s.overrides,
+                )
+            }
+            if (s.id in leadingInto && oldId !in allIds(s.nodes)) {
+                // The key can only mean the incoming node when this slide has no node of that id.
+                s = s.copy(transition = s.transition?.renameIncomingKeys(oldId, newId))
+            }
+            s
+        }
+        val loopPrefixes = showing.map { "$it/$oldId/" }
+        fun renameLoopKey(key: String): String {
+            val prefix = loopPrefixes.firstOrNull { key.startsWith(it) } ?: return key
+            return prefix.dropLast(oldId.length + 1) + newId + "/" + key.removePrefix(prefix)
+        }
+        return document.copy(
+            slides = slides,
+            loopPeriodsMs = document.loopPeriodsMs.mapKeys { (k, _) -> renameLoopKey(k) },
+            loopConfigs = document.loopConfigs.mapKeys { (k, _) -> renameLoopKey(k) },
+        )
+    }
+
+    /** Sets (or, for a blank [key], removes) the `match` key of [nodeId] on [slideId]. */
+    fun setMatchKey(document: DeckDocument, slideId: String, nodeId: String, key: String?): DeckDocument {
+        val normalized = key?.trim()?.takeIf { it.isNotEmpty() }
+        return updateNode(document, slideId, nodeId) { it.copy(match = normalized) }
+    }
+
+    /**
+     * Pairs [nodeId] on [slideId] with the neighbour node of [suggestion] in one step: this node
+     * takes the suggestion's key, and an unkeyed neighbour takes it too, because a keyed node never
+     * pairs with an unkeyed one.
+     */
+    fun pairWith(document: DeckDocument, slideId: String, nodeId: String, suggestion: MatchSuggestion): DeckDocument {
+        val withKey = setMatchKey(document, slideId, nodeId, suggestion.key)
+        if (suggestion.keyed) return withKey
+        val neighbour = withKey.slides.firstOrNull { it.id == suggestion.slideId } ?: return withKey
+        if (suggestion.nodeId !in allIds(neighbour.nodes)) return withKey
+        return setMatchKey(withKey, suggestion.slideId, suggestion.nodeId, suggestion.key)
+    }
+
+    /**
+     * Pairing keys on the slides before and after [slideId] (skipped slides left out), Magic Move
+     * neighbours first, then by key. Each neighbour node gives its `match` key, or its id when it
+     * has none. A key the node already pairs by on that neighbour is left out.
+     */
+    fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String): List<MatchSuggestion> {
+        val active = document.slides.filter { !it.skipped }
+        val index = active.indexOfFirst { it.id == slideId }
+        if (index < 0) return emptyList()
+        val slide = active[index]
+        val node = findNode(slide.nodes, nodeId) ?: return emptyList()
+        val ownKey = node.match ?: node.id
+        val slidesById = document.slides.associateBy { it.id }
+        val result = mutableListOf<MatchSuggestion>()
+        fun collect(neighbour: SlideSpec?, which: MatchNeighbour, magicMove: Boolean) {
+            if (neighbour == null) return
+            val shown = ZoomNavigation.resolveReprise(neighbour, slidesById)
+            val seen = HashSet<String>()
+            for (n in flatten(shown.nodes)) {
+                val key = n.match ?: n.id
+                if (key.isBlank() || !seen.add(key)) continue
+                // Already paired: same key, and keyed on both sides or on neither.
+                if (key == ownKey && (n.match != null) == (node.match != null)) continue
+                result += MatchSuggestion(
+                    key = key,
+                    slideId = neighbour.id,
+                    slideIndex = document.slides.indexOf(neighbour),
+                    nodeId = n.id,
+                    keyed = n.match != null,
+                    neighbour = which,
+                    magicMove = magicMove,
+                )
+            }
+        }
+        val previous = active.getOrNull(index - 1)
+        collect(previous, MatchNeighbour.Previous, previous?.transition?.type == TransitionType.MagicMove)
+        collect(active.getOrNull(index + 1), MatchNeighbour.Next, slide.transition?.type == TransitionType.MagicMove)
+        return result.sortedWith(compareBy<MatchSuggestion>({ !it.magicMove }, { it.neighbour }, { it.key }))
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
+
+    private fun flatten(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + flatten(it.children) }
+
+    private fun allIds(nodes: List<NodeSpec>): Set<String> = flatten(nodes).mapTo(HashSet()) { it.id }
+
+    private fun findNode(nodes: List<NodeSpec>, nodeId: String): NodeSpec? = flatten(nodes).firstOrNull { it.id == nodeId }
+
+    private fun updateNode(document: DeckDocument, slideId: String, nodeId: String, transform: (NodeSpec) -> NodeSpec): DeckDocument {
+        fun visit(n: NodeSpec): NodeSpec {
+            val self = if (n.id == nodeId) transform(n) else n
+            return if (self.children.isEmpty()) self else self.withChildren(self.children.map(::visit))
+        }
+        if (document.slides.none { it.id == slideId }) return document
+        return DeckStructureEdits.updateSlide(document, slideId) { slide -> slide.copy(nodes = slide.nodes.map(::visit)) }
+    }
+
+    private fun renameInTree(node: NodeSpec, oldId: String, newId: String): NodeSpec {
+        fun ref(value: String?): String? = if (value == oldId) newId else value
+        fun after(value: String?): String? = when {
+            value == oldId -> newId
+            value != null && value.startsWith("$oldId#") -> newId + value.removePrefix(oldId)
+            else -> value
+        }
+        val renamed = node.copy(
+            id = if (node.id == oldId) newId else node.id,
+            builds = node.builds.map { b -> if (b.after != null) b.withAfter(after(b.after)) else b },
+            connector = node.connector?.let { c -> c.copy(from = ref(c.from)!!, to = ref(c.to)!!) },
+            loupe = node.loupe?.let { l -> l.copy(target = ref(l.target)!!) },
+            particles = node.particles?.let { p ->
+                p.copy(
+                    fields = p.fields.map { f -> f.copy(target = ref(f.target)) },
+                    physics = p.physics?.let { ph ->
+                        ph.copy(bodies = ph.bodies.map { b -> b.copy(text = ref(b.text), node = ref(b.node)) })
+                    },
+                )
+            },
+        )
+        return if (renamed.children.isEmpty()) renamed else renamed.withChildren(renamed.children.map { renameInTree(it, oldId, newId) })
+    }
+
+    private fun Stagger.renameManualKey(oldId: String, newId: String): Stagger =
+        if (oldId in manual) copy(manual = manual.renameKey(oldId, newId)) else this
+
+    /** Keys and `via` of a transition leaving a slide that shows the renamed node. */
+    private fun TransitionSpec.renameOwnKeys(oldId: String, newId: String): TransitionSpec = copy(
+        text = text.renameKey(oldId, newId),
+        stagger = stagger?.renameManualKey(oldId, newId),
+        via = if (type == TransitionType.Zoom && direction != "out" && via == oldId) newId else via,
+    )
+
+    /** Keys and `via` of a transition arriving at a slide that shows the renamed node. */
+    private fun TransitionSpec.renameIncomingKeys(oldId: String, newId: String): TransitionSpec = copy(
+        text = text.renameKey(oldId, newId),
+        stagger = stagger?.renameManualKey(oldId, newId),
+        via = if (type == TransitionType.Zoom && direction == "out" && via == oldId) newId else via,
+    )
+
+    private fun <V> Map<String, V>.renameKey(oldKey: String, newKey: String): Map<String, V> {
+        if (oldKey !in this) return this
+        return entries.associate { (k, v) -> (if (k == oldKey) newKey else k) to v }
+    }
+}

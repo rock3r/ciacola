@@ -274,8 +274,8 @@ class DocumentElementInspectorController(
         val tx = activeTx ?: return
         activeTx = null
         gestureStartDocument = null
-        tx.commit()
-        liveTextEdit?.let { if (it.isNotEmpty()) remapNotices = remapNotices + it }
+        // A refused commit changed nothing, so its fragment-delay notices are not true.
+        if (tx.commit()) liveTextEdit?.let { if (it.isNotEmpty()) remapNotices = remapNotices + it }
         liveTextEdit = null
     }
 
