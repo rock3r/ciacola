@@ -125,44 +125,66 @@ class TextGlyphPresetsRenderTest {
     }
 
     /**
-     * Whole-node delivery guesses 1 em from the node height. On multi-line text the travel must
-     * still clear the mask, because `hairlineBuild` has no fade to hide what stays inside it.
+     * The mask is each piece's own box plus padding, and that box can be taller than the 1 em
+     * travel: a tall line height, several lines, or a whole node whose em is only a guess. With no
+     * fade to hide what stays inside the mask, every delivery mode must draw nothing at its hidden
+     * end.
      */
     @Test
-    fun `hairlineBuild hides multi-line whole-node text at the hidden ends`() {
+    fun `hairlineBuild hides every delivery mode at the hidden ends under a tall line height`() {
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val measurer = MagicTextV2TestSupport.createMeasurer(density)
         val renderer = MagicTextV2Renderer()
         val config = MagicTextV2Config(fontResolver = resolver)
+        // 48sp text in 96sp lines: each line box is 2 em tall.
         val style = resolver.resolveTextStyle(
             "Inter",
-            TextStyle(color = Color.White, fontSize = 48.sp, lineHeight = 58.sp, fontWeight = FontWeight.Bold),
+            TextStyle(color = Color.White, fontSize = 48.sp, lineHeight = 96.sp, fontWeight = FontWeight.Bold),
         )
-        val styled = StyledTextV2(AnnotatedString("Hairline\nbuilds\nthree lines"), style, maxWidthPx = 860)
-        val canvasH = 520
-        for (kind in listOf(EffectBuildKind.Enter, EffectBuildKind.Exit)) {
-            // No piece slots: the node draws as one whole layout.
-            val build = TextContentV2.Build(
-                content = styled,
-                granularity = PartitionGranularity.Paragraph,
-                effect = EffectCallV2(TextGlyphPresetDeclarations.HAIRLINE_BUILD, kind, EffectArgs.Empty, CurveV2.Linear),
-                schedule = PieceScheduleV2(totalDurationMs = durationMs, slots = emptyMap(), defaultCurve = CurveV2.Linear),
-                elapsedMs = 0f,
-            )
-            val plan = renderer.planBuild(build, measurer, density, config = config)
-            assertTrue(plan.pieceTimings.isEmpty(), "the build draws the whole node")
-            assertTrue(plan.partition.wholeLayout.lineCount >= 3, "the text spans several lines")
-            fun render(elapsed: Float) = MagicTextV2TestSupport.renderCanvasToRgba(w, canvasH, density) {
-                drawBuildFrame(plan, build.copy(elapsedMs = elapsed), config)
+        val text = "Hairline\nbuilds\nthree lines"
+        val styled = StyledTextV2(AnnotatedString(text), style, maxWidthPx = 860)
+        val canvasH = 640
+        // The deck renderer delivers `by: "paragraph"` as line pieces (PartitionGranularity.Line).
+        val modes = listOf(
+            "whole" to (DeliveryBy.Whole to PartitionGranularity.Paragraph),
+            "paragraph" to (DeliveryBy.Paragraph to PartitionGranularity.Line),
+            "word" to (DeliveryBy.Word to PartitionGranularity.Word),
+            "glyph" to (DeliveryBy.Character to PartitionGranularity.Character),
+        )
+        for ((mode, delivery) in modes) {
+            val (by, granularity) = delivery
+            // Every piece shares one slot, so all of them sit at the same progress.
+            val slots = TextTokenizer.tokenizeForDelivery(text, by).associate { token ->
+                token.address to PieceSlotV2(token.address, startMs = 0, endMs = durationMs, curve = CurveV2.Linear)
             }
-            val rest = MagicTextV2TestSupport.renderCanvasToRgba(w, canvasH, density) { drawText(plan.partition.wholeLayout) }
-            assertTrue(MagicTextV2TestSupport.countInkPixels(rest) > 1_000, "the resting text draws")
-            val hidden = if (kind == EffectBuildKind.Enter) 0f else durationMs.toFloat()
-            assertEquals(0, MagicTextV2TestSupport.countInkPixels(render(hidden)), "$kind at its hidden end draws nothing")
-            val shown = if (kind == EffectBuildKind.Enter) durationMs.toFloat() else 0f
-            assertSame(rest, render(shown), "$kind at its shown end is the resting text")
-            val mid = if (kind == EffectBuildKind.Enter) 0.2f else 0.8f
-            assertDiffers(rest, render(durationMs * mid), "$kind mid-travel")
+            for (kind in listOf(EffectBuildKind.Enter, EffectBuildKind.Exit)) {
+                val what = "$mode $kind"
+                val build = TextContentV2.Build(
+                    content = styled,
+                    granularity = granularity,
+                    effect = EffectCallV2(TextGlyphPresetDeclarations.HAIRLINE_BUILD, kind, EffectArgs.Empty, CurveV2.Linear),
+                    schedule = PieceScheduleV2(totalDurationMs = durationMs, slots = slots, defaultCurve = CurveV2.Linear),
+                    elapsedMs = 0f,
+                )
+                val plan = renderer.planBuild(build, measurer, density, config = config)
+                assertTrue(plan.partition.wholeLayout.lineCount >= 3, "$what: the text spans several lines")
+                if (by == DeliveryBy.Whole) {
+                    assertTrue(plan.pieceTimings.isEmpty(), "$what: the build draws the whole node")
+                } else {
+                    assertTrue(plan.partition.admitted && plan.pieceTimings.isNotEmpty(), "$what: the build draws pieces")
+                }
+                fun render(elapsed: Float) = MagicTextV2TestSupport.renderCanvasToRgba(w, canvasH, density) {
+                    drawBuildFrame(plan, build.copy(elapsedMs = elapsed), config)
+                }
+                val rest = MagicTextV2TestSupport.renderCanvasToRgba(w, canvasH, density) { drawText(plan.partition.wholeLayout) }
+                assertTrue(MagicTextV2TestSupport.countInkPixels(rest) > 1_000, "$what: the resting text draws")
+                val hidden = if (kind == EffectBuildKind.Enter) 0f else durationMs.toFloat()
+                assertEquals(0, MagicTextV2TestSupport.countInkPixels(render(hidden)), "$what at its hidden end draws nothing")
+                val shown = if (kind == EffectBuildKind.Enter) durationMs.toFloat() else 0f
+                assertSame(rest, render(shown), "$what at its shown end is the resting text")
+                val mid = if (kind == EffectBuildKind.Enter) 0.2f else 0.8f
+                assertDiffers(rest, render(durationMs * mid), "$what mid-travel")
+            }
         }
     }
 

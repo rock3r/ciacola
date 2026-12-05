@@ -42,8 +42,8 @@ object MotionPresets {
     /** Facing value below which a piece turning away from the viewer has fully faded. */
     private const val BACK_FACE_FADE: Float = 0.12f
 
-    /** Extra whole-node travel past the mask, in em, for ink that overhangs the node's box. */
-    private const val WHOLE_NODE_CLEAR_MARGIN_EM: Float = 0.25f
+    /** Extra masked travel past the mask, in em, for ink that overhangs the piece's box. */
+    private const val MASK_CLEAR_MARGIN_EM: Float = 0.25f
 
     fun isPreset(effectId: String): Boolean = effectId in MotionPresetDeclarations.ids
 
@@ -222,7 +222,7 @@ object MotionPresets {
 
         val perspective = perspective3D(resolved, context, em, ::value)
         // A piece turning away from the viewer fades out instead of showing its mirrored back.
-        val reach = wholeNodeReach(resolved, clip, context, em)
+        val reach = maskClearingReach(resolved, clip, context, em)
         val translationX = (value(MotionChannelNames.OFFSET_X).toFloat() * reach + tracking * trackingSlots) * em
         val translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * reach * em
         if (perspective != null) {
@@ -824,20 +824,21 @@ object MotionPresets {
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
 
     /**
-     * Factor that stretches a masked travel so a whole node leaves its mask completely.
+     * Factor that stretches a masked travel so the piece leaves its mask completely.
      *
-     * Whole-node delivery has no font size, so [emPx] guesses one line of the node's height. A
-     * multi-line node then travels less than its own height and part of it stays inside the reveal
-     * mask at the hidden end. With a fade, the fade hides it. Without one (`hairlineBuild`, or `rise`
-     * with `fadeWindow: 0`), the travel grows until the node clears the mask on one of its axes.
-     * Per-piece delivery and faded builds keep a factor of 1.
+     * The reveal mask is the piece's own box ([EffectEvalContext.nodeBounds]: the whole node, or
+     * one paragraph, word or glyph box) plus padding. The travel is set in em, and a box can be
+     * taller than 1 em: a tall line height, several lines, or a whole node whose em is only a guess.
+     * With a fade, the fade hides what stays inside the mask. Without one (`hairlineBuild`, or
+     * `rise` with `fadeWindow: 0`), the travel grows until the piece clears the mask on one of its
+     * axes, for every delivery mode. Faded builds keep a factor of 1.
      */
-    private fun wholeNodeReach(resolved: ResolvedMotion, clip: EffectClip, context: EffectEvalContext, em: Float): Float {
-        if (clip !is EffectClip.RestBounds || context.piece.textBounds != null) return 1f
+    private fun maskClearingReach(resolved: ResolvedMotion, clip: EffectClip, context: EffectEvalContext, em: Float): Float {
+        if (clip !is EffectClip.RestBounds) return 1f
         if (MotionChannelNames.OPACITY in resolved.channels) return 1f
         val node = context.nodeBounds
-        // A small margin covers ink that overhangs the node's box.
-        val margin = WHOLE_NODE_CLEAR_MARGIN_EM * em
+        // A small margin covers ink that overhangs the box.
+        val margin = MASK_CLEAR_MARGIN_EM * em
         fun needed(channel: String, extent: Float, pad: Float): Float? {
             val spec = resolved.channels[channel] ?: return null
             val span = maxOf(abs(spec.from ?: 0.0), abs(spec.to ?: 0.0)).toFloat() * em

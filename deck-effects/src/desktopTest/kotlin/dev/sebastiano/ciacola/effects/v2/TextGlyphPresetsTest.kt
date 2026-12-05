@@ -135,7 +135,8 @@ class TextGlyphPresetsTest {
         assertTrue(MotionChannelNames.OPACITY !in resolved.channels, "no fade by default")
         val start = eval(id, EffectBuildKind.Enter, 0f)
         assertEquals(1f, start.alpha, eps)
-        assertEquals(em, start.translationY, eps)
+        // With no fade, the climb clears the mask: the 120 px box, 0.08 em padding and 0.25 em margin.
+        assertEquals(120f + 0.08f * em + 0.25f * em, start.translationY, eps)
         assertIs<EffectClip.RestBounds>(start.clip)
         assertTrue(eval(id, EffectBuildKind.Enter, 1f).isIdentity)
 

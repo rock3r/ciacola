@@ -608,10 +608,11 @@ warns `TEXT_GLYPH_EFFECT_WHOLE_NODE`. Both combine with the other channels: with
   flags a `colors` value that is not 2 or 3 hex colours or theme tokens.
 - `hairlineBuild` is `rise` with its line-box mask always on, a tighter mask (`revealPadding`
   `0.08`), a one-em climb and no fade: each line climbs out of its own line box. It moves layers
-  only, so it also works with `by: "whole"`. With `by: "whole"` the node has no font size, so
-  1 em is a guess from the node's height. When there is no fade, the climb then grows as needed
-  so the whole node, including multi-line text, starts and ends fully outside its mask. `rise`
-  with `"reveal": true` already does the masked climb; `hairlineBuild` only changes the defaults.
+  only, so it also works with `by: "whole"`. When there is no fade, the climb is at least the
+  height of the piece's own mask box, plus the padding and a 0.25 em margin. This holds for every
+  delivery mode, so a tall line height or multi-line text still starts and ends fully outside its
+  mask. `distance` is then a minimum. `rise` with `"reveal": true` already does the masked climb;
+  `hairlineBuild` only changes the defaults.
 
 The hairline rule is not part of `hairlineBuild`: a rule drawn by the build would disappear when the
 build ends. Draw it as its own `shape` line node with a `lineDraw` build on the same beat:
