@@ -222,6 +222,11 @@ fun AutoAdvanceEffect(
                     }
                 } else {
                     val prev = previousRest
+                    // The same resting beat seen again with no navigation, jump or scrub since: the
+                    // effect restarted or an unrelated value changed. Its pending timer still stands (#416).
+                    if (prev == obs.cur && !sawForwardPlayback && !sawNonForwardOrJump && !obs.settling && !obs.scrubbing) {
+                        return@collect
+                    }
                     previousRest = obs.cur
                     val arrivedForward = prev != null &&
                         obs.cur > prev &&
