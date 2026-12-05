@@ -1,0 +1,346 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSlideEdits
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.GradientSpec
+import dev.sebastiano.ciacola.document.GradientStop
+import dev.sebastiano.ciacola.document.GradientType
+import dev.sebastiano.ciacola.document.ImageFillSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+import org.jetbrains.jewel.ui.Outline
+import org.jetbrains.jewel.ui.component.Checkbox
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.TextField
+
+/** Requests from outside the inspector for the Slide section, such as Rename Slide focusing its title. */
+@Stable
+class SlideSectionRequests {
+    /** Set by Rename Slide; the Title field takes focus once it is composed, then clears it. */
+    var focusTitle: Boolean by mutableStateOf(false)
+}
+
+/** Applies a [DeckSlideEdits] change to the active slide as one undo step (or as part of an open gesture). */
+private fun DocumentElementInspectorController.editSlide(
+    label: String,
+    inGesture: Boolean = false,
+    transform: (DeckDocument, String) -> DeckDocument,
+): Boolean {
+    val slideId = activeSlide()?.id ?: return false
+    return applyMutation(label, useActiveGesture = inGesture) { transform(it, slideId) }
+}
+
+/**
+ * The Design inspector's `Slide` section, shown when no element is selected: the slide's title,
+ * background, palette, whether it is skipped, and the current build step's auto-advance. Every
+ * change is one undo step; a scrub or a colour drag is one step for the whole gesture.
+ */
+@Composable
+internal fun DocumentSlideSection(controller: DocumentElementInspectorController) {
+    val slide = controller.activeSlide() ?: return
+    val document = controller.store.document
+    key(slide.id) {
+        InspectorSection(title = "Slide", testTag = "ciacola-doc-slide-section") {
+            SlideTitleRow(controller, slide)
+            SlideBackgroundRows(controller, slide)
+            SlidePaletteRow(controller, slide, document)
+            InspectorLabeledRow("Skipped") {
+                Checkbox(
+                    checked = slide.skipped,
+                    enabled = LocalInspectorEnabled.current && (slide.skipped || DeckSlideEdits.canSkipSlide(document, slide.id)),
+                    onCheckedChange = { skip ->
+                        controller.editSlide(if (skip) "Skip slide" else "Unskip slide") { d, id -> DeckSlideEdits.setSkipped(d, id, skip) }
+                    },
+                    modifier = Modifier.semantics { contentDescription = "Skipped" }.testTag("ciacola-doc-slide-skipped"),
+                )
+            }
+            SlideAutoAdvanceRows(controller, slide)
+        }
+    }
+}
+
+@Composable
+private fun SlideTitleRow(controller: DocumentElementInspectorController, slide: SlideSpec) {
+    val edit = rememberElementTextEdit(slide.title.orEmpty()) { text ->
+        controller.editSlide("Rename slide") { d, id -> DeckSlideEdits.setTitle(d, id, text) }
+    }
+    val focusRequester = remember { FocusRequester() }
+    val requests = controller.slideSectionRequests
+    LaunchedEffect(requests.focusTitle) {
+        if (requests.focusTitle) {
+            requests.focusTitle = false
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+    InspectorLabeledRow("Title") {
+        TextField(
+            state = edit.state,
+            enabled = LocalInspectorEnabled.current,
+            outline = if (edit.invalid) Outline.Error else Outline.None,
+            textStyle = inspectorBodyStyle(),
+            placeholder = { Text("Untitled", style = inspectorBodyStyle()) },
+            modifier = Modifier
+                .weight(1f)
+                .height(InspectorTokens.RowHeight)
+                .focusRequester(focusRequester)
+                .elementTextEdit(edit, controller)
+                // Enter saves the title; the field owns it ahead of the stage and timeline keys.
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
+                // Esc puts the saved title back.
+                .shortcut(StudioActions.Cancel) { edit.revert() }
+                .testTag("ciacola-doc-slide-title"),
+        )
+    }
+}
+
+private enum class BackgroundKind(val label: String) { Theme("Theme"), Color("Colour"), Gradient("Gradient"), Image("Image") }
+
+private fun Fill?.kind(): BackgroundKind = when (this) {
+    null -> BackgroundKind.Theme
+    is Fill.Solid -> BackgroundKind.Color
+    is Fill.Gradient -> BackgroundKind.Gradient
+    is Fill.Image -> BackgroundKind.Image
+}
+
+/** The background [kind] starts from: the current colour, or the theme's background and accent. */
+private fun defaultBackground(kind: BackgroundKind, current: Fill?): Fill? {
+    val base = (current as? Fill.Solid)?.color ?: "background"
+    return when (kind) {
+        BackgroundKind.Theme -> null
+        BackgroundKind.Color -> Fill.Solid(base)
+        BackgroundKind.Gradient -> Fill.Gradient(
+            GradientSpec(type = GradientType.Linear, angle = 90.0, stops = listOf(GradientStop(0.0, base), GradientStop(1.0, "accent"))),
+        )
+        BackgroundKind.Image -> Fill.Image(ImageFillSpec(src = "", fit = "cover"))
+    }
+}
+
+@Composable
+private fun SlideBackgroundRows(controller: DocumentElementInspectorController, slide: SlideSpec) {
+    val background = slide.background
+    fun set(fill: Fill?, inGesture: Boolean = false, label: String = "Edit slide background") =
+        controller.editSlide(label, inGesture) { d, id -> DeckSlideEdits.setBackground(d, id, fill) }
+
+    SlideChoiceRow(
+        label = "Background",
+        tag = "background-kind",
+        choices = BackgroundKind.entries.map { it to it.label },
+        current = background.kind(),
+    ) { kind -> if (kind != background.kind()) set(defaultBackground(kind, background)) }
+
+    when (background) {
+        null -> Unit
+        is Fill.Solid -> InspectorColorRow(
+            label = "Colour",
+            currentValue = background.color,
+            controller = controller,
+            tagPrefix = "slide-background",
+            modified = true,
+            onChanged = { value, inGesture -> set(value?.let(Fill::Solid), inGesture) },
+            onReset = { set(null) },
+        )
+        is Fill.Gradient -> GradientRows(controller, background.gradient) { spec, inGesture -> set(Fill.Gradient(spec), inGesture) }
+        is Fill.Image -> ImageRows(controller, background.image) { spec -> set(Fill.Image(spec)) }
+    }
+}
+
+@Composable
+private fun GradientRows(
+    controller: DocumentElementInspectorController,
+    gradient: GradientSpec,
+    onChange: (GradientSpec, inGesture: Boolean) -> Unit,
+) {
+    SlideChoiceRow(
+        label = "Type",
+        tag = "gradient-type",
+        choices = listOf(GradientType.Linear to "Linear", GradientType.Radial to "Radial"),
+        current = gradient.type,
+    ) { onChange(gradient.copy(type = it), false) }
+    if (gradient.type == GradientType.Linear) {
+        InspectorNumberField(
+            value = gradient.angle ?: 0.0,
+            onValueChange = { v, inGesture -> onChange(gradient.copy(angle = v), inGesture) },
+            tag = "ciacola-doc-slide-gradient-angle",
+            label = "Angle",
+            step = 1.0,
+            range = -360.0..360.0,
+            suffix = "°",
+            enabled = LocalInspectorEnabled.current,
+            onBeginGesture = { controller.beginGesture("Edit slide background") },
+            onCommitGesture = { controller.commitGesture() },
+        )
+    }
+    gradient.stops.forEachIndexed { index, stop ->
+        fun withStop(next: GradientStop) = gradient.copy(stops = gradient.stops.toMutableList().apply { this[index] = next })
+        InspectorColorRow(
+            label = "Stop ${index + 1}",
+            currentValue = stop.color,
+            controller = controller,
+            tagPrefix = "slide-gradient-stop-$index",
+            modified = false,
+            onChanged = { value, inGesture -> if (value != null) onChange(withStop(stop.copy(color = value)), inGesture) },
+            onReset = null,
+            allowClear = false,
+        )
+        InspectorNumberField(
+            value = stop.at * 100.0,
+            onValueChange = { v, inGesture -> onChange(withStop(stop.copy(at = v / 100.0)), inGesture) },
+            tag = "ciacola-doc-slide-gradient-at-$index",
+            label = "At",
+            step = 1.0,
+            range = 0.0..100.0,
+            suffix = "%",
+            enabled = LocalInspectorEnabled.current,
+            onBeginGesture = { controller.beginGesture("Edit slide background") },
+            onCommitGesture = { controller.commitGesture() },
+        )
+    }
+}
+
+@Composable
+private fun ImageRows(controller: DocumentElementInspectorController, image: ImageFillSpec, onChange: (ImageFillSpec) -> Unit) {
+    val edit = rememberElementTextEdit(image.src) { text ->
+        val src = text.trim()
+        src.isNotEmpty() && (src == image.src || controller.editSlide("Edit slide background") { d, id ->
+            DeckSlideEdits.setBackground(d, id, Fill.Image(image.copy(src = src)))
+        })
+    }
+    InspectorLabeledRow("Source") {
+        TextField(
+            state = edit.state,
+            enabled = LocalInspectorEnabled.current,
+            outline = if (edit.invalid || image.src.isBlank()) Outline.Error else Outline.None,
+            textStyle = inspectorBodyStyle(),
+            placeholder = { Text("File in the deck's assets", style = inspectorBodyStyle()) },
+            modifier = Modifier
+                .weight(1f)
+                .height(InspectorTokens.RowHeight)
+                .elementTextEdit(edit, controller)
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.NumPadEnter))) { edit.commit() }
+                .shortcut(StudioActions.Cancel) { edit.revert() }
+                .testTag("ciacola-doc-slide-image-src"),
+        )
+    }
+    SlideChoiceRow(
+        label = "Fit",
+        tag = "image-fit",
+        choices = listOf("cover" to "Cover", "contain" to "Contain", "fill" to "Fill"),
+        current = image.fit ?: "cover",
+    ) { onChange(image.copy(fit = it)) }
+    InspectorColorRow(
+        label = "Tint",
+        currentValue = image.tint,
+        controller = controller,
+        tagPrefix = "slide-image-tint",
+        modified = image.tint != null,
+        onChanged = { value, inGesture ->
+            controller.editSlide("Edit slide background", inGesture) { d, id ->
+                DeckSlideEdits.setBackground(d, id, Fill.Image(image.copy(tint = value)))
+            }
+        },
+        onReset = { onChange(image.copy(tint = null)) },
+    )
+}
+
+@Composable
+private fun SlidePaletteRow(controller: DocumentElementInspectorController, slide: SlideSpec, document: DeckDocument) {
+    val keys = document.palettes.keys.sorted()
+    val choices: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "None") + keys.map { it to it }
+    SlideChoiceRow(
+        label = "Palette",
+        tag = "palette",
+        choices = choices,
+        current = slide.palette,
+        enabled = keys.isNotEmpty() || slide.palette != null,
+    ) { palette -> controller.editSlide("Edit slide palette") { d, id -> DeckSlideEdits.setPalette(d, id, palette) } }
+}
+
+@Composable
+private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController, slide: SlideSpec) {
+    val beat = controller.activeBeat.coerceIn(0, slide.beats.lastIndex.coerceAtLeast(0))
+    val autoAdvance = slide.beats.getOrNull(beat)?.autoAdvanceMs
+    fun set(ms: Int?, inGesture: Boolean = false) =
+        controller.editSlide("Edit auto-advance", inGesture) { d, id -> DeckSlideEdits.setBeatAutoAdvance(d, id, beat, ms) }
+    InspectorLabeledRow("Advance") {
+        Checkbox(
+            checked = autoAdvance != null,
+            enabled = LocalInspectorEnabled.current,
+            onCheckedChange = { on -> set(if (on) DEFAULT_AUTO_ADVANCE_MS else null) },
+            modifier = Modifier
+                .semantics { contentDescription = "Auto-advance build step ${beat + 1}" }
+                .testTag("ciacola-doc-slide-auto-advance"),
+        )
+        Text("Automatically on Build Step ${beat + 1}", style = inspectorBodyStyle())
+    }
+    if (autoAdvance != null) {
+        InspectorNumberField(
+            value = autoAdvance,
+            onValueChange = { v, inGesture -> set(v, inGesture) },
+            tag = "ciacola-doc-slide-auto-advance-ms",
+            label = "After",
+            step = 100,
+            range = 0..600_000,
+            suffix = "ms",
+            enabled = LocalInspectorEnabled.current,
+            onBeginGesture = { controller.beginGesture("Edit auto-advance") },
+            onCommitGesture = { controller.commitGesture() },
+        )
+    }
+}
+
+@Composable
+private fun <T> SlideChoiceRow(
+    label: String,
+    tag: String,
+    choices: List<Pair<T, String>>,
+    current: T,
+    enabled: Boolean = true,
+    onPick: (T) -> Unit,
+) {
+    InspectorLabeledRow(label) {
+        InspectorMenuComboBox(
+            labelContent = { Text(choices.firstOrNull { it.first == current }?.second ?: current.toString(), style = inspectorBodyStyle()) },
+            enabled = enabled && LocalInspectorEnabled.current,
+            modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-slide-$tag"),
+            content = {
+                for ((value, text) in choices) {
+                    selectableItem(selected = current == value, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
+                }
+            },
+        )
+    }
+}
+
+private const val DEFAULT_AUTO_ADVANCE_MS = 2000

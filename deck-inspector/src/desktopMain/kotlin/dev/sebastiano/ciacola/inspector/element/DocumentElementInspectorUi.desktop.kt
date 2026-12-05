@@ -131,13 +131,17 @@ private fun ElementInspectorContent(
                 DocumentLayersTree(controller)
 
                 when {
-                    resolvedNode == null -> InspectorEmptyState(
-                        message = "Select an element on the stage or in Layers. Shift-click, " +
-                            (if (DocumentElementArrangeOps.isMacOs()) "⌘-click" else "Ctrl-click") +
-                            " or drag a marquee to select several.",
-                        testTag = "ciacola-doc-inspector-empty",
-                        modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
-                    )
+                    resolvedNode == null -> {
+                        // Nothing selected: the slide itself is what the Design pane edits.
+                        DocumentSlideSection(controller)
+                        InspectorEmptyState(
+                            message = "Select an element on the stage or in Layers. Shift-click, " +
+                                (if (DocumentElementArrangeOps.isMacOs()) "⌘-click" else "Ctrl-click") +
+                                " or drag a marquee to select several.",
+                            testTag = "ciacola-doc-inspector-empty",
+                            modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
+                        )
+                    }
 
                     // Nothing selected is on this build: there is nothing to edit here.
                     presentTargets.isEmpty() -> NotPresentBanner(controller, resolvedNode.id)

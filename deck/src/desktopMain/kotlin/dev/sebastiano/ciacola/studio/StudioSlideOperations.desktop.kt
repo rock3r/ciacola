@@ -1,0 +1,260 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidedValue
+import dev.bnorm.storyboard.easel.overview.LocalOverviewCardDecorator
+import dev.bnorm.storyboard.easel.overview.LocalOverviewCardReorder
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSlideEdits
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.timeline.TimelineSlideMenus
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
+import dev.sebastiano.ciacola.ui.joinContextMenuSections
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+
+/**
+ * Slide operations (insert, duplicate, rename, skip, move, delete) for the Studio. Each one is a
+ * single undoable [DeckSlideEdits] edit through the document store, then shows the slide it left
+ * behind. They act on the presented slide by default; the Overview, the timeline's slide band and
+ * the stage's right-click menu pass the slide under the pointer.
+ */
+internal val StudioWorkspaceController.canEditSlides: Boolean
+    get() = !store.isReadOnly && mode == StudioMode.Edit
+
+/** The slide the stage presents, the default target of the slide commands. */
+internal val StudioWorkspaceController.presentedSlideId: String?
+    get() = timelineController.currentPresentedSlideId ?: elementController.activeSlide()?.id
+
+private fun DeckDocument.slide(id: String): SlideSpec? = slides.firstOrNull { it.id == id }
+
+private fun slideName(slide: SlideSpec?, fallback: String): String =
+    slide?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "“$fallback”"
+
+/** Presents [slideId] on its first build step, with nothing selected (as after Insert Slide). */
+internal fun StudioWorkspaceController.showSlide(slideId: String) {
+    val playing = store.document.slides.filter { !it.skipped }
+    val sceneIdx = playing.indexOfFirst { it.id == slideId }
+    if (sceneIdx < 0) return
+    timelineController.refreshSnapshot()
+    elementController.selectLocation(slideId, 0)
+    elementController.selectNode(null)
+    timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
+    val slideBar = timelineController.snapshot.snapshot.slides.firstOrNull { it.sceneIndex == sceneIdx }
+    if (slideBar != null && timelineController.onPlayheadChanged != null) {
+        timelineController.seekToMs(slideBar.startMs, allowCrossSlide = true)
+    }
+    onRestoreStageFocus?.invoke()
+}
+
+/** Runs [transform] as one undoable edit labelled [label]; `false` when read-only or rejected. */
+private fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckDocument) -> DeckDocument): Boolean {
+    if (!canEditSlides) return false
+    commitOtherActiveGestures()
+    elementController.commitLiveTextEdit()
+    val ok = store.edit(label, transform)
+    if (ok) timelineController.refreshSnapshot()
+    return ok
+}
+
+/** Inserts an empty slide after [afterSlideId] and shows it. */
+internal fun StudioWorkspaceController.insertSlideAfter(afterSlideId: String? = presentedSlideId): String? {
+    var created: String? = null
+    val ok = slideEdit("Insert slide") { doc ->
+        DeckStructureEdits.insertSlide(doc, afterSlideId = afterSlideId).also { created = it.second }.first
+    }
+    return created?.takeIf { ok }?.also(::showSlide)
+}
+
+/** Inserts a copy of [slideId] after it, with fresh element ids, and shows the copy. */
+internal fun StudioWorkspaceController.duplicateSlide(slideId: String? = presentedSlideId): String? {
+    val source = slideId ?: return null
+    var created: String? = null
+    val ok = slideEdit("Duplicate slide") { doc -> DeckSlideEdits.duplicateSlide(doc, source).also { created = it.second }.first }
+    val copy = created?.takeIf { ok } ?: return null
+    showSlide(copy)
+    showShortcutToast("Duplicated ${slideName(store.document.slide(source), source)}")
+    return copy
+}
+
+/**
+ * Deletes [slideId] and fixes what referred to it (see [DeckSlideEdits.deleteSlide]), then shows the
+ * slide that took its place. The toast lists the fix-ups and any lint issue the deletion added.
+ */
+internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedSlideId): Boolean {
+    val target = slideId ?: return false
+    val before = store.document
+    if (!DeckSlideEdits.canDeleteSlide(before, target)) {
+        showShortcutToast("A deck needs at least one slide that plays")
+        return false
+    }
+    val name = slideName(before.slide(target), target)
+    val index = before.slides.indexOfFirst { it.id == target }
+    val issuesBefore = store.lintIssues.mapTo(HashSet()) { it.code to it.address }
+    var report = DeckSlideEdits.deleteReport(before, target)
+    val ok = slideEdit("Delete slide") { doc -> DeckSlideEdits.deleteSlide(doc, target).also { report = it.second }.first }
+    if (!ok) return false
+    val after = store.document.slides
+    val next = after.drop(index).firstOrNull { !it.skipped } ?: after.take(index).lastOrNull { !it.skipped }
+    next?.let { showSlide(it.id) }
+    val newIssues = store.lintIssues.count { (it.code to it.address) !in issuesBefore }
+    val parts = buildList {
+        add("Deleted $name")
+        addAll(report.describe())
+        if (newIssues > 0) add("$newIssues new issue(s), see Issues")
+    }
+    showShortcutToast(parts.joinToString(" · "))
+    return true
+}
+
+/** Moves [slideId] one playing slide up (`direction < 0`) or down, and keeps showing it. */
+internal fun StudioWorkspaceController.moveSlide(direction: Int, slideId: String? = presentedSlideId): Boolean {
+    val target = slideId ?: return false
+    if (!DeckSlideEdits.canMoveSlideBy(store.document, target, direction)) return false
+    val ok = slideEdit(if (direction < 0) "Move slide up" else "Move slide down") { doc ->
+        DeckSlideEdits.moveSlideBy(doc, target, direction) ?: doc
+    }
+    if (ok) showSlide(target)
+    return ok
+}
+
+/** Moves [slideId] next to [anchorSlideId] (the Overview's drag and drop) and shows it. */
+internal fun StudioWorkspaceController.moveSlideNextTo(slideId: String, anchorSlideId: String, after: Boolean): Boolean {
+    if (slideId == anchorSlideId) return false
+    val ok = slideEdit("Move slide") { doc -> DeckSlideEdits.moveSlideNextTo(doc, slideId, anchorSlideId, after) }
+    if (ok) showSlide(slideId)
+    return ok
+}
+
+/** Skips or unskips [slideId]. Skipping shows the next slide that plays; unskipping shows the slide. */
+internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId: String? = presentedSlideId): Boolean {
+    val target = slideId ?: return false
+    val doc = store.document
+    if (skipped && !DeckSlideEdits.canSkipSlide(doc, target)) {
+        showShortcutToast("A deck needs at least one slide that plays")
+        return false
+    }
+    val index = doc.slides.indexOfFirst { it.id == target }
+    val ok = slideEdit(if (skipped) "Skip slide" else "Unskip slide") { DeckSlideEdits.setSkipped(it, target, skipped) }
+    if (!ok) return false
+    if (skipped) {
+        val slides = store.document.slides
+        val next = slides.drop(index + 1).firstOrNull { !it.skipped } ?: slides.take(index).lastOrNull { !it.skipped }
+        next?.let { showSlide(it.id) }
+        showShortcutToast("Skipped ${slideName(doc.slide(target), target)} · unskip it from the previous slide's menu")
+    } else {
+        showSlide(target)
+    }
+    return true
+}
+
+/** Shows [slideId] and focuses the Title field of the Design inspector's Slide section. */
+internal fun StudioWorkspaceController.renameSlide(slideId: String? = presentedSlideId) {
+    val target = slideId ?: return
+    if (!canEditSlides) return
+    overview.close()
+    showSlide(target)
+    if (!isInspectorVisible) toggleInspector()
+    selectTabInStudio(StudioInspectorTab.Design)
+    elementController.slideSectionRequests.focusTitle = true
+}
+
+/** The skipped slides right after [slideId], before the next slide that plays: what its menu can unskip. */
+private fun skippedSlidesAfter(document: DeckDocument, slideId: String): List<SlideSpec> {
+    val index = document.slides.indexOfFirst { it.id == slideId }
+    if (index < 0) return emptyList()
+    return document.slides.drop(index + 1).takeWhile { it.skipped }
+}
+
+/**
+ * The right-click menu rows for [slideId]: insert, duplicate and rename; skip (and unskip the skipped
+ * slides that follow it); move up and down; delete. Empty unless the deck can be edited in Edit mode.
+ */
+internal fun StudioWorkspaceController.slideMenuEntries(slideId: String): List<CiacolaContextMenuEntry> {
+    if (!canEditSlides) return emptyList()
+    val doc = store.document
+    if (doc.slide(slideId) == null) return emptyList()
+    fun entry(action: JewelAction, label: String = action.title, enabled: Boolean = true, onClick: () -> Unit) =
+        CiacolaContextMenuEntry.Action(
+            label = label,
+            shortcutHint = keymap.shortcutText(action),
+            enabled = enabled,
+            testTag = "ciacola-slide-menu-${action.id.value.substringAfterLast('.')}",
+            onClick = onClick,
+        )
+    return joinContextMenuSections(
+        listOf(
+            listOf(
+                entry(StudioActions.InsertSlide) { insertSlideAfter(slideId) },
+                entry(StudioActions.DuplicateSlide) { duplicateSlide(slideId) },
+                entry(StudioActions.RenameSlide) { renameSlide(slideId) },
+            ),
+            listOf(entry(StudioActions.SkipSlide, enabled = DeckSlideEdits.canSkipSlide(doc, slideId)) { setSlideSkipped(true, slideId) }) +
+                skippedSlidesAfter(doc, slideId).map { skipped ->
+                    CiacolaContextMenuEntry.Action(
+                        label = "Unskip ${slideName(skipped, skipped.id)}",
+                        testTag = "ciacola-slide-menu-unskip-${skipped.id}",
+                    ) { setSlideSkipped(false, skipped.id) }
+                },
+            listOf(
+                entry(StudioActions.MoveSlideUp, enabled = DeckSlideEdits.canMoveSlideBy(doc, slideId, -1)) { moveSlide(-1, slideId) },
+                entry(StudioActions.MoveSlideDown, enabled = DeckSlideEdits.canMoveSlideBy(doc, slideId, 1)) { moveSlide(1, slideId) },
+            ),
+            listOf(entry(StudioActions.DeleteSlide, enabled = DeckSlideEdits.canDeleteSlide(doc, slideId)) { deleteSlide(slideId) }),
+        ),
+    )
+}
+
+/** The menu rows for the slide at [sceneIndex] among the slides that play (Overview cards). */
+internal fun StudioWorkspaceController.slideMenuEntriesForScene(sceneIndex: Int): List<CiacolaContextMenuEntry> {
+    val slideId = store.document.slides.filter { !it.skipped }.getOrNull(sceneIndex)?.id ?: return emptyList()
+    return slideMenuEntries(slideId)
+}
+
+/** Drops the slide at scene [from] onto scene [to] in the Overview: before it when moving up, after it when moving down. */
+internal fun StudioWorkspaceController.moveSlideInOverview(from: Int, to: Int): Boolean {
+    if (from == to || !canEditSlides) return false
+    val playing = store.document.slides.filter { !it.skipped }
+    val moving = playing.getOrNull(from)?.id ?: return false
+    val anchor = playing.getOrNull(to)?.id ?: return false
+    return moveSlideNextTo(moving, anchor, after = to > from)
+}
+
+/** Lets the timeline's slide band offer this workspace's slide menu. */
+internal fun StudioWorkspaceController.registerSlideMenus() {
+    TimelineSlideMenus.register(timelineController) { slideId -> slideMenuEntries(slideId) }
+}
+
+/** Runs one of [StudioActions.SlideOperations] on the presented slide (the Slide menu). */
+internal fun StudioWorkspaceController.runSlideOperation(action: JewelAction) {
+    when (action) {
+        StudioActions.InsertSlide -> insertSlideAfter()
+        StudioActions.DuplicateSlide -> duplicateSlide()
+        StudioActions.RenameSlide -> renameSlide()
+        StudioActions.SkipSlide -> setSlideSkipped(true)
+        StudioActions.MoveSlideUp -> moveSlide(-1)
+        StudioActions.MoveSlideDown -> moveSlide(1)
+        StudioActions.DeleteSlide -> deleteSlide()
+    }
+}
+
+/**
+ * The Overview's slide menu on each grid card and dragging a card onto another to move that slide,
+ * while slides can be edited (Edit mode).
+ */
+internal fun StudioWorkspaceController.overviewSlideOperationValues(): Array<ProvidedValue<*>> {
+    val editable = canEditSlides
+    val menu: @Composable (Int, @Composable () -> Unit) -> Unit = { sceneIndex, content ->
+        CiacolaContextMenuArea(entries = { slideMenuEntriesForScene(sceneIndex) }) { content() }
+    }
+    val reorder: (Int, Int) -> Unit = { from, to -> moveSlideInOverview(from, to) }
+    return arrayOf(
+        LocalOverviewCardDecorator provides if (editable) menu else null,
+        LocalOverviewCardReorder provides if (editable) reorder else null,
+    )
+}

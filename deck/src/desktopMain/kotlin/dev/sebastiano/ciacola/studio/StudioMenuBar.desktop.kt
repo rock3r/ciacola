@@ -74,6 +74,10 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
             onClick = { workspace.askAgentAbout() },
         )
     }
+    Menu("Slide") {
+        val enabled = workspace.canEditSlides && !workspace.isTextEditingActive
+        StudioActions.SlideOperations.forEach { CommandItem(workspace, it, enabled, !workspace.isTextEditingActive) { workspace.runSlideOperation(it) } }
+    }
     Menu("View") {
         // Like the window's key handler, View accelerators yield while a text field or a captured
         // keyboard specimen owns the keyboard (a native menu bar would otherwise take keys such as

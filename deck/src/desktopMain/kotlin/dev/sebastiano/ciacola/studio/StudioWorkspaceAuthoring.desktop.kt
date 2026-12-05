@@ -12,7 +12,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.easel.Animatic
-import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
@@ -171,33 +170,7 @@ internal fun StudioWorkspaceController.insertElementImpl(
     return createdId
 }
 
-internal fun StudioWorkspaceController.insertSlideImpl(): String? {
-    if (store.isReadOnly || mode != StudioMode.Edit) return null
-    commitOtherActiveGestures()
-    val afterSlideId = elementController.activeSlide()?.id
-    var createdSlideId: String? = null
-    val ok = store.edit("Insert slide") { doc ->
-        val (updated, slideId) = DeckStructureEdits.insertSlide(doc, afterSlideId = afterSlideId)
-        createdSlideId = slideId
-        updated
-    }
-    val newSlideId = createdSlideId
-    if (ok && newSlideId != null) {
-        timelineController.refreshSnapshot()
-        val activeSlides = store.document.slides.filter { !it.skipped }
-        val sceneIdx = activeSlides.indexOfFirst { it.id == newSlideId }.coerceAtLeast(0)
-        elementController.selectLocation(newSlideId, 0)
-        elementController.selectNode(null)
-        timelineController.updatePresentedLocation(newSlideId, sceneIdx, 0)
-        val slideBar = timelineController.snapshot.snapshot.slides.firstOrNull { it.sceneIndex == sceneIdx }
-        if (slideBar != null && timelineController.onPlayheadChanged != null) {
-            timelineController.seekToMs(slideBar.startMs, allowCrossSlide = true)
-        }
-        onRestoreStageFocus?.invoke()
-        return newSlideId
-    }
-    return null
-}
+internal fun StudioWorkspaceController.insertSlideImpl(): String? = insertSlideAfter(elementController.activeSlide()?.id)
 
 internal fun StudioWorkspaceController.openAddAnimationForNodeImpl(nodeId: String?) {
     if (store.isReadOnly || mode != StudioMode.Edit) return
@@ -320,6 +293,7 @@ fun StudioWorkspaceSyncEffects(
                 },
                 onAddAnimation = { nodeId -> workspace.openAddAnimationForNode(nodeId) },
                 onInsertSlide = { workspace.insertSlide() },
+                slideMenuEntries = { workspace.presentedSlideId?.let(workspace::slideMenuEntries).orEmpty() },
                 onPickImageAsset = { workspace.pickImageAssetForInsert() },
                 onInsertImage = { stagePoint -> workspace.insertImageFromPicker(targetStagePoint = stagePoint) },
                 onAskAgent = workspace.reviewAgentRequester,

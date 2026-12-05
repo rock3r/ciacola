@@ -64,6 +64,25 @@ object StudioActions {
 
     val JumpToSlide: JewelAction = command("navigate.jumpToSlide", "Jump to Slide…", "Navigate")
 
+    // Slide operations on the presented slide, in Edit mode. The Overview, the timeline's slide band
+    // and the stage's right-click menu offer the same operations for the slide under the pointer.
+
+    val InsertSlide: JewelAction = command("slide.insert", "Insert Slide", "Slide")
+    val DuplicateSlide: JewelAction = command("slide.duplicate", "Duplicate Slide", "Slide")
+    val DeleteSlide: JewelAction = command("slide.delete", "Delete Slide", "Slide")
+    val MoveSlideUp: JewelAction = command("slide.moveUp", "Move Slide Up", "Slide")
+    val MoveSlideDown: JewelAction = command("slide.moveDown", "Move Slide Down", "Slide")
+
+    /** Skips the presented slide; the right-click menus unskip the skipped slides that follow a slide. */
+    val SkipSlide: JewelAction = command("slide.skip", "Skip Slide", "Slide")
+
+    /** Focuses the Title field of the Design inspector's Slide section. */
+    val RenameSlide: JewelAction = command("slide.rename", "Rename Slide…", "Slide")
+
+    /** The slide operations, in menu order. */
+    val SlideOperations: List<JewelAction> =
+        listOf(InsertSlide, DuplicateSlide, RenameSlide, SkipSlide, MoveSlideUp, MoveSlideDown, DeleteSlide)
+
     val KeyboardShortcuts: JewelAction = command("help.keyboardShortcuts", "Keyboard Shortcuts…", "Help")
 
     /** Shows the app log, `ciacola.log`, in Finder or the file manager. */
@@ -392,6 +411,20 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
+                // Slide operations. ⇧⌘N, ⇧⌘D and ⇧⌘H follow Keynote's New Slide, Duplicate and Skip Slide
+                // chords, shifted where the plain chord is already an element shortcut (⌘D duplicates
+                // elements). ⇧⌘⌫ deletes the slide, since Delete alone deletes elements.
+                define(StudioActions.InsertSlide, stroke(Key.N, primary = true, shift = true)),
+                define(StudioActions.DuplicateSlide, stroke(Key.D, primary = true, shift = true)),
+                define(
+                    StudioActions.DeleteSlide,
+                    stroke(Key.Backspace, primary = true, shift = true),
+                    stroke(Key.Delete, primary = true, shift = true),
+                ),
+                define(StudioActions.MoveSlideUp, stroke(Key.DirectionUp, primary = true, alt = true)),
+                define(StudioActions.MoveSlideDown, stroke(Key.DirectionDown, primary = true, alt = true)),
+                define(StudioActions.SkipSlide, stroke(Key.H, primary = true, shift = true)),
+                define(StudioActions.RenameSlide, stroke(Key.R, primary = true, alt = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
                 define(StudioActions.ShowLogFile),
                 // What presentation clickers send to start (and, again, stop) a show: F5 / Shift+F5, or

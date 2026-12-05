@@ -65,6 +65,34 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun eachSlideOperationBindingResolvesToExactlyThatAction() {
+        // (key, shift, alt), each with the primary modifier.
+        val expected = mapOf(
+            StudioActions.InsertSlide to listOf(Triple(Key.N, true, false)),
+            StudioActions.DuplicateSlide to listOf(Triple(Key.D, true, false)),
+            StudioActions.DeleteSlide to listOf(Triple(Key.Backspace, true, false), Triple(Key.Delete, true, false)),
+            StudioActions.MoveSlideUp to listOf(Triple(Key.DirectionUp, false, true)),
+            StudioActions.MoveSlideDown to listOf(Triple(Key.DirectionDown, false, true)),
+            StudioActions.SkipSlide to listOf(Triple(Key.H, true, false)),
+            StudioActions.RenameSlide to listOf(Triple(Key.R, false, true)),
+        )
+        assertEquals(StudioActions.SlideOperations.toSet(), expected.keys)
+        for (keymap in listOf(linux, mac)) {
+            for ((action, strokes) in expected) {
+                val sequences = strokes.map { (key, shift, alt) ->
+                    JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac, shift = shift, alt = alt))
+                }
+                assertEquals(sequences, keymap.keymap.shortcutsFor(action.id), action.title)
+                for (sequence in sequences) {
+                    assertEquals(listOf(action.id), keymap.keymap.actionIdsFor(sequence), "${sequence.displayText()} on ${action.title}")
+                }
+            }
+        }
+        assertEquals(KeyShortcut(Key.D, meta = true, shift = true), mac.keyShortcut(StudioActions.DuplicateSlide))
+        assertEquals(KeyShortcut(Key.Backspace, ctrl = true, shift = true), linux.keyShortcut(StudioActions.DeleteSlide))
+    }
+
+    @Test
     fun ctrlYRedoIsLinuxAndWindowsOnly() {
         val ctrlY = JewelKeySequence(JewelKeyStroke(Key.Y, ctrl = true))
         assertEquals(listOf(StudioActions.Redo.id), linux.keymap.actionIdsFor(ctrlY))
