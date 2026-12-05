@@ -211,3 +211,13 @@ internal fun applyInlineRangeEditsToDocument(
     }
     return current to collectedNotices
 }
+
+/**
+ * Ends an open stage text edit as Save does: its live preview becomes one undo step and the editor
+ * closes. A slide or build-step change calls this, so changing slide never drops typed text.
+ */
+fun DocumentElementInspectorController.saveInlineTextEdit() = when {
+    inlineEditingNodeId == null -> Unit
+    isLiveTextEditOpen -> commitGesture() // Also closes the editor.
+    else -> cancelInlineTextEdit() // Unchanged text: nothing to save.
+}

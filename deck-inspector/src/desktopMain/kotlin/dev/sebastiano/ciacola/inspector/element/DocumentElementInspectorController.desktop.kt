@@ -180,9 +180,8 @@ class DocumentElementInspectorController(
     }
 
     fun selectLocation(slideId: String, beat: Int) {
-        if (activeSlideId != slideId || activeBeat != beat) commitLiveTextEdit()
+        if (activeSlideId != slideId || activeBeat != beat) saveInlineTextEdit().also { commitLiveTextEdit() }
         if (activeSlideId != slideId) {
-            cancelInlineTextEdit()
             cancelStageDragPreview()
             activeSlideId = slideId
             val slide = store.document.slides.firstOrNull { it.id == slideId }

@@ -63,6 +63,7 @@ class InlineEditorLivePreviewTest {
                     ),
                 ),
             ),
+            SlideSpec(id = "s2", beats = listOf(BeatSpec())),
         ),
     )
 
@@ -75,7 +76,7 @@ class InlineEditorLivePreviewTest {
     }
 
     private fun value(store: DeckDocumentStore): RichTextValue? =
-        store.document.slides.single().nodes.single { it.id == "title" }.text?.value
+        store.document.slides.first { it.id == "s1" }.nodes.single { it.id == "title" }.text?.value
 
     private fun text(store: DeckDocumentStore): String? = value(store)?.plainText
 
@@ -239,5 +240,44 @@ class InlineEditorLivePreviewTest {
         assertEquals("Hello!", text(store))
         store.undo()
         assertEquals("Hello", text(store), "the committed preview is one undo step")
+    }
+
+    @Test
+    fun changingSlideSavesTheTypedText() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = " there")), "Hello there")
+
+        c.selectLocation("s2", 0) // A click in the Timeline or the Overview.
+
+        assertNull(c.inlineEditingNodeId, "the editor closes")
+        assertEquals("Hello there", text(store), "the typed text is saved, not dropped")
+        assertFalse(store.hasOpenTransaction)
+        store.undo()
+        assertEquals("Hello", text(store), "the saved edit is one undo step")
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun changingBuildStepSavesTheTypedText() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 0, removedLength = 5, insertedText = "Bye")), "Bye")
+
+        c.selectLocation("s1", 1)
+
+        assertNull(c.inlineEditingNodeId)
+        assertEquals("Bye", text(store))
+        store.undo()
+        assertEquals("Hello", text(store))
+    }
+
+    @Test
+    fun changingSlideWithUnchangedTextOnlyClosesTheEditor() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+
+        c.selectLocation("s2", 0)
+
+        assertNull(c.inlineEditingNodeId)
+        assertEquals("Hello", text(store))
+        assertFalse(store.canUndo, "nothing to save, so no undo step")
     }
 }
