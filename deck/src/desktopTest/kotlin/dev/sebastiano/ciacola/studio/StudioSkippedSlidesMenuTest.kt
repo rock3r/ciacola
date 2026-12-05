@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.SLIDE_SECTION_ID
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import kotlin.test.Test
@@ -52,5 +53,14 @@ class StudioSkippedSlidesMenuTest {
         assertEquals(1, ws.skippedSlideMenuItems().size)
         ws.store.undo()
         assertTrue(ws.store.document.slides[0].skipped)
+    }
+
+    @Test
+    fun renameSlideExpandsACollapsedSlideSectionBeforeFocusingTheTitle() {
+        val ws = workspace()
+        ws.inspectorSections.setExpanded(SLIDE_SECTION_ID, false)
+        ws.renameSlide(ws.store.document.slides.first { !it.skipped }.id)
+        assertTrue(ws.inspectorSections.isExpanded(SLIDE_SECTION_ID), "the Slide section must be open to show its Title field")
+        assertTrue(ws.elementController.slideSectionRequests.focusTitle)
     }
 }

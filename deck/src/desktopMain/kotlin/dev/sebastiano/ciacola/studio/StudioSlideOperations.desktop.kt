@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSlideEdits
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.inspector.element.SLIDE_SECTION_ID
 import dev.sebastiano.ciacola.timeline.TimelineSlideMenus
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
@@ -154,7 +155,10 @@ internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId
     return true
 }
 
-/** Shows [slideId] and focuses the Title field of the Design inspector's Slide section. */
+/**
+ * Shows [slideId] and focuses the Title field of the Design inspector's Slide section, expanding the
+ * section first: a collapsed section has no Title field to focus.
+ */
 internal fun StudioWorkspaceController.renameSlide(slideId: String? = presentedSlideId) {
     val target = slideId ?: return
     if (!canEditSlides) return
@@ -162,6 +166,7 @@ internal fun StudioWorkspaceController.renameSlide(slideId: String? = presentedS
     showSlide(target)
     if (!isInspectorVisible) toggleInspector()
     selectTabInStudio(StudioInspectorTab.Design)
+    inspectorSections.setExpanded(SLIDE_SECTION_ID, true)
     elementController.slideSectionRequests.focusTitle = true
 }
 

@@ -43,6 +43,9 @@ import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 
+/** Id (and test tag) of the Design inspector's Slide section, the key of its expanded state. */
+const val SLIDE_SECTION_ID: String = "ciacola-doc-slide-section"
+
 /** Requests from outside the inspector for the Slide section, such as Rename Slide focusing its title. */
 @Stable
 class SlideSectionRequests {
@@ -75,7 +78,7 @@ internal fun DocumentSlideSection(controller: DocumentElementInspectorController
     val slide = controller.activeSlide() ?: return
     val document = controller.store.document
     key(slide.id) {
-        InspectorSection(title = "Slide", testTag = "ciacola-doc-slide-section") {
+        InspectorSection(title = "Slide", testTag = SLIDE_SECTION_ID) {
             SlideTitleRow(controller, slide)
             SlideBackgroundRows(controller, slide)
             SlidePaletteRow(controller, slide, document)

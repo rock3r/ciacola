@@ -243,4 +243,118 @@ class DeckSlideEditsTest {
         assertEquals("elsewhere", body.getValue("node").jsonPrimitive.content, "ids outside the slide stay as they are")
         assertEquals(patch, changeSet("b"), "the original slide keeps its patch")
     }
+
+    private fun zoomPatch(target: String): JsonObject = buildJsonObject { putJsonObject("zoom") { put("target", target) } }
+
+    /** [deck] where the hub's zoom node retargets to `c` on a `change` build and the reprise overrides it to `c`. */
+    private fun deckWithZoomPatches(): DeckDocument = deck().let { doc ->
+        doc.copy(
+            slides = doc.slides.map { slide ->
+                when (slide.id) {
+                    "hub" -> slide.copy(
+                        beats = listOf(BeatSpec(), BeatSpec()),
+                        nodes = slide.nodes.map { it.copy(builds = listOf(Build.Change(beat = 1, set = zoomPatch("c")))) },
+                    )
+                    "hub-return" -> slide.copy(overrides = mapOf("toB" to zoomPatch("c")))
+                    else -> slide
+                }
+            },
+        )
+    }
+
+    @Test
+    fun deleteRetargetsZoomTargetsInChangePatchesAndRepriseOverrides() {
+        val source = deckWithZoomPatches()
+        val store = loadedStore(source)
+        var report: SlideDeleteReport? = null
+        assertTrue(store.edit("Delete") { DeckSlideEdits.deleteSlide(it, "c").also { r -> report = r.second }.first })
+        val after = store.document
+        // The slide after `c` is the reprise of the hub, so it takes c's place.
+        val hub = after.slides.single { it.id == "hub" }
+        assertEquals(zoomPatch("hub-return"), (hub.nodes.single().builds.single() as Build.Change).set)
+        assertEquals("b", hub.nodes.single().zoom?.target, "the base target named another slide and stays")
+        assertEquals(zoomPatch("hub-return"), after.slides.single { it.id == "hub-return" }.overrides.getValue("toB"))
+        assertEquals(listOf("hub/toB", "hub-return/toB"), report!!.retargetedZooms)
+        assertTrue(report!!.orphanedZooms.isEmpty())
+        store.undo()
+        assertEquals(source, store.document)
+    }
+
+    @Test
+    fun deletingTheLastSlideReportsPatchAndOverrideReferencesAsOrphaned() {
+        // Move `c` to the end, so nothing follows it.
+        val source = DeckSlideEdits.moveSlideNextTo(deckWithZoomPatches(), "c", "hub-return", after = true)
+        val (after, report) = DeckSlideEdits.deleteSlide(source, "c")
+        assertTrue(report.retargetedZooms.isEmpty())
+        assertEquals(listOf("hub/toB", "hub-return/toB"), report.orphanedZooms)
+        assertEquals(zoomPatch("c"), after.slides.single { it.id == "hub-return" }.overrides.getValue("toB"), "lint reports it; nothing to point at")
+    }
+
+    @Test
+    fun deleteReportsAZoomOutFromThePreviousSlide() {
+        val source = deck().let { doc ->
+            doc.copy(
+                slides = doc.slides.map {
+                    if (it.id == "c") it.copy(transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toB")) else it
+                },
+            )
+        }
+        // Deleting the reprise the zoom out lands on: the slide after it (none) now follows `c`.
+        val report = DeckSlideEdits.deleteReport(source, "hub-return")
+        assertEquals("c" to null, report.relinkedZoomOut)
+        assertTrue(report.hasReferences)
+    }
+
+    @Test
+    fun duplicateRenamesNodeReferencesInPatchChildrenAndAfterButKeepsSlideIds() {
+        val patch = buildJsonObject {
+            putJsonObject("zoom") { put("target", "c") }
+            putJsonObject("stack") {
+                putJsonArray("children") {
+                    addJsonObject {
+                        put("id", "title")
+                        putJsonObject("connector") { put("from", "caption"); put("to", "title") }
+                        putJsonArray("builds") {
+                            addJsonObject { put("kind", "change"); put("beat", 1); put("after", "caption#1"); putJsonObject("set") { putJsonObject("loupe") { put("target", "title") } } }
+                        }
+                    }
+                }
+            }
+        }
+        val renamed = DeckSlideEdits.remapIdReferences(patch, node = { mapOf("title" to "t2", "caption" to "c2")[it] })
+        assertEquals("c", renamed.getValue("zoom").jsonObject.getValue("target").jsonPrimitive.content, "slide ids are not node ids")
+        val child = renamed.getValue("stack").jsonObject.getValue("children").jsonArray.single().jsonObject
+        assertEquals("t2", child.getValue("id").jsonPrimitive.content)
+        assertEquals("c2", child.getValue("connector").jsonObject.getValue("from").jsonPrimitive.content)
+        val build = child.getValue("builds").jsonArray.single().jsonObject
+        assertEquals("c2#1", build.getValue("after").jsonPrimitive.content)
+        assertEquals("t2", build.getValue("set").jsonObject.getValue("loupe").jsonObject.getValue("target").jsonPrimitive.content)
+    }
+
+    @Test
+    fun duplicateKeepsZoomTargetsRepriseOverridesAndAZoomOutVia() {
+        val source = deckWithZoomPatches().let { doc ->
+            doc.copy(
+                slides = doc.slides.map {
+                    if (it.id == "c") {
+                        it.copy(nodes = it.nodes + NodeSpec(id = "toB", text = TextPayload(RichTextValue.Plain("x"))), transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toB"))
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        val (afterHub, hubCopy) = DeckSlideEdits.duplicateSlide(source, "hub")
+        val copiedHub = afterHub.slides.single { it.id == hubCopy }
+        assertEquals(zoomPatch("c"), (copiedHub.nodes.single().builds.single() as Build.Change).set, "a slide id in a patch keeps naming the slide")
+        assertEquals("b", copiedHub.nodes.single().zoom?.target)
+
+        val (afterReprise, repriseCopy) = DeckSlideEdits.duplicateSlide(source, "hub-return")
+        val copiedReprise = afterReprise.slides.single { it.id == repriseCopy }
+        assertEquals("hub", copiedReprise.reprise)
+        assertEquals(mapOf("toB" to zoomPatch("c")), copiedReprise.overrides, "overrides patch the hub's nodes by the hub's ids")
+
+        val (afterC, cCopy) = DeckSlideEdits.duplicateSlide(source, "c")
+        assertEquals("toB", afterC.slides.single { it.id == cCopy }.transition?.via, "a zoom out's via names a node on the next slide")
+    }
 }

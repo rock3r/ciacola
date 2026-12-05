@@ -13,13 +13,17 @@ import kotlinx.serialization.json.contentOrNull
  * - [materializedReprises]: reprise slides of the deleted hub. Each one becomes an ordinary
  *   one-beat slide that keeps the hub's settled content, so it still looks the same (see
  *   [DeckSlideEdits.materializeReprise]).
- * - [retargetedZooms]: `slideId/nodeId` of zoom nodes that showed the deleted slide. They now show
- *   the slide that took its place.
- * - [orphanedZooms]: zoom nodes that showed the deleted slide when no slide follows it. Lint reports
- *   them (`ZOOM_TARGET_UNKNOWN`).
+ * - [retargetedZooms]: `slideId/nodeId` of zoom nodes that showed the deleted slide, in their own
+ *   payload, in a `change` build's patch or in a reprise override. They now show the slide that
+ *   took its place.
+ * - [orphanedZooms]: the same references when no slide follows the deleted one. Lint reports them
+ *   (`ZOOM_TARGET_UNKNOWN`).
  * - [removedLoopKeys]: the deleted slide's keys in `loopPeriodsMs` and `loopConfigs`.
  * - [relinkedMagicMove]: `(previous, next)` when the slide before the deleted one leaves with Magic
  *   Move: it now morphs into `next` (or into nothing, when `next` is `null`).
+ * - [relinkedZoomOut]: `(previous, next)` when the slide before the deleted one zooms out: its `via`
+ *   names a node on the slide after it, which is now `next`. Lint reports a `via` that `next` lacks
+ *   (`ZOOM_VIA_UNKNOWN`).
  */
 @Immutable
 data class SlideDeleteReport(
@@ -29,11 +33,12 @@ data class SlideDeleteReport(
     val orphanedZooms: List<String> = emptyList(),
     val removedLoopKeys: List<String> = emptyList(),
     val relinkedMagicMove: Pair<String, String?>? = null,
+    val relinkedZoomOut: Pair<String, String?>? = null,
 ) {
     /** Whether anything else in the deck referred to the slide. */
     val hasReferences: Boolean
         get() = materializedReprises.isNotEmpty() || retargetedZooms.isNotEmpty() || orphanedZooms.isNotEmpty() ||
-            removedLoopKeys.isNotEmpty() || relinkedMagicMove != null
+            removedLoopKeys.isNotEmpty() || relinkedMagicMove != null || relinkedZoomOut != null
 
     /** One plain sentence per change, for the confirmation toast. */
     fun describe(): List<String> = buildList {
@@ -45,6 +50,9 @@ data class SlideDeleteReport(
         if (removedLoopKeys.isNotEmpty()) add("${removedLoopKeys.size} loop setting(s) removed")
         relinkedMagicMove?.let { (from, to) ->
             add(if (to != null) "Magic Move from '$from' now morphs into '$to'" else "Magic Move from '$from' has no next slide")
+        }
+        relinkedZoomOut?.let { (from, to) ->
+            add(if (to != null) "Zoom out from '$from' now lands on '$to'" else "Zoom out from '$from' has no next slide")
         }
     }
 }
@@ -106,9 +114,18 @@ object DeckSlideEdits {
     }
 
     /**
-     * Removes [slideId] and fixes what pointed at it (see [SlideDeleteReport]): reprises of it are
-     * turned into ordinary slides, zoom nodes that showed it show the slide that took its place, and
-     * its loop keys go. A Magic Move into it from the previous slide is reported, not changed.
+     * Removes [slideId] and fixes what pointed at it (see [SlideDeleteReport]).
+     *
+     * A slide id can appear in a deck in these places, and each one is handled:
+     * - a reprise's `reprise` (its hub): the reprise becomes an ordinary slide ([materializeReprise]);
+     * - a zoom node's `target`, in the node's own payload, inside a `change` build's `set` patch
+     *   (also on nested nodes and on nodes a patch adds as container children), and inside a
+     *   reprise's `overrides` patches: each shows the slide that took its place;
+     * - the `slideId/…` keys of `loopPeriodsMs` and `loopConfigs`: removed.
+     *
+     * Two references depend on slide order rather than naming the slide, and are reported, not
+     * changed: a Magic Move from the previous slide, and a zoom out from the previous slide (its
+     * `via` names a node on the slide that follows it).
      */
     fun deleteSlide(
         document: DeckDocument,
@@ -133,22 +150,28 @@ object DeckSlideEdits {
             } else {
                 slide
             }
+            // Records `slideId/key` once when anything [transform] renames names the deleted slide.
+            fun track(key: String, transform: ((String) -> String?) -> Unit) {
+                var refers = false
+                transform { id -> if (id == slideId) replacement.also { refers = true } else null }
+                if (refers) (if (replacement != null) retargeted else orphaned) += "${slide.id}/$key"
+            }
             fun retarget(node: NodeSpec): NodeSpec {
-                val zoom = node.zoom
-                val updated = if (zoom != null && zoom.target == slideId) {
-                    if (replacement != null) {
-                        retargeted += "${slide.id}/${node.id}"
-                        node.copy(zoom = zoom.copy(target = replacement))
-                    } else {
-                        orphaned += "${slide.id}/${node.id}"
-                        node
-                    }
-                } else {
-                    node
+                var updated = node
+                track(node.id) { rename ->
+                    updated = node.copy(
+                        zoom = node.zoom?.let { z -> rename(z.target)?.let { z.copy(target = it) } ?: z },
+                        builds = node.builds.map { b -> if (b is Build.Change) b.copy(set = remapIdReferences(b.set, slide = rename)) else b },
+                    )
                 }
                 return updated.withChildren(updated.children.map(::retarget))
             }
-            base.copy(nodes = base.nodes.map(::retarget))
+            val overrides = base.overrides.mapValues { (nodeId, patch) ->
+                var updated = patch
+                track(nodeId) { rename -> updated = remapIdReferences(patch, slide = rename) }
+                updated
+            }
+            base.copy(nodes = base.nodes.map(::retarget), overrides = overrides)
         }
 
         val prefix = "$slideId/"
@@ -165,6 +188,10 @@ object DeckSlideEdits {
             null
         }
 
+        val relinkedZoomOut = document.slides.take(index).lastOrNull { !it.skipped }
+            ?.takeIf { !deleted.skipped && it.transition?.type == TransitionType.Zoom && it.transition.direction == "out" }
+            ?.let { it.id to document.slides.drop(index + 1).firstOrNull { s -> !s.skipped }?.id }
+
         val updated = document.copy(
             slides = remaining,
             loopPeriodsMs = document.loopPeriodsMs.filterKeys { !it.startsWith(prefix) },
@@ -177,6 +204,7 @@ object DeckSlideEdits {
             orphanedZooms = orphaned,
             removedLoopKeys = removedKeys,
             relinkedMagicMove = relinked,
+            relinkedZoomOut = relinkedZoomOut,
         )
     }
 
@@ -184,11 +212,16 @@ object DeckSlideEdits {
      * Inserts a copy of [slideId] right after it and returns `(document, newSlideId)`.
      *
      * The copy and every node in it get fresh ids that no other slide uses (`<id>-copy`, then
-     * `<id>-copy-2`, …), and references inside the slide (`after`, connector ends, loupe and
-     * particle targets, the same references inside `change` patches, the transition's `via` and
-     * text morphs) follow them. Magic Move `match`
-     * keys are kept, so keyed nodes still morph with the neighbouring slides; nodes that paired by
-     * `id` alone no longer do. The slide's loop settings are copied under the new ids.
+     * `<id>-copy-2`, …). Every node id the slide names follows them: build `after`, connector ends,
+     * loupe targets, particle goal targets and physics body `text` / `node`, the same references
+     * inside `change` patches (also on nodes a patch adds as container children), a zoom in's
+     * `via`, and the transition's text morph keys. The slide's loop settings are copied under the
+     * new ids.
+     *
+     * Some references are kept on purpose. Slide ids (zoom targets, `reprise`) still name the same
+     * slides. A zoom out's `via` names a node on the next slide, not on this one. A reprise copy's
+     * `overrides` patch the hub's nodes by the hub's ids. Magic Move `match` keys are kept, so keyed
+     * nodes still morph with the neighbouring slides; nodes that paired by `id` alone no longer do.
      */
     fun duplicateSlide(document: DeckDocument, slideId: String): Pair<DeckDocument, String> {
         val index = document.slides.indexOfFirst { it.id == slideId }
@@ -227,7 +260,7 @@ object DeckSlideEdits {
         }
         fun copyBuild(build: Build): Build {
             val moved = build.withAfter(remapAfter(build.after))
-            return if (moved is Build.Change) moved.copy(set = remapPatchReferences(moved.set) { idMap[it] }) else moved
+            return if (moved is Build.Change) moved.copy(set = remapIdReferences(moved.set, node = { idMap[it] })) else moved
         }
         fun copyNode(node: NodeSpec): NodeSpec {
             val particles = node.particles?.let { p ->
@@ -252,7 +285,8 @@ object DeckSlideEdits {
             id = newSlideId,
             nodes = source.nodes.map(::copyNode),
             transition = source.transition?.let { t ->
-                t.copy(via = remap(t.via), text = t.text.mapKeys { (key, _) -> idMap[key] ?: key })
+                val zoomOut = t.type == TransitionType.Zoom && t.direction == "out"
+                t.copy(via = if (zoomOut) t.via else remap(t.via), text = t.text.mapKeys { (key, _) -> idMap[key] ?: key })
             },
         )
 
@@ -271,41 +305,53 @@ object DeckSlideEdits {
     }
 
     /**
-     * [patch] (a `change` build's merge patch on a node) with the node ids it names renamed by
-     * [rename]: connector `from` / `to`, loupe `target`, particle field `target` and physics body
-     * `text` / `node`. These are the same references [duplicateSlide] follows in a node's own
-     * payloads. Ids [rename] maps to `null` stay as they are.
+     * [json] (a node, or a `change` build's or a reprise override's merge patch on one) with the ids
+     * it names renamed: node ids by [node] and slide ids by [slide]. Ids a function maps to `null`
+     * stay as they are. Patches carry these as plain JSON, so this covers what the typed payloads
+     * hold:
+     * - node ids: the node's `id`, connector `from` / `to`, loupe `target`, particle field `target`,
+     *   physics body `text` / `node`, and the node part of build `after` (`node` or `node#build`);
+     * - slide ids: zoom `target`;
+     * - recursively, build `set` patches and the children of `stack`, `row`, `column` and `loupe`.
      */
-    internal fun remapPatchReferences(patch: JsonObject, rename: (String) -> String?): JsonObject {
-        fun renamed(element: JsonElement?): JsonElement? {
-            val id = (element as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return element
-            return rename(id)?.let(::JsonPrimitive) ?: element
+    internal fun remapIdReferences(
+        json: JsonObject,
+        node: (String) -> String? = { null },
+        slide: (String) -> String? = { null },
+    ): JsonObject {
+        fun JsonElement.renamed(rename: (String) -> String?): JsonElement {
+            val id = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return this
+            return rename(id)?.let(::JsonPrimitive) ?: this
         }
-        fun JsonObject.withIds(vararg keys: String): JsonObject =
-            JsonObject(mapValues { (key, value) -> if (key in keys) renamed(value) ?: value else value })
-        fun JsonElement.objects(transform: (JsonObject) -> JsonObject): JsonElement =
-            (this as? JsonArray)?.let { array -> JsonArray(array.map { (it as? JsonObject)?.let(transform) ?: it }) } ?: this
-        return JsonObject(
-            patch.mapValues { (key, value) ->
-                val obj = value as? JsonObject ?: return@mapValues value
-                when (key) {
-                    "connector" -> obj.withIds("from", "to")
-                    "loupe" -> obj.withIds("target")
-                    "particles" -> JsonObject(
-                        obj.mapValues { (pKey, pValue) ->
-                            when (pKey) {
-                                "fields" -> pValue.objects { it.withIds("target") }
-                                "physics" -> (pValue as? JsonObject)?.let { physics ->
-                                    JsonObject(physics.mapValues { (k, v) -> if (k == "bodies") v.objects { it.withIds("text", "node") } else v })
-                                } ?: pValue
-                                else -> pValue
-                            }
-                        },
-                    )
-                    else -> value
+        fun JsonElement.inObject(transform: (JsonObject) -> JsonObject): JsonElement = (this as? JsonObject)?.let(transform) ?: this
+        fun JsonElement.eachObject(transform: (JsonObject) -> JsonObject): JsonElement =
+            (this as? JsonArray)?.let { array -> JsonArray(array.map { it.inObject(transform) }) } ?: this
+        fun JsonObject.at(key: String, transform: (JsonElement) -> JsonElement): JsonObject =
+            get(key)?.let { JsonObject(this + (key to transform(it))) } ?: this
+        fun JsonObject.ids(vararg keys: String, rename: (String) -> String?): JsonObject =
+            keys.fold(this) { obj, key -> obj.at(key) { it.renamed(rename) } }
+        val after: (String) -> String? = { value ->
+            val id = value.substringBefore('#')
+            node(id)?.let { it + value.substring(id.length) }
+        }
+        fun remap(obj: JsonObject): JsonObject {
+            val children: (JsonElement) -> JsonElement = { container ->
+                container.inObject { c -> c.at("children") { list -> list.eachObject { remap(it) } } }
+            }
+            return obj.ids("id", rename = node)
+                .at("connector") { it.inObject { c -> c.ids("from", "to", rename = node) } }
+                .at("loupe") { children(it.inObject { l -> l.ids("target", rename = node) }) }
+                .at("stack", children).at("row", children).at("column", children)
+                .at("particles") { p ->
+                    p.inObject { particles ->
+                        particles.at("fields") { f -> f.eachObject { it.ids("target", rename = node) } }
+                            .at("physics") { ph -> ph.inObject { it.at("bodies") { b -> b.eachObject { body -> body.ids("text", "node", rename = node) } } } }
+                    }
                 }
-            },
-        )
+                .at("zoom") { it.inObject { z -> z.ids("target", rename = slide) } }
+                .at("builds") { b -> b.eachObject { build -> build.ids("after", rename = after).at("set") { set -> set.inObject { remap(it) } } } }
+        }
+        return remap(json)
     }
 
     /**
