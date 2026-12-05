@@ -129,9 +129,10 @@ fun DocumentStageDirectEditOverlay(
     if (!enabled) {
         val activeEditingId = controller.inlineEditingNodeId
         if (activeEditingId != null) {
-            // Cancel mid-flight edits when Review or Present disables the overlay so shortcuts cannot lock up.
+            // Close mid-flight edits when Review or Present disables the overlay so shortcuts cannot
+            // lock up. The typed text is saved, never dropped.
             LaunchedEffect(controller, activeEditingId) {
-                controller.cancelInlineTextEdit()
+                controller.saveInlineTextEdit()
             }
         }
         content()
@@ -181,7 +182,7 @@ fun DocumentStageDirectEditOverlay(
     val editBlocked = inlineEditBlockedProvider()
     LaunchedEffect(controller, editBlocked) {
         if (editBlocked && controller.inlineEditingNodeId != null) {
-            controller.cancelInlineTextEdit()
+            controller.saveInlineTextEdit()
         }
     }
     LaunchedEffect(controller, isInlineEditing) {

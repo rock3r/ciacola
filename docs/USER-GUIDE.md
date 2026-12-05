@@ -65,7 +65,9 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ### Direct Stage & Selection Inspector (`Design | Animate`)
 - In `Edit` and `Review`, **`Esc`** cancels a drag or text edit, closes a sheet or popup, then clears the selection, and stops there: it never opens the Overview.
 - In `Edit` mode, **`Space`** on the stage plays or pauses the Timeline instead of advancing the slide (`Show` and `Present` keep `Space` for the next build step).
-- Click elements on the stage to select them (container-first selection; double-click enters a container or opens inline text editing on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves inline edits, `Esc` cancels or pops selection).
+- Click elements on the stage to select them (container-first selection; double-click enters a container or opens the stage text editor on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves the edit, `Esc` cancels or pops selection).
+- The stage text editor is a small box next to the element, not editing inside the element itself. The stage shows the text as you type: wrapping, size and position update with each key. Saving the edit is one undo step. Cancelling it puts the original text back. Only the editor's own `Esc` or **Cancel** discards the typed text. Any other way out saves the edit and closes the editor: changing slide or build step, selecting another element, clicking empty stage, switching to Review or Present, or closing the deck. Undo and Redo from the menu wait until the editor is closed. Text with styled runs (for example, one bold word) keeps the style of each run.
+- In `Edit` mode, **`⌘↓`** / **`⌘↑`** (`Ctrl+Down` / `Ctrl+Up`) go to the start of the next or previous slide. The arrows and `Page Down` / `Page Up` still step one build step at a time. These keys do nothing while a text field has focus or while you present.
 - Drag elements on the stage with viewport-scaled alignment guides (`0.5` stage-unit snapping on release), or nudge the selection with the arrow keys while the stage has focus: `Arrow` moves `1` stage unit, `⇧Arrow` or `⌥Arrow` (`Shift`/`Alt`) `10`, and `⌥⇧Arrow` (`Alt+Shift`) `25`. `⌘A` (`Ctrl+A`) selects everything on the slide.
 - **`Design` tab:** edit placement, alignment, styling, text payload properties, code language/fit, and custom parameters for live specimens.
 - **Build Steps and animations:** a **Build Step** (stored as `beat` in the deck file) is one click on a slide; an **animation** (stored as a `build`) is one element's effect on a Build Step. The Timeline's `+` adds a Build Step at the end of the slide (`⇧⌘B` / `Ctrl+Shift+B`, also `Edit ▸ Add Build Step`) or an animation for the selected element (`⇧⌘A` / `Ctrl+Shift+A`).
@@ -166,6 +168,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Fullscreen | `⌥⌘P` | `Ctrl+Alt+P` |
 | View | Overview | `⇧⌘O` | `Ctrl+Shift+O` |
 | Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
+| Navigate | Next Slide | `⌘↓` | `Ctrl+Down` |
+| Navigate | Previous Slide | `⌘↑` | `Ctrl+Up` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
 | Inspector | Move the Inspector Divider Left | `←` | `Left` |

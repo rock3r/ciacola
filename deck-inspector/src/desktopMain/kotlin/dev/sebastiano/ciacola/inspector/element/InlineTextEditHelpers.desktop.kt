@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
 import dev.sebastiano.ciacola.document.TextRangeEdit
 
@@ -160,6 +161,16 @@ internal fun coalesceTextRangeEdits(edits: List<TextRangeEdit>): List<TextRangeE
     return out
 }
 
+/**
+ * The range edits that turn [oldText] into [finalText]: the coalesced [captured] edits when replaying
+ * them reproduces [finalText] (covering a local `⌘Z` inside the field), otherwise one computed edit.
+ */
+internal fun inlineEditsToApply(oldText: String, captured: List<TextRangeEdit>, finalText: String): List<TextRangeEdit> {
+    val coalesced = coalesceTextRangeEdits(captured)
+    if (coalesced.isNotEmpty() && replayTextRangeEdits(oldText, coalesced) == finalText) return coalesced
+    return listOfNotNull(DocumentThemeResolver.computeTextRangeEdit(oldText, finalText))
+}
+
 /** Replays a sequence of [TextRangeEdit]s against [initial] to verify exact final string parity. */
 internal fun replayTextRangeEdits(initial: String, edits: List<TextRangeEdit>): String? {
     val sb = StringBuilder(initial)
@@ -200,3 +211,31 @@ internal fun applyInlineRangeEditsToDocument(
     }
     return current to collectedNotices
 }
+
+/**
+ * Ends an open stage text edit as Save does: its live preview becomes one undo step and the editor
+ * closes. Every way out of the editor except its own Esc or Cancel calls this (a slide or step
+ * change, another selection, an empty-stage click, a mode switch, closing Studio or the deck), so
+ * typed text is never dropped.
+ */
+fun DocumentElementInspectorController.saveInlineTextEdit() = when {
+    inlineEditingNodeId == null -> Unit
+    liveTextOwner == LiveTextOwner.Stage && isLiveTextEditOpen -> commitGesture() // Also closes the editor.
+    else -> cancelInlineTextEdit() // Unchanged text: nothing to save.
+}
+
+/**
+ * Saves every open live text edit into the document, whichever editor owns it: the stage session
+ * (as Save does) and then the inspector Text field's edit. Leaving the deck (quit, closing the
+ * window, switching or opening a deck) and starting Present call this first, before anything
+ * cancels gestures or flushes, so typed text is never cancelled on the way out.
+ */
+fun DocumentElementInspectorController.saveOpenTextEdits() {
+    saveInlineTextEdit()
+    commitLiveTextEdit()
+}
+
+/** Which editor owns the open live text transaction: the stage text editor or the inspector Text field. */
+enum class LiveTextOwner { Stage, Inspector }
+
+internal data class LiveTextEdit(val owner: LiveTextOwner, val notices: List<ManualDelayRemapNotice>)

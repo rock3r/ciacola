@@ -139,8 +139,15 @@ class DocumentElementInspectorController(
 
     private var activeTx: EditTransaction? = null
     private var gestureStartDocument: DeckDocument? = null
-    /** Remap notices of the open live text edit (published on commit), or `null` when none is open. */
-    private var liveTextEdit: List<ManualDelayRemapNotice>? by mutableStateOf(null)
+    /** The open live text edit: its owner and its remap notices (published on commit), or `null`. */
+    private var liveTextEdit: LiveTextEdit? by mutableStateOf(null)
+    /** Who owns the open live text edit. The stage editor's own preview writes are the only Stage writes. */
+    val liveTextOwner: LiveTextOwner? get() = liveTextEdit?.owner
+    private var writingStagePreview = false
+
+    // Any other writer of the store (lint fix, slide operations, speaker notes, timeline, theme) saves
+    // the open stage session first, instead of being refused by its open transaction.
+    init { store.beforeEdit = { yieldStageSession() } }
     /** Reads the revision so a reload or external change that drops the transaction recomposes readers. */
     val isLiveTextEditOpen: Boolean get() = store.revision.let { liveTextEdit != null && activeTx?.isActive == true }
 
@@ -181,9 +188,8 @@ class DocumentElementInspectorController(
     }
 
     fun selectLocation(slideId: String, beat: Int) {
-        if (activeSlideId != slideId || activeBeat != beat) commitLiveTextEdit()
+        if (activeSlideId != slideId || activeBeat != beat) saveInlineTextEdit().also { commitLiveTextEdit() }
         if (activeSlideId != slideId) {
-            cancelInlineTextEdit()
             cancelStageDragPreview()
             activeSlideId = slideId
             val slide = store.document.slides.firstOrNull { it.id == slideId }
@@ -203,7 +209,7 @@ class DocumentElementInspectorController(
      */
     fun selectNode(nodeId: String?, additive: Boolean = false) {
         if (inlineEditingNodeId != null && inlineEditingNodeId != nodeId) {
-            cancelInlineTextEdit()
+            saveInlineTextEdit() // Another element or an empty-stage click keeps the typed text.
         }
         if (additive && nodeId != null) {
             val next = LinkedHashSet(selectedNodeIds)
@@ -221,7 +227,7 @@ class DocumentElementInspectorController(
     /** Replaces the multi-selection with [nodeIds], making [primaryId] (or the last ID) primary. */
     fun selectNodes(nodeIds: Set<String>, primaryId: String? = null) {
         if (inlineEditingNodeId != null && inlineEditingNodeId !in nodeIds) {
-            cancelInlineTextEdit()
+            saveInlineTextEdit()
         }
         updateSelection(nodeIds, primaryId)
     }
@@ -260,6 +266,7 @@ class DocumentElementInspectorController(
     // ── Explicit Gesture Transactions ────────────────────────────────────────────────────────────
 
     fun beginGesture(label: String): Boolean {
+        yieldStageSession()
         // Another gesture (a drag, a scrub) first commits a live text edit as its own step.
         if (activeTx?.isActive == true && liveTextEdit == null) return true
         commitLiveTextEdit()
@@ -275,12 +282,19 @@ class DocumentElementInspectorController(
         val tx = activeTx ?: return
         activeTx = null
         gestureStartDocument = null
+        val committed = tx.commit()
+        val endsStageEdit = liveTextOwner == LiveTextOwner.Stage // e.g. a sibling pane's gesture
         // A refused commit changed nothing, so its fragment-delay notices are not true.
-        if (tx.commit()) liveTextEdit?.let { if (it.isNotEmpty()) remapNotices = remapNotices + it }
+        if (committed) liveTextEdit?.let { if (it.notices.isNotEmpty()) remapNotices = remapNotices + it.notices }
         liveTextEdit = null
+        if (endsStageEdit) cancelInlineTextEdit() // Committed: closes the editor, nothing left to roll back.
     }
 
-    fun commitLiveTextEdit() = if (liveTextEdit != null) commitGesture() else Unit
+    /** Commits the inspector's live text edit. Never the stage editor's: its own Save or Cancel ends it. */
+    fun commitLiveTextEdit() = if (liveTextOwner == LiveTextOwner.Inspector) commitGesture() else Unit
+
+    /** Any edit but the stage editor's own preview first saves the open stage session, as its own undo step. */
+    private fun yieldStageSession() = if (!writingStagePreview && inlineEditingNodeId != null) saveInlineTextEdit() else Unit
 
     fun cancelLiveTextEdit(): Boolean = liveTextEdit != null && cancelGesture()
 
@@ -307,6 +321,7 @@ class DocumentElementInspectorController(
 
     /** Undo commits a live text edit first, so it is undone as one step and can be redone. */
     fun performUndo() {
+        if (inlineEditingNodeId != null) return // The stage session stays open with its text.
         commitLiveTextEdit()
         onUndoRequest?.let { return it() }
         cancelGesture()
@@ -314,6 +329,7 @@ class DocumentElementInspectorController(
     }
 
     fun performRedo() {
+        if (inlineEditingNodeId != null) return
         commitLiveTextEdit()
         onRedoRequest?.let { return it() }
         cancelGesture()
@@ -325,6 +341,7 @@ class DocumentElementInspectorController(
         useActiveGesture: Boolean,
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
+        yieldStageSession()
         if (useActiveGesture) {
             // A transaction the store dropped (reload, external change) no longer holds a live text edit.
             if (activeTx?.isActive == false) activeTx = null.also { liveTextEdit = null }
@@ -664,6 +681,8 @@ class DocumentElementInspectorController(
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
         if (nodeIds.isEmpty()) return false
+        // While the stage owns the text session, the inspector never writes a live edit (stale text).
+        if (live && !writingStagePreview && inlineEditingNodeId != null) return false
         val slideId = targetSlideId ?: activeSlide()?.id ?: return false
         val beat = targetBeat ?: activeBeat
         var capturedNotices: List<ManualDelayRemapNotice> = emptyList()
@@ -687,88 +706,9 @@ class DocumentElementInspectorController(
                 growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer)
             }
         }
-        if (ok && live) liveTextEdit = capturedNotices
+        if (ok && live) liveTextEdit = LiveTextEdit(if (writingStagePreview) LiveTextOwner.Stage else LiveTextOwner.Inspector, capturedNotices)
         else if (ok && capturedNotices.isNotEmpty()) remapNotices = remapNotices + capturedNotices
         return ok
-    }
-
-    // ── Declared Specimen Parameters ─────────────────────────────────────────────────────────────
-
-    fun setSpecimenFloatParam(
-        spec: ParamSpec.FloatParam,
-        rawValue: Float,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(steppedFloatParam(spec, rawValue).toDouble()), useActiveGesture, allBeats)
-
-    fun setSpecimenIntParam(
-        spec: ParamSpec.IntParam,
-        rawValue: Int,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(steppedIntParam(spec, rawValue)), useActiveGesture, allBeats)
-
-    fun setSpecimenBooleanParam(
-        spec: ParamSpec.BooleanParam,
-        value: Boolean,
-        allBeats: Boolean = false,
-    ): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(value), useActiveGesture = false, allBeats = allBeats)
-
-    fun setSpecimenColorParam(
-        spec: ParamSpec.ColorParam,
-        colorTokenOrHex: String,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(colorTokenOrHex), useActiveGesture, allBeats)
-
-    fun setSpecimenChoiceParam(
-        spec: ParamSpec.ChoiceParam,
-        choice: String,
-        allBeats: Boolean = false,
-    ): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(choice), useActiveGesture = false, allBeats = allBeats)
-
-    fun setSpecimenStringParam(
-        spec: ParamSpec.StringParam,
-        value: String,
-        allBeats: Boolean = false,
-    ): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(value), useActiveGesture = false, allBeats = allBeats)
-
-    fun setSpecimenParamRaw(
-        paramName: String,
-        value: JsonElement,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val patch = JsonMergePatch.nestedPatch(listOf("specimen", "params", paramName), value)
-        // Only selected specimens of the SAME ref as the primary share a parameter edit; another
-        // specimen type never gains a foreign `specimen.params.<name>`.
-        val ids = specimenPeerIds()
-        if (ids.isEmpty()) return false
-        if (!allBeats) return applyPatchesToNodes("Edit specimen.$paramName", ids.associateWith { patch }, useActiveGesture)
-        val slideId = activeSlide()?.id ?: return false
-        return applyMutation("Apply specimen.$paramName to all beats", useActiveGesture = false) { doc ->
-            val slide = doc.slides.firstOrNull { it.id == slideId }
-            ids.fold(doc) { acc, id ->
-                val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
-                DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) {
-                    JsonMergePatch.applyToAllBeats(it, patch, anchorBeats)
-                }
-            }
-        }
-    }
-
-    /** Selected node ids whose `specimen.ref` matches the primary selection's ref (primary first). */
-    internal fun specimenPeerIds(): List<String> {
-        val slide = activeSlide() ?: return emptyList()
-        val primaryRef = selectedBaseNode()?.specimen?.ref ?: return emptyList()
-        return editTargetIds().filter { id -> DocumentThemeResolver.findNode(slide.nodes, id)?.specimen?.ref == primaryRef }
-    }
-
-    /** Resets a declared parameter on the selected specimens sharing the primary's `ref` only. */
-    fun resetSpecimenParam(paramName: String): Boolean {
-        val ids = specimenPeerIds()
-        if (ids.isEmpty()) return false
-        return resetPropertyAtCurrentBeat("Reset specimen.$paramName", listOf("specimen", "params", paramName), nodeIds = ids)
     }
 
     // ── Stage Direct Edit (Placement Drag & Inline Text Editor) ──────────────────────────────────
@@ -965,10 +905,7 @@ class DocumentElementInspectorController(
     private var inlineStartSlideId: String? = null
     private var inlineStartBeat: Int = 0
 
-    /**
-     * Starts inline stage text editing for the current single selection when it resolves to an
-     * editable text node present on the active beat.
-     */
+    /** Starts inline stage text editing for a single selected text node present on the active beat. */
     fun startInlineEditForSelection(): Boolean =
         DocumentElementInspectorKeys.inlineEditableSelectionId(this)?.let(::startInlineTextEdit) ?: false
 
@@ -977,6 +914,9 @@ class DocumentElementInspectorController(
 
     fun startInlineTextEdit(nodeId: String): Boolean {
         if (store.isReadOnly) return false
+        if (inlineEditingNodeId == nodeId) return true // Already editing it: keep the session and its text.
+        saveInlineTextEdit() // Another node's session is saved first.
+        commitLiveTextEdit() // The stage preview opens its own gesture from the document as it is now.
         val slide = activeSlide() ?: return false
         val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return false
         val resolved = JsonMergePatch.resolveNodeAtBeat(base, activeBeat)
@@ -1005,18 +945,14 @@ class DocumentElementInspectorController(
         val startBeat = inlineStartBeat
         if (fromEnterKey) swallowNextEnterKeyUp = true
         cancelInlineTextEdit()
-
         val rangeEdit = explicitRangeEdit ?: DocumentThemeResolver.computeTextRangeEdit(oldText, newText)
             ?: return false
         return commitInlineEditsInternal(id, oldText, newText, startSlideId, startBeat, listOf(rangeEdit))
     }
 
     /**
-     * Commits a sequence of real captured per-edit UTF-16 range edits `(start, removedLength, insertedText)`
-     * from the inline text editor in ONE unified `store.edit` step.
-     *
-     * Verifies that replaying [capturedEdits] against [inlineOriginalText] reproduces [finalText]
-     * (covering any local `⌘Z` inside `TextFieldState`); if not, falls back to [DocumentThemeResolver.computeTextRangeEdit].
+     * Commits the captured UTF-16 range edits of the inline editor in ONE `store.edit` step, after
+     * rolling back the stage preview. See [inlineEditsToApply] for the replay check and fallback.
      */
     fun commitInlineTextEdits(
         capturedEdits: List<TextRangeEdit>,
@@ -1031,16 +967,25 @@ class DocumentElementInspectorController(
         cancelInlineTextEdit()
 
         if (oldText == finalText) return false
-
-        val coalesced = coalesceTextRangeEdits(capturedEdits)
-        val editsToApply = if (coalesced.isNotEmpty() && replayTextRangeEdits(oldText, coalesced) == finalText) {
-            coalesced
-        } else {
-            listOfNotNull(DocumentThemeResolver.computeTextRangeEdit(oldText, finalText))
-        }
-        if (editsToApply.isEmpty()) return false
-
+        val editsToApply = inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false }
         return commitInlineEditsInternal(id, oldText, finalText, startSlideId, startBeat, editsToApply)
+    }
+
+    /**
+     * Shows the open inline edit on the stage while typing: the same range edits the commit applies,
+     * in one live gesture from the document at edit start. Commit and cancel both roll it back first.
+     */
+    fun previewInlineTextEdits(capturedEdits: List<TextRangeEdit>, finalText: String): Boolean {
+        val id = inlineEditingNodeId ?: return false
+        val oldText = inlineOriginalText
+        if (oldText == finalText) return cancelLiveTextEdit()
+        val edits = inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false }
+        writingStagePreview = true
+        try {
+            return commitInlineEditsInternal(id, oldText, finalText, inlineStartSlideId, inlineStartBeat, edits, live = true)
+        } finally {
+            writingStagePreview = false
+        }
     }
 
     private fun commitInlineEditsInternal(
@@ -1050,7 +995,8 @@ class DocumentElementInspectorController(
         startSlideId: String?,
         startBeat: Int,
         editsToApply: List<TextRangeEdit>,
-    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat) { doc, slideId, nodeId, beat ->
+        live: Boolean = false,
+    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat, live = live) { doc, slideId, nodeId, beat ->
         applyInlineRangeEditsToDocument(
             doc = doc, slideId = slideId, nodeId = nodeId, beat = beat,
             oldText = oldText, finalText = finalText,
@@ -1059,7 +1005,9 @@ class DocumentElementInspectorController(
         )
     }
 
+    /** Ends the inline edit and rolls back its stage preview, restoring the original text. */
     fun cancelInlineTextEdit() {
+        if (liveTextOwner == LiveTextOwner.Stage) cancelGesture()
         inlineEditingNodeId = null
         inlineOriginalText = ""
         inlineStartSlideId = null

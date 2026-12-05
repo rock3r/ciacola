@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.render.buildDocumentSpeakerNotes
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.DeckSpeakerNotes
 import dev.sebastiano.ciacola.presenter.PresenterController
@@ -265,8 +266,10 @@ internal fun pickCodeSchemeFile(): Path? {
  * Runs before the outgoing deck is flushed for a deck switch, opening a deck, closing the window or
  * quitting. Typed text lands in the outgoing store, so the flush that follows persists it and nothing
  * can land in the incoming deck:
- * 1. a live inspector text edit is committed, as undo does, rather than cancelled with the gestures;
- * 2. uncommitted drag and inline-text transactions are cancelled;
+ * 1. every open live text edit is saved (the stage session and the inspector Text field, see
+ *    [DocumentElementInspectorController.saveOpenTextEdits]). Saving comes first: cancelling
+ *    gestures must never be what ends a text edit;
+ * 2. uncommitted drags are cancelled;
  * 3. every field registered in [StudioWorkspaceController.pendingTextEdits] saves its typed text
  *    (the Studio speaker notes draft, the inspector's element and theme fields);
  * 4. an open Presenter notes draft is committed.
@@ -276,9 +279,8 @@ internal fun prepareToLeaveDeck(
     elementController: DocumentElementInspectorController,
     presenterController: PresenterController?,
 ) {
-    elementController.commitLiveTextEdit()
+    elementController.saveOpenTextEdits()
     workspace.cancelAnyActiveGesture()
-    elementController.cancelInlineTextEdit()
     workspace.pendingTextEdits.flushAll()
     presenterController?.commitEditingNotesIfDirty()
 }
