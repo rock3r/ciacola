@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.review.ClearAppliedOutcome
 import dev.sebastiano.ciacola.review.ReviewAgentHeartbeat
 import dev.sebastiano.ciacola.review.ReviewClaims
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
@@ -386,16 +387,23 @@ internal object DeckReviewCli {
         readComments(commentsFile)
         val store = ReviewCommentStore(storyboardDir = reviewDir)
         return try {
-            val cleared = runBlocking {
+            val outcome = runBlocking {
                 store.awaitReady()
                 store.clearAppliedCommentsAsync()
             }
-            if (cleared == null) {
-                out("The review queue in $reviewDir is locked by another process. Run this task again.")
-                EXIT_IO
-            } else {
-                out(clearedMessage(cleared))
-                EXIT_OK
+            when (outcome) {
+                is ClearAppliedOutcome.Cleared -> {
+                    out(clearedMessage(outcome.count))
+                    EXIT_OK
+                }
+                ClearAppliedOutcome.QueueBusy -> {
+                    out("The review queue in $reviewDir is locked by another process. Run this task again.")
+                    EXIT_IO
+                }
+                ClearAppliedOutcome.WriteFailed -> {
+                    out("Could not write the review queue in $reviewDir. Nothing was cleared.")
+                    EXIT_IO
+                }
             }
         } finally {
             runBlocking { store.closeAndAwait() }
