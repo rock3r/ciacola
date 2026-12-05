@@ -22,7 +22,9 @@ if ! xcrun --find actool >/dev/null 2>&1; then
   echo "actool was not found. Install Xcode 26 or later and select it with xcode-select or DEVELOPER_DIR." >&2
   exit 69
 fi
-xcode_version="$(xcodebuild -version 2>/dev/null | awk '/^Xcode/ { print $2; exit }')"
+# awk reads all of the output. If it stopped after the first line, xcodebuild could get SIGPIPE
+# while it writes the second line, and pipefail would then fail the script.
+xcode_version="$(xcodebuild -version 2>/dev/null | awk '/^Xcode/ && !found { print $2; found = 1 }')"
 xcode_major="${xcode_version%%.*}"
 if [[ -z "$xcode_major" || "$xcode_major" -lt 26 ]]; then
   echo "Compiling $icon needs Xcode 26 or later, but the selected Xcode is '${xcode_version:-unknown}'." >&2

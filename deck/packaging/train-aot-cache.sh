@@ -41,7 +41,9 @@ config="$roast_dir/app/ciacola.json"
 test -f "$config" || { echo "Roast config not found: $config" >&2; exit 66; }
 test -d "$decks_dir" || { echo "Decks folder not found: $decks_dir" >&2; exit 66; }
 
-java_launcher="$(find "$jdk_dir" -path '*/bin/java' -type f -perm -u+x | head -n 1)"
+# awk reads all of find's output instead of stopping early like head, so find never gets SIGPIPE
+# and pipefail cannot fail the script.
+java_launcher="$(find "$jdk_dir" -path '*/bin/java' -type f -perm -u+x | awk 'NR == 1')"
 test -n "$java_launcher" || { echo "No java launcher found under $jdk_dir" >&2; exit 66; }
 
 # Read the class path, main class and VM options from the Roast config so the training run
