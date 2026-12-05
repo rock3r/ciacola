@@ -235,6 +235,7 @@ internal fun StageSelectionHandlesOverlay(
     val latestFrame by rememberUpdatedState(FrameSpec(x = frameX, y = frameY, w = frameW, h = frameH))
     val latestScale by rememberUpdatedState(stageScale.coerceAtLeast(0.05f))
     val latestGroup by rememberUpdatedState(groupStartRects)
+    val smartGuides = LocalStageSmartGuides.current
     // A single text node never shrinks below its text at the frame's width (#191).
     val textHeights = controller.textHeightMeasurer
     val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
@@ -271,11 +272,14 @@ internal fun StageSelectionHandlesOverlay(
                             var accumStageX = 0.0
                             var accumStageY = 0.0
                             var dragged = false
+                            val edges = resizeEdgesFor(handle)
+                            val guideSpace = smartGuides?.spaceProvider(group?.keys ?: setOf(nodeId))
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Main)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
                                     change.consume()
+                                    smartGuides?.clear()
                                     if (dragged && gestureOpen) {
                                         gestureOpen = false
                                         if (group != null) controller.commitGesture() else controller.commitResizeGesture()
@@ -296,13 +300,19 @@ internal fun StageSelectionHandlesOverlay(
                                         }
                                     }
                                     if (gestureOpen) {
+                                        val snap = snapResizeDelta(guideSpace, startUnion, edges, accumStageX, accumStageY, latestScale, event.keyboardModifiers)
                                         val next = computeResizedFrame(
                                             handle,
                                             startFrame,
-                                            accumStageX,
-                                            accumStageY,
+                                            accumStageX + snap.x,
+                                            accumStageY + snap.y,
                                             minHeightForWidth = if (group == null) latestTextFloor else null,
                                         )
+                                        smartGuides?.guides = if (guideSpace == null || snap.suppressed) {
+                                            SmartGuides.None
+                                        } else {
+                                            StageSmartGuideEngine.resizeGuides(guideSpace, next.toRect(), edges)
+                                        }
                                         if (group != null) {
                                             val nx = (next.x ?: 0.0).toFloat()
                                             val ny = (next.y ?: 0.0).toFloat()
@@ -316,6 +326,7 @@ internal fun StageSelectionHandlesOverlay(
                             }
                         }
                     } finally {
+                        smartGuides?.clear()
                         if (gestureOpen) {
                             gestureOpen = false
                             controller.cancelResizeGesture()

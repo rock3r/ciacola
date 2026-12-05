@@ -1,0 +1,286 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.NodeSpec
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.theme.colorPalette
+import org.jetbrains.jewel.ui.typography
+
+/**
+ * Smart guides for the current move or resize gesture in Edit mode. The stage overlay owns one instance, builds the
+ * snap space when a gesture starts, and draws [guides]. Present mode and export never compose the overlay, so guides
+ * never reach the audience.
+ */
+@Stable
+internal class StageSmartGuidesState {
+    var guides: SmartGuides by mutableStateOf(SmartGuides.None)
+
+    /** Builds the snap space for a gesture that moves or resizes [movingIds] (and their descendants). */
+    var spaceProvider: (movingIds: Set<String>) -> SmartGuideSpace = { SmartGuideSpace(emptyList(), 1920f, 1080f) }
+
+    /** Baselines of a single moving text node, or `null` for anything that is not text. */
+    var baselinesProvider: (nodeId: String) -> BaselineOffsets? = { null }
+
+    fun clear() {
+        guides = SmartGuides.None
+    }
+}
+
+internal val LocalStageSmartGuides = compositionLocalOf<StageSmartGuidesState?> { null }
+
+/** Holding the primary modifier (`⌘` on macOS, `Ctrl` elsewhere) while dragging turns snapping off, like Keynote. */
+internal fun isSmartGuideSnapSuppressed(mods: PointerKeyboardModifiers): Boolean =
+    DocumentElementArrangeOps.isPrimaryCommandDown(mods.isCtrlPressed, mods.isMetaPressed)
+
+/**
+ * The snap space for a gesture on [movingIds]: every node of [nodes] (present at the current build) that is visible,
+ * is not moving and does not sit inside a moving node. Bounds come from [nodeRect], the selection outline's bounds.
+ */
+internal fun buildStageSmartGuideSpace(
+    controller: DocumentElementInspectorController,
+    nodes: List<NodeSpec>,
+    nodeRect: (NodeSpec) -> Rect?,
+    alphaOf: (String) -> Float?,
+    movingIds: Set<String>,
+    stageWidth: Float,
+    stageHeight: Float,
+): SmartGuideSpace {
+    val slide = controller.activeSlide()
+    val candidates = nodes.mapNotNull { n ->
+        val bounds = nodeRect(n) ?: return@mapNotNull null
+        SmartGuideCandidate(
+            id = n.id,
+            bounds = bounds,
+            alpha = alphaOf(n.id) ?: n.opacity.toFloat(),
+        )
+    }
+    val excluded = candidates.mapTo(HashSet()) { it.id }
+        .filterTo(HashSet()) { DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, it, movingIds) }
+    val targetIds = candidates.filter { it.id !in excluded && it.alpha > 0.05f }.mapTo(HashSet()) { it.id }
+    val baselines = nodes.filter { it.id in targetIds }.mapNotNull { n ->
+        val bounds = nodeRect(n) ?: return@mapNotNull null
+        val offsets = textBaselineOffsets(controller, n, bounds) ?: return@mapNotNull null
+        TextBaselineTarget(bounds, bounds.top + offsets.first, bounds.top + offsets.last)
+    }
+    return SmartGuideSpace(
+        targets = StageSmartGuideEngine.targetsFrom(candidates, excluded),
+        stageWidth = stageWidth,
+        stageHeight = stageHeight,
+        baselines = baselines,
+    )
+}
+
+/**
+ * Baselines of text node [node] whose on-stage bounds are [bounds], in stage units from the top of the bounds. The
+ * measurer works in the node's own frame units; a scaled node scales its baselines by the bounds-to-frame ratio.
+ */
+internal fun textBaselineOffsets(controller: DocumentElementInspectorController, node: NodeSpec, bounds: Rect): BaselineOffsets? {
+    val payload = node.text ?: return null
+    val measurer = controller.textBaselineMeasurer ?: return null
+    val frameWidth = node.frame?.w ?: bounds.width.toDouble()
+    if (frameWidth <= 0.0) return null
+    val measured = runCatching { measurer.baselinesAt(payload, frameWidth) }.getOrNull() ?: return null
+    val scale = (bounds.width / frameWidth.toFloat()).takeIf { it.isFinite() && it > 0f } ?: 1f
+    return BaselineOffsets(first = measured.first.toFloat() * scale, last = measured.last.toFloat() * scale)
+}
+
+/** The guide colour: an orange from the Jewel palette, distinct from the blue selection accent. */
+@Composable
+internal fun smartGuideColor(): Color =
+    JewelTheme.colorPalette.orangeOrNull(if (JewelTheme.isDark) 6 else 3) ?: JewelTheme.globalColors.outlines.warning
+
+/**
+ * Draws [guides] above the slide content: 1px lines in [guideColor] over a soft [halo] in the slide colour,
+ * measured gaps with end ticks, and small Jewel labels with the gap and matched size values. [stageScale] maps stage
+ * units to overlay pixels.
+ */
+@Composable
+internal fun StageSmartGuidesLayer(guides: SmartGuides, stageScale: Float, guideColor: Color, halo: Color) {
+    if (guides.isEmpty) return
+    Canvas(Modifier.fillMaxSize().testTag("ciacola-doc-stage-snap-guides")) {
+        val line = 1.dp.toPx().coerceAtLeast(1f)
+        val tick = 3.dp.toPx()
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+        for (g in guides.alignment) {
+            val p = g.position * stageScale
+            val a = g.spanStart * stageScale
+            val b = g.spanEnd * stageScale
+            val (start, end) = if (g.axis == GuideAxis.X) Offset(p, a) to Offset(p, b) else Offset(a, p) to Offset(b, p)
+            val effect = if (g.kind == AlignmentGuideKind.SafeMargin) dash else null
+            guideLine(start, end, guideColor, halo, line, effect)
+        }
+        for (s in guides.spacing) for (gap in s.gaps) measuredLine(gap.axis, gap.start, gap.end, gap.cross, stageScale, guideColor, halo, line, tick)
+        for (m in guides.sizeMatches) {
+            val offset = 6.dp.toPx() / stageScale
+            for (r in m.rects) {
+                if (m.axis == GuideAxis.X) {
+                    measuredLine(GuideAxis.X, r.left, r.right, r.top - offset, stageScale, guideColor, halo, line, tick)
+                } else {
+                    measuredLine(GuideAxis.Y, r.top, r.bottom, r.left - offset, stageScale, guideColor, halo, line, tick)
+                }
+            }
+        }
+    }
+    for (s in guides.spacing) {
+        val own = s.gaps.firstOrNull() ?: continue
+        val mid = (own.start + own.end) / 2f * stageScale
+        val cross = own.cross * stageScale
+        val at = if (own.axis == GuideAxis.X) Offset(mid, cross) else Offset(cross, mid)
+        GuideValueLabel(formatHalfUnit(s.gap.toDouble()), at, guideColor, "ciacola-stage-spacing-label")
+    }
+    for (m in guides.sizeMatches) {
+        val r = m.rects.firstOrNull() ?: continue
+        val at = if (m.axis == GuideAxis.X) {
+            Offset(r.center.x * stageScale, r.top * stageScale - 18f)
+        } else {
+            Offset(r.left * stageScale - 24f, r.center.y * stageScale)
+        }
+        GuideValueLabel(formatHalfUnit(m.size.toDouble()), at, guideColor, "ciacola-stage-size-match-label")
+    }
+}
+
+private fun DrawScope.guideLine(from: Offset, to: Offset, color: Color, halo: Color, width: Float, effect: PathEffect? = null) {
+    // Centre axis-aligned lines on a pixel so a 1px guide stays crisp instead of smearing over two pixels.
+    val (start, end) = when {
+        from.x == to.x -> pixelCentre(from.x).let { Offset(it, from.y) to Offset(it, to.y) }
+        from.y == to.y -> pixelCentre(from.y).let { Offset(from.x, it) to Offset(to.x, it) }
+        else -> from to to
+    }
+    drawLine(halo, start, end, strokeWidth = width * 3f)
+    drawLine(color, start, end, strokeWidth = width, pathEffect = effect)
+}
+
+private fun pixelCentre(value: Float): Float = floor(value) + 0.5f
+
+/** A measured segment along [axis] from [from] to [to] at cross coordinate [cross] (stage units), with end ticks. */
+private fun DrawScope.measuredLine(
+    axis: GuideAxis,
+    from: Float,
+    to: Float,
+    cross: Float,
+    scale: Float,
+    color: Color,
+    halo: Color,
+    width: Float,
+    tick: Float,
+) {
+    val a = from * scale
+    val b = to * scale
+    val c = cross * scale
+    if (axis == GuideAxis.X) {
+        guideLine(Offset(a, c), Offset(b, c), color, halo, width)
+        guideLine(Offset(a, c - tick), Offset(a, c + tick), color, halo, width)
+        guideLine(Offset(b, c - tick), Offset(b, c + tick), color, halo, width)
+    } else {
+        guideLine(Offset(c, a), Offset(c, b), color, halo, width)
+        guideLine(Offset(c - tick, a), Offset(c + tick, a), color, halo, width)
+        guideLine(Offset(c - tick, b), Offset(c + tick, b), color, halo, width)
+    }
+}
+
+/** A small Jewel-styled value label centred on [centerPx] in overlay pixels. */
+@Composable
+private fun GuideValueLabel(text: String, centerPx: Offset, accent: Color, tag: String) {
+    val colors = JewelTheme.globalColors
+    Box(
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                layout(placeable.width, placeable.height) {
+                    placeable.place(
+                        (centerPx.x - placeable.width / 2f).roundToInt(),
+                        (centerPx.y - placeable.height / 2f).roundToInt(),
+                    )
+                }
+            }
+            .clip(RoundedCornerShape(3.dp))
+            .background(colors.panelBackground.copy(alpha = 0.94f))
+            .border(1.dp, accent, RoundedCornerShape(3.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+            .testTag(tag),
+    ) {
+        Text(
+            text = text,
+            style = JewelTheme.typography.small.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+            color = colors.text.normal,
+            maxLines = 1,
+        )
+    }
+}
+
+/** The snap correction for a resize gesture: [x] and [y] add to the raw pointer delta of the moving edges. */
+internal class ResizeSnap(val x: Double, val y: Double, val suppressed: Boolean)
+
+/**
+ * Snaps the moving [edges] of [start] dragged by the raw stage delta ([dx], [dy]). Holding `⌘` / `Ctrl` turns
+ * snapping off. Without a [space] (no overlay above the handles) nothing snaps.
+ */
+internal fun snapResizeDelta(
+    space: SmartGuideSpace?,
+    start: Rect,
+    edges: ResizeEdges,
+    dx: Double,
+    dy: Double,
+    viewportScale: Float,
+    mods: PointerKeyboardModifiers,
+): ResizeSnap {
+    val suppressed = isSmartGuideSnapSuppressed(mods)
+    if (space == null || suppressed) return ResizeSnap(0.0, 0.0, suppressed)
+    val proposed = Rect(
+        left = start.left + if (edges.left) dx.toFloat() else 0f,
+        top = start.top + if (edges.top) dy.toFloat() else 0f,
+        right = start.right + if (edges.right) dx.toFloat() else 0f,
+        bottom = start.bottom + if (edges.bottom) dy.toFloat() else 0f,
+    )
+    val result = StageSmartGuideEngine.resize(space, proposed, edges, viewportScale)
+    return ResizeSnap(result.delta.x.toDouble(), result.delta.y.toDouble(), suppressed = false)
+}
+
+internal fun dev.sebastiano.ciacola.document.FrameSpec.toRect(): Rect {
+    val x = (x ?: 0.0).toFloat()
+    val y = (y ?: 0.0).toFloat()
+    return Rect(x, y, x + (w ?: 0.0).toFloat(), y + (h ?: 0.0).toFloat())
+}
+
+/** The edges a resize handle moves. A symmetric resize moves the opposite edge too, so it does not snap. */
+fun resizeEdgesFor(handle: StageResizeHandle, symmetric: Boolean = false): ResizeEdges {
+    val left = handle == StageResizeHandle.W || handle == StageResizeHandle.NW || handle == StageResizeHandle.SW
+    val right = handle == StageResizeHandle.E || handle == StageResizeHandle.NE || handle == StageResizeHandle.SE
+    val top = handle == StageResizeHandle.N || handle == StageResizeHandle.NE || handle == StageResizeHandle.NW
+    val bottom = handle == StageResizeHandle.S || handle == StageResizeHandle.SE || handle == StageResizeHandle.SW
+    return if (symmetric) {
+        ResizeEdges(left = left || right, top = top || bottom, right = left || right, bottom = top || bottom)
+    } else {
+        ResizeEdges(left, top, right, bottom)
+    }
+}

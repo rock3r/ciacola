@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextRangeEdit
+import dev.sebastiano.ciacola.document.render.DocumentTextBaselineMeasurer
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
@@ -71,6 +72,9 @@ class DocumentElementInspectorController(
     /** Wired by the Studio: a font's `fvar` axes for the Text section, stage text measurement for auto-grow. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
     var textHeightMeasurer: DocumentTextHeightMeasurer? = null
+
+    /** Wired by the Studio: text baselines, so smart guides can line text up by baseline. */
+    var textBaselineMeasurer: DocumentTextBaselineMeasurer? = null
 
     var activeSlideId: String by mutableStateOf(
         initialSlideId ?: store.document.slides.firstOrNull { !it.skipped }?.id.orEmpty(),
