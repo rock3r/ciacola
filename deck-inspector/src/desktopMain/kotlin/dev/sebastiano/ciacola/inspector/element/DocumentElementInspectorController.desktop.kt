@@ -964,10 +964,7 @@ class DocumentElementInspectorController(
     private var inlineStartSlideId: String? = null
     private var inlineStartBeat: Int = 0
 
-    /**
-     * Starts inline stage text editing for the current single selection when it resolves to an
-     * editable text node present on the active beat.
-     */
+    /** Starts inline stage text editing for a single selected text node present on the active beat. */
     fun startInlineEditForSelection(): Boolean =
         DocumentElementInspectorKeys.inlineEditableSelectionId(this)?.let(::startInlineTextEdit) ?: false
 
@@ -976,6 +973,7 @@ class DocumentElementInspectorController(
 
     fun startInlineTextEdit(nodeId: String): Boolean {
         if (store.isReadOnly) return false
+        commitLiveTextEdit() // The stage preview opens its own gesture from the document as it is now.
         val slide = activeSlide() ?: return false
         val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return false
         val resolved = JsonMergePatch.resolveNodeAtBeat(base, activeBeat)
@@ -1004,18 +1002,14 @@ class DocumentElementInspectorController(
         val startBeat = inlineStartBeat
         if (fromEnterKey) swallowNextEnterKeyUp = true
         cancelInlineTextEdit()
-
         val rangeEdit = explicitRangeEdit ?: DocumentThemeResolver.computeTextRangeEdit(oldText, newText)
             ?: return false
         return commitInlineEditsInternal(id, oldText, newText, startSlideId, startBeat, listOf(rangeEdit))
     }
 
     /**
-     * Commits a sequence of real captured per-edit UTF-16 range edits `(start, removedLength, insertedText)`
-     * from the inline text editor in ONE unified `store.edit` step.
-     *
-     * Verifies that replaying [capturedEdits] against [inlineOriginalText] reproduces [finalText]
-     * (covering any local `⌘Z` inside `TextFieldState`); if not, falls back to [DocumentThemeResolver.computeTextRangeEdit].
+     * Commits the captured UTF-16 range edits of the inline editor in ONE `store.edit` step, after
+     * rolling back the stage preview. See [inlineEditsToApply] for the replay check and fallback.
      */
     fun commitInlineTextEdits(
         capturedEdits: List<TextRangeEdit>,
@@ -1030,16 +1024,20 @@ class DocumentElementInspectorController(
         cancelInlineTextEdit()
 
         if (oldText == finalText) return false
-
-        val coalesced = coalesceTextRangeEdits(capturedEdits)
-        val editsToApply = if (coalesced.isNotEmpty() && replayTextRangeEdits(oldText, coalesced) == finalText) {
-            coalesced
-        } else {
-            listOfNotNull(DocumentThemeResolver.computeTextRangeEdit(oldText, finalText))
-        }
-        if (editsToApply.isEmpty()) return false
-
+        val editsToApply = inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false }
         return commitInlineEditsInternal(id, oldText, finalText, startSlideId, startBeat, editsToApply)
+    }
+
+    /**
+     * Shows the open inline edit on the stage while typing: the same range edits the commit applies,
+     * in one live gesture from the document at edit start. Commit and cancel both roll it back first.
+     */
+    fun previewInlineTextEdits(capturedEdits: List<TextRangeEdit>, finalText: String): Boolean {
+        val id = inlineEditingNodeId ?: return false
+        val oldText = inlineOriginalText
+        if (oldText == finalText) return cancelLiveTextEdit()
+        val edits = inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false }
+        return commitInlineEditsInternal(id, oldText, finalText, inlineStartSlideId, inlineStartBeat, edits, live = true)
     }
 
     private fun commitInlineEditsInternal(
@@ -1049,7 +1047,8 @@ class DocumentElementInspectorController(
         startSlideId: String?,
         startBeat: Int,
         editsToApply: List<TextRangeEdit>,
-    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat) { doc, slideId, nodeId, beat ->
+        live: Boolean = false,
+    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat, live = live) { doc, slideId, nodeId, beat ->
         applyInlineRangeEditsToDocument(
             doc = doc, slideId = slideId, nodeId = nodeId, beat = beat,
             oldText = oldText, finalText = finalText,
@@ -1058,7 +1057,9 @@ class DocumentElementInspectorController(
         )
     }
 
+    /** Ends the inline edit and rolls back its stage preview, restoring the original text. */
     fun cancelInlineTextEdit() {
+        if (inlineEditingNodeId != null) cancelLiveTextEdit()
         inlineEditingNodeId = null
         inlineOriginalText = ""
         inlineStartSlideId = null

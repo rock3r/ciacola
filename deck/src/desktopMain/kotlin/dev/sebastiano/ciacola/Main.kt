@@ -58,6 +58,7 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.studio.stepSlides
 import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
@@ -915,7 +916,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         // Outermost first: the nearer binding wins where actions share a key (Esc, Enter, Space, arrows).
         shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
             studioCommandKeys
-                .studioStageBindings(studioWorkspace)
+                .studioStageBindings(studioWorkspace, onStepSlide = { animaticRef[0]?.stepSlides(it, appScope) })
                 .then(presenterWindow.stageShortcutBindings)
         },
         entries = currentAvailableDecks(),

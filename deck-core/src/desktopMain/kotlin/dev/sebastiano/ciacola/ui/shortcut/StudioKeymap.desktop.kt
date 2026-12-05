@@ -64,6 +64,13 @@ object StudioActions {
 
     val JumpToSlide: JewelAction = command("navigate.jumpToSlide", "Jump to Slide…", "Navigate")
 
+    /**
+     * Goes to the start of the next or previous slide in Edit mode (`⌘↓` / `⌘↑`, `Ctrl+Down` /
+     * `Ctrl+Up`), not one build step. Off while presenting and while a text field has focus.
+     */
+    val NextSlide: JewelAction = command("navigate.nextSlide", "Next Slide", "Navigate")
+    val PreviousSlide: JewelAction = command("navigate.previousSlide", "Previous Slide", "Navigate")
+
     val KeyboardShortcuts: JewelAction = command("help.keyboardShortcuts", "Keyboard Shortcuts…", "Help")
 
     /** Shows the app log, `ciacola.log`, in Finder or the file manager. */
@@ -392,6 +399,8 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
+                define(StudioActions.NextSlide, stroke(Key.DirectionDown, primary = true)),
+                define(StudioActions.PreviousSlide, stroke(Key.DirectionUp, primary = true)),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
                 define(StudioActions.ShowLogFile),
                 // What presentation clickers send to start (and, again, stop) a show: F5 / Shift+F5, or

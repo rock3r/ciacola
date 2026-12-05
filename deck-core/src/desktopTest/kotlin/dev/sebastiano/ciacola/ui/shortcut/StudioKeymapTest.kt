@@ -189,6 +189,19 @@ class StudioKeymapTest {
         assertEquals(6, runs)
     }
     @Test
+    fun primaryUpAndDownStepOneSlideWithOneActionEach() {
+        for (keymap in listOf(linux, mac)) {
+            fun primary(key: Key) = JewelKeySequence(JewelKeyStroke(key, ctrl = !keymap.isMac, meta = keymap.isMac))
+            assertEquals(listOf(StudioActions.NextSlide.id), keymap.keymap.actionIdsFor(primary(Key.DirectionDown)))
+            assertEquals(listOf(StudioActions.PreviousSlide.id), keymap.keymap.actionIdsFor(primary(Key.DirectionUp)))
+        }
+        assertEquals(KeyShortcut(Key.DirectionDown, meta = true), mac.keyShortcut(StudioActions.NextSlide))
+        assertEquals(KeyShortcut(Key.DirectionUp, ctrl = true), linux.keyShortcut(StudioActions.PreviousSlide))
+        // Page Up / Page Down stay one build step: clickers send them.
+        assertEquals(listOf(StudioActions.NextStep.id), mac.keymap.actionIdsFor(JewelKeySequence(JewelKeyStroke(Key.PageDown))))
+    }
+
+    @Test
     fun cmdArrowsGoToTheTimelineStartAndEndOnMacOnly() {
         val cmdLeft = JewelKeySequence(JewelKeyStroke(Key.DirectionLeft, meta = true))
         val cmdRight = JewelKeySequence(JewelKeyStroke(Key.DirectionRight, meta = true))

@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
 import dev.sebastiano.ciacola.document.TextRangeEdit
 
@@ -158,6 +159,16 @@ internal fun coalesceTextRangeEdits(edits: List<TextRangeEdit>): List<TextRangeE
         }
     }
     return out
+}
+
+/**
+ * The range edits that turn [oldText] into [finalText]: the coalesced [captured] edits when replaying
+ * them reproduces [finalText] (covering a local `⌘Z` inside the field), otherwise one computed edit.
+ */
+internal fun inlineEditsToApply(oldText: String, captured: List<TextRangeEdit>, finalText: String): List<TextRangeEdit> {
+    val coalesced = coalesceTextRangeEdits(captured)
+    if (coalesced.isNotEmpty() && replayTextRangeEdits(oldText, coalesced) == finalText) return coalesced
+    return listOfNotNull(DocumentThemeResolver.computeTextRangeEdit(oldText, finalText))
 }
 
 /** Replays a sequence of [TextRangeEdit]s against [initial] to verify exact final string parity. */

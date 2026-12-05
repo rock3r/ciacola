@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,7 +67,8 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.ui.component.DefaultButton
 
 /**
- * Inline stage text editor popover with real per-input UTF-16 range provenance and local `⌘Z`.
+ * Inline stage text editor popover with real per-input UTF-16 range provenance and local `⌘Z`. The
+ * stage previews the text live while typing (see [DocumentElementInspectorController.previewInlineTextEdits]).
  * Placement is stable: below the node when it fits, otherwise above, then beside it, and always
  * clamped inside the stage so it never clips off the top edge.
  */
@@ -115,6 +117,11 @@ internal fun DocumentInlineTextEditorPopover(
         textFieldState.setTextAndPlaceCursorAtEnd(controller.inlineOriginalText)
         recordedEdits.clear()
         runCatching { focusRequester.requestFocus() }
+        // Live preview: the stage shows each keystroke (wrapping, size, position) in one open gesture
+        // that commit replaces with one undo step and cancel rolls back to the original text.
+        snapshotFlow { textFieldState.text.toString() }.collect { typed ->
+            controller.previewInlineTextEdits(capturedEdits = recordedEdits.toList(), finalText = typed)
+        }
     }
 
     fun commit(fromEnterKey: Boolean = false) {
