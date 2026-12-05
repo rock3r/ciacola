@@ -528,6 +528,7 @@ class DocumentStudioInspectorTest {
         // ── 2. Beat-Editing Contract + Declared Specimen Params ──
         elementController.selectLocation("s1", beat = 1)
         elementController.selectNode("plasma-node")
+        elementController.editAllBuilds = false // This build: the explicit per-build editing path.
 
         // Edit all 6 declared specimen ParamSpec types on beat 1 (quantized to step & clamped to range):
         val plasmaDecl = assertNotNull(elementController.selectedSpecimenDeclaration())

@@ -304,6 +304,9 @@ internal fun DocumentLayersTree(
                                     .clickWithShift(node.id) { shift ->
                                         roving.current = index
                                         controller.selectNode(node.id, additive = shift)
+                                        // A clicked layer is edited on the stage: the arrows nudge it
+                                        // there, not whatever held the keyboard before (the timeline).
+                                        DocumentElementArrangeOps.hostCallbacksFor(controller)?.onRequestStageFocus?.invoke()
                                     }
                                     .semantics {
                                         role = Role.Button

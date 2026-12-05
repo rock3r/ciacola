@@ -43,6 +43,7 @@ class InspectorEdgeCasesTest {
         c.applyPatchesToNodes("Off-grid y", mapOf("b" to buildJsonObject { put("frame", buildJsonObject { put("y", 300.3) }) }))
         c.selectLocation("s1", 1)
         c.selectNode("b")
+        c.editAllBuilds = false // This build, chosen explicitly.
         assertTrue(c.nudgeSelectedNodes(10.0, 0.0))
         val b = node(store, "b")
         val change = b.builds.filterIsInstance<Build.Change>().last { it.beat == 1 }
@@ -169,6 +170,7 @@ class InspectorEdgeCasesTest {
     fun allBuildsUnionResizeOffsetsEveryBuildRelatively() {
         val (store, c) = controller()
         c.selectLocation("s1", 1)
+        c.editAllBuilds = false // This build: author Build 1's motion.
         // Build 1 moves `b` 400 units right of its base position.
         c.applyPatchesToNodes("Build 1 motion", mapOf("b" to buildJsonObject { put("frame", buildJsonObject { put("x", 800.0) }) }))
         c.selectNodes(setOf("a", "b"), primaryId = "a")
@@ -208,6 +210,7 @@ class InspectorEdgeCasesTest {
     fun singleNodeResizeWithAllBuildsKeepsTheBuildOffsetRelativeToBase() {
         val (store, c) = controller()
         c.selectLocation("s1", 1)
+        c.editAllBuilds = false // This build: author Build 1's motion.
         c.applyPatchesToNodes("Build 1 motion", mapOf("b" to buildJsonObject { put("frame", buildJsonObject { put("x", 800.0) }) }))
         c.selectNode("b")
         c.editAllBuilds = true

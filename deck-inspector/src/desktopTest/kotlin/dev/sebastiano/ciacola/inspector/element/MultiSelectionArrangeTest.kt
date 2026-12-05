@@ -198,6 +198,7 @@ class MultiSelectionArrangeTest {
         val (store, c) = controller()
         c.selectLocation("s1", 1)
         c.selectNodes(setOf("a", "late"))
+        c.editAllBuilds = false // This build, chosen explicitly.
         assertTrue(c.nudgeSelectedNodes(10.0, 0.0))
         val a = store.document.slides.first().nodes.first { it.id == "a" }
         assertEquals(100.0, a.frame?.x, "Base frame untouched on beat 1")

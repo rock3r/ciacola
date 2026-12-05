@@ -37,6 +37,7 @@ class ChartInspectorTest {
 
         c.selectLocation("s1", 1)
         c.selectNode("c")
+        c.editAllBuilds = false // This build, chosen explicitly.
         assertTrue(c.setChartType(ChartType.StackedBar))
         assertEquals(ChartType.Line, node().chart?.type, "beat 1 must not rewrite the base")
         assertTrue(node().builds.filterIsInstance<Build.Change>().single { it.beat == 1 }.set.containsKey("chart"))

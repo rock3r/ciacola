@@ -38,8 +38,8 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * step applies, and a focused text field keeps Esc.
  *
  * **Stage authoring** (with [allowStageAuthoringShortcuts]), mostly while the stage holds focus in
- * Edit mode: `Enter` edits the selected text, the arrows nudge the selection (by 10 with `Shift`
- * or `Alt`, by 25 with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate,
+ * Edit mode: `Enter` edits the selected text, the arrows nudge the selection on either inspector tab
+ * (by 10 with `Shift` or `Alt`, by 25 with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate,
  * delete, bring forward and send backward, `⇧⌘A` adds an animation, and `Space` plays or pauses
  * the timeline. In Review mode, `C` and `⌘M` pin a comment at the selection. All of them yield to a
  * focused text field and an entered keyboard specimen.
@@ -184,8 +184,10 @@ fun Modifier.studioStageBindings(
                 workspace.onPinReviewComment != null,
         ) { workspace.onPinReviewComment?.invoke() }
     // Arrow nudges move document content, so they only apply while the stage itself holds the
-    // keyboard: arrows pressed after clicking the timeline belong to the timeline.
-    val nudgeKeys = elementKeys && designTab && stageFocused && element.canNudgeSelection()
+    // keyboard: arrows pressed after clicking the timeline belong to the timeline. They do not depend
+    // on the inspector tab: with the Animate tab showing, an arrow that found no nudge would fall
+    // through to the stage's story navigation and step the playhead instead.
+    val nudgeKeys = elementKeys && stageFocused && element.canNudgeSelection()
     for (nudge in StudioActions.Nudges) {
         bindings = bindings.shortcut(nudge.action, enabled = nudgeKeys) {
             val step = nudge.stepInStageUnits()

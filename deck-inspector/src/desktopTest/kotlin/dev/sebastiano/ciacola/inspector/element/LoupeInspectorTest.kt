@@ -61,6 +61,7 @@ class LoupeInspectorTest {
 
         c.selectLocation("s1", 1)
         c.selectNode("lens")
+        c.editAllBuilds = false // This build, chosen explicitly.
         assertTrue(c.setLoupeField("lift", JsonPrimitive(1.0)))
         assertEquals(0.25, lens(store).loupe?.lift, "beat 1 must not rewrite the base")
         val change = lens(store).builds.filterIsInstance<Build.Change>().single { it.beat == 1 }

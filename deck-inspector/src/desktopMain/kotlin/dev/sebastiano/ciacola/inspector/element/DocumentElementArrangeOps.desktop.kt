@@ -35,6 +35,11 @@ data class StageHostCallbacks(
     val onInsertImage: ((Offset?) -> Unit)? = null,
     /** Opens the review request composer at an element ("Ask Agent…"); null hides the menu row. */
     val onAskAgent: ReviewAgentRequester? = null,
+    /**
+     * Gives the keyboard to the stage, so the arrows nudge and Delete deletes what a click outside
+     * the stage (such as on a Layers row) just selected.
+     */
+    val onRequestStageFocus: (() -> Unit)? = null,
 )
 
 /**

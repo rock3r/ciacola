@@ -4,6 +4,7 @@ package dev.sebastiano.ciacola.qa
 
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.studio.stagePressTakesKeyboard
 import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
@@ -1240,6 +1241,10 @@ fun launchStudio(
                 DeckCatalog.discoverEntries(decksDir).getOrNull(idx)?.let(::switchToDeck)
             }
             studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
+            // As in the app (wireReviewAndWorkspaceCallbacks): a stage press takes the keyboard back.
+            reviewStageCoordinator.claimFocusOnPressProvider = {
+                stagePressTakesKeyboard(studioWorkspace, reviewStageCoordinator)
+            }
             studioWorkspace.inlineEditBlockedProvider = {
                 studioWorkspace.themeSheetOpen || reviewStageCoordinator.inspectModeEnabled ||
                     reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
