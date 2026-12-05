@@ -178,6 +178,9 @@ private fun ElementInspectorContent(
                         if (node.text != null) {
                             DocumentTextSection(controller = controller, node = node, targets = presentTargets)
                         }
+                        if (node.connector == null && node.loupe == null) {
+                            DocumentRepeatSection(controller = controller, node = node)
+                        }
                         // Last, so it does not add a tab stop ahead of the everyday sections.
                         DocumentMagicMoveSection(controller = controller, node = node)
                     }

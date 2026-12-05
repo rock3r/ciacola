@@ -27,6 +27,18 @@ object MotionPresetDeclarations {
     const val SHAKE: String = "shake"
     const val COLOR_PULSE: String = "colorPulse"
 
+    /** Repeater preset: turns or sways the direction of a `repeat` line (a solid 2D extrusion). */
+    const val DEPTH_STACK: String = "depthStack"
+
+    /** Repeater preset: reveals a `repeat` field from the centre out, or runs a wave through it. */
+    const val LETTER_FIELD: String = "letterField"
+
+    /** Presets that animate the node's `repeat` copies rather than per-piece channels. */
+    val REPEATER_PRESETS: Set<String> = setOf(DEPTH_STACK, LETTER_FIELD)
+
+    /** `letterField` wave modes: `ripple` spreads from the centre, `wave` crosses the field left to right. */
+    val LETTER_FIELD_MODES: List<String> = listOf("ripple", "wave")
+
     /** Default `colorPulse` tint when the build gives none and no theme accent is at hand. */
     const val COLOR_PULSE_FALLBACK_HEX: String = "#FF9F0A"
 
@@ -282,6 +294,48 @@ object MotionPresetDeclarations {
                 ParamSpec.FloatParam("cycles", label = "Pulses", defaultValue = 1f, range = 0f..50f, step = 0.25f),
             ),
             defaultDurationMs = 800,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = DEPTH_STACK,
+            tier = EffectTier.Layer,
+            isEmphasis = true,
+            args = listOf(
+                ParamSpec.FloatParam("turns", label = "Turns (whole)", defaultValue = 1f, range = 0f..20f, step = 1f),
+                ParamSpec.FloatParam("swing", label = "Sway instead (deg)", defaultValue = 0f, range = 0f..180f, step = 1f),
+                // Whole or half sways only: they are the counts that end at rest (the runtime rounds to them).
+                ParamSpec.FloatParam("cycles", label = "Sways", defaultValue = 1f, range = 0.5f..50f, step = 0.5f),
+                // Used only when the node has no `repeat` of its own.
+                ParamSpec.IntParam("count", label = "Copies (no repeat)", defaultValue = 30, range = 1..RepeatDefaults.COPY_BUDGET),
+                ParamSpec.FloatParam("distance", label = "Step (no repeat)", defaultValue = 3f, range = 0f..100f, step = 0.5f),
+                ParamSpec.FloatParam("angle", label = "Direction (no repeat, deg)", defaultValue = 45f, range = -180f..180f, step = 1f),
+                ParamSpec.ColorParam("nearColor", label = "Near colour (no repeat)", defaultValue = Color(0xFFFF9F0A)),
+                ParamSpec.ColorParam("farColor", label = "Far colour (no repeat)", defaultValue = Color(0xFF1A1426)),
+            ),
+            defaultDurationMs = 4000,
+            defaultCurve = Curve.Linear,
+        ),
+        BuildEffectDeclaration(
+            id = LETTER_FIELD,
+            tier = EffectTier.Layer,
+            args = listOf(
+                ParamSpec.ChoiceParam("mode", label = "Wave", defaultValue = "ripple", choices = LETTER_FIELD_MODES),
+                ParamSpec.FloatParam("lift", label = "Lift (em)", defaultValue = 0.25f, range = -3f..3f, step = 0.01f),
+                ParamSpec.FloatParam("swell", label = "Swell", defaultValue = 0.15f, range = -1f..2f, step = 0.01f),
+                ParamSpec.FloatParam("tilt", label = "Tilt (deg)", defaultValue = 8f, range = -90f..90f, step = 0.5f),
+                ParamSpec.FloatParam("dim", label = "Dim at trough", defaultValue = 0.5f, range = 0f..1f, step = 0.05f),
+                ParamSpec.FloatParam("cycles", label = "Cycles", defaultValue = 1f, range = 0f..50f, step = 0.25f),
+                ParamSpec.FloatParam("phasePerCopy", label = "Phase per cell", defaultValue = 0.12f, range = -1f..1f, step = 0.01f),
+                // Above 0, so the wave always fades out and the build ends at rest.
+                ParamSpec.FloatParam("fade", label = "Fade in/out share", defaultValue = 0.15f, range = 0.02f..0.5f, step = 0.01f),
+                ParamSpec.FloatParam("spread", label = "Entrance spread", defaultValue = 0.7f, range = 0f..1f, step = 0.05f),
+                // Used only when the node has no `repeat` of its own.
+                ParamSpec.IntParam("columns", label = "Columns (no repeat)", defaultValue = 9, range = 1..60),
+                ParamSpec.IntParam("rows", label = "Rows (no repeat)", defaultValue = 7, range = 1..60),
+                ParamSpec.FloatParam("farOpacity", label = "Far opacity (no repeat)", defaultValue = 0.2f, range = 0f..1f, step = 0.05f),
+                ParamSpec.FloatParam("farScale", label = "Far scale (no repeat)", defaultValue = 0.7f, range = 0.05f..4f, step = 0.05f),
+            ),
+            defaultDurationMs = 2400,
             defaultCurve = Curve.Linear,
         ),
     )

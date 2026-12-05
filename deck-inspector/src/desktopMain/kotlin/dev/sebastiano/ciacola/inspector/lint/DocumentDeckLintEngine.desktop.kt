@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.hidesRepeatOriginal
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -781,7 +782,7 @@ class DocumentDeckLintEngine(
                 for (j in i + 1 until textEntries.size) {
                     val a = textEntries[i]
                     val b = textEntries[j]
-                    if (a.node.id in b.ancestorIds || b.node.id in a.ancestorIds) continue
+                    if (a.node.id in b.ancestorIds || b.node.id in a.ancestorIds || a.node.hidesRepeatOriginal || b.node.hidesRepeatOriginal) continue
                     val inter = a.bounds.intersect(b.bounds)
                     if (inter.width > 1f && inter.height > 1f) {
                         val area = inter.width * inter.height

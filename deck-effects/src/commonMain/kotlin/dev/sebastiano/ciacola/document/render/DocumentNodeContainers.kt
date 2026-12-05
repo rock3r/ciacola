@@ -372,7 +372,7 @@ private fun rememberFlowChildWeight(
                 densityValue = densityValue,
                 colorResolver = ctx.colorResolver,
                 reducedMotion = ctx.reducedMotion,
-                specimenDecl = desc.rawNode.specimen?.ref?.let { ctx.config.specimens.find(it) },
+                specimenDecl = desc.settledNode.specimen?.ref?.let { ctx.config.specimens.find(it) },
                 inheritedDelivery = null,
                 magicMoveUnmatchedAlpha = 1f,
                 incomingTransition = ctx.incomingTransition,

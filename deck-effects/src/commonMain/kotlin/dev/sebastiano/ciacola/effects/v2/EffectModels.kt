@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import dev.sebastiano.ciacola.document.RepeatMotion
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -276,6 +277,11 @@ data class LayerState(
     val rotationY: Float = 0f,
     val cameraDistance: Float = 0f,
     /**
+     * Animation of the node's `repeat` copies from a repeater preset (`depthStack`, `letterField`),
+     * or `null`. Only the node repeater draws it; other layers ignore it.
+     */
+    val repeat: RepeatMotion? = null,
+    /**
      * How a text piece paints its glyphs (an outline trace or an aurora fill), or `null` for its
      * normal paint. Only text renderers that draw pieces apply it; other layers ignore it.
      */
@@ -297,6 +303,7 @@ data class LayerState(
             distortion == null &&
             rotationX == 0f &&
             rotationY == 0f &&
+            repeat == null &&
             glyphPaint == null
 
     override fun equals(other: Any?): Boolean {
@@ -319,6 +326,7 @@ data class LayerState(
             rotationX == other.rotationX &&
             rotationY == other.rotationY &&
             cameraDistance == other.cameraDistance &&
+            repeat == other.repeat &&
             glyphPaint == other.glyphPaint
     }
 
@@ -340,6 +348,7 @@ data class LayerState(
         result = 31 * result + rotationX.hashCode()
         result = 31 * result + rotationY.hashCode()
         result = 31 * result + cameraDistance.hashCode()
+        result = 31 * result + (repeat?.hashCode() ?: 0)
         result = 31 * result + (glyphPaint?.hashCode() ?: 0)
         return result
     }

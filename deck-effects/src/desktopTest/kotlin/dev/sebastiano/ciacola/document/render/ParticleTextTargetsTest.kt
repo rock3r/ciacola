@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertTrue
@@ -18,6 +19,8 @@ import kotlin.test.assertTrue
 class ParticleTextTargetsTest {
 
     private fun layout(text: String): TextLayoutResult {
+        // Register the Compose text stack here: the test must not depend on another class running first.
+        MagicTextV2TestSupport.ensureComposeRegistered()
         val density = Density(1f, 1f)
         val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
         return measurer.measure(text, TextStyle(fontSize = 120.sp))

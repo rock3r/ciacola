@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "id": "repeater",
+  "title": "Repeater",
+  "stage": { "width": 1920, "height": 1080 },
+  "defaultTheme": "dark",
+  "fonts": [
+    { "family": "Inter", "src": "fonts/Inter-Regular.ttf", "weight": 400 },
+    { "family": "Inter", "src": "fonts/Inter-Bold.ttf", "weight": 700 },
+    { "family": "Inter", "src": "fonts/Inter-ExtraBold.ttf", "weight": 800 }
+  ],
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#FF6B5E",
+        "surface": "#171B24",
+        "elevatedSurface": "#202634",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "depth",
+      "title": "Layered depth stack",
+      "beats": [
+        { "notes": "Base: the static depth stack. Thirty copies behind the word, each 4 units further down and right, ramping from the accent to a dark tone." },
+        { "notes": "The extrusion direction turns slowly round the word, looping while the beat is held." }
+      ],
+      "nodes": [
+        {
+          "id": "depth:word",
+          "frame": { "x": 160, "y": 380, "w": 1600, "h": 280 },
+          "text": { "value": "DEPTH", "font": "Inter", "size": 240, "lineHeight": 280, "weight": 800, "align": "center" },
+          "repeat": {
+            "count": 30,
+            "step": { "x": 4, "y": 4 },
+            "colors": { "from": "accent", "to": "#1A1426" }
+          },
+          "builds": [
+            { "kind": "emphasis", "beat": 1, "effect": "depthStack", "args": { "turns": 1 }, "durationMs": 8000, "repeat": "loop" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "field",
+      "title": "Letter Field",
+      "beats": [
+        { "notes": "Base: the title alone." },
+        { "notes": "The field of letters opens from the centre out behind the title." },
+        { "notes": "A ripple runs out through the field, looping while the beat is held." }
+      ],
+      "nodes": [
+        {
+          "id": "field:letters",
+          "frame": { "x": 830, "y": 500, "w": 260, "h": 80 },
+          "text": { "value": "LETTER", "font": "Inter", "size": 48, "lineHeight": 64, "weight": 700, "align": "center", "color": "muted" },
+          "repeat": {
+            "layout": "grid",
+            "columns": 8,
+            "rows": 13,
+            "spacing": { "x": 250, "y": 86 },
+            "scale": { "from": 1, "to": 0.8 },
+            "opacity": { "from": 0.55, "to": 0.12 },
+            "colors": { "from": "accent", "to": "muted" },
+            "original": false
+          },
+          "builds": [
+            { "kind": "enter", "beat": 1, "effect": "letterField", "args": { "spread": 0.75 }, "durationMs": 1600 },
+            {
+              "kind": "emphasis",
+              "beat": 2,
+              "effect": "letterField",
+              "args": { "mode": "ripple", "lift": 0.3, "swell": 0.2, "tilt": 6, "phasePerCopy": 0.14 },
+              "durationMs": 3200,
+              "repeat": "loop"
+            }
+          ]
+        },
+        {
+          "id": "field:title",
+          "frame": { "x": 160, "y": 430, "w": 1600, "h": 220 },
+          "text": { "value": "Letter Field", "font": "Inter", "size": 180, "lineHeight": 220, "weight": 800, "align": "center" }
+        }
+      ]
+    }
+  ]
+}

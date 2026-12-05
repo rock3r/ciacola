@@ -289,7 +289,9 @@ class MotionChannelsTest {
     fun `presets are registered with declared arguments`() {
         for (id in MotionPresetDeclarations.ids) {
             val decl = BuildEffectRegistry.Standard.find(id)
-            assertTrue(decl != null && decl.supportsPieceDelivery && decl.args.isNotEmpty(), id)
+            // The repeater presets animate a node's copies as a whole, so they take no pieces.
+            val piecesExpected = id !in MotionPresetDeclarations.REPEATER_PRESETS
+            assertTrue(decl != null && decl.supportsPieceDelivery == piecesExpected && decl.args.isNotEmpty(), id)
         }
         val unknownArg = presetDocument(emptyMap()).let { d ->
             val node = d.slides.single().nodes.single()
