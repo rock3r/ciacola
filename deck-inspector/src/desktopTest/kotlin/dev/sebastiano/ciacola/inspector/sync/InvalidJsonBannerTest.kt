@@ -393,7 +393,7 @@ class InvalidJsonBannerTest {
     }
 
     @Test
-    fun reloadedFromDiskBannerIsOneStockLineWithUndoReloadAndDismiss() = runComposeUiTest {
+    fun reloadedFromDiskShowsNoBannerAndUndoRestoresStudioVersion() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("ciacola-reload-notice-")
         val deckFile = tempDir.resolve("talk.deck.json")
         writeDeck(deckFile, document)
@@ -415,17 +415,19 @@ class InvalidJsonBannerTest {
             }
             waitForIdle()
             assertEquals("External Title", store.document.title)
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertExists()
-            onNodeWithText(SyncBannerLabels.EXTERNAL_RELOAD_TEXT, useUnmergedTree = true).assertExists()
-            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertExists()
-            val height = onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).getBoundsInRoot().let { it.bottom - it.top }
-            assertTrue(height < 56.dp, "Reload banner should be one compact line, was $height tall")
+            assertEquals(1L, controller.externalReloadCount)
+            // A routine reload is not a banner: nothing above the stage, and no Keep Studio Version.
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertDoesNotExist()
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertDoesNotExist()
+            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION, useUnmergedTree = true).assertDoesNotExist()
 
-            // Keep Studio Version puts Studio's version back and clears the notice.
-            onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION).performClick()
-            waitUntil(timeoutMillis = 10_000) { store.document.title == "Studio Title" }
+            // The reload is the latest undo step, so Undo puts Studio's version back and saves it.
+            runOnIdle { store.undo() }
+            assertEquals("Studio Title", store.document.title)
+            assertEquals(SyncState.Saved, runBlocking { sync.flushNow() })
+            assertEquals(CanonicalJson.print(store.document), Files.readString(deckFile))
             waitForIdle()
-            onNodeWithTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER).assertDoesNotExist()
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertDoesNotExist()
         } finally {
             sync.close()
             tempDir.toFile().deleteRecursively()

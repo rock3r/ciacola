@@ -1,7 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import java.io.IOException
@@ -92,12 +92,18 @@ class DeckFileSync(
     var externalEditLintWarnings: List<DocumentIssue> = emptyList()
         private set
 
-    var externalReloadNotice: ExternalReloadNotice? by mutableStateOf(null)
+    /**
+     * Counts clean external reloads that changed the document. Each one is an ordinary
+     * "External change" entry in the store's undo history, so undo restores Studio's previous
+     * version and redo re-applies the disk version. Studio watches this count to show a short,
+     * passive cue instead of a banner.
+     */
+    var externalReloadCount: Long by mutableLongStateOf(0L)
         private set
 
-    private fun publishExternalReloadNotice(value: ExternalReloadNotice?) {
+    private fun publishExternalReload() {
         Snapshot.withMutableSnapshot {
-            externalReloadNotice = value
+            externalReloadCount++
         }
     }
 
@@ -323,7 +329,6 @@ class DeckFileSync(
             } else {
                 store.reconcileSyncState()
             }
-            publishExternalReloadNotice(null)
             store.sync
         }
     }
@@ -374,32 +379,8 @@ class DeckFileSync(
                     store.reconcileSyncState(clearConflict = true)
                 }
             }
-            publishExternalReloadNotice(null)
             store.sync
         }
-    }
-
-    /** Restores Studio's pre-reload document when an external disk edit auto-reloaded over local undo history. */
-    suspend fun keepStudioVersionAfterExternalReload(): SyncState = withContext(ioDispatcher) {
-        ioMutex.withLock {
-            val notice = externalReloadNotice ?: return@withLock store.sync
-            val restored = store.applyExternalChangeIfClean(
-                newDocument = notice.previousDocument,
-                conflictOnDirty = null,
-                label = "Keep Studio Version",
-                expectedRevision = notice.reloadedAtRevision,
-                markAsSaved = false,
-            )
-            publishExternalReloadNotice(null)
-            if (restored != null) {
-                writeIfDirtyInternal(forceWrite = true)
-            }
-            store.sync
-        }
-    }
-
-    fun clearExternalReloadNotice() {
-        publishExternalReloadNotice(null)
     }
 
     /**
@@ -449,7 +430,6 @@ class DeckFileSync(
                     diskHash = SyncFilesHelper.sha256Hex(targetBytes)
                     recordStatSnapshot()
                     store.setSyncState(SyncState.Saved)
-                    publishExternalReloadNotice(null)
                     Result.success(recoveryCopy)
                 }
 
@@ -808,7 +788,6 @@ class DeckFileSync(
         inFlightRevision = null
         diskHash = newHash
         store.markSaved(capturedRev)
-        publishExternalReloadNotice(null)
         recordStatSnapshot()
 
         stepHook(SyncStep.WriteAfterDeleteJournal)
@@ -1020,7 +999,6 @@ class DeckFileSync(
                     return decoded
                 }
                 stepHook(SyncStep.PollBeforeApplyExternal)
-                val hadLocalHistory = store.canUndo || store.canRedo
                 val previousDoc = store.applyExternalChangeIfClean(
                     newDocument = decoded.document,
                     conflictOnDirty = ConflictInfo(
@@ -1036,14 +1014,7 @@ class DeckFileSync(
                 if (previousDoc != null) {
                     externalEditLintWarnings = FragmentProvenance.lintExternalDocumentEdit(previousDoc, decoded.document)
                     diskHash = currentHash
-                    if (hadLocalHistory) {
-                        publishExternalReloadNotice(
-                            ExternalReloadNotice(
-                                previousDocument = previousDoc,
-                                reloadedAtRevision = store.revision,
-                            ),
-                        )
-                    }
+                    if (previousDoc != decoded.document) publishExternalReload()
                 }
             }
         }
@@ -1060,7 +1031,6 @@ class DeckFileSync(
 
     private fun clearNotices() {
         synchronized(noticesLock) { notices.clear() }
-        publishExternalReloadNotice(null)
     }
 
     private fun recordStatSnapshot() {

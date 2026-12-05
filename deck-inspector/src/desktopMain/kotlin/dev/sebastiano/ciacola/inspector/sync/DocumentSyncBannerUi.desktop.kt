@@ -30,7 +30,6 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 object SyncUiTestTags {
     const val STICKY_BANNER = "sync-sticky-banner"
-    const val EXTERNAL_RELOAD_BANNER = "sync-external-reload-banner"
     const val STATUS_NOTICE_BANNER = "sync-status-notice-banner"
     const val BTN_OVERWRITE_INVALID = "sync-overwrite-invalid"
     const val BTN_OPEN_RECOVERY = "sync-open-recovery"
@@ -48,9 +47,7 @@ object SyncUiTestTags {
 
 /** Text of the sync banners and their link actions, shared with tests. */
 object SyncBannerLabels {
-    const val EXTERNAL_RELOAD_TEXT = "The deck file changed on disk, so Studio reloaded it."
     const val DISMISS = "Dismiss"
-    const val DISMISS_RELOAD_NOTICE = "Dismiss reload notice"
     const val DISMISS_MESSAGE = "Dismiss message"
     const val CONFLICT_UNWRITTEN_TEXT = "The deck file changed on disk while Studio had unsaved edits."
     const val CONFLICT_OVERWROTE_TEXT = "Studio saved over a change made on disk. The other version is in a recovery copy."
@@ -66,8 +63,7 @@ object SyncBannerLabels {
 
 /**
  * Edge-to-edge stock Jewel `Default*Banner` shown above the stage while [SyncState] is `Conflict`,
- * `ExternalInvalid`, `WriteFailed`, or `ReadOnly`, plus the transient external-reload and action
- * feedback notices. Every banner is one line with at most three link actions; longer detail is in
+ * `ExternalInvalid`, `WriteFailed`, or `ReadOnly`, plus action feedback notices. Every banner is one line with at most three link actions; longer detail is in
  * a tooltip on the text, or in the invalid-JSON Details popup.
  */
 @Composable
@@ -94,29 +90,8 @@ fun DocumentSyncStatusBanner(
     if (!controller.shouldShowStickyBanner) {
         if (hideForAudience) return
         Column(modifier = modifier.fillMaxWidth()) {
-            if (controller.externalReloadNotice != null) {
-                // Not timed: it stays until the user dismisses it, keeps the Studio version, or edits the deck.
-                DefaultInformationBanner(
-                    text = SyncBannerLabels.EXTERNAL_RELOAD_TEXT,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(SyncUiTestTags.EXTERNAL_RELOAD_BANNER),
-                    linkActions = {
-                        action(SyncBannerLabels.KEEP_STUDIO_VERSION) {
-                            if (!latestController.isBusy) scope.launch { latestController.keepStudioVersionAfterExternalReload() }
-                        }
-                    },
-                    iconActions = {
-                        iconAction(
-                            AllIconsKeys.Actions.Close,
-                            SyncBannerLabels.DISMISS_RELOAD_NOTICE,
-                            SyncBannerLabels.DISMISS,
-                        ) {
-                            latestController.dismissExternalReloadNotice()
-                        }
-                    },
-                )
-            }
+            // A routine clean reload shows no banner: the window border shimmers once instead
+            // (externalReloadShimmer), and Undo restores Studio's previous version.
             if (statusNotice != null) {
                 SyncStatusNoticeBanner(statusNotice, Modifier, dismissNotice)
             }

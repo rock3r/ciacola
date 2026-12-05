@@ -9,7 +9,6 @@ import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
-import dev.sebastiano.ciacola.document.ExternalReloadNotice
 import dev.sebastiano.ciacola.document.QuarantineEntry
 import dev.sebastiano.ciacola.document.QuarantineKind
 import dev.sebastiano.ciacola.document.RecoveryNotice
@@ -90,10 +89,12 @@ class DocumentSyncController(
     val syncState: SyncState
         get() = store.sync
 
-    val externalReloadNotice: ExternalReloadNotice?
-        get() = fileSync.externalReloadNotice?.takeUnless { notice ->
-            store.revision != notice.reloadedAtRevision || store.isDirty || store.hasOpenTransaction
-        }
+    /**
+     * Counts clean external reloads. A reload is a normal undo step, so the window shows only a
+     * short passive cue for it ([ExternalReloadShimmerState]) and Undo restores Studio's version.
+     */
+    val externalReloadCount: Long
+        get() = fileSync.externalReloadCount
 
     val recoveryNotices: List<RecoveryNotice>
         get() = fileSync.recoveryNotices
@@ -118,29 +119,6 @@ class DocumentSyncController(
 
     internal fun setBusyForTest(busy: Boolean) {
         isBusy = busy
-    }
-
-    /** Restores Studio's pre-reload document when disk changed externally over local undo history. */
-    suspend fun keepStudioVersionAfterExternalReload(): SyncState {
-        isBusy = true
-        statusNotice = null
-        return try {
-            val result = fileSync.keepStudioVersionAfterExternalReload()
-            refreshRecoveryEntries()
-            result
-        } catch (t: Throwable) {
-            setStatusNotice(
-                "Keep Studio Version failed: ${t.message ?: t::class.simpleName}",
-                SyncStatusSeverity.Error,
-            )
-            store.sync
-        } finally {
-            isBusy = false
-        }
-    }
-
-    fun dismissExternalReloadNotice() {
-        fileSync.clearExternalReloadNotice()
     }
 
     /**
