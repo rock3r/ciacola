@@ -140,20 +140,21 @@ fun reviewAgentStatus(
         Duration.between(beatAt, now) <= freshFor
     val latestClaimAt = activeClaims.mapNotNull { it.claimedAtInstant() }.maxOrNull()
     val lastSign = listOfNotNull(beatAt, latestClaimAt).maxOrNull()
+    val pushedRecent = pushedCount > 0 && beatAt != null && Duration.between(beatAt, now) <= workingFor
 
     if (activeClaims.isNotEmpty()) {
         // Claims with no time at all predate timestamps; there is nothing to age them by, so
         // report them as work in progress, which is what the review panel already says.
         val claimsRecent = latestClaimAt == null || Duration.between(latestClaimAt, now) <= workingFor
         if (claimsRecent) return ReviewAgentStatus.Working(activeClaims.size + pushedCount, latestClaimAt)
+        // Old claims are an earlier session's leftovers; a fresh push is the agent's current work.
+        if (pushedRecent) return ReviewAgentStatus.Working(pushedCount, beatAt)
         // Old claims and a waiter running again: the agent is back for more, and the old
         // requests are somebody's leftovers rather than its current work.
         if (listeningNow) return ReviewAgentStatus.Listening(beatAt!!)
         return ReviewAgentStatus.Away(lastSign!!, heldCount = activeClaims.size)
     }
-    if (pushedCount > 0 && beatAt != null && Duration.between(beatAt, now) <= workingFor) {
-        return ReviewAgentStatus.Working(pushedCount, beatAt)
-    }
+    if (pushedRecent) return ReviewAgentStatus.Working(pushedCount, beatAt)
     if (listeningNow) return ReviewAgentStatus.Listening(beatAt!!)
     if (lastSign != null) return ReviewAgentStatus.Away(lastSign)
     return ReviewAgentStatus.NotSeen

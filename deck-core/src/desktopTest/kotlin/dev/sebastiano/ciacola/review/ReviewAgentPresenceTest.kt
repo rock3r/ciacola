@@ -155,6 +155,18 @@ class ReviewAgentPresenceTest {
     }
 
     @Test
+    fun anOldClaimDoesNotHideAFreshPush() {
+        // A claim from an earlier session, older than the working window, and a push just now.
+        val status = reviewAgentStatus(
+            beat(2, listening = false),
+            listOf(claim("leftover", minutesAgo = 120)),
+            now,
+            pushedCount = 2,
+        )
+        assertEquals(ReviewAgentStatus.Working(2, now.minusSeconds(2)), status)
+    }
+
+    @Test
     fun pushedRequestsWithNoRecentSignOfLifeReadAsAway() {
         val old = 2 * 3600L
         assertEquals(
