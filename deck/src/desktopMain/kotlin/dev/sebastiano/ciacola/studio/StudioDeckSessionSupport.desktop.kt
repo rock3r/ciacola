@@ -264,10 +264,15 @@ internal fun pickCodeSchemeFile(): Path? {
 
 /**
  * Runs before the outgoing deck is flushed for a deck switch, opening a deck, closing the window or
- * quit. It first saves every open live text edit (the stage session and the inspector Text field,
- * see [saveOpenTextEdits]) into the outgoing store, then cancels uncommitted drags, then commits an
- * open speaker-notes draft, so the flush that follows persists them (and nothing can land in the
- * incoming deck). Saving comes first: cancelling gestures must never be what ends a text edit.
+ * quitting. Typed text lands in the outgoing store, so the flush that follows persists it and nothing
+ * can land in the incoming deck:
+ * 1. every open live text edit is saved (the stage session and the inspector Text field, see
+ *    [DocumentElementInspectorController.saveOpenTextEdits]). Saving comes first: cancelling
+ *    gestures must never be what ends a text edit;
+ * 2. uncommitted drags are cancelled;
+ * 3. every field registered in [StudioWorkspaceController.pendingTextEdits] saves its typed text
+ *    (the Studio speaker notes draft, the inspector's element and theme fields);
+ * 4. an open Presenter notes draft is committed.
  */
 internal fun prepareToLeaveDeck(
     workspace: StudioWorkspaceController,
@@ -276,6 +281,7 @@ internal fun prepareToLeaveDeck(
 ) {
     elementController.saveOpenTextEdits()
     workspace.cancelAnyActiveGesture()
+    workspace.pendingTextEdits.flushAll()
     presenterController?.commitEditingNotesIfDirty()
 }
 

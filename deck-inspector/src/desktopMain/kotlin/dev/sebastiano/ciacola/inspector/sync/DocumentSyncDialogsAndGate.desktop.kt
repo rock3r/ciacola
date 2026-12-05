@@ -678,6 +678,10 @@ fun DocumentLoadStateGate(
                             isAudiencePresenting = isAudiencePresentingProvider(),
                             targetFilePath = targetFilePath,
                         )
+                        DocumentRejectedEditBanner(
+                            store = store,
+                            isAudiencePresenting = isAudiencePresentingProvider(),
+                        )
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             loadedContent()
                         }

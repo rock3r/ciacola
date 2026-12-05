@@ -137,6 +137,7 @@ private fun ImageSourceField(
     }
     TextField(
         state = edit.state,
+        readOnly = edit.readOnly,
         enabled = enabled && LocalInspectorEnabled.current,
         outline = if (edit.invalid) Outline.Error else Outline.None,
         textStyle = inspectorBodyStyle(),

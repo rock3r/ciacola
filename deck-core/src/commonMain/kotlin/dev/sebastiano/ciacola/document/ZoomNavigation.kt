@@ -36,6 +36,13 @@ enum class ZoomBackground {
 object ZoomNavigation {
 
     /**
+     * Whether [transition] is a zoom out. The direction is trimmed and compared without case, as the
+     * validator and the renderer do.
+     */
+    fun isZoomOut(transition: TransitionSpec): Boolean =
+        transition.type == TransitionType.Zoom && transition.direction?.trim().equals("out", ignoreCase = true)
+
+    /**
      * [doc] with every reprise slide filled in from its hub (see [resolveReprise]); [doc] itself
      * when it has none, so callers can memoize on identity.
      */
@@ -117,7 +124,7 @@ object ZoomNavigation {
      */
     fun departureLine(slide: SlideSpec, next: SlideSpec?, slidesById: Map<String, SlideSpec>): String? {
         val t = slide.transition?.takeIf { it.type == TransitionType.Zoom } ?: return null
-        return if (t.direction?.trim().equals("out", ignoreCase = true)) {
+        return if (isZoomOut(t)) {
             val hubId = next?.let { it.reprise ?: it.id } ?: return null
             "Returns to ${titleOf(slidesById[hubId], hubId)}"
         } else {
