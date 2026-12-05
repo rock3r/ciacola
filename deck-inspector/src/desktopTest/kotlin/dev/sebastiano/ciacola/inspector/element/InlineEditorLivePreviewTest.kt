@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -191,5 +194,50 @@ class InlineEditorLivePreviewTest {
 
         assertEquals("Hello", text(store), "Cancel restores the original text")
         assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun closingTheInspectorDoesNotCommitTheStagePreview() = runComposeUiTest {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        var inspectorShown by mutableStateOf(true)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.keymapTestRoot().size(380.dp, 1_400.dp)) {
+                    if (inspectorShown) DocumentElementInspectorUi(controller = c, onCopyText = { true })
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-inspector-text-section", useUnmergedTree = true).assertExists()
+        runOnIdle {
+            c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = " there")), "Hello there")
+        }
+        waitForIdle()
+        assertEquals("Hello there", text(store))
+
+        // The Text section's onDispose commits an inspector live edit; it must leave the stage preview open.
+        inspectorShown = false
+        waitForIdle()
+        assertTrue(c.isLiveTextEditOpen, "the stage preview survives the inspector closing")
+
+        runOnIdle { c.cancelInlineTextEdit() }
+        waitForIdle()
+        assertEquals("Hello", text(store), "Cancel still restores the original text")
+        assertFalse(store.hasOpenTransaction)
+        assertFalse(store.canUndo, "no undo step is left behind")
+    }
+
+    @Test
+    fun aSiblingGestureCommitEndsTheStageEditWithItsText() {
+        val (store, c) = editing(RichTextValue.Plain("Hello"))
+        c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!")), "Hello!")
+
+        // Studio commits sibling controllers' gestures before a timeline or theme gesture starts.
+        c.commitGesture()
+
+        assertNull(c.inlineEditingNodeId, "the editor closes, so Cancel cannot promise a rollback")
+        assertEquals("Hello!", text(store))
+        store.undo()
+        assertEquals("Hello", text(store), "the committed preview is one undo step")
     }
 }

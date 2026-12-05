@@ -195,9 +195,12 @@ fun Modifier.studioStageBindings(
     bindings
 }
 
-/** Jumps [delta] slides from where this animatic is heading, to that slide's first build step. */
+/** Jumps [delta] slides from the slide on stage, to that slide's first build step. */
 fun Animatic.stepSlides(delta: Int, scope: CoroutineScope) {
-    val target = slideStepTarget(targetIndex, delta, storyboard.scenes.size) ?: return
+    // The slide on stage, not targetIndex: a scrub paused at the start of a cross-slide segment
+    // shows this slide while targetIndex already names the next one.
+    val shown = Storyboard.Index(presentedLocation().first, 0)
+    val target = slideStepTarget(shown, delta, storyboard.scenes.size) ?: return
     if (target in storyboard.indices) scope.launch { jumpTo(target) }
 }
 

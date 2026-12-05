@@ -275,11 +275,14 @@ class DocumentElementInspectorController(
         activeTx = null
         gestureStartDocument = null
         tx.commit()
+        val endsStageEdit = liveTextEdit != null && inlineEditingNodeId != null // e.g. a sibling pane's gesture
         liveTextEdit?.let { if (it.isNotEmpty()) remapNotices = remapNotices + it }
         liveTextEdit = null
+        if (endsStageEdit) cancelInlineTextEdit() // Committed: closes the editor, nothing left to roll back.
     }
 
-    fun commitLiveTextEdit() = if (liveTextEdit != null) commitGesture() else Unit
+    /** Inspector blur or disposal never commits the stage editor's preview: its own Save or Cancel ends it. */
+    fun commitLiveTextEdit() = if (liveTextEdit != null && inlineEditingNodeId == null) commitGesture() else Unit
 
     fun cancelLiveTextEdit(): Boolean = liveTextEdit != null && cancelGesture()
 
