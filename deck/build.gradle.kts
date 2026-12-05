@@ -587,7 +587,7 @@ afterEvaluate {
 // links and interprets its code inside a single frame. That frame takes 30-100 ms, so the motion
 // visibly stutters. `:deck:trainRunAotCache` steps the app through a deck and writes
 // build/aot/run/ciacola.aot. `:deck:run` then uses that file when it exists. After a rebuild the
-// jars no longer match the cache: the JVM prints a warning and starts without it, so train again.
+// jars no longer match the cache: the JVM prints an error and starts without it, so train again.
 // ---------------------------------------------------------------------------------------------
 
 val runAotCacheFile: Provider<RegularFile> = layout.buildDirectory.file("aot/run/ciacola.aot")
@@ -615,7 +615,9 @@ afterEvaluate {
         javaLauncher.set(run.javaLauncher)
         classpath = run.classpath
         mainClass.set(run.mainClass)
-        jvmArgs(run.jvmArgs.orEmpty())
+        // The cache only loads when the JVM options match, so start from exactly the run task's
+        // options (this also drops the ones added to every JavaExec task, which run does not get).
+        jvmArgs = run.jvmArgs.orEmpty()
         val cache = runAotCacheFile.get().asFile
         val deck = runAotTrainingDeck.get()
         inputs.property("deck", deck)

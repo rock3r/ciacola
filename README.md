@@ -41,8 +41,8 @@ with, removes most of this work. Train one with the deck you will present, then 
 ./gradlew :deck:run -Pciacola.deck=<id>                      # uses build/aot/run/ciacola.aot
 ```
 
-The training run takes a few minutes and opens a window. Train again after you change code: the
-JVM prints a warning and ignores a cache that no longer matches the jars.
+The training run takes a few minutes and opens a window. Train again after you change code: when
+the cache no longer matches the jars, the JVM prints an error about it and starts without it.
 
 ### App log
 
