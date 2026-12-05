@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -371,9 +372,21 @@ internal fun TimelineHeaderBand(
                 },
         ) {
         // 1. Slide clips (meeting at transition midpoints) + Premiere-style straddling transitions + playhead.
+        // Right-clicking a slide clip opens the host's slide menu for that slide.
+        var slideMenuPointerX by remember { mutableFloatStateOf(0f) }
+        CiacolaContextMenuArea(
+            entries = {
+                val ms = viewport.timeForX(slideMenuPointerX, surface).roundToInt()
+                val slide = latestSlides.lastOrNull { ms >= it.startMs } ?: latestSlides.firstOrNull()
+                slide?.let { TimelineSlideMenus.entriesFor(controller, it.slideId) }.orEmpty()
+            },
+        ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .onPointerEvent(PointerEventType.Press, pass = PointerEventPass.Initial) { event ->
+                    event.changes.firstOrNull()?.let { slideMenuPointerX = it.position.x }
+                }
                 // Keyed on the controller/viewport so a deck switch (new controller) restarts the
                 // gesture; the focus callback is read through `rememberUpdatedState`.
                 .pointerInput(surface, controller, viewport) {
@@ -610,6 +623,7 @@ internal fun TimelineHeaderBand(
                 }
                 drawPath(cap, color = Color(0xFFFF6B57))
             }
+        }
         }
 
         // 2. Beat ticks (only visible ones are composed) with select/seek + `Add Beat After` / `Delete Beat` menu.
