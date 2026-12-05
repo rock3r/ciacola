@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -20,8 +21,10 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.TextPayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.math.abs
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -237,6 +240,47 @@ class TextMorphSequencedPhasesTest {
         assertEquals(0, after.exit.delayMs)
         assertEquals(250, after.exit.durationMs)
         assertEquals(125, after.move.delayMs, "Move starts halfway through the exit, with no stagger offset added")
+    }
+
+    @Test
+    fun shrinkingAMorphWhoseDefaultSpringMoveEndsLastMovesTheSpringEarlier() {
+        // Removal only: Exit then a spring Move whose start chains on the exit (no delay set).
+        val morph = TextMorphSpec(phases = Phases(move = Timing(curve = Curve.Spring(0.8, 420.0))))
+        val store = DeckDocumentStore(twoExitingWordsDoc(morph), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        val slots = controller.morphRef().trackPlan.pieces!!.slots
+        assertEquals(SlotPhase.Move, slots.maxBy { it.endMs }.phase, "The spring move ends the bar")
+        val before = controller.morphRef().trackPlan.durationMs
+        val springStart = slots.single { it.address == "@size" }.startMs
+
+        val target = before - 60
+        assertTrue(controller.resizeTrackBarDuration(controller.morphRef(), target, useActiveGesture = false))
+        val after = controller.morphRef().trackPlan
+        assertTrue(abs(after.durationMs - target) <= 1, "The bar ends where it was dropped: ${after.durationMs}")
+        val build = store.document.slides[0].nodes.single().builds.single() as Build.Change
+        assertTrue(build.durationMs!! < 500, "A shorter base moves the spring earlier: ${build.durationMs}")
+        assertNull(build.morph?.phases?.move?.delayMs, "The spring keeps its chained start")
+        assertTrue(after.pieces!!.slots.single { it.address == "@size" }.startMs < springStart)
+    }
+
+    @Test
+    fun growingADefaultMorphPastTwoMinutesKeepsTheRequestedLength() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertTrue(controller.resizeTrackBarDuration(controller.morphRef(), 150_000, useActiveGesture = false))
+        assertTrue(abs(controller.morphRef().trackPlan.durationMs - 150_000) <= 1, "Not cut to 120 s")
+        val build = store.document.slides[0].nodes.single().builds.single() as Build.Change
+        assertEquals(150_000, build.durationMs, "The base of an all-default morph is its span")
+    }
+
+    @Test
+    fun theBaseSearchBracketsAnyTargetAndSaysWhenNoBaseReachesIt() {
+        assertEquals(150_000, TextMorphResizePlanner.baseForSpan(150_000) { it })
+        assertEquals(5_000_000, TextMorphResizePlanner.baseForSpan(10_000_000) { it * 2 })
+        assertNull(TextMorphResizePlanner.baseForSpan(100) { 500 + it }, "Shorter than the span at D = 0")
+        assertNull(TextMorphResizePlanner.baseForSpan(1_000) { 500 }, "A span that never grows")
+        assertNull(TextMorphResizePlanner.baseForSpan(1_000) { if (it < 10) 500 else 2_000 }, "A span that jumps past it")
+        assertFalse(TextMorphResizePlanner.baseForSpan(2_000) { if (it < 10) 500 else 2_000 } == null)
     }
 
     @Test

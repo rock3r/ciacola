@@ -13,12 +13,38 @@ import dev.sebastiano.ciacola.document.TextMorphPhaseDefaults
  * A morph's phases resolve through [TextMorphPhaseDefaults], the same code the planner uses. Unset
  * durations scale with the morph's base duration `D`, and unset delays chain on the phases before
  * them. So the planner first tries to reach the span by changing `D` alone, which keeps every
- * default proportional. When `D` cannot reach the span (every phase has an explicit duration, or an
- * explicit phase already ends past the target), it writes explicit phase durations instead and pins
- * the current delays, so no phase start moves while its neighbours change length.
+ * default proportional. When no `D` gives the span (every phase has an explicit duration, an
+ * explicit phase already ends past the target, or the span jumps past it), it writes explicit phase
+ * durations instead and pins the current delays, so no phase start moves while its neighbours
+ * change length.
  */
 internal object TextMorphResizePlanner {
-    private const val MAX_BASE_DURATION_MS = 120_000
+    /**
+     * The largest `D` the search tries (about 74 hours). It only stops the search for a span that
+     * does not grow with `D`; such a span then gets an explicit edit, never a shorter `D`.
+     */
+    private const val MAX_SEARCH_BASE_MS = 1 shl 28
+
+    /**
+     * The smallest `D` whose span reaches [targetSpanMs] exactly (to 1 ms of rounding), or `null`
+     * when no `D` does: the span never gets that short, never grows that long, or jumps past it.
+     * The span never shrinks as `D` grows, so the search first doubles an upper bound until it
+     * brackets the target, then bisects.
+     */
+    internal fun baseForSpan(targetSpanMs: Int, spanAt: (Int) -> Int): Int? {
+        if (spanAt(0) > targetSpanMs) return null
+        var hi = 1
+        while (spanAt(hi) < targetSpanMs) {
+            if (hi >= MAX_SEARCH_BASE_MS) return null
+            hi = minOf(hi * 2, MAX_SEARCH_BASE_MS)
+        }
+        var lo = 0
+        while (lo < hi) {
+            val mid = lo + (hi - lo) / 2
+            if (spanAt(mid) >= targetSpanMs) hi = mid else lo = mid + 1
+        }
+        return lo.takeIf { spanAt(it) - targetSpanMs <= 1 }
+    }
 
     /**
      * @param currentBaseDurationMs the morph's base duration `D` as the planner resolved it.
@@ -84,28 +110,22 @@ internal object TextMorphResizePlanner {
 
         val editable = present.filter { current.getValue(it).curve !is Curve.Spring }
         if (editable.isEmpty()) return null
-        val springFloorMs = present.filter { current.getValue(it).curve is Curve.Spring }
-            .maxOfOrNull { endOf(it, current.getValue(it)) } ?: 0
-        val targetSpanMs = maxOf(clamped, springFloorMs)
-        if (targetSpanMs == currentSpanMs) {
-            return if (clamped == currentSpanMs) DocumentTimelineMutationSupport.TextMorphResizePlan() else null
-        }
+        if (clamped == currentSpanMs) return DocumentTimelineMutationSupport.TextMorphResizePlan()
 
-        val spanFollowsBase = baseIsEditable && spanAt(currentBaseDurationMs + 1_000) != spanAt(currentBaseDurationMs)
-        if (spanFollowsBase && spanAt(0) <= targetSpanMs) {
-            // The span grows with `D`: find the smallest `D` that reaches the target.
-            var lo = 0
-            var hi = MAX_BASE_DURATION_MS
-            while (lo < hi) {
-                val mid = (lo + hi) / 2
-                if (spanAt(mid) >= targetSpanMs) hi = mid else lo = mid + 1
-            }
-            if (lo == currentBaseDurationMs) return null
-            return DocumentTimelineMutationSupport.TextMorphResizePlan(fallbackDurationMs = lo)
+        // Try `D` first. [spanAt] resolves every phase at each candidate `D`, springs included: a
+        // spring keeps its settle duration but its default start chains on the phases before it,
+        // so it moves with `D` and is not a floor here.
+        if (baseIsEditable) baseForSpan(clamped, ::spanAt)?.let { base ->
+            return if (base == currentBaseDurationMs) null else DocumentTimelineMutationSupport.TextMorphResizePlan(fallbackDurationMs = base)
         }
 
         // Explicit edit: pin every present phase's start, then stretch or trim the phases that end
-        // at (when growing) or past (when shrinking) the target.
+        // at (when growing) or past (when shrinking) the target. `D` does not change and every
+        // start is pinned, so a spring's current end is a real floor on this path only.
+        val springFloorMs = present.filter { current.getValue(it).curve is Curve.Spring }
+            .maxOfOrNull { endOf(it, current.getValue(it)) } ?: 0
+        val targetSpanMs = maxOf(clamped, springFloorMs)
+        if (targetSpanMs == currentSpanMs) return null
         val ends = editable.associateWith { endOf(it, current.getValue(it)) }
         val changed = if (targetSpanMs > currentSpanMs) {
             val lastEnd = ends.values.max()
