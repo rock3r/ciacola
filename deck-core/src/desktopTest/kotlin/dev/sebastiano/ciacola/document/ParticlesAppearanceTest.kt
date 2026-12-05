@@ -29,8 +29,29 @@ class ParticlesAppearanceTest {
     }
 
     @Test
-    fun `a node shown at the start that leaves and comes back keeps the slide clock`() {
-        assertEquals(SimAppearance.SLIDE_START, ParticlesSimMapping.appearance(listOf(particles(listOf(exit(1), enter(3)))), "p"))
+    fun `a node is hidden until its first enter, whatever exits come before it`() {
+        // The renderer hides a node with an enter build until its first enter beat.
+        assertEquals(SimAppearance(3, 0), ParticlesSimMapping.appearance(listOf(particles(listOf(exit(1), enter(3)))), "p"))
+    }
+
+    @Test
+    fun `an enter and an exit on the same beat appear on that beat in either order`() {
+        assertEquals(SimAppearance(2, 0), ParticlesSimMapping.appearance(listOf(particles(listOf(enter(2), exit(2)))), "p"))
+        assertEquals(SimAppearance(2, 0), ParticlesSimMapping.appearance(listOf(particles(listOf(exit(2), enter(2)))), "p"))
+    }
+
+    @Test
+    fun `a same-beat enter then exit appears when the planned entrance starts`() {
+        val p = particles(
+            listOf(
+                Build.Enter(id = "in", beat = 1, effect = "fade", delayMs = 300, durationMs = 400),
+                Build.Exit(id = "out", beat = 1, effect = "fade", durationMs = 400),
+            ),
+        )
+        val doc = document(listOf(p))
+        val track = SegmentPlanner.planSegment(doc, "s0", 1).tracks.single { it.nodeId == "p" && it.kind == TrackKind.Enter }
+        assertEquals(SimAppearance(1, track.startMs), appearanceIn(doc, "p"))
+        assertEquals(300, track.startMs)
     }
 
     @Test

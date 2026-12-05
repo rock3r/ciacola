@@ -66,10 +66,10 @@ object ParticlesSimMapping {
     fun preRollMs(payload: ParticlesPayload): Int = payload.preRollMs.coerceIn(0, ParticlesDefaults.MAX_PRE_ROLL_MS)
 
     /**
-     * When the node [nodeId] in [slideNodes] appears on its slide. A node (or a container of it)
-     * whose first `enter` or `exit` build is an `enter` is hidden until that build starts; the node
-     * appears once it and all its containers are shown. A node shown from the start (even one that
-     * leaves and comes back later) appears with the slide.
+     * When the node [nodeId] in [slideNodes] appears on its slide. Like the renderer, a node (or a
+     * container of it) with an `enter` build is hidden until its first `enter` starts (on one beat,
+     * builds run in declaration order); the node appears once it and all its containers are shown.
+     * A node without `enter` builds appears with the slide.
      *
      * [planForBeat] gives the planned segment of a beat. An `enter` starts at its planned track's
      * `startMs`, which includes `after` sequencing, beat-phase delays and beat staggering; a
@@ -85,8 +85,10 @@ object ParticlesSimMapping {
         val chain = pathTo(slideNodes, nodeId) ?: return SimAppearance.SLIDE_START
         var latest = SimAppearance.SLIDE_START
         for ((depth, node) in chain.withIndex()) {
-            val first = node.builds.withIndex().filter { it.value is Build.Enter || it.value is Build.Exit }
-                .minWithOrNull(compareBy<IndexedValue<Build>> { it.value.beat }.thenBy { if (it.value is Build.Enter) 1 else 0 })
+            // Like the renderer, a node with an `enter` is hidden until its first one, whatever
+            // exits come before it; on one beat, builds run in declaration order.
+            val first = node.builds.withIndex().filter { it.value is Build.Enter }
+                .minWithOrNull(compareBy<IndexedValue<Build>>({ it.value.beat }, { it.index }))
             val enter = first?.value as? Build.Enter ?: continue
             val beat = enter.beat.coerceAtLeast(0)
             val nextId = chain.getOrNull(depth + 1)?.id
