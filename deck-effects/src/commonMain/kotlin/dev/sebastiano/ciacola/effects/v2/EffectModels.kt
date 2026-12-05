@@ -275,6 +275,11 @@ data class LayerState(
     val rotationX: Float = 0f,
     val rotationY: Float = 0f,
     val cameraDistance: Float = 0f,
+    /**
+     * How a text piece paints its glyphs (an outline trace or an aurora fill), or `null` for its
+     * normal paint. Only text renderers that draw pieces apply it; other layers ignore it.
+     */
+    val glyphPaint: GlyphPaint? = null,
 ) {
     val isIdentity: Boolean
         get() = alpha == 1f &&
@@ -291,7 +296,8 @@ data class LayerState(
             perspective == null &&
             distortion == null &&
             rotationX == 0f &&
-            rotationY == 0f
+            rotationY == 0f &&
+            glyphPaint == null
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -312,7 +318,8 @@ data class LayerState(
             distortion == other.distortion &&
             rotationX == other.rotationX &&
             rotationY == other.rotationY &&
-            cameraDistance == other.cameraDistance
+            cameraDistance == other.cameraDistance &&
+            glyphPaint == other.glyphPaint
     }
 
     override fun hashCode(): Int {
@@ -333,6 +340,7 @@ data class LayerState(
         result = 31 * result + rotationX.hashCode()
         result = 31 * result + rotationY.hashCode()
         result = 31 * result + cameraDistance.hashCode()
+        result = 31 * result + (glyphPaint?.hashCode() ?: 0)
         return result
     }
 
@@ -340,6 +348,37 @@ data class LayerState(
         val Identity: LayerState = LayerState()
         val Hidden: LayerState = LayerState(alpha = 0f)
     }
+}
+
+/** How a text piece paints its glyphs instead of its normal fill (see [LayerState.glyphPaint]). */
+sealed interface GlyphPaint {
+    /**
+     * `outlineDraw`: each glyph contour is stroked from its start for [dashPx] px (the whole
+     * contour when infinite) in [strokeColor] [strokeWidthPx] wide, over the normal fill drawn at
+     * [fillAlpha].
+     */
+    @Immutable
+    data class Outline(
+        val dashPx: Float,
+        val strokeWidthPx: Float,
+        val strokeColor: Color,
+        val fillAlpha: Float,
+    ) : GlyphPaint
+
+    /**
+     * `auroraFill`: the glyphs show soft radial lights in [colors] drifting [phase] cycles, each
+     * [radiusPx] across, mixed [mix] of the way over the normal fill. ([boxWidth], [boxHeight]) is
+     * the whole text box, so the pieces of one text share a single field.
+     */
+    @Immutable
+    data class Aurora(
+        val colors: List<Color>,
+        val phase: Float,
+        val radiusPx: Float,
+        val mix: Float,
+        val boxWidth: Float,
+        val boxHeight: Float,
+    ) : GlyphPaint
 }
 
 /**

@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.EffectClip
 import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
+import dev.sebastiano.ciacola.effects.v2.GlyphPaint
 import dev.sebastiano.ciacola.effects.v2.LayerEffects
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.LiquidDistortionFilter
@@ -820,7 +821,7 @@ internal object MagicTextV2Drawing {
         originY: Float,
         state: LayerState,
         verifiedInkBounds: SkiaRect? = null,
-        paintOverride: ((org.jetbrains.skia.Canvas) -> Unit)? = null,
+        paintOverride: PieceGlyphRuns? = null,
     ) {
         val alpha = state.alpha.coerceIn(0f, 1f)
         if (alpha <= 0.0005f) return
@@ -896,10 +897,12 @@ internal object MagicTextV2Drawing {
                     is EffectClip.RestBounds -> Unit
                 }
 
-                val colorMatrix = state.colorMatrix
-                    ?.takeIf { paintOverride == null && state.blurRadiusPx <= 0.05f && state.distortion == null }
+                // The cached tint raster holds the plain glyphs, so glyph paint (outline, aurora) draws in a layer.
+                val colorMatrix = state.colorMatrix?.takeIf {
+                    paintOverride == null && state.glyphPaint == null && state.blurRadiusPx <= 0.05f && state.distortion == null
+                }
                 if (!needsLayer) {
-                    if (paintOverride != null) paintOverride(native) else TextPainter.paint(canvas, layout)
+                    TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds, paintOverride)
                 } else if (colorMatrix != null &&
                     PieceTint.draw(canvas, layout, verifiedInkBounds, colorMatrix, alpha, reusableLayerPaint.get())
                 ) {
@@ -915,14 +918,16 @@ internal object MagicTextV2Drawing {
                     val layerBounds = if (state.blurRadiusPx > 0.05f && nonTranslationTransform) {
                         null
                     } else {
-                        // A ripple pushes ink up to its amount away, so it widens the layer like a blur.
-                        PieceInkBounds.expandForBlur(verifiedInkBounds, state.blurRadiusPx + (state.distortion?.amountPx ?: 0f))
+                        // A ripple pushes ink up to its amount away, and an outline stroke half its
+                        // width, so both widen the layer like a blur.
+                        val strokeReach = (state.glyphPaint as? GlyphPaint.Outline)?.strokeWidthPx ?: 0f
+                        PieceInkBounds.expandForBlur(verifiedInkBounds, state.blurRadiusPx + (state.distortion?.amountPx ?: 0f) + strokeReach)
                     }
                     try {
                         // Empirically verified bounds (expanded for blur) or null unbounded: never clips.
                         native.saveLayer(layerBounds, paint)
                         try {
-                            if (paintOverride != null) paintOverride(native) else TextPainter.paint(canvas, layout)
+                            TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds, paintOverride)
                         } finally {
                             native.restore()
                         }

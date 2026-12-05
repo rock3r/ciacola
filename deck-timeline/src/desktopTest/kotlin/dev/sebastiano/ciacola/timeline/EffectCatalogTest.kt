@@ -49,17 +49,17 @@ class EffectCatalogTest {
     fun `a preset added to the registry shows up with a preview derived from its declaration`() {
         val registry = standard + BuildEffectRegistry(
             listOf(
-                BuildEffectDeclaration(id = "auroraFill", tier = EffectTier.Content, defaultDurationMs = 1200),
+                BuildEffectDeclaration(id = "glowFill", tier = EffectTier.Content, defaultDurationMs = 1200),
                 BuildEffectDeclaration(id = "hairline", tier = EffectTier.Layer, isEmphasis = true, defaultDurationMs = 50),
             ),
         )
-        val aurora = EffectCatalog.entries(registry, BuildEffectEdits.Kind.Enter, NodeKind.Text).single { it.declaration.id == "auroraFill" }
-        assertEquals(EffectCatalog.ContentCategory, aurora.category)
-        assertEquals("Aurora fill", aurora.name)
-        val preview = EffectCatalog.previewRequest(aurora, NodeKind.Text, nodeText = null)
+        val glow = EffectCatalog.entries(registry, BuildEffectEdits.Kind.Enter, NodeKind.Text).single { it.declaration.id == "glowFill" }
+        assertEquals(EffectCatalog.ContentCategory, glow.category)
+        assertEquals("Glow fill", glow.name)
+        val preview = EffectCatalog.previewRequest(glow, NodeKind.Text, nodeText = null)
         assertEquals(EffectPreviewSubject.Text(EffectCatalog.DEFAULT_SAMPLE_TEXT), preview.subject)
         assertEquals(1200, preview.sweepMs)
-        assertEquals("auroraFill", assertIs<Build.Enter>(preview.build).effect)
+        assertEquals("glowFill", assertIs<Build.Enter>(preview.build).effect)
         assertEquals(1, preview.build.beat)
 
         val hairline = EffectCatalog.entries(registry, BuildEffectEdits.Kind.Emphasis, NodeKind.Shape).single { it.declaration.id == "hairline" }
