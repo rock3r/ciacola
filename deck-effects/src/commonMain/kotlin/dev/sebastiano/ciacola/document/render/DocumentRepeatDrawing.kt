@@ -288,8 +288,10 @@ private class RepeatSprite {
     private var originY = 0f
     private var dstSize = IntSize.Zero
 
-    /** True when a bitmap of [ink] (local units) stays within [SPRITE_MAX_PIXELS]. */
+    /** True when [ink] (local units) has an area and its bitmap stays within [SPRITE_MAX_PIXELS]. */
     fun fits(ink: Rect): Boolean {
+        // Two negative sizes would multiply to a positive area.
+        if (!(ink.width > 0f && ink.height > 0f)) return false
         val w = ceil(ink.width).toLong() * SPRITE_SCALE
         val h = ceil(ink.height).toLong() * SPRITE_SCALE
         return w * h in 1..SPRITE_MAX_PIXELS
