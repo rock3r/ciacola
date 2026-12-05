@@ -149,7 +149,8 @@ object NodeKeyEdits {
     /**
      * Pairing keys on the slides before and after [slideId] (skipped slides left out), Magic Move
      * neighbours first, then by key. Each neighbour node gives its `match` key, or its id when it
-     * has none. A key the node already pairs by on that neighbour is left out.
+     * has none. A key the node already pairs by on that neighbour is left out, and so is any node that
+     * Magic Move cannot pair with this one (see [CrossSlideGeometry.canPair]).
      */
     fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String): List<MatchSuggestion> {
         val active = document.slides.filter { !it.skipped }
@@ -169,6 +170,8 @@ object NodeKeyEdits {
             val seen = HashSet<String>()
             for (n in flatten(shown.nodes)) {
                 if (isReprise && n.match == null) continue
+                // Only elements that Magic Move can pair with this one: same kind and specimen ref.
+                if (!CrossSlideGeometry.canPair(node, n)) continue
                 val key = n.match ?: n.id
                 if (key.isBlank() || !seen.add(key)) continue
                 // Already paired: same key, and keyed on both sides or on neither.
@@ -245,7 +248,7 @@ object NodeKeyEdits {
      */
     private fun TransitionSpec.renameOwnKeys(oldId: String, newId: String, renameStagger: Boolean): TransitionSpec = copy(
         stagger = if (renameStagger) stagger?.renameManualKey(oldId, newId) else stagger,
-        via = if (type == TransitionType.Zoom && direction != "out" && via == oldId) newId else via,
+        via = if (type == TransitionType.Zoom && !ZoomNavigation.isZoomOut(this) && via == oldId) newId else via,
     )
 
     /**
@@ -255,7 +258,7 @@ object NodeKeyEdits {
     private fun TransitionSpec.renameIncomingKeys(oldId: String, newId: String, renameStagger: Boolean): TransitionSpec = copy(
         text = text.renameKey(oldId, newId),
         stagger = if (renameStagger) stagger?.renameManualKey(oldId, newId) else stagger,
-        via = if (type == TransitionType.Zoom && direction == "out" && via == oldId) newId else via,
+        via = if (ZoomNavigation.isZoomOut(this) && via == oldId) newId else via,
     )
 
     private fun <V> Map<String, V>.renameKey(oldKey: String, newKey: String): Map<String, V> {

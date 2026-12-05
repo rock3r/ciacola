@@ -288,6 +288,15 @@ object CrossSlideGeometry {
     }
 
     /**
+     * Whether [from] and [to] can travel as one Magic Move pair: they have the same payload kind,
+     * and specimens also have the same specimen ref.
+     */
+    fun canPair(from: NodeSpec, to: NodeSpec): Boolean {
+        val kind = from.kind ?: return false
+        return kind == to.kind && (kind != NodeKind.Specimen || from.specimen?.ref == to.specimen?.ref)
+    }
+
+    /**
      * Purely determines all travelling [MatchedPair]s between [fromSlide] (at its last beat) and
      * [toSlide] (at beat 0, before any beat-0 `enter` builds).
      *
@@ -332,12 +341,10 @@ object CrossSlideGeometry {
                     val toNode = toEntry.resolved
                     val fromKind = fromNode.kind
                     val toKind = toNode.kind
-                    val sameKind = fromKind != null && fromKind == toKind
-                    val sameSpecimenRef = fromKind != NodeKind.Specimen || fromNode.specimen?.ref == toNode.specimen?.ref
                     val crossesLoupeBoundary = fromEntry.nearestLoupeId != toEntry.nearestLoupeId ||
                         fromEntry.nearestLoupeId != null
 
-                    if (sameKind && sameSpecimenRef && !crossesLoupeBoundary) {
+                    if (canPair(fromNode, toNode) && !crossesLoupeBoundary) {
                         val addr = "${fromSlide.id}->${toSlide.id}/$id"
                         when {
                             // Code and connector nodes stay on the scene cross-fade path;
@@ -400,7 +407,7 @@ object CrossSlideGeometry {
                                 } else {
                                     pairs += MatchedPair(
                                         nodeId = id,
-                                        kind = fromKind,
+                                        kind = fromKind!!, // canPair checked that the kind is not null.
                                         fromNode = fromNode,
                                         toNode = toNode,
                                         fromAffine = fromAffine,

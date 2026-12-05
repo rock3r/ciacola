@@ -346,4 +346,45 @@ class NodeKeyEditsTest {
         assertTrue(store.edit("Retitle") { d -> d.copy(title = "ok") })
         assertTrue(store.lastRejectedEditErrors.isEmpty())
     }
+
+    @Test
+    fun `pair suggestions offer only elements Magic Move can pair with`() {
+        fun text(id: String) = NodeSpec(id = id, text = TextPayload(value = RichTextValue.Plain(id)))
+        fun specimen(id: String, ref: String) = NodeSpec(
+            id = id,
+            frame = FrameSpec(0.0, 0.0, 100.0, 100.0),
+            specimen = SpecimenPayload(ref = ref),
+        )
+        val doc = DeckDocument(
+            id = "kinds",
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    nodes = listOf(box("shape"), text("words"), specimen("same-ref", "demo"), specimen("other-ref", "other")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove),
+                ),
+                SlideSpec(id = "b", nodes = listOf(text("title"), specimen("chart", "demo"))),
+            ),
+        )
+        assertEquals(listOf("words"), NodeKeyEdits.matchSuggestions(doc, "b", "title").map { it.key })
+        assertEquals(listOf("same-ref"), NodeKeyEdits.matchSuggestions(doc, "b", "chart").map { it.key })
+    }
+
+    @Test
+    fun `rename reads the zoom direction trimmed and without case`() {
+        for (direction in listOf("OUT", " out ")) {
+            val doc = referenceDeck().let { d ->
+                d.copy(slides = d.slides.map { s -> if (s.id == "section") s.copy(transition = s.transition!!.copy(direction = direction)) else s })
+            }
+            val renamed = NodeKeyEdits.renameNode(doc, "hub", "old-zoom", "to-section")
+            assertEquals("to-section", renamed.slides.first { it.id == "section" }.transition!!.via, "direction '$direction'")
+            assertTrue(ZoomNavigation.isZoomOut(renamed.slides.first { it.id == "section" }.transition!!))
+        }
+        // A zoom in whose direction reads "out" only after trimming must not rename its own via as a zoom in.
+        val leaving = TransitionSpec(type = TransitionType.Zoom, direction = " Out", via = "old-zoom")
+        val hubOut = referenceDeck().let { d ->
+            d.copy(slides = d.slides.map { s -> if (s.id == "hub") s.copy(transition = leaving) else s })
+        }
+        assertEquals("old-zoom", NodeKeyEdits.renameNode(hubOut, "hub", "old-zoom", "x").slides.first { it.id == "hub" }.transition!!.via)
+    }
 }
