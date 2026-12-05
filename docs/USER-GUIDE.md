@@ -121,6 +121,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
 - Open the companion Review feed window with **`F4`** (or **Deck ▸ Review Comments ▸ Show Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
+- To delete every applied comment from the command line, run `./gradlew :deck:reviewClearApplied -Pciacola.deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 
 ---
 

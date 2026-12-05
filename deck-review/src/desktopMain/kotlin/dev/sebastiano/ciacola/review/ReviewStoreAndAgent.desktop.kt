@@ -818,7 +818,14 @@ class ReviewCommentStore(
         }
     }
 
-    suspend fun clearAppliedCommentsAsync() {
+    /**
+     * Deletes every applied comment and returns how many it deleted, or `null` when another
+     * process held the queue for too long (the author gets a notice in that case).
+     *
+     * The Review window's Clear applied button and `:deck:reviewClearApplied` both run this, so
+     * the two cannot drift apart.
+     */
+    suspend fun clearAppliedCommentsAsync(): Int? =
         inQueueTransactionOrNotify {
             val cleared = comments.filter { it.status == ReviewCommentStatus.Applied }
             val updatedClaims = releaseClaimsInternal(cleared.map { it.id })
@@ -826,8 +833,8 @@ class ReviewCommentStore(
                 updated = comments.filterNot { it.status == ReviewCommentStatus.Applied },
                 updatedClaimedIds = updatedClaims,
             )
+            cleared.size
         }
-    }
 
     suspend fun retryComment(commentId: String) {
         val outcome = inQueueTransactionOrNotify {

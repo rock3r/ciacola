@@ -196,7 +196,8 @@ internal fun printAgentCliUsage() {
         Usage: DeckAgentCli <--lint | --verify-rewrite | --insights-ignore-list |
                              --insights-ignore-add | --insights-ignore-restore |
                              --render-slides | --export-video | --review-wait |
-                             --review-export | --review-resolve=<id> | --style-guides |
+                             --review-export | --review-resolve=<id> |
+                             --review-clear-applied | --style-guides |
                              --capture-frames | --capture-video | --capture-request=<file>> [options]
 
         Options:
@@ -257,7 +258,8 @@ internal fun printAgentCliUsage() {
         writes on Queue. --review-wait blocks until a comment arrives, prints it and records it
         taken in review-agent-taken.json, exiting 3 on timeout so the caller can run it again;
         --review-export prints and returns; --review-resolve writes a verdict back, which the
-        running deck picks up within 250ms.
+        running deck picks up within 250ms; --review-clear-applied deletes every applied comment,
+        like the Review window's Clear applied button, and prints only how many it deleted.
         """.trimIndent(),
     )
 }

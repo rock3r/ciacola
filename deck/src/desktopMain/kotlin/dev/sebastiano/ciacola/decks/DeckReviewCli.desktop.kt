@@ -3,10 +3,12 @@ package dev.sebastiano.ciacola.decks
 import dev.sebastiano.ciacola.review.ReviewAgentHeartbeat
 import dev.sebastiano.ciacola.review.ReviewClaims
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
+import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewQueueFile
 import dev.sebastiano.ciacola.review.SlideReviewComment
 import java.nio.file.Path
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
@@ -358,6 +360,50 @@ internal object DeckReviewCli {
     /** Statuses [pendingComments] hands to an agent, and so the ones a claim must not outlive. */
     fun isPendingStatus(status: ReviewCommentStatus): Boolean =
         status == ReviewCommentStatus.Queued || status == ReviewCommentStatus.Failed
+
+    /**
+     * Deletes every applied comment from the queue in [reviewDir], the same way the Review
+     * window's Clear applied button does, and prints only how many it deleted.
+     *
+     * It goes through [ReviewCommentStore.clearAppliedCommentsAsync] rather than editing the file
+     * here, so it takes the same queue lock, merges onto whatever is on disk at that moment and
+     * drops the same claims as the button. A running deck picks the change up on its next poll.
+     */
+    fun runClearApplied(
+        reviewDir: Path,
+        out: (String) -> Unit = ::println,
+    ): Int {
+        val commentsFile = reviewDir.resolve(COMMENTS_FILE_NAME)
+        // No queue, nothing to clear. Like --review-export, a mistyped deck id must not leave a
+        // directory and a lock file behind.
+        if (!java.nio.file.Files.exists(commentsFile)) {
+            out(clearedMessage(0))
+            return EXIT_OK
+        }
+        // The store keeps a backup and carries on when the queue will not parse, which is right
+        // for a deck that must keep running. A command line has nobody to show that notice to,
+        // so it refuses up front instead: this throws ReviewQueueFile.Unreadable.
+        readComments(commentsFile)
+        val store = ReviewCommentStore(storyboardDir = reviewDir)
+        return try {
+            val cleared = runBlocking {
+                store.awaitReady()
+                store.clearAppliedCommentsAsync()
+            }
+            if (cleared == null) {
+                out("The review queue in $reviewDir is locked by another process. Run this task again.")
+                EXIT_IO
+            } else {
+                out(clearedMessage(cleared))
+                EXIT_OK
+            }
+        } finally {
+            runBlocking { store.closeAndAwait() }
+        }
+    }
+
+    private fun clearedMessage(count: Int): String =
+        "Cleared $count applied ${if (count == 1) "comment" else "comments"}"
 
     /**
      * Prints the queued comments without blocking and without recording them taken.

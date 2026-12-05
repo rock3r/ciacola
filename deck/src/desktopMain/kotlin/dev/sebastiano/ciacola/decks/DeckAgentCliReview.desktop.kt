@@ -138,3 +138,8 @@ internal fun runReviewExportMode(
         )
     }
 }
+
+internal fun runReviewClearAppliedMode(storyboardDirArg: String?, deckId: String): Int {
+    val dir = reviewDirFor(storyboardDirArg, deckId)
+    return guardQueue { DeckReviewCli.runClearApplied(dir) }
+}

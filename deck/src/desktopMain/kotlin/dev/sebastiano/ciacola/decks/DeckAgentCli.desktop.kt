@@ -170,7 +170,8 @@ object DeckAgentCli {
             )
             CliMode.RenderSlides -> runRenderSlides(parsed)
             CliMode.ExportVideo -> runExportVideo(parsed)
-            CliMode.ReviewWait, CliMode.ReviewExport, CliMode.ReviewResolve -> runReviewMode(parsed)
+            CliMode.ReviewWait, CliMode.ReviewExport, CliMode.ReviewResolve, CliMode.ReviewClearApplied ->
+                runReviewMode(parsed)
         }
     }
 
@@ -178,6 +179,7 @@ object DeckAgentCli {
         CliMode.ReviewWait -> runReviewWaitMode(o.storyboardDirArg, o.deckArg, o.reviewTimeoutMillis)
         CliMode.ReviewExport ->
             runReviewExportMode(o.storyboardDirArg, o.deckArg, o.includeTaken, o.jsonOutput)
+        CliMode.ReviewClearApplied -> runReviewClearAppliedMode(o.storyboardDirArg, o.deckArg)
         else -> runReviewResolveMode(
             o.storyboardDirArg,
             o.deckArg,
@@ -192,8 +194,8 @@ object DeckAgentCli {
     private const val MISSING_MODE_MESSAGE =
         "Specify one mode: --lint, --verify-rewrite, --insights-ignore-list, --insights-ignore-add, " +
             "--insights-ignore-restore, --render-slides, --export-video, --review-wait, " +
-            "--review-export, --review-resolve=<commentId>, --style-guides, --capture-frames, " +
-            "--capture-video or --capture-request=<file.json>"
+            "--review-export, --review-resolve=<commentId>, --review-clear-applied, --style-guides, " +
+            "--capture-frames, --capture-video or --capture-request=<file.json>"
 
     private enum class CliMode {
         Lint,
@@ -206,6 +208,7 @@ object DeckAgentCli {
         ReviewWait,
         ReviewExport,
         ReviewResolve,
+        ReviewClearApplied,
         StyleGuides,
         ;
 
@@ -310,6 +313,7 @@ object DeckAgentCli {
                 arg.startsWith("--review-status=") ->
                     reviewStatus = parseReviewStatus(arg.removePrefix("--review-status="))
                 arg == "--review-export" -> setMode(CliMode.ReviewExport)
+                arg == "--review-clear-applied" -> setMode(CliMode.ReviewClearApplied)
                 arg == "--include-taken" -> includeTaken = true
                 arg.startsWith("--storyboard-dir=") ->
                     storyboardDirArg = arg.removePrefix("--storyboard-dir=").trim()
