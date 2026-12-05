@@ -148,25 +148,22 @@ private fun BuildChangeInspectorSection(
             if (ref.isTextMorph) {
                 val morph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
                 InspectorRow("Match by", labelStyle = studioLabelStyle()) {
-                    InspectorMenuComboBox(
-                        labelContent = { Text(BuildChangeEdits.matchLabel(morph.by), style = studioLabelStyle()) },
-                        enabled = LocalInspectorEnabled.current,
-                        modifier = Modifier.weight(1f).testTag("ciacola-track-match-by"),
-                        content = {
-                            for (by in MorphBy.entries) {
-                                selectableItem(
-                                    selected = by == morph.by,
-                                    onClick = {
-                                        controller.applyDocumentMutation("Match by ${BuildChangeEdits.matchLabel(by).lowercase()}", useActiveGesture = false) { doc ->
-                                            DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) {
-                                                BuildChangeEdits.withMorphBy(it, ref.buildIndex, by)
-                                            }
-                                        }
-                                    },
-                                ) { Text(BuildChangeEdits.matchLabel(by), style = studioLabelStyle()) }
+                    ChoiceRow(
+                        options = MorphBy.entries,
+                        selected = morph.by,
+                        label = BuildChangeEdits::matchLabel,
+                        description = BuildChangeEdits::matchLabel,
+                        tag = { "ciacola-track-match-by-${it.name.lowercase()}" },
+                        controlTag = "ciacola-track-match-by",
+                    ) { by ->
+                        if (by != morph.by) {
+                            controller.applyDocumentMutation("Match by ${BuildChangeEdits.matchLabel(by).lowercase()}", useActiveGesture = false) { doc ->
+                                DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) {
+                                    BuildChangeEdits.withMorphBy(it, ref.buildIndex, by)
+                                }
                             }
-                        },
-                    )
+                        }
+                    }
                 }
             }
             BuildStartRow(controller, ref)
