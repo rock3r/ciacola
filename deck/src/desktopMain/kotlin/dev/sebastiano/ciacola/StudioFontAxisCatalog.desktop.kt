@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.render.rememberDocumentTextBaselineMeasurer
 import dev.sebastiano.ciacola.document.render.rememberDocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -31,5 +32,7 @@ internal fun WireStudioFontAxisCatalog(
     element.fontAxisCatalog = catalog
     theme.fontAxisCatalog = catalog
     timeline.fontAxisCatalog = catalog
-    element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, remember(deckSource) { resolveDeckFontsDir(deckSource) })
+    val fontsDir = remember(deckSource) { resolveDeckFontsDir(deckSource) }
+    element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, fontsDir)
+    element.textBaselineMeasurer = rememberDocumentTextBaselineMeasurer(store.document, fontsDir)
 }

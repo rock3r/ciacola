@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -36,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -101,7 +101,8 @@ internal fun selectionHaloFor(slideBackground: Color): Color =
  *   multi-selection; dragging empty canvas draws
  *   a marquee selecting intersecting top-level nodes; `Alt+Click` selects a live specimen container.
  * - Dragging any selected node moves the whole selection together (live `StageDragPreview` offsets,
- *   smart snap guides, `Alt` disables snap, `Shift` locks the dominant axis) and commits ONE undo step.
+ *   smart guides for alignment, equal spacing and text baselines, `⌘`/`Ctrl` disables snap, `Shift` locks the
+ *   dominant axis) and commits ONE undo step.
  * - Selection chrome: 1.5dp accent outline with a halo, clipped to the slide, a unified bounding box for multi-selections,
  *   8dp resize handles 4dp outside the frame, and a dimension pill only while dragging or resizing.
  * - The inline text editor keeps local `⌘Z` and records real UTF-16 range provenance.
@@ -154,7 +155,7 @@ fun DocumentStageDirectEditOverlay(
     }
     val topLevelIds = remember(slide) { slide?.nodes?.mapTo(HashSet()) { it.id }.orEmpty() }
     var overlaySizePx by remember { mutableStateOf(IntSize(1920, 1080)) }
-    var activeSnapGuides by remember { mutableStateOf<List<SnapGuideLine>>(emptyList()) }
+    val smartGuides = remember { StageSmartGuidesState() }
     var marqueeStage by remember { mutableStateOf<Rect?>(null) }
     var stageHasFocus by remember { mutableStateOf(false) }
     var lastContextMenuStagePt by remember { mutableStateOf<Offset?>(null) }
@@ -221,15 +222,34 @@ fun DocumentStageDirectEditOverlay(
         }
     }
 
+    // The node's real stage bounds. Smart guides snap to these, never to the widened hit rect below.
+    fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeStageBounds(
+        controller = controller,
+        nodeId = n.id,
+        stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+    )
+
+    // Selection chrome and hit testing: at least 16 overlay px per side, so tiny nodes stay grabbable.
     fun nodeStageRect(n: NodeSpec, scale: Float = latestSafeScale): Rect? {
-        val bounds = DocumentElementArrangeOps.nodeStageBounds(
-            controller = controller,
-            nodeId = n.id,
-            stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-        ) ?: return null
+        val bounds = nodeStageBounds(n) ?: return null
         val bw = bounds.width.coerceAtLeast(16f / scale)
         val bh = bounds.height.coerceAtLeast(16f / scale)
         return Rect(bounds.left, bounds.top, bounds.left + bw, bounds.top + bh)
+    }
+
+    smartGuides.spaceProvider = { moving ->
+        buildStageSmartGuideSpace(
+            controller = controller,
+            nodes = latestResolvedNodes,
+            nodeRect = { nodeStageBounds(it) },
+            alphaOf = { id -> inspectionRegistry?.nodes?.get(id)?.effectiveAlpha },
+            movingIds = moving,
+            stageWidth = latestStageWidth,
+            stageHeight = latestStageHeight,
+        )
+    }
+    smartGuides.baselinesProvider = { id ->
+        latestResolvedNodes.firstOrNull { it.id == id }?.let { n -> nodeStageBounds(n)?.let { textBaselineOffsets(controller, n, it) } }
     }
 
     fun buildSnapSnapshots(nodes: List<NodeSpec>): List<StageNodeSnapshot> {
@@ -429,6 +449,8 @@ fun DocumentStageDirectEditOverlay(
                     var upUptimeMs: Long? = null
                     var dragStartBounds: Rect? = null
                     var movingSet: Set<String> = emptySet()
+                    var guideSpace: SmartGuideSpace? = null
+                    var movingBaselines: BaselineOffsets? = null
 
                     try {
                         while (true) {
@@ -458,33 +480,34 @@ fun DocumentStageDirectEditOverlay(
                                         if (movingSet.isNotEmpty()) {
                                             dragging = true
                                             dragStartBounds = StageArrangeMath.unionBounds(
-                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeStageRect(it, curScale) },
+                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeStageBounds(it) },
                                             )
+                                            guideSpace = smartGuides.spaceProvider(movingSet)
+                                            movingBaselines = movingSet.singleOrNull()?.let { smartGuides.baselinesProvider(it) }
                                         }
                                     }
                                 }
                                 if (dragging) {
                                     change.consume()
-                                    val snapResult = computeDragSnap(
-                                        draggedElementId = hitNode.id,
-                                        startBounds = dragStartBounds ?: nodeStageRect(hitNode, curScale) ?: Rect.Zero,
-                                        rawDeltaStagePx = Offset(rawStageDx, rawStageDy),
-                                        allNodes = buildSnapSnapshots(latestResolvedNodes).filter { it.elementId !in movingSet },
-                                        stageWidthPx = latestStageWidth,
-                                        stageHeightPx = latestStageHeight,
+                                    // Guides snap the selection's combined bounds; holding ⌘ / Ctrl turns snapping off.
+                                    val snapResult = StageSmartGuideEngine.move(
+                                        space = guideSpace ?: smartGuides.spaceProvider(movingSet),
+                                        startBounds = dragStartBounds ?: nodeStageBounds(hitNode) ?: Rect.Zero,
+                                        rawDelta = Offset(rawStageDx, rawStageDy),
                                         viewportScale = curScale,
-                                        disableSnap = event.keyboardModifiers.isAltPressed,
+                                        snapDisabled = isSmartGuideSnapSuppressed(event.keyboardModifiers),
                                         axisLock = event.keyboardModifiers.isShiftPressed,
+                                        baselines = movingBaselines,
                                     )
-                                    snappedStageDx = snapResult.deltaStagePx.x.toDouble()
-                                    snappedStageDy = snapResult.deltaStagePx.y.toDouble()
-                                    activeSnapGuides = snapResult.guides
+                                    snappedStageDx = snapResult.delta.x.toDouble()
+                                    snappedStageDy = snapResult.delta.y.toDouble()
+                                    smartGuides.guides = snapResult.guides
                                     controller.updateMultiDrag(snappedStageDx, snappedStageDy)
                                 }
                             }
                         }
 
-                        activeSnapGuides = emptyList()
+                        smartGuides.clear()
                         if (dragging) {
                             if (upUptimeMs != null) {
                                 controller.commitMultiDrag(snappedStageDx, snappedStageDy)
@@ -510,7 +533,7 @@ fun DocumentStageDirectEditOverlay(
                         }
                     } finally {
                         if (dragging && upUptimeMs == null) {
-                            activeSnapGuides = emptyList()
+                            smartGuides.clear()
                             controller.cancelStageDragPreview()
                         }
                     }
@@ -520,22 +543,22 @@ fun DocumentStageDirectEditOverlay(
     ) {
         content()
 
-        if (activeSnapGuides.isNotEmpty()) {
-            Canvas(Modifier.fillMaxSize().testTag("ciacola-doc-stage-snap-guides")) {
-                val sx = size.width / stageWidth
-                val sy = size.height / stageHeight
-                withTransform({ scale(scaleX = sx, scaleY = sy, pivot = Offset.Zero) }) {
-                    drawSnapGuides(guides = activeSnapGuides, viewportScale = safeScale)
-                }
-            }
+        CompositionLocalProvider(LocalStageSmartGuides provides smartGuides) {
+            StageSelectionChrome(
+                controller = controller,
+                resolvedNodes = resolvedNodes,
+                safeScale = safeScale,
+                overlaySizePx = overlaySizePx,
+                nodeRect = { nodeStageRect(it, safeScale) },
+            )
         }
 
-        StageSelectionChrome(
-            controller = controller,
-            resolvedNodes = resolvedNodes,
-            safeScale = safeScale,
-            overlaySizePx = overlaySizePx,
-            nodeRect = { nodeStageRect(it, safeScale) },
+        StageSmartGuidesLayer(
+            guides = smartGuides.guides,
+            stageScale = safeScale,
+            guideColor = smartGuideColor(),
+            // A halo in the slide's own colour lifts the guide off busy content without washing it out.
+            halo = LocalDeckTheme.current.colors.background.copy(alpha = 0.45f),
         )
 
         marqueeStage?.let { m -> MarqueeRect(m, safeScale) }
