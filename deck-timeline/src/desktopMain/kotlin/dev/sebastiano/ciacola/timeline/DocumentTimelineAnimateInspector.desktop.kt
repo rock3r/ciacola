@@ -48,6 +48,8 @@ import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorFieldGrid
+import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.MIN_FIELD_WIDTH
@@ -877,36 +879,49 @@ private fun SelectedTrackInspectorSection(
         testTag = "ciacola-animate-section-track-timing",
         trailing = { SectionOverflowMenu("track", overflow, targetKey = ref.trackId) },
     ) {
-        if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
-            // The build's own delay from its trigger (the click, or the build it plays with or after),
-            // as Keynote shows it. Where the bar sits in the step is in the bar's tooltip.
-            BuildDelayField(controller, ref, nodeName)
-        } else {
-            InspectorNumberField(
-                label = "Start",
-                value = plan.startMs,
-                tag = "track-start",
-                editTarget = ref.trackId,
-                onValueChange = { v, g -> controller.dragTrackBarStart(ref, v, useActiveGesture = g) },
-                onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
-                onCommitGesture = { controller.commitActiveGesture() },
-                suffix = "ms",
-                modifier = Modifier.fillMaxWidth(),
-                textInputModifier = Modifier.studioTextInputFocus(),
-            )
+        // When and how long, side by side: two compact fields sized to their values.
+        val labelWidth = InspectorFieldGridDefaults.WordLabelWidth
+        val cellWidth = InspectorFieldGridDefaults.cellWidth(labelWidth, InspectorFieldGridDefaults.TimeFieldWidth)
+        InspectorFieldGrid(cellCount = 2, cellWidth = cellWidth, tag = "ciacola-timing-grid") { index ->
+            if (index == 0) {
+                if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
+                    // The build's own delay from its trigger (the click, or the build it plays with
+                    // or after), as Keynote shows it. Where the bar sits in the step is in the bar's
+                    // tooltip.
+                    BuildDelayField(controller, ref, nodeName, Modifier.width(cellWidth), labelWidth, leading = null)
+                } else {
+                    InspectorNumberField(
+                        label = "Start",
+                        labelWidth = labelWidth,
+                        leading = null,
+                        value = plan.startMs,
+                        tag = "track-start",
+                        editTarget = ref.trackId,
+                        onValueChange = { v, g -> controller.dragTrackBarStart(ref, v, useActiveGesture = g) },
+                        onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
+                        onCommitGesture = { controller.commitActiveGesture() },
+                        suffix = "ms",
+                        modifier = Modifier.width(cellWidth),
+                        textInputModifier = Modifier.studioTextInputFocus(),
+                    )
+                }
+            } else {
+                InspectorNumberField(
+                    label = "Duration",
+                    labelWidth = labelWidth,
+                    leading = null,
+                    value = plan.durationMs,
+                    tag = "track-duration",
+                    editTarget = ref.trackId,
+                    onValueChange = { v, g -> controller.resizeTrackBarDuration(ref, v, useActiveGesture = g) },
+                    onBeginGesture = { controller.beginGesture("Resize duration of $nodeName") },
+                    onCommitGesture = { controller.commitActiveGesture() },
+                    suffix = "ms",
+                    modifier = Modifier.width(cellWidth),
+                    textInputModifier = Modifier.studioTextInputFocus(),
+                )
+            }
         }
-        InspectorNumberField(
-            label = "Duration",
-            value = plan.durationMs,
-            tag = "track-duration",
-            editTarget = ref.trackId,
-            onValueChange = { v, g -> controller.resizeTrackBarDuration(ref, v, useActiveGesture = g) },
-            onBeginGesture = { controller.beginGesture("Resize duration of $nodeName") },
-            onCommitGesture = { controller.commitActiveGesture() },
-            suffix = "ms",
-            modifier = Modifier.fillMaxWidth(),
-            textInputModifier = Modifier.studioTextInputFocus(),
-        )
         if (ref is DocumentTimelineTrackRef.TransitionTrackBar) {
             val sharedPhase = DocumentTimelineMutationSupport.phaseForTransitionKind(ref.trackPlan.kind)
             if (sharedPhase != null) {

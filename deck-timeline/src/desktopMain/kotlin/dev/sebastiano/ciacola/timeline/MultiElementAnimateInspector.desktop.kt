@@ -159,13 +159,10 @@ internal fun SharedStepFields(
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).testTag("ciacola-animate-multi-curve"),
             content = {
-                for ((name, curve) in TIMELINE_CURVE_CHOICES) {
-                    selectableItem(
-                        selected = curves.singleOrNull() == curve,
-                        onClick = { applyToAll(false, "Set curve of $label") { doc, t ->
-                                DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, null, null, curve)
-                            } },
-                    ) { Text(name, style = studioLabelStyle()) }
+                curvePresetItems(curves.singleOrNull()) { curve ->
+                    applyToAll(false, "Set curve of $label") { doc, t ->
+                        DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, null, null, curve)
+                    }
                 }
             },
         )

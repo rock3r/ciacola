@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.CurvePresetCatalog
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.NodeKind
@@ -15,6 +16,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionType
 import java.util.Locale
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.pow
 
 /**
@@ -118,10 +120,39 @@ internal object TimelineDisplayNames {
         is Build.Enter -> "Enter · ${humanizeId(build.effect)}"
         is Build.Exit -> "Exit · ${effectName(build.effect, exit = true)}"
         is Build.Emphasis -> "Emphasis · ${humanizeId(build.effect)}${repeatSuffix(build)}"
-        is Build.Change -> "Change"
+        is Build.Change -> changeLabel(build)
         is Build.Playback -> "Playback · ${humanizeId(build.action.name)}"
         is Build.Sim -> "Particles · ${humanizeId(build.action.name)}${build.target?.let { " · ${humanizeId(it)}" }.orEmpty()}"
         null -> humanizeId(kind.name)
+    }
+
+    /**
+     * What a Change build changes, in reading order and without repeats: `Text` (new words),
+     * `Text style`, `Position`, `Size`, `Code`, or the humanized name of any other property.
+     */
+    fun changedProperties(build: Build.Change): List<String> = build.set.entries.flatMap { (key, value) ->
+        val fields = (value as? JsonObject)?.keys.orEmpty()
+        when (key) {
+            "text" -> listOfNotNull(
+                "Text".takeIf { fields.isEmpty() || "value" in fields },
+                "Text style".takeIf { fields.any { it != "value" } },
+            )
+            "frame" -> listOfNotNull(
+                "Position".takeIf { fields.isEmpty() || "x" in fields || "y" in fields },
+                "Size".takeIf { "w" in fields || "h" in fields },
+            )
+            "code" -> listOf("Code")
+            else -> listOf(humanizeId(key))
+        }
+    }.distinct()
+
+    /** `Change · Text`, `Change · Position, Size`, `Change · Text, Size +1`; `Change` when it sets nothing. */
+    fun changeLabel(build: Build.Change): String {
+        val changed = changedProperties(build)
+        if (changed.isEmpty()) return "Change"
+        val shown = changed.take(2).joinToString(", ")
+        val more = if (changed.size > 2) " +${changed.size - 2}" else ""
+        return "Change · $shown$more"
     }
 
     /** ` · ×3`, ` · loop` and ` ⇄` (auto-reverse) marks for a repeated emphasis bar; empty for one pass. */
@@ -181,33 +212,15 @@ internal object TimelineDisplayNames {
 
     // ── Curves ──────────────────────────────────────────────────────────────────────────────────
 
-    private val PRESET_DISPLAY_NAMES: Map<String, String> = mapOf(
-        "linear" to "Linear",
-        "ease" to "Ease",
-        "easeIn" to "Ease in",
-        "easeOut" to "Ease out",
-        "easeInOut" to "Ease in-out",
-        "fastOutSlowIn" to "Standard",
-        "easeInCubic" to "Ease in (cubic)",
-        "easeOutCubic" to "Ease out (cubic)",
-        "easeInOutCubic" to "Ease in-out (cubic)",
-    )
-
     /**
-     * Human preset name for [curve]: `Standard`, `Ease in-out`, `Ease out`, `Ease in`, `Linear`,
-     * `Spring`, Keynote presets as `Keynote · Pop`, and `Custom` for anything else. Never the
-     * serialized control-point tuple.
+     * Human preset name for [curve], taken from [CurvePresetCatalog] so that labels and pickers
+     * agree: `Standard`, `Ease in-out`, `Spring`, `Fade and move: leave`, and so on. A bezier that
+     * matches a common easing takes that easing's name. Any other bezier, or an unknown preset id,
+     * is `Custom`. Never the serialized control-point tuple.
      */
     fun curveName(curve: Curve?): String = when (curve) {
         null -> "Default"
-        is Curve.Preset -> PRESET_DISPLAY_NAMES[curve.name]
-            ?: if (curve.name.startsWith("keynote.")) {
-                "Keynote · ${humanizeId(curve.name.removePrefix("keynote."))}"
-            } else if (CurveEvaluator.isKnownPreset(curve.name)) {
-                humanizeId(curve.name)
-            } else {
-                "Custom"
-            }
+        is Curve.Preset -> CurvePresetCatalog.nameFor(curve)
         is Curve.Bezier, is Curve.Spring -> DeckDisplayNames.curveDisplayName(curve)
     }
 
@@ -222,17 +235,6 @@ internal object TimelineDisplayNames {
     }
 }
 
-/** Curve choices offered in Animate dropdowns, labelled with human preset names. */
-internal val TIMELINE_CURVE_CHOICES: List<Pair<String, Curve>> = listOf(
-    "Standard" to Curve.Preset("fastOutSlowIn"),
-    "Ease in-out" to Curve.EaseInOut,
-    "Ease out" to Curve.EaseOut,
-    "Ease in" to Curve.EaseIn,
-    "Linear" to Curve.Linear,
-    "Spring" to Curve.Spring(damping = 0.7, stiffness = 380.0),
-    "Keynote · Magic move" to Curve.Preset("keynote.magicMove"),
-    "Keynote · Pop" to Curve.Preset("keynote.pop"),
-)
 
 /** One unit for a whole ruler, picked from the tick step and the largest visible tick. */
 enum class TimelineRulerUnit { Millis, Seconds, MinSec }
