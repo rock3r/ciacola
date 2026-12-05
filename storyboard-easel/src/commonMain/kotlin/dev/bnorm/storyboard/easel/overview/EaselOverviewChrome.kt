@@ -31,6 +31,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Stable
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -321,6 +330,9 @@ internal fun BoxScope.OverviewGridView(
 ) {
     val style = currentOverviewChromeStyle()
     val slideBadge = LocalOverviewSlideBadgeProvider.current
+    val cardDecorator = LocalOverviewCardDecorator.current
+    val reorder = LocalOverviewCardReorder.current.takeIf { quickJumpQuery.isBlank() }
+    val drag = remember { OverviewCardDrag() }
     val selectedPositionInGrid = columns.indexOfFirst {
         it.index == (highlightedColumnIndex ?: overviewState.currentColumnIndex)
     }
@@ -388,11 +400,20 @@ internal fun BoxScope.OverviewGridView(
             val selectedItem = column.items[previewFrameIdx]
             val captionText = overviewCardCaption(column.index, overviewSlideLabel(column, slideTitle))
             val badgeText = slideBadge?.invoke(column.index)?.trim()?.takeIf { it.isNotEmpty() }
+            val isDragged = drag.from == column.index
+            val isDropTarget = drag.to == column.index && drag.from != column.index
 
+            OverviewCardFrame(column.index, cardDecorator) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(borderWidth, borderColor, RoundedCornerShape(6.dp))
+                    .alpha(if (isDragged) 0.5f else 1f)
+                    .border(
+                        if (isDropTarget) 3.dp else borderWidth,
+                        if (isDropTarget) style.accent else borderColor,
+                        RoundedCornerShape(6.dp),
+                    )
+                    .then(if (reorder != null) Modifier.overviewCardDrag(column.index, gridState, drag, reorder) else Modifier)
                     .background(style.surface, RoundedCornerShape(6.dp))
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(
@@ -457,6 +478,7 @@ internal fun BoxScope.OverviewGridView(
                     )
                 }
             }
+            }
         }
     }
 
@@ -478,4 +500,66 @@ private fun OverviewMatchSnippet.label(accent: Color): AnnotatedString = buildAn
     val offset = length
     append(text)
     addStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold), offset + match.first, offset + match.last + 1)
+}
+
+/** Wraps a grid card in the host's [LocalOverviewCardDecorator], when there is one. */
+@Composable
+private fun OverviewCardFrame(
+    sceneIndex: Int,
+    decorator: (@Composable (sceneIndex: Int, content: @Composable () -> Unit) -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    if (decorator != null) decorator(sceneIndex, content) else content()
+}
+
+/** The card being dragged in the grid ([from]) and the card under the pointer ([to]), as scene indices. */
+@Stable
+internal class OverviewCardDrag {
+    var from: Int? by mutableStateOf(null)
+    var to: Int? by mutableStateOf(null)
+
+    /** The pointer in the grid's coordinates. */
+    var pointer: Offset = Offset.Zero
+
+    fun reset() {
+        from = null
+        to = null
+    }
+}
+
+/**
+ * Lets the card for [sceneIndex] be dragged onto another visible card; dropping it there calls
+ * [onMove] with both scene indices. A click without a drag still selects the card.
+ */
+private fun Modifier.overviewCardDrag(
+    sceneIndex: Int,
+    gridState: LazyGridState,
+    drag: OverviewCardDrag,
+    onMove: (fromSceneIndex: Int, toSceneIndex: Int) -> Unit,
+): Modifier = pointerInput(sceneIndex, gridState, onMove) {
+    fun cardAt(point: Offset): Int? = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+        point.x >= item.offset.x && point.x < item.offset.x + item.size.width &&
+            point.y >= item.offset.y && point.y < item.offset.y + item.size.height
+    }?.key as? Int
+    detectDragGestures(
+        onDragStart = { start ->
+            val origin = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == sceneIndex }?.offset ?: return@detectDragGestures
+            drag.from = sceneIndex
+            drag.pointer = Offset(origin.x + start.x, origin.y + start.y)
+            drag.to = sceneIndex
+        },
+        onDrag = { change, amount ->
+            if (drag.from != sceneIndex) return@detectDragGestures
+            change.consume()
+            drag.pointer += amount
+            drag.to = cardAt(drag.pointer) ?: drag.to
+        },
+        onDragEnd = {
+            val from = drag.from
+            val to = drag.to
+            drag.reset()
+            if (from != null && to != null && from != to) onMove(from, to)
+        },
+        onDragCancel = { drag.reset() },
+    )
 }

@@ -117,9 +117,12 @@ class EffectBrowserTest {
         waitForIdle()
         onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("line draw")
         waitForIdle()
-        // A text element cannot use the path effect.
-        onNodeWithTag("ciacola-add-anim-no-results", useUnmergedTree = true).assertIsDisplayed()
+        // A text element cannot use the path effect, but its own outline trace matches.
+        onNodeWithTag("ciacola-add-anim-enter-outlineDraw", useUnmergedTree = true).assertIsDisplayed()
         assertTrue(onAllNodesWithTag("ciacola-add-anim-enter-lineDraw", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("zzz")
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-no-results", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

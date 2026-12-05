@@ -105,6 +105,7 @@ class DocumentElementInspectorController(
     var stageBoundsProvider: ((String) -> Rect?)? = null
 
     var textInputHasFocus: Boolean by mutableStateOf(false)
+    val slideSectionRequests: SlideSectionRequests = SlideSectionRequests()
     var layersTreeHasFocus: Boolean by mutableStateOf(false)
 
     /** Ephemeral stage drag preview (zero document writes until drag release). */
@@ -143,6 +144,10 @@ class DocumentElementInspectorController(
     /** Who owns the open live text edit. The stage editor's own preview writes are the only Stage writes. */
     val liveTextOwner: LiveTextOwner? get() = liveTextEdit?.owner
     private var writingStagePreview = false
+
+    // Any other writer of the store (lint fix, slide operations, speaker notes, timeline, theme) saves
+    // the open stage session first, instead of being refused by its open transaction.
+    init { store.beforeEdit = { yieldStageSession() } }
     /** Reads the revision so a reload or external change that drops the transaction recomposes readers. */
     val isLiveTextEditOpen: Boolean get() = store.revision.let { liveTextEdit != null && activeTx?.isActive == true }
 

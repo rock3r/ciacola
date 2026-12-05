@@ -29,6 +29,8 @@ data class StageHostCallbacks(
     val isStageFocused: () -> Boolean = { false },
     val onAddAnimation: ((String) -> Unit)? = null,
     val onInsertSlide: (() -> Unit)? = null,
+    /** The slide operations for the presented slide (insert, duplicate, skip, move, delete…); replaces [onInsertSlide]'s row. */
+    val slideMenuEntries: (() -> List<CiacolaContextMenuEntry>)? = null,
     val onPickImageAsset: (() -> String?)? = null,
     val onInsertImage: ((Offset?) -> Unit)? = null,
     /** Opens the review request composer at an element ("Ask Agent…"); null hides the menu row. */

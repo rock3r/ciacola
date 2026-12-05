@@ -224,6 +224,17 @@ fun DocumentElementInspectorController.saveInlineTextEdit() = when {
     else -> cancelInlineTextEdit() // Unchanged text: nothing to save.
 }
 
+/**
+ * Saves every open live text edit into the document, whichever editor owns it: the stage session
+ * (as Save does) and then the inspector Text field's edit. Leaving the deck (quit, closing the
+ * window, switching or opening a deck) and starting Present call this first, before anything
+ * cancels gestures or flushes, so typed text is never cancelled on the way out.
+ */
+fun DocumentElementInspectorController.saveOpenTextEdits() {
+    saveInlineTextEdit()
+    commitLiveTextEdit()
+}
+
 /** Which editor owns the open live text transaction: the stage text editor or the inspector Text field. */
 enum class LiveTextOwner { Stage, Inspector }
 

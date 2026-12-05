@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -340,6 +341,7 @@ class StudioWorkspaceController(
         // selections leave the tab alone (#171).
         tl.onPointerSelection = { if (mode == StudioMode.Edit) activeTab = StudioInspectorTab.Animate }
         tl.onAddAnimationRequest = { nodeId -> openAddAnimationForNode(nodeId) }
+        registerSlideMenus()
         el.onUndoRequest = { undo() }
         el.onRedoRequest = { redo() }
         el.onBeforeBeginGesture = { commitOtherActiveGestures(except = el) }
@@ -464,8 +466,8 @@ class StudioWorkspaceController(
                 lintController.pauseForPresenting()
                 insightsController?.pauseForPresenting()
                 onCaptureReviewTargetNodeId?.invoke(null)
+                elementController.saveOpenTextEdits() // Before anything cancels: typed text is kept.
                 cancelAnyActiveGesture()
-                elementController.saveInlineTextEdit()
                 elementController.selectNode(null)
                 themeSheetOpen = false
                 insightsSettingsOpen = false

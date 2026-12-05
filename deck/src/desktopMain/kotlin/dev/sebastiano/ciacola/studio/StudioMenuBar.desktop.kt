@@ -158,6 +158,22 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
         withShortcut = withShortcut,
         onClick = { workspace.askAgentAbout() },
     )
+    Separator()
+    SlideItems(workspace)
+}
+
+/**
+ * Edit ▸ Slide: the slide operations on the slide on stage, and a `Skipped Slides` submenu that
+ * lists every skipped slide so it can be unskipped.
+ */
+@Composable
+private fun MenuScope.SlideItems(workspace: StudioWorkspaceController) {
+    Menu("Slide") {
+        val enabled = workspace.canEditSlides && !workspace.isTextEditingActive
+        StudioActions.SlideOperations.forEach { CommandItem(workspace, it, enabled = enabled, withShortcut = !workspace.isTextEditingActive) { workspace.runSlideOperation(it) } }
+        val skipped = workspace.skippedSlideMenuItems()
+        Menu("Skipped Slides", enabled = enabled && skipped.isNotEmpty()) { skipped.forEach { (label, unskip) -> Item(label, onClick = unskip) } }
+    }
 }
 
 @Composable

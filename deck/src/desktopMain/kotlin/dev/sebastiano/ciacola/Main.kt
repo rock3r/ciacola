@@ -45,6 +45,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -811,6 +812,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val presentMode = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present
     LaunchedEffect(presenterWindow, presentMode) {
         if (presentMode) {
+            // Typed text reaches the document before the presenter view reads it.
+            elementController.saveOpenTextEdits()
             presenterWindow.controller.startPresenting { presenterWindow.visible = it }
         } else {
             presenterWindow.controller.stopPresenting()

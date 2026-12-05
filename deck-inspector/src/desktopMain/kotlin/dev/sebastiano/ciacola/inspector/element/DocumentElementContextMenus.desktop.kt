@@ -603,9 +603,11 @@ internal object DocumentElementAuthoringOps {
                 )
             }
         }
-        val insertSlideSection = callbacks?.onInsertSlide?.let { onInsertSlide ->
-            listOf(CiacolaContextMenuEntry.Action("Insert Slide") { onInsertSlide() })
-        }.orEmpty()
+        // The host's slide operations carry their own dividers, so they join as one section.
+        val insertSlideSection = callbacks?.slideMenuEntries?.invoke()
+            ?: callbacks?.onInsertSlide?.let { onInsertSlide ->
+                listOf(CiacolaContextMenuEntry.Action("Insert Slide") { onInsertSlide() })
+            }.orEmpty()
         return joinContextMenuSections(listOf(clipboardSection, insertElementSection, insertSlideSection))
     }
 
