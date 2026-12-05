@@ -899,7 +899,11 @@ internal object MagicTextV2Drawing {
                 val colorMatrix = state.colorMatrix
                     ?.takeIf { paintOverride == null && state.blurRadiusPx <= 0.05f && state.distortion == null }
                 if (!needsLayer) {
-                    if (paintOverride != null) paintOverride(native) else TextPainter.paint(canvas, layout)
+                    if (paintOverride != null) {
+                        paintOverride(native)
+                    } else {
+                        TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds)
+                    }
                 } else if (colorMatrix != null &&
                     PieceTint.draw(canvas, layout, verifiedInkBounds, colorMatrix, alpha, reusableLayerPaint.get())
                 ) {
@@ -922,7 +926,11 @@ internal object MagicTextV2Drawing {
                         // Empirically verified bounds (expanded for blur) or null unbounded: never clips.
                         native.saveLayer(layerBounds, paint)
                         try {
-                            if (paintOverride != null) paintOverride(native) else TextPainter.paint(canvas, layout)
+                            if (paintOverride != null) {
+                                paintOverride(native)
+                            } else {
+                                TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds)
+                            }
                         } finally {
                             native.restore()
                         }

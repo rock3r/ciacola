@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.MotionKeyframeSpec
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.MotionWaveSpec
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.WaveShape
 import kotlin.math.abs
 import kotlin.math.round
@@ -70,6 +71,8 @@ object MotionPresets {
         val liquid: LiquidStyle? = null,
         /** Colour the `tint` channel pulls towards; channel overrides on other presets use [DEFAULT_TINT]. */
         val tint: Color? = null,
+        /** Glyph paint of `outlineDraw` and `auroraFill` (see [TextGlyphPresets]). */
+        val glyph: TextGlyphPresets.Style? = null,
     )
 
     /** `tint` colour when a build sets none and no theme accent was supplied. */
@@ -134,6 +137,10 @@ object MotionPresets {
             MotionPresetDeclarations.SPIN -> resolveSpin(kind, args)
             MotionPresetDeclarations.SHAKE -> resolveShake(kind, args)
             MotionPresetDeclarations.COLOR_PULSE -> resolveColorPulse(kind, args)
+            TextGlyphPresetDeclarations.OUTLINE_DRAW -> TextGlyphPresets.resolveOutlineDraw(kind, args)
+            TextGlyphPresetDeclarations.AURORA_FILL -> TextGlyphPresets.resolveAuroraFill(kind, args)
+            TextGlyphPresetDeclarations.HAIRLINE_BUILD ->
+                resolveRise(kind, TextGlyphPresets.hairlineRiseArgs(args)).copy(effectId = TextGlyphPresetDeclarations.HAIRLINE_BUILD)
             else -> return null
         }
         val overrides = channelOverrides(args)
@@ -180,6 +187,8 @@ object MotionPresets {
         }
 
         var opacity = value(MotionChannelNames.OPACITY).toFloat()
+        val glyph = resolved.glyph
+        if (glyph != null) opacity *= TextGlyphPresets.wholeNodeAlpha(glyph, resolved.kind, p, context)
         var blurEm = value(MotionChannelNames.BLUR).toFloat()
         resolved.focusSweep?.let { sweep ->
             val weight = focusWeight(sweep, p, context, em)
@@ -234,6 +243,7 @@ object MotionPresets {
             perspective = perspective,
             distortion = liquidDistortion(resolved, p, em, ::value),
             colorMatrix = tintMatrix(resolved, ::value),
+            glyphPaint = glyph?.let { TextGlyphPresets.evaluate(it, resolved.kind, p, em, context) },
         )
     }
 
