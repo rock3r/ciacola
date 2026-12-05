@@ -8,10 +8,12 @@ import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.ZoomPayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -143,17 +145,23 @@ class PresentationWarmUpKeysTest {
 
         val aIndex = visible.indexOfFirst { plain(it) && allNodes(it.nodes).any { n -> n.text != null } }
         val a = visible[aIndex]
-        val bIndex = visible.indices.first { it != aIndex && plain(visible[it]) }
+        // Prefer a slide b with text that names no family, so it draws with the default font.
+        val bIndex = visible.indices.firstOrNull { i ->
+            i != aIndex && plain(visible[i]) && allNodes(visible[i].nodes).any { n -> n.text?.let { it.font == null } == true }
+        } ?: visible.indices.first { it != aIndex && plain(visible[it]) }
         val b = visible[bIndex]
 
-        /** The test deck, with [a] using palette `warmup-a`, loops under its id and the font family [FAMILY]. */
-        fun base(): DeckDocument {
+        /**
+         * The test deck, with [a] using palette `warmup-a`, loops under its id and the declared font
+         * family [family], which [a]'s first text node names as [spelling].
+         */
+        fun base(family: String = FAMILY, spelling: String = family): DeckDocument {
             var textDone = false
             fun withFont(nodes: List<NodeSpec>): List<NodeSpec> = nodes.map { node ->
                 val text = node.text
                 if (!textDone && text != null) {
                     textDone = true
-                    node.copy(text = text.copy(font = FAMILY))
+                    node.copy(text = text.copy(font = spelling))
                 } else {
                     node
                 }
@@ -163,11 +171,19 @@ class PresentationWarmUpKeysTest {
                 palettes = document.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#101010")),
                 loopPeriodsMs = document.loopPeriodsMs + (loopKey to 1_000L),
                 loopConfigs = document.loopConfigs + (loopKey to LoopConfigSpec(pauseMs = 100L)),
-                fonts = document.fonts + DeckFontDeclaration(family = FAMILY, system = true),
+                fonts = document.fonts + DeckFontDeclaration(family = family, system = true),
             ).also { check(textDone) { "slide a has a top-level text node" } }
         }
 
         val loopKey = "${a.id}/warmup-node/spin"
+
+        /** [doc] with the font declaration of [family] edited. */
+        fun withFontEdited(doc: DeckDocument, family: String = FAMILY): DeckDocument =
+            doc.copy(fonts = doc.fonts.map { if (it.family == family) it.copy(weight = 700) else it })
+
+        /** [doc] with slide [b] changed by [change]. */
+        fun withB(doc: DeckDocument, change: (SlideSpec) -> SlideSpec): DeckDocument =
+            doc.copy(slides = doc.slides.map { if (it.id == b.id) change(it) else it })
 
         fun assertOnlyAChanges(before: DeckDocument, after: DeckDocument, what: String) {
             val keysBefore = keys(before)
@@ -215,10 +231,69 @@ class PresentationWarmUpKeysTest {
         val afterLoop = keys(loop)
         assertTrue(before.indices.all { before[it] != afterLoop[it] }, "an unattributed loop is in every key")
 
-        // A font no slide or theme names can only be reached as a default.
+        // Nothing names this font, so its users cannot be worked out.
         val font = base.copy(fonts = base.fonts + DeckFontDeclaration(family = "Warmup Unnamed Mono", system = true))
         val afterFont = keys(font)
         assertTrue(before.indices.all { before[it] != afterFont[it] }, "an unnamed font is in every key")
+    }
+
+    @Test
+    fun `a font the theme typography names is in every key, because unnamed text reaches it by name`() {
+        // Text with no family takes its style role's font from the theme, and the renderer looks
+        // that name up in the declarations (resolvedFontName = payload.font ?: themeOverride.font).
+        val slides = TwoSlides()
+        val themeFamily = "Inter"
+        val theme = assertNotNull(document.themes[themeName])
+        assertTrue(theme.typography.values.any { it.font == themeFamily }, "the test theme names $themeFamily")
+        val base = slides.base(family = themeFamily)
+        val before = keys(base)
+        val after = keys(slides.withFontEdited(base, themeFamily))
+        assertTrue(before.indices.all { before[it] != after[it] }, "a theme-named font is in every key")
+    }
+
+    @Test
+    fun `text that names no family cannot reach a declared font the theme does not name`() {
+        // With no font in the theme typography, unnamed text keeps the theme's Compose FontFamily
+        // (a bundled family or FontFamily.Default). The resolver matches that by object identity
+        // (DeckFontResolver.findResolvedFamily), never by name, so a declaration that shares its
+        // name with the bundled family is reached only by text that names it.
+        val slides = TwoSlides()
+        val themeFamily = "Inter"
+        val base = slides.base(family = themeFamily).let { doc ->
+            doc.copy(
+                themes = doc.themes.mapValues { (name, spec) ->
+                    if (name != themeName) spec else spec.copy(typography = spec.typography.mapValues { it.value.copy(font = null) })
+                },
+            )
+        }
+        val bHasDefaultText = allNodes(slides.b.nodes).any { n -> n.text?.let { it.font == null } == true }
+        assertTrue(bHasDefaultText, "slide b has text that names no family")
+        slides.assertOnlyAChanges(base, slides.withFontEdited(base, themeFamily), "a font named like the bundled family")
+    }
+
+    @Test
+    fun `font names match the way the resolver matches them`() {
+        // The resolver falls back to a name with only letters and digits, in lower case.
+        val slides = TwoSlides()
+        val base = slides.base(spelling = "warmup-test SANS")
+        slides.assertOnlyAChanges(base, slides.withFontEdited(base), "a font spelled loosely")
+    }
+
+    @Test
+    fun `editing a hub slide changes the key of the slide that reprises it`() {
+        val slides = TwoSlides()
+        val base = slides.withB(slides.base()) { it.copy(reprise = slides.a.id) }
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "the reprise shows the edited hub")
+    }
+
+    @Test
+    fun `editing a zoom target changes the key of the slide that shows its thumbnail`() {
+        val slides = TwoSlides()
+        val zoom = NodeSpec(id = "warmup-zoom", zoom = ZoomPayload(target = slides.a.id))
+        val base = slides.withB(slides.base()) { it.copy(nodes = it.nodes + zoom) }
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "the thumbnail shows the edited target")
     }
 
     private fun states(): List<Animatic.StateDescriptor> =

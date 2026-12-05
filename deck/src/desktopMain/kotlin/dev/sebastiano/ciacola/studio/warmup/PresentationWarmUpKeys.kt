@@ -82,9 +82,17 @@ private data class DeckEntries(
  * - **Fonts.** Text names a font family (a node's `font`, a theme typography role, a span). A slide
  *   uses the declarations whose family any of its strings or the theme's strings names, and their
  *   `fallback` families. These are in every key: declarations with a `role` (such as the emoji
- *   font, which any text can fall back to), and declarations whose family no slide or theme names,
- *   because only a default can reach them. A slide with a specimen uses every declaration, because a
- *   specimen draws text in code that this cannot read.
+ *   font, which any text can fall back to), and declarations whose family no slide or theme names.
+ *   The last group is a safety margin: this cannot tell who uses them. A slide with a specimen uses
+ *   every declaration, because a specimen draws text in code that this cannot read. Names match as
+ *   the resolver matches them (see [familyKey]).
+ *
+ * Text that names no family cannot reach a declaration by name, even one whose family is named like
+ * a theme family. Such text keeps the theme's Compose `FontFamily` (a bundled preset family or
+ * `FontFamily.Default`). The only resolver calls on that path, `clampStyleWeights` and `applyAxes`,
+ * go through `DeckFontResolver.findResolvedFamily`, which matches by `FontFamily` object identity
+ * against families the resolver built itself. Every lookup by name (`resolveFamily`) gets its name
+ * from a string in the slide or theme JSON, which these strings already cover.
  */
 private class SlideReferences(private val document: DeckDocument, theme: DeckThemeSpec?) {
     private val slidesById: Map<String, SlideSpec> = document.slides.associateBy { it.id }
@@ -151,18 +159,18 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
 
     /** [fonts] plus the declarations their `fallback` chains reach, in declaration order. */
     private fun withFallbacks(fonts: List<DeckFontDeclaration>): List<DeckFontDeclaration> {
-        val families = fonts.mapTo(HashSet()) { it.family.lowercase() }
+        val families = fonts.mapTo(HashSet()) { familyKey(it.family) }
         var grew = true
         while (grew) {
             grew = false
             for (decl in document.fonts) {
-                if (decl.family.lowercase() in families) {
-                    val fallback = decl.fallback?.lowercase() ?: continue
+                if (familyKey(decl.family) in families) {
+                    val fallback = decl.fallback?.let(::familyKey) ?: continue
                     if (families.add(fallback)) grew = true
                 }
             }
         }
-        return document.fonts.filter { it.family.lowercase() in families }
+        return document.fonts.filter { familyKey(it.family) in families }
     }
 
     private fun stringsOf(slide: SlideSpec): Set<String> =
@@ -177,7 +185,10 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
         fun zoomTargetsOf(nodes: List<NodeSpec>): List<String> =
             nodes.flatMap { listOfNotNull(it.zoom?.target) + zoomTargetsOf(it.children) }
 
-        /** Every string value in [element], lower case, also split at commas (a family list). */
+        /**
+         * Every string value in [element] as a [familyKey], and each part of it split at commas (a
+         * family list).
+         */
         fun stringsOf(element: JsonElement): Set<String> {
             val out = HashSet<String>()
             fun walk(e: JsonElement) {
@@ -185,9 +196,9 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
                     is JsonObject -> e.values.forEach(::walk)
                     is JsonArray -> e.forEach(::walk)
                     is JsonPrimitive -> if (e.isString) {
-                        val value = e.content.trim().lowercase()
-                        out += value
-                        if (',' in value) value.split(',').mapTo(out) { it.trim().trim('"', '\'') }
+                        val value = e.content
+                        out += familyKey(value)
+                        if (',' in value) value.split(',').mapTo(out, ::familyKey)
                     }
                 }
             }
@@ -195,6 +206,14 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
             return out
         }
 
-        fun named(family: String, strings: Set<String>): Boolean = family.trim().lowercase() in strings
+        fun named(family: String, strings: Set<String>): Boolean = familyKey(family) in strings
+
+        /**
+         * A family name as the font resolver matches it by name: `DeckFontResolver.resolveFamily`
+         * falls back to `MacOsSystemFontLookup.normalizeFamilyName`, which keeps only letters and
+         * digits, in lower case. Matching the same way means a slide that spells a family loosely
+         * ("warmup-test sans") still uses the declaration the renderer finds for it.
+         */
+        fun familyKey(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
     }
 }
