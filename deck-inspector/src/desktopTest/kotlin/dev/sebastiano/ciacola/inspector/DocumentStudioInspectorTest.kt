@@ -707,6 +707,24 @@ class DocumentStudioInspectorTest {
             reload("After Presenting")
             waitForIdle()
             assertEquals(1, shimmer.sweepCount)
+            assertTrue(!shimmer.isSweeping, "the sweep has finished")
+
+            // Presenting again and coming back must not replay the sweep that already ran.
+            mainClock.autoAdvance = false
+            audiencePresenting.value = true
+            mainClock.advanceTimeBy(100)
+            audiencePresenting.value = false
+            mainClock.advanceTimeBy(100)
+            assertTrue(!shimmer.isSweeping, "returning from presenting does not replay the last sweep")
+            mainClock.advanceTimeBy(ExternalReloadShimmerState.SWEEP_MILLIS.toLong())
+            assertTrue(!shimmer.isSweeping)
+            assertEquals(1, shimmer.sweepCount)
+
+            // A new reload after that still sweeps.
+            reload("After Second Return")
+            mainClock.advanceTimeBy(100)
+            assertTrue(shimmer.isSweeping, "a new reload still sweeps")
+            assertEquals(2, shimmer.sweepCount)
         } finally {
             sync.close()
             tempDir.toFile().deleteRecursively()

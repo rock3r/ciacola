@@ -53,6 +53,16 @@ class ExternalReloadShimmerState {
         if (previous != null && count > previous) sweepCount++
     }
 
+    /** The last sweep the driver started. It survives the driver leaving composition. */
+    private var startedSweep: Int = 0
+
+    /** Returns `true` once for each new [sweep], and `false` for a sweep that already ran. */
+    internal fun claimSweep(sweep: Int): Boolean {
+        if (sweep <= startedSweep) return false
+        startedSweep = sweep
+        return true
+    }
+
     /** Forgets the baseline, so the next [observe] call does not start a sweep. */
     fun forgetBaseline() {
         lastSeenCount = null
@@ -76,7 +86,8 @@ fun ExternalReloadShimmerDriver(reloadCount: () -> Long, state: ExternalReloadSh
     DisposableEffect(state) { onDispose { state.forgetBaseline() } }
     val sweep = state.sweepCount
     LaunchedEffect(state, sweep) {
-        if (sweep == 0) return@LaunchedEffect
+        // Remounting the driver (for example, after presenting) must not replay a sweep it already ran.
+        if (!state.claimSweep(sweep)) return@LaunchedEffect
         try {
             animate(0f, 1f, animationSpec = tween(ExternalReloadShimmerState.SWEEP_MILLIS, easing = LinearEasing)) { value, _ ->
                 state.progress = value
