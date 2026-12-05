@@ -8,11 +8,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -164,11 +162,7 @@ fun AutoAdvanceEffect(
         }
     }
 
-    var previousRest by remember(animatic) { mutableStateOf<Storyboard.Index?>(null) }
-    var lastScrubEpoch by remember(animatic) { mutableStateOf(animatic.scrubEpoch) }
-    var sawForwardPlayback by remember(animatic) { mutableStateOf(false) }
-    var sawNonForwardOrJump by remember(animatic) { mutableStateOf(false) }
-    var prevLiveFraction by remember(animatic) { mutableStateOf(-1f) }
+    val tracker = remember(animatic) { AutoAdvanceArrivalTracker(initialScrubEpoch = animatic.scrubEpoch) }
 
     LaunchedEffect(animatic, session, effectiveController, enabled) {
         if (!enabled) {
@@ -188,73 +182,97 @@ fun AutoAdvanceEffect(
             )
         }
             .distinctUntilChanged()
-            .collect { obs ->
-                if (obs.scrubbing || obs.scrubEpoch != lastScrubEpoch) {
-                    lastScrubEpoch = obs.scrubEpoch
-                    sawForwardPlayback = false
-                    sawNonForwardOrJump = true
-                    prevLiveFraction = -1f
-                    effectiveController.onOtherNavigation()
-                }
-                if (obs.cur != obs.tgt) {
-                    effectiveController.cancelPending()
-                    if (obs.tgt < obs.cur) {
-                        sawForwardPlayback = false
-                        sawNonForwardOrJump = true
-                        prevLiveFraction = -1f
-                    } else if (obs.fromIdx == obs.toIdx || (obs.settling && obs.activeFraction > 0.001f)) {
-                        // `jumpTo(...)` snaps directly (`fromIdx == toIdx`) or freezes at a non-zero
-                        // fraction; `seekInPlace(seg, f)` yields while `settling` with `activeFraction == f`.
-                        sawForwardPlayback = false
-                        sawNonForwardOrJump = true
-                        prevLiveFraction = -1f
-                    } else if (obs.toIdx > obs.fromIdx && !sawNonForwardOrJump) {
-                        if (!obs.settling && prevLiveFraction >= 0f && obs.activeFraction < prevLiveFraction - 0.001f) {
-                            // Mid-flight backward drag or reversal within the active segment.
-                            sawForwardPlayback = false
-                            sawNonForwardOrJump = true
-                        } else {
-                            sawForwardPlayback = true
-                            if (!obs.settling) {
-                                prevLiveFraction = obs.activeFraction
-                            }
-                        }
-                    }
-                } else {
-                    val prev = previousRest
-                    // The same resting beat seen again with no navigation, jump or scrub since: the
-                    // effect restarted or an unrelated value changed. Its pending timer still stands (#416).
-                    if (prev == obs.cur && !sawForwardPlayback && !sawNonForwardOrJump && !obs.settling && !obs.scrubbing) {
-                        return@collect
-                    }
-                    previousRest = obs.cur
-                    val arrivedForward = prev != null &&
-                        obs.cur > prev &&
-                        sawForwardPlayback &&
-                        !sawNonForwardOrJump &&
-                        !obs.scrubbing &&
-                        isImmediateForwardStep(session.document, prev, obs.cur)
-                    sawForwardPlayback = false
-                    sawNonForwardOrJump = false
-                    prevLiveFraction = -1f
-                    if (arrivedForward) {
-                        val nonSkipped = session.document.slides.filterNot { it.skipped }
-                        val slide = nonSkipped.getOrNull(obs.cur.sceneIndex)
-                        val autoMs = slide?.beats?.getOrNull(obs.cur.frameIndex)?.autoAdvanceMs
-                        if (autoMs != null) {
-                            effectiveController.onForwardAdvanceArrived(autoMs)
-                        } else {
-                            effectiveController.cancelPending()
-                        }
-                    } else {
-                        effectiveController.cancelPending()
-                    }
-                }
-            }
+            .collect { obs -> tracker.observe(obs, session.document, effectiveController) }
     }
 }
 
-private data class AutoAdvanceObservation(
+/**
+ * Decides, from successive [AutoAdvanceObservation]s of an animatic, when a beat was reached at rest
+ * by one immediate forward step, and drives [AutoAdvanceController] accordingly: it schedules the
+ * beat's `autoAdvanceMs` on such an arrival and cancels the pending timer on any other navigation.
+ */
+internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
+    private var previousRest: Storyboard.Index? = null
+    private var lastScrubEpoch: Int = initialScrubEpoch
+    private var sawForwardPlayback = false
+    private var sawNonForwardOrJump = false
+    private var prevLiveFraction = -1f
+
+    /** The state index the animatic rested on when [previousRest] was recorded. */
+    private var restStateIndex = -1
+
+    fun observe(obs: AutoAdvanceObservation, document: DeckDocument, controller: AutoAdvanceController) {
+        if (obs.scrubbing || obs.scrubEpoch != lastScrubEpoch) {
+            lastScrubEpoch = obs.scrubEpoch
+            sawForwardPlayback = false
+            sawNonForwardOrJump = true
+            prevLiveFraction = -1f
+            controller.onOtherNavigation()
+        }
+        if (obs.cur != obs.tgt) {
+            controller.cancelPending()
+            if (obs.tgt < obs.cur) {
+                sawForwardPlayback = false
+                sawNonForwardOrJump = true
+                prevLiveFraction = -1f
+            } else if (
+                (obs.fromIdx == obs.toIdx && obs.fromIdx != restStateIndex) ||
+                (obs.settling && obs.activeFraction > 0.001f)
+            ) {
+                // `jumpTo(...)` and in-place seeks land with the segment already on another state
+                // (`fromIdx == toIdx`, away from where the animatic rested), or freeze at a non-zero
+                // fraction. A forward step that waits for a live frame before it starts is first seen
+                // with its new target and the segment still on the resting state: not a jump (#416).
+                sawForwardPlayback = false
+                sawNonForwardOrJump = true
+                prevLiveFraction = -1f
+            } else if (obs.toIdx > obs.fromIdx && !sawNonForwardOrJump) {
+                if (!obs.settling && prevLiveFraction >= 0f && obs.activeFraction < prevLiveFraction - 0.001f) {
+                    // Mid-flight backward drag or reversal within the active segment.
+                    sawForwardPlayback = false
+                    sawNonForwardOrJump = true
+                } else {
+                    sawForwardPlayback = true
+                    if (!obs.settling) {
+                        prevLiveFraction = obs.activeFraction
+                    }
+                }
+            }
+        } else {
+            val prev = previousRest
+            // The same resting beat seen again with no navigation, jump or scrub since: the
+            // effect restarted or an unrelated value changed. Its pending timer still stands (#416).
+            if (prev == obs.cur && !sawForwardPlayback && !sawNonForwardOrJump && !obs.settling && !obs.scrubbing) {
+                return
+            }
+            previousRest = obs.cur
+            restStateIndex = obs.fromIdx
+            val arrivedForward = prev != null &&
+                obs.cur > prev &&
+                sawForwardPlayback &&
+                !sawNonForwardOrJump &&
+                !obs.scrubbing &&
+                isImmediateForwardStep(document, prev, obs.cur)
+            sawForwardPlayback = false
+            sawNonForwardOrJump = false
+            prevLiveFraction = -1f
+            if (arrivedForward) {
+                val nonSkipped = document.slides.filterNot { it.skipped }
+                val slide = nonSkipped.getOrNull(obs.cur.sceneIndex)
+                val autoMs = slide?.beats?.getOrNull(obs.cur.frameIndex)?.autoAdvanceMs
+                if (autoMs != null) {
+                    controller.onForwardAdvanceArrived(autoMs)
+                } else {
+                    controller.cancelPending()
+                }
+            } else {
+                controller.cancelPending()
+            }
+        }
+    }
+}
+
+internal data class AutoAdvanceObservation(
     val cur: Storyboard.Index,
     val tgt: Storyboard.Index,
     val fromIdx: Int,
