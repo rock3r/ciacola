@@ -36,6 +36,19 @@ class TextLayoutTravellingAndWidthTest {
         return if (first < 0) null else first..last
     }
 
+    /** Rows with pure blue surface pixels, leaving out the white text drawn over it. */
+    private fun RenderedFrame.blueSurfaceRows(): IntRange? {
+        var first = -1
+        var last = -1
+        for (y in 0 until height) {
+            if ((0 until width).any { x -> pixelRgba(x, y).let { it[2] > 128 && it[0] < 64 } }) {
+                if (first < 0) first = y
+                last = y
+            }
+        }
+        return if (first < 0) null else first..last
+    }
+
     private fun text(value: String, layout: String? = null, verticalAlign: String? = null, surface: SurfaceSpec? = null) =
         TextPayload(
             RichTextValue.Plain(value),
@@ -152,6 +165,34 @@ class TextLayoutTravellingAndWidthTest {
         assertTrue(start.last >= FRAME_H.toInt() - 40, "the text starts at the bottom, was $start")
         val centre = (middle.first + middle.last) / 2
         assertTrue(centre in (FRAME_H.toInt() / 2 - 16)..(FRAME_H.toInt() / 2 + 16), "half way, the text is half way, was $middle")
+    }
+
+    /** A container with a multiline text box placed low enough that its text runs past the container's bottom. */
+    private fun boxNearStackBottom(x: Double) = NodeSpec(
+        id = "group",
+        frame = FrameSpec(x = x, y = 0.0, w = 300.0, h = 100.0),
+        stack = ContainerPayload(
+            children = listOf(
+                NodeSpec(
+                    id = "t",
+                    frame = FrameSpec(x = 0.0, y = 40.0, w = 200.0),
+                    text = text("Ow Ow Ow Ow Ow", layout = TextLayouts.BOX, surface = SurfaceSpec(fill = Fill.Solid("#0000FF"))),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `a text box near the bottom of a stack keeps the full height of its text`() {
+        val blue = renderStill(listOf(boxNearStackBottom(0.0))).blueSurfaceRows()!!
+        assertTrue(blue.first in 38..42, "the box starts at its y, was $blue")
+        assertTrue(blue.last > 100 + TEXT_SIZE.toInt(), "the box surface runs past the stack bottom with its text, was $blue")
+    }
+
+    @Test
+    fun `a text box near the bottom of a moving stack keeps the full height of its text during a magic move`() {
+        val blue = midMagicMove(::boxNearStackBottom).blueSurfaceRows()!!
+        assertTrue(blue.last > 100 + TEXT_SIZE.toInt(), "the box surface runs past the stack bottom with its text, was $blue")
     }
 
     @Test

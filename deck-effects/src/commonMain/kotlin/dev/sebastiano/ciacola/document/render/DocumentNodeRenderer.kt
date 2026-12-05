@@ -281,6 +281,8 @@ internal fun DocumentStackChildrenLayout(
             }
             val childMaxH = when {
                 hPx != null -> hPx
+                // A text box hugs its text: it is never cut to the space left in its parent.
+                resolvedNode.text?.isTextBox == true -> Constraints.Infinity
                 hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                 else -> boxH
             }

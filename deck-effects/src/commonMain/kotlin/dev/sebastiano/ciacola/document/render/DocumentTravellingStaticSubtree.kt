@@ -523,6 +523,7 @@ private fun StaticOverlayStackChildren(
             }
             val childMaxH = when {
                 hPx != null -> hPx
+                child.text?.isTextBox == true -> Constraints.Infinity
                 hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                 else -> boxH
             }

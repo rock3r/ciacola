@@ -309,6 +309,7 @@ private fun TravellingStackChildrenLayout(
                 }
                 val childMaxH = when {
                     hPx != null -> hPx
+                    node.text?.isTextBox == true -> Constraints.Infinity
                     hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                     else -> boxH
                 }
