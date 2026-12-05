@@ -539,6 +539,9 @@ internal fun DocumentNodeItem(
     // A node that is or holds a particles system or repeat copies fades without cutting what it
     // draws outside its frame.
     val holdsParticles = remember(settledNode, rawNode) { containsParticles(settledNode) || containsRepeater(rawNode) || containsRepeater(settledNode) }
+    // What the node draws past its frame (a centred stroke, a line head) stays in the offscreen
+    // buffer that a translucent or filtered layer draws into.
+    val overflow = remember(settledNode, rawNode) { NodeVisualOverflow.of(rawNode, settledNode) }
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
     if (desc.settledHasNodeTransform || desc.hasBeatChangeBuild || dragPreview != null) {
@@ -553,6 +556,7 @@ internal fun DocumentNodeItem(
             scaleY = (liveNode.scale?.scaleY ?: 1.0).toFloat()
             transformOrigin = liveNode.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
             alpha = if (holdsParticles) 1f else liveNode.opacity.toFloat().coerceIn(0f, 1f)
+            overflow.applyTo(this)
         }.unboundedFade(holdsParticles) { evalProvider().resolvedNode.opacity.toFloat() }
     }
 
@@ -560,11 +564,11 @@ internal fun DocumentNodeItem(
     // the magnifier lens (`loupeProgress`) rather than hiding the wrapped stage children.
     if (settledNode.kind != NodeKind.Loupe) {
         nodeModifier = if (desc.isAnimatedOnSegment) {
-            nodeModifier.applyDocumentLayerState(holdsParticles) { evalProvider().layerState }
+            nodeModifier.applyDocumentLayerState(holdsParticles, overflow) { evalProvider().layerState }
         } else {
             val staticLayer = evalCache?.peekStaticLayer(desc, ctx, density.density)
                 ?: Snapshot.withoutReadObservation { evalProvider().layerState }
-            if (staticLayer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(staticLayer, holdsParticles)
+            if (staticLayer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(staticLayer, holdsParticles, overflow)
         }
     } else if (desc.usesUnmatchedAlpha) {
         nodeModifier = nodeModifier.graphicsLayer {
