@@ -734,6 +734,8 @@ private fun ReviewCommentRowCard(
                             }
                         } else if (!pushAvailable) {
                             // See AnchoredSelectedPinPopup: no push command, so no Send to offer.
+                        } else if (item.status == ReviewCommentStatus.Applying) {
+                            // Already with the agent: nothing to send or retry.
                         } else if (agentConfigured) {
                             val isQueued = item.status == ReviewCommentStatus.Queued
                             val label = if (isQueued) "Send Now" else "Retry Send"
