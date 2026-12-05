@@ -401,6 +401,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         resolveDeckAssetsRootDir(deckSource, activeDeck.assetsResourceDir)
     }
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
+    dev.sebastiano.ciacola.studio.BindEffectPreviewRenderer(timelineController, store, resolvedThemeName, deckFontsDir)
     dev.sebastiano.ciacola.studio.rememberStudioVisualCritique(insightsController, activeSpecimens, assetsRootDir, deckFontsDir, activeDeck.id, resolvedDeckFilePath, resolvedThemeName)
 
     // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview.

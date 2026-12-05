@@ -68,6 +68,14 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
         )
         CommandItem(
             workspace,
+            StudioActions.AddAnimation,
+            enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly &&
+                workspace.elementController.selectedNodeId != null,
+            withShortcut = withShortcut,
+            onClick = { workspace.openAddAnimationForNode() },
+        )
+        CommandItem(
+            workspace,
             StudioActions.AskAgent,
             enabled = !workspace.isAudiencePresenting,
             withShortcut = withShortcut,

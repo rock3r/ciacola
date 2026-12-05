@@ -1,0 +1,188 @@
+package dev.sebastiano.ciacola.decks
+
+import dev.sebastiano.ciacola.capture.CaptureJson
+import dev.sebastiano.ciacola.capture.CaptureRequest
+import dev.sebastiano.ciacola.capture.CaptureService
+import dev.sebastiano.ciacola.capture.FrameTarget
+import dev.sebastiano.ciacola.capture.SlideBeat
+import dev.sebastiano.ciacola.capture.VideoTarget
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * Command-line front end for [CaptureService]: `--capture-frames`, `--capture-video` and
+ * `--capture-request=<file.json>`. It only turns flags into a [CaptureRequest] and prints the
+ * [dev.sebastiano.ciacola.capture.CaptureResult] as JSON on stdout. Errors go to stderr.
+ */
+internal object DeckAgentCliCapture {
+
+    const val FRAMES_FLAG = "--capture-frames"
+    const val VIDEO_FLAG = "--capture-video"
+    const val REQUEST_PREFIX = "--capture-request="
+
+    fun handles(args: Array<String>): Boolean =
+        args.any { it == FRAMES_FLAG || it == VIDEO_FLAG || it.startsWith(REQUEST_PREFIX) }
+
+    fun run(args: Array<String>, service: CaptureService = CaptureService()): Int {
+        if ("--help" in args || "-h" in args) {
+            printCaptureUsage(System.out)
+            return 0
+        }
+        val request = runCatching { parseRequest(args) }.getOrElse { err ->
+            System.err.println("Error: ${err.message}")
+            printCaptureUsage(System.err)
+            return 1
+        }
+        val result = runCatching { service.capture(request) }.getOrElse { err ->
+            System.err.println("Error: ${err.message ?: err::class.simpleName}")
+            return 1
+        }
+        println(CaptureJson.encodeResult(result))
+        return 0
+    }
+
+    /** Builds a [CaptureRequest] from command-line flags. */
+    fun parseRequest(args: Array<String>): CaptureRequest {
+        val flags = LinkedHashMap<String, String>()
+        var frames = false
+        var video = false
+        var requestFile: String? = null
+        for (arg in args) {
+            when {
+                arg == FRAMES_FLAG -> frames = true
+                arg == VIDEO_FLAG -> video = true
+                arg.startsWith(REQUEST_PREFIX) -> requestFile = arg.removePrefix(REQUEST_PREFIX).trim()
+                arg == "--json" -> Unit // The capture modes always print JSON.
+                arg.startsWith("--") && '=' in arg -> {
+                    val name = arg.substring(2, arg.indexOf('='))
+                    require(name in KNOWN_FLAGS) { "Unknown capture flag: $arg" }
+                    flags[name] = arg.substringAfter('=').trim()
+                }
+                else -> error("Unknown capture flag: $arg")
+            }
+        }
+        val modes = listOf(frames, video, requestFile != null).count { it }
+        require(modes == 1) { "Use exactly one of $FRAMES_FLAG, $VIDEO_FLAG or $REQUEST_PREFIX<file.json>" }
+
+        if (requestFile != null) {
+            require(requestFile.isNotEmpty()) { "Missing path in $REQUEST_PREFIX<file.json>" }
+            val path = Path.of(requestFile)
+            require(Files.isRegularFile(path)) { "Request file not found: ${path.toAbsolutePath().normalize()}" }
+            return CaptureJson.decodeRequest(Files.readString(path, StandardCharsets.UTF_8))
+        }
+
+        val deck = flags["deck"]?.takeIf { it.isNotEmpty() }
+            ?: System.getProperty("ciacola.deck")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: error("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
+        val dir = flags["dir"]?.takeIf { it.isNotEmpty() }
+            ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }
+        val size = flags["size"]?.let(DeckAgentCli::parseSize)
+        val base = CaptureRequest(
+            deck = deck,
+            decksDir = dir,
+            width = size?.width ?: 1280,
+            height = size?.height ?: 720,
+            theme = flags["theme"]?.takeIf { it.isNotEmpty() },
+            outDir = flags["out"]?.takeIf { it.isNotEmpty() },
+        )
+        return if (frames) base.copy(frames = frameTargets(flags)) else base.copy(videos = listOf(videoTarget(flags)))
+    }
+
+    private fun frameTargets(flags: Map<String, String>): List<FrameTarget> {
+        for (name in VIDEO_ONLY_FLAGS) require(name !in flags) { "--$name only works with $VIDEO_FLAG" }
+        val slide = flags["slide"]?.takeIf { it.isNotEmpty() }
+        val beat = flags["beat"]?.let { parseNonNegative("beat", it) }
+        val atMs = flags["at-ms"]?.let { parseList("at-ms", it) }
+        val timeMs = flags["time-ms"]?.let { parseList("time-ms", it) }
+        val loopMs = flags["loop-ms"]?.let { parseList("loop-ms", it) }
+        require(slide != null || timeMs != null) { "Give --slide=<id|number> (with --beat and --at-ms) or --time-ms=<ms,...>" }
+        require(slide != null || (beat == null && atMs == null)) { "--beat and --at-ms need --slide" }
+
+        val positions = ArrayList<FrameTarget>()
+        if (slide != null) {
+            for (at in atMs ?: listOf(null)) positions += FrameTarget(slide = slide, beat = beat ?: 0, atMs = at)
+        }
+        for (t in timeMs.orEmpty()) positions += FrameTarget(timeMs = t)
+        val loops: List<Long?> = loopMs?.map { it.toLong() } ?: listOf(null)
+        return positions.flatMap { p -> loops.map { p.copy(loopMs = it) } }
+    }
+
+    private fun videoTarget(flags: Map<String, String>): VideoTarget {
+        for (name in FRAME_ONLY_FLAGS) require(name !in flags) { "--$name only works with $FRAMES_FLAG" }
+        val fps = flags["fps"]?.let { parseNonNegative("fps", it) } ?: 30
+        val loopDuration = flags["loop-duration-ms"]?.let { parseNonNegative("loop-duration-ms", it) }
+        return VideoTarget(
+            from = flags["from"]?.let(::parseSlideBeat),
+            to = flags["to"]?.let(::parseSlideBeat),
+            fromMs = flags["from-ms"]?.let { parseNonNegative("from-ms", it) },
+            toMs = flags["to-ms"]?.let { parseNonNegative("to-ms", it) },
+            loopAt = if (loopDuration != null) {
+                val slide = flags["slide"]?.takeIf { it.isNotEmpty() } ?: error("--loop-duration-ms needs --slide")
+                SlideBeat(slide, flags["beat"]?.let { parseNonNegative("beat", it) } ?: 0)
+            } else {
+                require("slide" !in flags && "beat" !in flags) { "With $VIDEO_FLAG, --slide and --beat go with --loop-duration-ms" }
+                null
+            },
+            loopDurationMs = loopDuration,
+            fps = fps,
+        )
+    }
+
+    /** Parses `<slide>` or `<slide>:<beat>`, for example `s12:3` or `4:0`. */
+    internal fun parseSlideBeat(raw: String): SlideBeat {
+        val text = raw.trim()
+        require(text.isNotEmpty()) { "Empty slide in a --from/--to value" }
+        val colon = text.lastIndexOf(':')
+        if (colon < 0) return SlideBeat(text, 0)
+        val beat = text.substring(colon + 1).trim().toIntOrNull()
+            ?: error("Invalid beat in '$raw' (expected <slide>:<beat>, for example s12:3)")
+        require(beat >= 0) { "Beats are numbered from 0, got $beat in '$raw'" }
+        val slide = text.substring(0, colon).trim()
+        require(slide.isNotEmpty()) { "Empty slide in '$raw'" }
+        return SlideBeat(slide, beat)
+    }
+
+    internal fun parseList(name: String, raw: String): List<Int> {
+        val values = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { parseNonNegative(name, it) }
+        require(values.isNotEmpty()) { "--$name needs at least one value" }
+        return values
+    }
+
+    private fun parseNonNegative(name: String, raw: String): Int {
+        val v = raw.trim().toIntOrNull() ?: error("Invalid --$name value '$raw' (expected a whole number)")
+        require(v >= 0) { "--$name must be 0 or more, got $v" }
+        return v
+    }
+
+    private val FRAME_ONLY_FLAGS = setOf("at-ms", "time-ms", "loop-ms")
+    private val VIDEO_ONLY_FLAGS = setOf("from", "to", "from-ms", "to-ms", "loop-duration-ms", "fps")
+    private val KNOWN_FLAGS = setOf("deck", "dir", "size", "theme", "out", "slide", "beat") +
+        FRAME_ONLY_FLAGS + VIDEO_ONLY_FLAGS
+
+    private fun printCaptureUsage(out: java.io.PrintStream) {
+        out.println(
+            """
+            Usage: DeckAgentCli --capture-frames --deck=<id|path> [options]
+                   DeckAgentCli --capture-video --deck=<id|path> [options]
+                   DeckAgentCli --capture-request=<request.json>
+
+            Frames (one PNG per moment):
+              --slide=<id|number> [--beat=<n>] [--at-ms=<ms,...>]
+                                     A beat at rest, or points in the transition into that beat
+              --time-ms=<ms,...>     Deck times on the Studio Timeline
+              --loop-ms=<ms,...>     Loop clock (time since the slide started) for every moment
+            Video (one MP4):
+              --from=<slide[:beat]> --to=<slide[:beat]>   From one beat at rest to another
+              --from-ms=<ms> --to-ms=<ms>                 A deck time range
+              --slide=<id|number> [--beat=<n>] --loop-duration-ms=<ms>
+                                     Hold a beat and play its loops
+              --fps=<n>              Frame rate (default: 30)
+            Common:
+              --size=<WxH> (default 1280x720)  --theme=<name>  --out=<dir> (default: a new temp dir)
+
+            Prints a JSON summary with the absolute path of every file written.
+            """.trimIndent(),
+        )
+    }
+}

@@ -72,6 +72,19 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun addAnimationIsShiftPrimaryAAndResolvesToExactlyOneAction() {
+        for (keymap in listOf(linux, mac)) {
+            val stroke = JewelKeyStroke(Key.A, ctrl = !keymap.isMac, meta = keymap.isMac, shift = true)
+            assertEquals(listOf(StudioActions.AddAnimation.id), keymap.keymap.actionIdsFor(JewelKeySequence(stroke)))
+            assertEquals(
+                KeyShortcut(Key.A, ctrl = !keymap.isMac, meta = keymap.isMac, shift = true),
+                keymap.keyShortcut(StudioActions.AddAnimation),
+            )
+        }
+        assertEquals("Add Animation…", StudioActions.AddAnimation.title)
+    }
+
+    @Test
     fun everyBindingResolvesToExactlyOneAction() {
         // The one deliberate exception (#329): R restarts animated images on the stage and resets
         // the Presenter window's timer. The Story window binds only the first, the Presenter window

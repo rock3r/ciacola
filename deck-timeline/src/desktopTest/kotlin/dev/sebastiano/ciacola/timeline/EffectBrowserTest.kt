@@ -1,0 +1,147 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** The effect browser adds and swaps effects in one undo step each, and previews only what is looked at. */
+@OptIn(ExperimentalTestApi::class)
+class EffectBrowserTest {
+
+    /** Records what each preview was asked to do instead of drawing it. */
+    private class RecordingRenderer : EffectPreviewRenderer {
+        val playing = mutableMapOf<String, Boolean>()
+
+        @Composable
+        override fun Preview(request: EffectPreviewRequest, playing: Boolean, modifier: Modifier) {
+            val id = (request.build as? Build.Enter)?.effect ?: (request.build as? Build.Emphasis)?.effect ?: (request.build as? Build.Exit)?.effect
+            SideEffect { this.playing[id.orEmpty()] = playing }
+        }
+    }
+
+    private fun DocumentTimelineController.buildsOf(nodeId: String): List<Build> =
+        store.document.slides.first { it.id == "s001" }.nodes.first { it.id == nodeId }.builds
+
+    @Test
+    fun `add animation opens the browser, and picking an effect adds it with default args in one undo step`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        val before = controller.buildsOf("s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-animate-add-menu", useUnmergedTree = true).assertIsDisplayed()
+
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("pulse")
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-emphasis-pulse", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val after = controller.buildsOf("s1:prose")
+        assertEquals(before.size + 1, after.size)
+        val added = assertIs<Build.Emphasis>(after.last())
+        assertEquals("pulse", added.effect)
+        assertEquals(emptyMap(), added.args, "default args")
+        assertTrue(onAllNodesWithTag("ciacola-animate-add-menu", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+
+        runOnIdle { controller.store.undo() }
+        assertEquals(before, controller.buildsOf("s1:prose"))
+    }
+
+    @Test
+    fun `the browse button swaps the build's effect in one undo step and resets its arguments`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val track = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.slideId == "s001" && it.nodeId == "s1:prose" }
+        controller.selectTrack(track.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.size(420.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-track-effect-browse", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performTextInput("zoom")
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-enter-zoom", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val zoom = assertIs<Build.Enter>(controller.buildsOf("s1:prose").single())
+        assertEquals("zoom", zoom.effect)
+        assertEquals(emptyMap(), zoom.args)
+        assertEquals(300, zoom.durationMs, "timing stays")
+
+        runOnIdle { controller.store.undo() }
+        assertEquals("fadeMove", assertIs<Build.Enter>(controller.buildsOf("s1:prose").single()).effect)
+    }
+
+    @Test
+    fun `search shows only matching effects valid for the element, with a way back`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("line draw")
+        waitForIdle()
+        // A text element cannot use the path effect.
+        onNodeWithTag("ciacola-add-anim-no-results", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(onAllNodesWithTag("ciacola-add-anim-enter-lineDraw", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `previews rest until their entry is hovered`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        val renderer = RecordingRenderer()
+        controller.effectPreviewRenderer = renderer
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        assertTrue(renderer.playing.isNotEmpty(), "previews are drawn")
+        assertTrue(renderer.playing.values.none { it }, "nothing plays at rest: ${renderer.playing}")
+
+        onNodeWithTag("ciacola-add-anim-enter-dissolve", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        waitForIdle()
+        assertEquals(true, renderer.playing["dissolve"])
+        assertEquals(listOf("dissolve"), renderer.playing.filterValues { it }.keys.toList())
+    }
+}

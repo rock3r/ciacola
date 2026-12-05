@@ -315,6 +315,7 @@ class DocumentTimelineController(
      * Animate inspector first. Timeline menus offer "Add Animation…" only while it is set (#170).
      */
     var onAddAnimationRequest: ((nodeId: String) -> Unit)? = null
+    var effectPreviewRenderer: EffectPreviewRenderer? by mutableStateOf(null) // Effect browser previews; null shows placeholders.
 
     /** Node whose tracks are highlighted (from stage/Design selection or a track click). */
     /** Builds held by "Copy builds" for pasting onto other nodes (see [DocumentTimelineBuildClipboard]). */

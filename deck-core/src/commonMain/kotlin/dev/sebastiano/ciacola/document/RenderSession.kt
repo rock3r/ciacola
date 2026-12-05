@@ -581,14 +581,23 @@ class RenderSession private constructor(
             loopActivationOriginMillis = { _, _ -> null },
         )
 
-        /** Creates an isolated video-export session with a frozen document snapshot. */
-        fun forVideo(documentSnapshot: DeckDocument): RenderSession = RenderSession(
+        /**
+         * Creates an isolated video-export session with a frozen document snapshot.
+         *
+         * [loopActivationOriginMillis] can give each loop its own start on the export clock, so a
+         * loop keeps its phase when its scene is rebuilt. By default a loop starts counting when
+         * it is first mounted.
+         */
+        fun forVideo(
+            documentSnapshot: DeckDocument,
+            loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+        ): RenderSession = RenderSession(
             purpose = RenderPurpose.Video,
             documentProvider = { documentSnapshot },
             freeClockMillis = { 0L },
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
-            loopActivationOriginMillis = { _, _ -> null },
+            loopActivationOriginMillis = loopActivationOriginMillis,
         )
     }
 }
