@@ -85,6 +85,9 @@ class SystemOneClient private constructor(
         if (credential is CredentialResolution.MissingOrInvalid) {
             throw SystemOneCredentialException(credential.message)
         }
+        if (credential is CredentialResolution.Deferred) {
+            throw SystemOneCredentialDeferredException(credential.message)
+        }
 
         val effectiveModel = request.model?.trim()?.takeIf { it.isNotEmpty() }
             ?: normalizedConfig.resolvedRequestModel()

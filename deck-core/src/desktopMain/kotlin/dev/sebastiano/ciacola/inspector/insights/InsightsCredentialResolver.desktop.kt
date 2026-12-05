@@ -23,6 +23,15 @@ sealed interface CredentialResolution {
     data class MissingOrInvalid(
         val message: String,
     ) : CredentialResolution
+
+    /**
+     * A helper that can show an authorization prompt was not run, because the deck is being
+     * presented or no Insights action asked for it yet. Callers skip the work silently and retry
+     * later; this is not an error to show.
+     */
+    data class Deferred(
+        val message: String,
+    ) : CredentialResolution
 }
 
 /**
@@ -39,6 +48,13 @@ data class InsightsCommandOutput(
  */
 fun interface InsightsCommandRunner {
     fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput
+
+    /**
+     * Runs [command] like [run], but may stop it early once [shouldAbort] returns `true`. The
+     * default ignores [shouldAbort], which suits fakes that return at once.
+     */
+    fun run(command: List<String>, timeoutMs: Long, shouldAbort: () -> Boolean): InsightsCommandOutput =
+        run(command, timeoutMs)
 }
 
 /**
@@ -46,7 +62,13 @@ fun interface InsightsCommandRunner {
  * stderr capture via a temporary file (no extra unmanaged threads).
  */
 object DefaultInsightsCommandRunner : InsightsCommandRunner {
-    override fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput {
+    private const val ABORT_POLL_MS: Long = 100L
+    private const val TREE_KILL_PASSES: Int = 3
+
+    override fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput =
+        run(command, timeoutMs) { false }
+
+    override fun run(command: List<String>, timeoutMs: Long, shouldAbort: () -> Boolean): InsightsCommandOutput {
         val stdoutTmp = Files.createTempFile("ciacola-insights-cmd-", ".out")
         val stderrTmp = Files.createTempFile("ciacola-insights-cmd-", ".err")
         return try {
@@ -54,10 +76,23 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
                 .redirectOutput(stdoutTmp.toFile())
                 .redirectError(stderrTmp.toFile())
                 .start()
-            val finished = process.waitFor(timeoutMs.coerceAtLeast(100L), TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(500L, TimeUnit.MILLISECONDS)
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(100L))
+            var finished = false
+            var aborted = false
+            while (!finished) {
+                val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+                if (remainingMs <= 0L) break
+                finished = process.waitFor(minOf(remainingMs, ABORT_POLL_MS), TimeUnit.MILLISECONDS)
+                if (!finished && shouldAbort()) {
+                    aborted = true
+                    break
+                }
+            }
+            if (aborted) {
+                destroyProcessTree(process)
+                InsightsCommandOutput(exitCode = -1, stdout = "", stderr = "Command stopped before it finished.")
+            } else if (!finished) {
+                destroyProcessTree(process)
                 val stdout = runCatching { Files.readString(stdoutTmp, StandardCharsets.UTF_8) }.getOrDefault("")
                 val stderr = runCatching { Files.readString(stderrTmp, StandardCharsets.UTF_8) }.getOrDefault("")
                 InsightsCommandOutput(
@@ -79,6 +114,36 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
             runCatching { Files.deleteIfExists(stderrTmp) }
         }
     }
+
+    /**
+     * Stops [process] and every process it started. A `!command` runs through a shell, and the
+     * real helper (which may show an authorization prompt) is a child of that shell: stopping
+     * only the shell would leave the helper running.
+     *
+     * The tree is read before anything is stopped, because a stopped parent's children are moved
+     * to another parent and no longer show up as its descendants. Parents are stopped before their
+     * children: a shell that sees its child stopped writes a report such as `Killed` to stderr,
+     * which would replace the timeout message.
+     */
+    internal fun destroyProcessTree(process: Process) {
+        val stopped = LinkedHashSet<ProcessHandle>()
+        var pending = descendantsOf(process.toHandle())
+        process.destroyForcibly()
+        repeat(TREE_KILL_PASSES) {
+            if (pending.isEmpty()) return@repeat
+            // Read the next level before stopping this one, for processes started in the meantime.
+            val next = pending.flatMap(::descendantsOf).distinct().filter { it !in stopped && it !in pending }
+            // descendants() lists parents before their children.
+            pending.forEach { it.destroyForcibly() }
+            stopped += pending
+            pending = next
+        }
+        process.waitFor(500L, TimeUnit.MILLISECONDS)
+        stopped.forEach { runCatching { it.onExit().get(500L, TimeUnit.MILLISECONDS) } }
+    }
+
+    private fun descendantsOf(handle: ProcessHandle): List<ProcessHandle> =
+        runCatching { handle.descendants().toList() }.getOrDefault(emptyList())
 }
 
 /**
@@ -91,6 +156,9 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
  *    `localhost`, `::1`), returns [CredentialResolution.Keyless].
  * 3. When `config.apiKey` is blank/null on a non-loopback endpoint, checks provider-appropriate
  *    environment variables before reporting [CredentialResolution.MissingOrInvalid].
+ *
+ * `op://` and `!command` references can show an authorization prompt, so they go through [gate]:
+ * never while presenting, at most once per launch, and a failure is kept until a manual retry.
  */
 class InsightsCredentialResolver(
     private val env: (String) -> String? = System::getenv,
@@ -100,8 +168,17 @@ class InsightsCredentialResolver(
     private val isRegularFile: (Path) -> Boolean = Files::isRegularFile,
     private val osName: String = System.getProperty("os.name", ""),
     private val commandTimeoutMs: Long = DEFAULT_CREDENTIAL_COMMAND_TIMEOUT_MS,
+    /** Decides when prompting helpers may run and remembers their results for this session. */
+    val gate: InsightsCredentialGate = InsightsCredentialGate(),
 ) {
-    fun resolve(config: InsightsConfig): CredentialResolution {
+    /**
+     * Resolves the credential for [config].
+     *
+     * With [allowPrompt] `false`, an `op://` or `!command` reference is only answered from the
+     * session's remembered result; otherwise it gives [CredentialResolution.Deferred]. Use that for
+     * background status checks, so only Insights actions can show a prompt.
+     */
+    fun resolve(config: InsightsConfig, allowPrompt: Boolean = true): CredentialResolution {
         val endpoint = try {
             config.resolvedEndpointUrl()
         } catch (err: IllegalArgumentException) {
@@ -114,7 +191,27 @@ class InsightsCredentialResolver(
             }
             return resolveEnvFallback(config.provider)
         }
-        return resolveExplicitSpec(rawSpec)
+        return resolveExplicitSpec(rawSpec, allowPrompt)
+    }
+
+    /**
+     * Forgets the remembered helper result for [config]'s API key reference, success or failure,
+     * so the next lookup runs the helper again. Used when the user sets or edits the reference.
+     */
+    fun forgetRemembered(config: InsightsConfig) {
+        val rawSpec = config.apiKey?.let(::normalizeInsightsFieldInput)?.takeIf { it.isNotEmpty() } ?: return
+        if (isPromptingCredentialSpec(rawSpec)) gate.forget(rawSpec)
+    }
+
+    /**
+     * Forgets a remembered helper failure for [config]'s API key reference, so an explicit action
+     * (for example **Test connection**) runs the helper again. A remembered success is kept, so the
+     * user is not prompted again this launch.
+     */
+    fun forgetRememberedFailure(config: InsightsConfig) {
+        val rawSpec = config.apiKey?.let(::normalizeInsightsFieldInput)?.takeIf { it.isNotEmpty() } ?: return
+        if (!isPromptingCredentialSpec(rawSpec)) return
+        if (gate.remembered(rawSpec) is CredentialResolution.MissingOrInvalid) gate.forget(rawSpec)
     }
 
     private fun resolveEnvFallback(provider: InsightsProviderKind): CredentialResolution {
@@ -133,9 +230,9 @@ class InsightsCredentialResolver(
         )
     }
 
-    private fun resolveExplicitSpec(spec: String): CredentialResolution = when {
-        spec.startsWith("op://") -> resolveOnePassword(spec)
-        spec.startsWith("!") -> resolveShellCommand(spec.removePrefix("!").trim())
+    private fun resolveExplicitSpec(spec: String, allowPrompt: Boolean): CredentialResolution = when {
+        spec.startsWith("op://") -> gate.resolve(spec, allowPrompt) { resolveOnePassword(spec) }
+        spec.startsWith("!") -> gate.resolve(spec, allowPrompt) { resolveShellCommand(spec.removePrefix("!").trim()) }
         spec.startsWith("env:", ignoreCase = true) -> resolveExplicitEnvVar(spec.substring(4).trim())
         spec.startsWith("\${") && spec.endsWith("}") && spec.length > 3 ->
             resolveExplicitEnvVar(spec.substring(2, spec.length - 1).trim())
@@ -153,7 +250,7 @@ class InsightsCredentialResolver(
             return CredentialResolution.MissingOrInvalid("1Password reference 'op://' is incomplete.")
         }
         val output = try {
-            commandRunner.run(listOf("op", "read", reference), commandTimeoutMs)
+            commandRunner.run(listOf("op", "read", reference), commandTimeoutMs) { gate.isPresenting }
         } catch (err: Exception) {
             return CredentialResolution.MissingOrInvalid(
                 "Failed to execute 1Password CLI ('op'): ${err.message ?: err::class.simpleName}",
@@ -183,7 +280,7 @@ class InsightsCredentialResolver(
             listOf("sh", "-c", command)
         }
         val output = try {
-            commandRunner.run(shellCmd, commandTimeoutMs)
+            commandRunner.run(shellCmd, commandTimeoutMs) { gate.isPresenting }
         } catch (err: Exception) {
             return CredentialResolution.MissingOrInvalid(
                 "Credential command failed to start: ${err.message ?: err::class.simpleName}",
@@ -277,6 +374,9 @@ class InsightsCredentialResolver(
 
         private val ENV_VAR_NAME_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
+
+        /** `true` for references whose helper can show an authorization prompt (`op://`, `!command`). */
+        fun isPromptingCredentialSpec(spec: String): Boolean = spec.startsWith("op://") || spec.startsWith("!")
 
         fun envFallbackVarsFor(provider: InsightsProviderKind): List<String> = when (provider) {
             InsightsProviderKind.Local -> listOf("OLLAMA_API_KEY", "SYSTEMONE_API_KEY", "CIACOLA_INSIGHTS_API_KEY")
