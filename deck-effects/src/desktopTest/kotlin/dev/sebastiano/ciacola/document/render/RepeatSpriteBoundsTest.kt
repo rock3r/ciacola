@@ -28,10 +28,9 @@ import kotlin.test.assertTrue
  * copies), for content that draws far past its node frame. The bitmap is sized from what the
  * content actually draws, so it keeps the overflow, as the original and the vector copies do.
  *
- * The path copy is compared pixel by pixel and must match exactly. Text is compared pixel by pixel
- * too, but the bitmap is drawn at 2× and filtered back down, so a few antialiased glyph edges can
- * differ: the text check allows those, and also compares the mean of every 8×8 block, where a part
- * that was cut off would show as a large difference.
+ * The path copy is compared pixel by pixel and must match exactly. Text cannot match exactly on
+ * every platform (see [assertTextCopiesMatch]), so the text check asks instead that no ink of
+ * either copy is far from ink of the other, where a part that was cut off would show.
  *
  * Copy 1 sits [STEP] to the right of the node; copy 2 and later are off the stage, so the right half
  * of the stage shows copy 1 alone in both renders.
@@ -88,12 +87,83 @@ class RepeatSpriteBoundsTest {
         return count
     }
 
+    /**
+     * Ink pixels (red above 128) in the right half of [a] with no pixel of [b] above 64 within
+     * [radius] pixels, as "x,y" cells of 40×40 pixels with their counts, most first.
+     */
+    private fun unmatchedInk(a: RenderedFrame, b: RenderedFrame, radius: Int): Map<String, Int> {
+        val cells = HashMap<String, Int>()
+        for (y in 0 until STAGE_H) {
+            for (x in STAGE_W / 2 until STAGE_W) {
+                if (a.pixelRgba(x, y)[0] <= 128) continue
+                var found = false
+                for (ny in y - radius..y + radius) {
+                    for (nx in maxOf(STAGE_W / 2, x - radius)..x + radius) {
+                        if (b.pixelRgba(nx, ny)[0] > 64) {
+                            found = true
+                            break
+                        }
+                    }
+                    if (found) break
+                }
+                if (!found) cells.merge("${x / 40 * 40},${y / 40 * 40}", 1, Int::plus)
+            }
+        }
+        return cells.entries.sortedByDescending { it.value }.associate { it.key to it.value }
+    }
+
+    /** Left, top, right and bottom of the pixels in the right half of [frame] with red above 64. */
+    private fun inkExtent(frame: RenderedFrame): List<Int> {
+        var l = Int.MAX_VALUE
+        var t = Int.MAX_VALUE
+        var r = -1
+        var b = -1
+        for (y in 0 until STAGE_H) {
+            for (x in STAGE_W / 2 until STAGE_W) {
+                if (frame.pixelRgba(x, y)[0] <= 64) continue
+                l = minOf(l, x)
+                t = minOf(t, y)
+                r = maxOf(r, x)
+                b = maxOf(b, y)
+            }
+        }
+        return listOf(l, t, r, b)
+    }
+
+    /**
+     * Text cannot match pixel for pixel on every platform. Where the platform hints glyphs (Linux
+     * uses slight hinting by default; macOS does not hint), the outlines are fitted to the pixel
+     * grid at the size the glyphs are drawn at. The bitmap draws them at [SPRITE_SCALE]×, so its
+     * outlines differ slightly from the vector copy's. A partly drawn outline then also ends at a
+     * slightly different point of each contour, because the dash runs along the hinted contour.
+     * Measured on CI (Linux): 465 of 14004 ink pixels differ by more than half at mid-build; on
+     * macOS, none do.
+     *
+     * Three checks stay strict for what the test is about, a bitmap that cuts off content:
+     * - the ink of both copies reaches the same edges, within [EXTENT_SLACK] pixels on each side.
+     *   Slight hinting moves edges vertically by under a pixel, and a dash end that moves along a
+     *   contour barely moves the outermost ink, but a bitmap cut short at any edge loses ink there;
+     * - every ink pixel of one copy has ink of the other within [MATCH_RADIUS] pixels. Hinting moves
+     *   an edge by under a pixel and a dash end by a few, but a clipped or shifted part leaves ink
+     *   with nothing near it;
+     * - at most 1 ink pixel in 20 differs by more than half.
+     * Both copies replay the same recording of the same frame, so they cannot differ in draw
+     * progress or dash phase. Offsets are checked exactly by the path test above.
+     */
     private fun assertTextCopiesMatch(sprite: RenderedFrame, vector: RenderedFrame, what: String) {
         val inkPixels = ink(vector, STAGE_W / 2 until STAGE_W)
+        val spriteExtent = inkExtent(sprite)
+        val vectorExtent = inkExtent(vector)
+        assertTrue(
+            spriteExtent.zip(vectorExtent).all { (s, v) -> abs(s - v) <= EXTENT_SLACK },
+            "$what: the bitmap copy's ink spans $spriteExtent (left, top, right, bottom), the vector copy's $vectorExtent",
+        )
+        val missing = unmatchedInk(vector, sprite, MATCH_RADIUS)
+        val extra = unmatchedInk(sprite, vector, MATCH_RADIUS)
+        assertTrue(missing.values.sum() * 200 <= inkPixels, "$what: vector ink missing on the bitmap copy (40px cells): $missing")
+        assertTrue(extra.values.sum() * 200 <= inkPixels, "$what: bitmap ink missing on the vector copy (40px cells): $extra")
         val edges = differingCopyPixels(sprite, vector, tolerance = 128)
-        assertTrue(edges * 50 <= inkPixels, "$what: $edges of $inkPixels ink pixels differ by more than half")
-        val block = maxBlockDelta(sprite, vector)
-        assertTrue(block <= 24, "$what: an 8x8 block differs by $block on average")
+        assertTrue(edges * 20 <= inkPixels, "$what: $edges of $inkPixels ink pixels differ by more than half")
     }
 
     @Test
@@ -214,5 +284,7 @@ class RepeatSpriteBoundsTest {
         const val STAGE_H = 480
         const val STEP = 480.0
         const val BLOCK = 8
+        const val MATCH_RADIUS = 4
+        const val EXTENT_SLACK = 2
     }
 }
