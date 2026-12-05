@@ -36,7 +36,7 @@ class BuildStartInspectorTest {
         controller.selectTrack(controller.buildTrack("s1:aside").trackId)
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(360.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                Box(Modifier.size(480.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }
         }
         waitForIdle()

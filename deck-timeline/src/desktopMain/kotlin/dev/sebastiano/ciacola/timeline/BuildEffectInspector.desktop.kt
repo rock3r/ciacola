@@ -18,10 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -33,6 +30,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -41,8 +39,6 @@ import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import org.jetbrains.jewel.ui.component.SegmentedControl
-import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
 
 /**
@@ -85,6 +81,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         label = BuildEffectEdits::directionLabel,
                         description = TimelineDisplayNames::humanizeId,
                         tag = { "ciacola-track-direction-$it" },
+                        controlTag = "ciacola-track-direction",
                     ) { dir -> edit("Set direction to ${TimelineDisplayNames.humanizeId(dir)}") { BuildEffectEdits.withDirection(it, dir) } }
                 }
             }
@@ -109,6 +106,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         label = BuildEffectEdits::deliveryLabel,
                         description = BuildEffectEdits::deliveryLabel,
                         tag = { "ciacola-track-by-${it.name.lowercase()}" },
+                        controlTag = "ciacola-track-by",
                     ) { by -> edit("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}") { BuildEffectEdits.withBy(it, by) } }
                 }
             }
@@ -197,7 +195,10 @@ private fun BrowseEffectsButton(
     }
 }
 
-/** A segmented control for up to [MAX_SEGMENTS] options (or any number of one-glyph ones), else a dropdown. */
+/**
+ * The row's choice: segments for up to [MAX_SEGMENTS] options (or any number of one-glyph ones) when
+ * they fit the inspector's width, else a dropdown ([InspectorChoiceControl]).
+ */
 @Composable
 private fun <T> ChoiceRow(
     options: List<T>,
@@ -205,58 +206,27 @@ private fun <T> ChoiceRow(
     label: (T) -> String,
     description: (T) -> String,
     tag: (T) -> String,
+    controlTag: String,
     isAvailable: (T) -> Boolean = { true },
     onSelect: (T) -> Unit,
 ) {
-    val enabled = LocalInspectorEnabled.current
-    if (options.size <= MAX_SEGMENTS || options.all { label(it).length == 1 }) {
-        Box(Modifier.fillMaxWidth()) {
-            SegmentedControl(
-                enabled = enabled,
-                buttonStyle = rememberCompactSegmentedStyle(),
-                buttons = options.map { option ->
-                    SegmentedControlButtonData(
-                        selected = option == selected,
-                        content = { _ ->
-                            Text(
-                                label(option),
-                                maxLines = 1,
-                                softWrap = false,
-                                // Jewel segments cannot be disabled one by one (and impose their own text colour):
-                                // an unavailable one is faded and inert.
-                                modifier = Modifier
-                                    .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
-                                    .semantics { contentDescription = description(option) }
-                                    .testTag(tag(option)),
-                            )
-                        },
-                        onSelect = { if (option != selected && isAvailable(option)) onSelect(option) },
-                    )
-                },
-            )
-        }
-    } else {
-        InspectorMenuComboBox(
-            labelContent = { Text(selected?.let(label) ?: "Default", style = studioLabelStyle()) },
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                for (option in options) {
-                    selectableItem(
-                        selected = option == selected,
-                        enabled = isAvailable(option),
-                        onClick = { if (option != selected) onSelect(option) },
-                    ) {
-                        Text(label(option), style = studioLabelStyle(), modifier = Modifier.testTag(tag(option)))
-                    }
-                }
-            },
-        )
-    }
+    InspectorChoiceControl(
+        options = options,
+        selected = selected,
+        label = label,
+        onSelect = onSelect,
+        modifier = Modifier.fillMaxWidth(),
+        preferSegments = options.size <= MAX_SEGMENTS || options.all { label(it).length == 1 },
+        controlTag = controlTag,
+        description = description,
+        tag = tag,
+        isAvailable = isAvailable,
+        textStyle = studioLabelStyle(),
+        segmentedButtonStyle = rememberCompactSegmentedStyle(),
+    )
 }
 
 private const val MAX_SEGMENTS = 4
-private const val UNAVAILABLE_ALPHA = 0.4f
 
 /**
  * `Start`: On click, With previous or After previous ([BuildStartEdits]). The first build of step 0
@@ -277,6 +247,7 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                 label = BuildStart::label,
                 description = BuildStart::label,
                 tag = { "ciacola-track-start-${it.name.lowercase()}" },
+                controlTag = "ciacola-track-start",
                 isAvailable = { it in available },
             ) { start ->
                 val (_, index) = BuildStartEdits.setStartLocating(controller.store.document, ref.slideId, ref.nodeId, ref.buildIndex, start)

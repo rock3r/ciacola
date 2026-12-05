@@ -36,7 +36,7 @@ class BuildEffectInspectorTest {
     private fun DocumentTimelineController.build(nodeId: String): Build =
         store.document.slides.first { it.id == "s001" }.nodes.first { it.id == nodeId }.builds.single()
 
-    private fun androidx.compose.ui.test.ComposeUiTest.showBuildOf(nodeId: String): DocumentTimelineController {
+    private fun androidx.compose.ui.test.ComposeUiTest.showBuildOf(nodeId: String, widthDp: Int = 480): DocumentTimelineController {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         val track = controller.snapshot.trackRefsByTrackId.values
@@ -45,7 +45,7 @@ class BuildEffectInspectorTest {
         controller.selectTrack(track.trackId)
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(360.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                Box(Modifier.size(widthDp.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }
         }
         waitForIdle()
@@ -117,6 +117,26 @@ class BuildEffectInspectorTest {
         onNodeWithTag("ciacola-track-by-word", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(DeliveryBy.Word, (controller.build("s1:prose") as Build.Enter).by)
+    }
+
+    @Test
+    fun `when its segments do not fit, deliver by and start are dropdowns with the same options`() = runComposeUiTest {
+        val controller = showBuildOf("s1:prose", widthDp = 300)
+        onNodeWithTag("ciacola-track-by-segments", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-track-start-segments", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-track-start-menu", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-track-by-menu", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-track-by-character", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(DeliveryBy.Character, (controller.build("s1:prose") as Build.Enter).by)
+    }
+
+    @Test
+    fun `when its segments fit, deliver by stays a segmented control`() = runComposeUiTest {
+        showBuildOf("s1:prose", widthDp = 480)
+        onNodeWithTag("ciacola-track-by-segments", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-track-by-menu", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

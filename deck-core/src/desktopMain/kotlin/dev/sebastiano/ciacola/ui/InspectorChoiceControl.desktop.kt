@@ -1,0 +1,127 @@
+package dev.sebastiano.ciacola.ui
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.SegmentedControl
+import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
+import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
+
+/**
+ * A single choice for an inspector row. It shows a Jewel [SegmentedControl] when every option fits
+ * at its natural width in the space the row gives it, and an [InspectorMenuComboBox] with the same
+ * options when it does not, so a segment is never clipped at any inspector width.
+ *
+ * The control measures the segmented control's natural width on every layout pass, so it switches
+ * back to segments as soon as the inspector is wide enough again. Only the control on screen takes
+ * focus and has semantics. [preferSegments] set to `false` always shows the dropdown.
+ *
+ * [controlTag], when set, tags the segmented control `<controlTag>-segments` and the dropdown
+ * `<controlTag>-menu`. [tag] tags each option's text, in both the segments and the dropdown menu. An unavailable option
+ * (see [isAvailable]) is faded and inert in the segments, and disabled in the menu.
+ */
+@Composable
+fun <T> InspectorChoiceControl(
+    options: List<T>,
+    selected: T?,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = LocalInspectorEnabled.current,
+    preferSegments: Boolean = true,
+    controlTag: String? = null,
+    description: (T) -> String = label,
+    tag: (T) -> String? = { null },
+    isAvailable: (T) -> Boolean = { true },
+    placeholder: String = "Default",
+    textStyle: TextStyle = JewelTheme.defaultTextStyle,
+    segmentedButtonStyle: SegmentedControlButtonStyle = JewelTheme.segmentedControlButtonStyle,
+) {
+    fun Modifier.optionTag(option: T): Modifier = tag(option)?.let { testTag(it) } ?: this
+
+    @Composable
+    fun Segments(probe: Boolean) {
+        SegmentedControl(
+            enabled = enabled && !probe,
+            buttonStyle = segmentedButtonStyle,
+            textStyle = textStyle,
+            // The probe only reports the natural width: it is never placed, focused or read out.
+            modifier = when {
+                probe -> Modifier.clearAndSetSemantics {}
+                controlTag != null -> Modifier.testTag("$controlTag-segments")
+                else -> Modifier
+            },
+            buttons = options.map { option ->
+                SegmentedControlButtonData(
+                    selected = option == selected,
+                    content = { _ ->
+                        Text(
+                            label(option),
+                            maxLines = 1,
+                            softWrap = false,
+                            // Jewel segments cannot be disabled one by one (and impose their own text colour):
+                            // an unavailable one is faded and inert.
+                            modifier = if (probe) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
+                                    .semantics { contentDescription = description(option) }
+                                    .optionTag(option)
+                            },
+                        )
+                    },
+                    onSelect = { if (!probe && option != selected && isAvailable(option)) onSelect(option) },
+                )
+            },
+        )
+    }
+
+    @Composable
+    fun Menu() {
+        InspectorMenuComboBox(
+            labelContent = { Text(selected?.let(label) ?: placeholder, style = textStyle, maxLines = 1) },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().then(if (controlTag != null) Modifier.testTag("$controlTag-menu") else Modifier),
+            content = {
+                for (option in options) {
+                    selectableItem(
+                        selected = option == selected,
+                        enabled = isAvailable(option),
+                        onClick = { if (option != selected) onSelect(option) },
+                    ) {
+                        Text(label(option), style = textStyle, modifier = Modifier.optionTag(option))
+                    }
+                }
+            },
+        )
+    }
+
+    SubcomposeLayout(modifier) { constraints ->
+        val fits = preferSegments && (
+            !constraints.hasBoundedWidth ||
+                subcompose(ChoiceSlot.Probe) { Segments(probe = true) }
+                    .first()
+                    .maxIntrinsicWidth(constraints.maxHeight) <= constraints.maxWidth
+            )
+        val placeable = subcompose(if (fits) ChoiceSlot.Segments else ChoiceSlot.Menu) {
+            if (fits) Segments(probe = false) else Menu()
+        }.first().measure(constraints.copy(minWidth = 0))
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+        layout(width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+}
+
+private enum class ChoiceSlot { Probe, Segments, Menu }
+
+private const val UNAVAILABLE_ALPHA = 0.4f
