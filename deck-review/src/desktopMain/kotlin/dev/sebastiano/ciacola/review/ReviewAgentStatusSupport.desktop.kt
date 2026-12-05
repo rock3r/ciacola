@@ -115,13 +115,27 @@ internal fun activeAgentClaims(
     return claims.filter { it.id in open }
 }
 
+/**
+ * Open requests the deck pushed to the agent's conversation: `Applying`, held by no claim, and no
+ * longer mid-push. A push records no claim, so without counting these an agent that got its
+ * requests by Send would read as gone while it works on them.
+ */
+internal fun pushedToAgentCount(
+    comments: List<SlideReviewComment>,
+    claimedIds: Set<String>,
+    deliveringIds: Set<String>,
+): Int = comments.count {
+    it.status == ReviewCommentStatus.Applying && it.id !in claimedIds && it.id !in deliveringIds
+}
+
 /** Reads the heartbeat and the claims from disk and works out the agent's status at [now]. */
 fun ReviewCommentStore.readAgentStatus(now: Instant = Instant.now()): ReviewAgentStatus {
     val heartbeat = ReviewAgentHeartbeat.read(agentHeartbeatFile)
     val claims = ReviewClaims.read(claimsFile) {}
     // One immutable copy: this runs off the UI thread while a reload may swap the live list.
     val comments = comments.toList()
-    return reviewAgentStatus(heartbeat, activeAgentClaims(claims, comments), now)
+    val pushed = pushedToAgentCount(comments, claims.map { it.id }.toSet(), deliveringIds.toSet())
+    return reviewAgentStatus(heartbeat, activeAgentClaims(claims, comments), now, pushedCount = pushed)
 }
 
 /**
