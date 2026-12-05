@@ -44,12 +44,14 @@ object MagicMoveSectionTags {
 }
 
 /**
- * Renames [nodeId] on the active slide to [newId] with every reference to it, in one undo step, and
- * keeps it selected under its new id. Returns `false` when the id is not valid (see
- * [NodeKeyEdits.nodeIdProblem]) or the store refuses the edit.
+ * Renames [nodeId] on [slideId] to [newId] with every reference to it, in one undo step. When
+ * [slideId] is still on the stage, the element stays selected under its new id. Returns `false` when
+ * the id is not valid (see [NodeKeyEdits.nodeIdProblem]) or the store refuses the edit.
+ *
+ * [slideId] is the slide where the typing began, not the one on the stage when the edit saves: a
+ * field saves when it is disposed, which can be after the stage has moved on.
  */
-fun DocumentElementInspectorController.renameNodeId(nodeId: String, newId: String): Boolean {
-    val slideId = activeSlide()?.id ?: return false
+fun DocumentElementInspectorController.renameNodeId(slideId: String, nodeId: String, newId: String): Boolean {
     val trimmed = newId.trim()
     if (trimmed == nodeId) return true
     if (NodeKeyEdits.nodeIdProblem(store.document, slideId, nodeId, trimmed) != null) return false
@@ -58,8 +60,8 @@ fun DocumentElementInspectorController.renameNodeId(nodeId: String, newId: Strin
     val ok = applyMutation("Rename element id", useActiveGesture = false) { doc ->
         NodeKeyEdits.renameNode(doc, slideId, nodeId, trimmed)
     }
-    // Only an accepted rename moves the selection; a refused one leaves the old id in place.
-    if (ok) {
+    // Only an accepted rename on the slide still on the stage moves the selection.
+    if (ok && activeSlide()?.id == slideId) {
         selectNodes(
             nodeIds = selection.mapTo(LinkedHashSet()) { if (it == nodeId) trimmed else it },
             primaryId = if (primary == nodeId) trimmed else primary,
@@ -68,17 +70,14 @@ fun DocumentElementInspectorController.renameNodeId(nodeId: String, newId: Strin
     return ok
 }
 
-/** Sets (or, when blank, removes) the Magic Move `match` key of [nodeId] on the active slide. */
-fun DocumentElementInspectorController.setNodeMatchKey(nodeId: String, key: String?): Boolean {
-    val slideId = activeSlide()?.id ?: return false
-    return applyMutation("Edit Magic Move match key", useActiveGesture = false) { doc ->
+/** Sets (or, when blank, removes) the Magic Move `match` key of [nodeId] on [slideId]. */
+fun DocumentElementInspectorController.setNodeMatchKey(slideId: String, nodeId: String, key: String?): Boolean =
+    applyMutation("Edit Magic Move match key", useActiveGesture = false) { doc ->
         NodeKeyEdits.setMatchKey(doc, slideId, nodeId, key)
     }
-}
 
-/** Pairs [nodeId] with a neighbour element in one undo step (see [NodeKeyEdits.pairWith]). */
-fun DocumentElementInspectorController.pairNodeWith(nodeId: String, suggestion: MatchSuggestion): Boolean {
-    val slideId = activeSlide()?.id ?: return false
+/** Pairs [nodeId] on [slideId] with a neighbour element in one undo step (see [NodeKeyEdits.pairWith]). */
+fun DocumentElementInspectorController.pairNodeWith(slideId: String, nodeId: String, suggestion: MatchSuggestion): Boolean {
     return applyMutation("Pair for Magic Move", useActiveGesture = false) { doc ->
         NodeKeyEdits.pairWith(doc, slideId, nodeId, suggestion)
     }
@@ -108,13 +107,15 @@ internal fun DocumentMagicMoveSection(controller: DocumentElementInspectorContro
     if (controller.selectedNodeIds.size > 1) return
     val base = controller.selectedBaseNode() ?: return
     if (base.id != node.id) return
+    val slideId = controller.activeSlide()?.id ?: return
     InspectorSection(title = "Magic Move", testTag = MagicMoveSectionTags.SECTION, initiallyExpanded = false) {
-        // Keyed by id: renaming disposes the field, and another element gets its own field.
-        key(base.id) {
-            NodeIdField(controller, base.id)
-            NodeMatchField(controller, base)
+        // Keyed by slide and id: moving the stage or renaming disposes the field, which saves what was
+        // typed to the slide and element where the typing began.
+        key(slideId, base.id) {
+            NodeIdField(controller, slideId, base.id)
+            NodeMatchField(controller, slideId, base)
         }
-        PairPicker(controller, base)
+        PairPicker(controller, slideId, base)
         Text(
             "Elements pair across a Magic Move by id, or by the same match key on both slides.",
             style = inspectorCaptionStyle(),
@@ -124,11 +125,10 @@ internal fun DocumentMagicMoveSection(controller: DocumentElementInspectorContro
 }
 
 @Composable
-private fun NodeIdField(controller: DocumentElementInspectorController, nodeId: String) {
-    val edit = rememberElementTextEdit(nodeId) { text -> controller.renameNodeId(nodeId, text) }
-    val slideId = controller.activeSlide()?.id
+private fun NodeIdField(controller: DocumentElementInspectorController, slideId: String, nodeId: String) {
+    val edit = rememberElementTextEdit(nodeId) { text -> controller.renameNodeId(slideId, nodeId, text) }
     val typed = edit.state.text.toString().trim()
-    val problem = slideId?.let { NodeKeyEdits.nodeIdProblem(controller.store.document, it, nodeId, typed) }
+    val problem = NodeKeyEdits.nodeIdProblem(controller.store.document, slideId, nodeId, typed)
     InspectorLabeledRow("Id") {
         TextField(
             state = edit.state,
@@ -157,11 +157,11 @@ private fun NodeIdField(controller: DocumentElementInspectorController, nodeId: 
 }
 
 @Composable
-private fun NodeMatchField(controller: DocumentElementInspectorController, node: NodeSpec) {
+private fun NodeMatchField(controller: DocumentElementInspectorController, slideId: String, node: NodeSpec) {
     val nodeId = node.id
     val edit = rememberElementTextEdit(node.match.orEmpty()) { text ->
         val wanted = text.trim().takeIf { it.isNotEmpty() }
-        wanted == node.match || controller.setNodeMatchKey(nodeId, wanted)
+        wanted == node.match || controller.setNodeMatchKey(slideId, nodeId, wanted)
     }
     InspectorLabeledRow("Match") {
         TextField(
@@ -184,8 +184,8 @@ private fun NodeMatchField(controller: DocumentElementInspectorController, node:
 }
 
 @Composable
-private fun PairPicker(controller: DocumentElementInspectorController, node: NodeSpec) {
-    val suggestions = controller.matchSuggestionsFor(node.id)
+private fun PairPicker(controller: DocumentElementInspectorController, slideId: String, node: NodeSpec) {
+    val suggestions = NodeKeyEdits.matchSuggestions(controller.store.document, slideId, node.id)
     InspectorLabeledRow("Pair with") {
         InspectorMenuComboBox(
             labelContent = {
@@ -203,7 +203,7 @@ private fun PairPicker(controller: DocumentElementInspectorController, node: Nod
                 for (suggestion in suggestions) {
                     selectableItem(
                         selected = false,
-                        onClick = { controller.pairNodeWith(node.id, suggestion) },
+                        onClick = { controller.pairNodeWith(slideId, node.id, suggestion) },
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(suggestion.key, style = inspectorBodyStyle())

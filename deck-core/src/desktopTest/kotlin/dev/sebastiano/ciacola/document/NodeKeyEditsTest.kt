@@ -256,6 +256,72 @@ class NodeKeyEditsTest {
         assertEquals("other", body.getValue("text").jsonPrimitive.content)
     }
 
+    /**
+     * Every place the schema can name a node id, all naming "old". After the rename, the only "old"
+     * left in the whole document is a `match` key, which is a pairing key and not a reference.
+     */
+    @Test
+    fun `rename reaches every reference site in the schema`() {
+        fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+        fun change(set: String) = Build.Change(beat = 1, set = json(set))
+        val particles = ParticlesPayload(
+            fields = listOf(ParticleFieldSpec(id = "f", kind = "goal", target = "old")),
+            physics = ParticlePhysics(
+                bodies = listOf(PhysicsBodySpec(id = "t", shape = "text", text = "old"), PhysicsBodySpec(id = "n", shape = "node", node = "old")),
+            ),
+        )
+        val nodePatch = """{"connector":{"from":"old","to":"old"},"loupe":{"target":"old"},""" +
+            """"particles":{"fields":[{"id":"f","kind":"goal","target":"old"}],"physics":{"bodies":[{"id":"n","shape":"node","node":"old","text":"old"}]}},""" +
+            """"builds":[{"kind":"enter","beat":1,"effect":"dissolve","after":"old#in"},{"kind":"change","beat":1,"set":{"connector":{"from":"old","to":"a"}}}],""" +
+            """"stack":{"children":[{"id":"kid","connector":{"from":"old","to":"a"}}]}}"""
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "everywhere",
+            loopPeriodsMs = mapOf("hub/old/t" to 1000L, "hub-2/old/t" to 1000L),
+            loopConfigs = mapOf("hub/old/t" to LoopConfigSpec(pauseMs = 1L)),
+            slides = listOf(
+                SlideSpec(
+                    id = "prev",
+                    nodes = listOf(box("p", match = "old")),
+                    transition = TransitionSpec(
+                        type = TransitionType.MagicMove,
+                        text = mapOf("old" to TextMorphSpec()),
+                        stagger = Stagger(ms = 10, manual = mapOf("old" to 5)),
+                    ),
+                ),
+                SlideSpec(
+                    id = "hub",
+                    beats = listOf(BeatSpec(), BeatSpec(stagger = Stagger(ms = 10, manual = mapOf("old" to 5)))),
+                    nodes = listOf(
+                        zoomNode("old", target = "section").copy(builds = listOf(Build.Enter(beat = 1, id = "in", effect = "dissolve"))),
+                        box("a", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "old#in"))),
+                        box("b", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "old"), change(nodePatch))),
+                        NodeSpec(id = "link", connector = ConnectorPayload(from = "old", to = "a")),
+                        NodeSpec(id = "lens", loupe = LoupePayload(target = "old", children = listOf(box("inner")))),
+                        NodeSpec(id = "fx", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), particles = particles),
+                    ),
+                    transition = TransitionSpec(type = TransitionType.Zoom, via = "old", stagger = Stagger(ms = 10, manual = mapOf("old" to 5))),
+                ),
+                SlideSpec(id = "section", nodes = listOf(box("body")), transition = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "old")),
+                SlideSpec(
+                    id = "hub-2",
+                    reprise = "hub",
+                    beats = listOf(BeatSpec(stagger = Stagger(ms = 10, manual = mapOf("old" to 5)))),
+                    overrides = mapOf("old" to json("""{"opacity":0.5}"""), "b" to json(nodePatch)),
+                ),
+            ),
+        )
+        val renamed = NodeKeyEdits.renameNode(doc, "hub", "old", "hero")
+        val text = JsonMergePatch.strictJson.encodeToJsonElement(DeckDocument.serializer(), renamed).toString()
+        val left = Regex("\"old\"|\"old#|/old/").findAll(text).map { it.value }.toList()
+        assertEquals(listOf("\"old\""), left, "only the match key stays: $text")
+        assertEquals("old", renamed.slides[0].nodes.single().match)
+        // And "hero" replaced it at each site.
+        val hero = Regex("\"hero\"|\"hero#|/hero/").findAll(text).count()
+        val before = Regex("\"old\"|\"old#|/old/").findAll(JsonMergePatch.strictJson.encodeToJsonElement(DeckDocument.serializer(), doc).toString()).count()
+        assertEquals(before - 1, hero)
+    }
+
     @Test
     fun `a blank match key removes the key`() {
         val doc = NodeKeyEdits.setMatchKey(pairingDeck(), "a", "title", "   ")

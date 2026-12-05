@@ -134,6 +134,43 @@ class MagicMoveSectionTest {
     }
 
     @Test
+    fun typingThenMovingTheStageSavesToTheSlideWhereTheTypingBegan() = runComposeUiTest {
+        // Both slides have an element "card", so the field would survive the move if it were keyed by id only.
+        val doc = DeckDocument(
+            id = "late",
+            slides = listOf(
+                SlideSpec(id = "a", nodes = listOf(box("card"))),
+                SlideSpec(id = "b", nodes = listOf(box("card"))),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("a", 0)
+        c.selectNode("card")
+        show(c)
+
+        val match = onNodeWithTag(MagicMoveSectionTags.MATCH_FIELD, useUnmergedTree = true)
+        match.performClick()
+        match.performTextReplacement("badge")
+        val id = onNodeWithTag(MagicMoveSectionTags.ID_FIELD, useUnmergedTree = true)
+        id.performClick()
+        id.performTextReplacement("hero")
+        // Move the stage to slide b and select its "card" while the id is still being typed.
+        runOnIdle {
+            c.selectLocation("b", 0)
+            c.selectNode("card")
+        }
+        waitForIdle()
+
+        assertEquals("badge", store.node("a", "card")?.match ?: store.node("a", "hero")?.match)
+        assertEquals("hero", store.document.slides[0].nodes.single().id)
+        val onB = store.node("b", "card")
+        assertTrue(onB != null && onB.match == null, "slide b is untouched: ${store.document.slides[1].nodes}")
+        assertEquals("b", c.activeSlide()?.id)
+        assertEquals("card", c.selectedNodeId)
+    }
+
+    @Test
     fun thePairPickerOffersNeighbourKeysAndPairsInOneClick() = runComposeUiTest {
         val (store, c) = setup()
         assertEquals(listOf("hero", "logo"), c.matchSuggestionsFor("card").map { it.key })

@@ -45,10 +45,19 @@ object NodeKeyEdits {
     }
 
     /**
-     * Renames node [oldId] on [slideId] to [newId] and updates every reference to it: connector
-     * ends, loupe and particle targets, physics text and node bodies, `after` links, manual stagger
-     * delays, transition text morphs, zoom `via` nodes (on this slide and on reprises of it, and on
-     * the slide before each that zooms out into it), reprise overrides, and loop keys.
+     * Renames node [oldId] on [slideId] to [newId] and updates every place the schema names a node id:
+     *
+     * - in nodes (base payloads, `Build.Change.set` patches and reprise override values alike): the
+     *   node's `id`, `builds[].after`, connector `from`/`to`, loupe `target`, particle field
+     *   `target`, and physics body `text`/`node`;
+     * - reprise `overrides` keys, on every reprise of this slide;
+     * - `beats[].stagger.manual` keys on this slide and its reprises;
+     * - transitions: zoom `via` (zoom in from this slide or a reprise, zoom out into one), `text`
+     *   morph keys of the transition arriving at a showing slide, and `stagger.manual` keys;
+     * - `loopPeriodsMs` and `loopConfigs` keys (`"<slideId>/<nodeId>/<name>"`).
+     *
+     * Not references, so unchanged: `match` keys (pairing keys, not ids), `sim` build targets
+     * (emitter, field and body ids inside one particles node), and zoom node targets (slide ids).
      *
      * Returns [document] unchanged when the rename is not valid (see [nodeIdProblem]).
      */
@@ -81,15 +90,18 @@ object NodeKeyEdits {
         val slides = document.slides.map { slide ->
             var s = slide
             if (s.id == slideId) {
-                s = s.copy(
-                    nodes = s.nodes.map { renameInTree(it, oldId, newId) },
-                    beats = s.beats.map { b -> b.copy(stagger = b.stagger?.renameManualKey(oldId, newId)) },
-                )
+                s = s.copy(nodes = s.nodes.map { renameInTree(it, oldId, newId) })
             }
             if (s.id in showing) {
                 s = s.copy(
+                    beats = s.beats.map { b -> b.copy(stagger = b.stagger?.renameManualKey(oldId, newId)) },
                     transition = s.transition?.renameOwnKeys(oldId, newId, renameStagger = s.id !in nextShowsOld),
-                    overrides = if (s.reprise == slideId) s.overrides.renameKey(oldId, newId) else s.overrides,
+                )
+            }
+            if (s.reprise == slideId) {
+                // Overrides are node patches keyed by id: rename the key and every reference inside each patch.
+                s = s.copy(
+                    overrides = s.overrides.renameKey(oldId, newId).mapValues { (_, patch) -> NodeRefPatchRename.rename(patch, oldId, newId) },
                 )
             }
             if (s.id in leadingInto) {

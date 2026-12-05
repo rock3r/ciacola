@@ -6,24 +6,46 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Renames node id references inside a `Build.Change.set` merge patch, which has the shape of a node.
- * It covers the same fields that a rename updates on the node itself: connector `from`/`to`, loupe
- * `target`, particle field `target`, and physics body `text`/`node`.
+ * Renames node id references inside a node-shaped JSON object: a `Build.Change.set` merge patch, or
+ * the value of a reprise `overrides` entry. It covers every place a node object can name a node id:
+ *
+ * - its own `id`, and the `id` of nested nodes in `stack`, `row`, `column` and `loupe` `children`;
+ * - `builds[].after` (`"id"` or `"id#build"`), and the `set` patch of nested change builds;
+ * - connector `from` and `to`, loupe `target`;
+ * - particle field `target`, and physics body `text` and `node`.
+ *
+ * Other values are left alone, even when their text equals the old id.
  */
 internal object NodeRefPatchRename {
 
-    fun rename(set: JsonObject, oldId: String, newId: String): JsonObject {
-        var patch = set
-        patch = patch.updateObject("connector") { it.renameValues(setOf("from", "to"), oldId, newId) }
-        patch = patch.updateObject("loupe") { it.renameValues(setOf("target"), oldId, newId) }
-        patch = patch.updateObject("particles") { particles ->
+    private val CONTAINER_KEYS = listOf("stack", "row", "column", "loupe")
+
+    fun rename(node: JsonObject, oldId: String, newId: String): JsonObject {
+        var n = node.renameValues(setOf("id"), oldId, newId)
+        n = n.updateArray("builds") { build ->
+            var b = build.updateString("after") { after ->
+                when {
+                    after == oldId -> newId
+                    after.startsWith("$oldId#") -> newId + after.removePrefix(oldId)
+                    else -> after
+                }
+            }
+            b = b.updateObject("set") { rename(it, oldId, newId) }
+            b
+        }
+        n = n.updateObject("connector") { it.renameValues(setOf("from", "to"), oldId, newId) }
+        n = n.updateObject("loupe") { it.renameValues(setOf("target"), oldId, newId) }
+        n = n.updateObject("particles") { particles ->
             var p = particles.updateArray("fields") { it.renameValues(setOf("target"), oldId, newId) }
             p = p.updateObject("physics") { physics ->
                 physics.updateArray("bodies") { it.renameValues(setOf("text", "node"), oldId, newId) }
             }
             p
         }
-        return patch
+        for (key in CONTAINER_KEYS) {
+            n = n.updateObject(key) { container -> container.updateArray("children") { rename(it, oldId, newId) } }
+        }
+        return n
     }
 
     private fun JsonObject.updateObject(key: String, transform: (JsonObject) -> JsonObject): JsonObject {
@@ -36,6 +58,13 @@ internal object NodeRefPatchRename {
         val value = this[key] as? JsonArray ?: return this
         val updated = JsonArray(value.map { element -> (element as? JsonObject)?.let(transform) ?: element })
         return if (updated == value) this else JsonObject(this + (key to updated))
+    }
+
+    private fun JsonObject.updateString(key: String, transform: (String) -> String): JsonObject {
+        val value = this[key] as? JsonPrimitive ?: return this
+        if (!value.isString) return this
+        val updated = transform(value.content)
+        return if (updated == value.content) this else JsonObject(this + (key to JsonPrimitive(updated)))
     }
 
     private fun JsonObject.renameValues(keys: Set<String>, oldId: String, newId: String): JsonObject {
