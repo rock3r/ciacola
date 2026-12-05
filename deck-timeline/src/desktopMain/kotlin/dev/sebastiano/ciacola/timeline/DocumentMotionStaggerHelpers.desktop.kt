@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +175,9 @@ internal fun InteractivePhaseBarsEditor(
     onCommitGesture: () -> Unit,
     onCancelGesture: () -> Unit,
     onPhaseUpdated: (phase: SlotPhase, delayMs: Int?, durationMs: Int?, curve: Curve?, inGesture: Boolean) -> Unit,
+    /** The phase picked in the timeline (or here): its lane shows as selected. */
+    selectedPhase: SlotPhase? = null,
+    onPhaseSelected: (SlotPhase) -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -258,7 +263,13 @@ internal fun InteractivePhaseBarsEditor(
                             .height(16.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(globalColors.borders.normal.copy(alpha = 0.16f))
-                            .border(1.dp, globalColors.borders.normal.copy(alpha = 0.7f), RoundedCornerShape(4.dp)),
+                            .border(
+                                width = if (phase == selectedPhase) 2.dp else 1.dp,
+                                color = if (phase == selectedPhase) accent else globalColors.borders.normal.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(4.dp),
+                            )
+                            .semantics { selected = phase == selectedPhase }
+                            .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-lane"),
                     ) {
                         val trackWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
                         val msPerPx = maxMs.toFloat() / trackWidthPx
@@ -293,6 +304,7 @@ internal fun InteractivePhaseBarsEditor(
                         val latestOnCommit by rememberUpdatedState(onCommitGesture)
                         val latestOnCancel by rememberUpdatedState(onCancelGesture)
                         val latestOnPhaseUpdated by rememberUpdatedState(onPhaseUpdated)
+                        val latestOnSelected by rememberUpdatedState(onPhaseSelected)
 
                         Box(
                             modifier = Modifier
@@ -318,6 +330,7 @@ internal fun InteractivePhaseBarsEditor(
                                                 activeDragAnchorPx = latestBarLeftPx
                                                 activeDragLabel = "+${dragBaseDelay}ms"
                                                 gestureOpen = true
+                                                latestOnSelected(phase)
                                                 latestOnBegin(phase)
                                             },
                                             onDragEnd = {

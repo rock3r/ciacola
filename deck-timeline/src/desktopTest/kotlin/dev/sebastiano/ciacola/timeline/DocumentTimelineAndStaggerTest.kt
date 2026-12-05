@@ -283,6 +283,8 @@ class DocumentTimelineAndStaggerTest {
             .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
             .first { it.slideId == "s1" && it.nodeId == "headline" && it.isTextMorph }
         controller.selectTrack(morphRef.trackId)
+        assertNull(controller.expandedTextTrackId, "Selecting a morph never opens its word rows")
+        controller.toggleExpandTextTrack(morphRef.trackId)
         assertEquals(morphRef.trackId, controller.expandedTextTrackId)
 
         val slotsBefore = controller.fragmentSlotsFor(morphRef)
@@ -319,6 +321,7 @@ class DocumentTimelineAndStaggerTest {
             .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
             .first { it.fromSlideId == "s1" && it.nodeId == "headline" && it.isTextMorph }
         controller.selectTrack(crossMorphRef.trackId)
+        controller.toggleExpandTextTrack(crossMorphRef.trackId)
         assertEquals(crossMorphRef.trackId, controller.expandedTextTrackId)
         val crossSlots = controller.fragmentSlotsFor(crossMorphRef)
         assertTrue(crossSlots.any { it.address == "pure#0" }, "Expected 'pure#0' in cross-slide morph: ${crossSlots.map { it.address }}")
@@ -411,7 +414,11 @@ class DocumentTimelineAndStaggerTest {
         val morphRef = controller.snapshot.trackRefsByTrackId.values
             .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
             .first { it.slideId == "s1" && it.nodeId == "headline" && it.isTextMorph }
-        runOnIdle { controller.selectTrack(morphRef.trackId) }
+        runOnIdle {
+            controller.selectTrack(morphRef.trackId)
+            // "Show fragment bars" in the Animate pane.
+            controller.toggleExpandTextTrack(morphRef.trackId)
+        }
         waitForIdle()
         val textsMorph = collectAllSemanticTexts(onRoot(useUnmergedTree = true).fetchSemanticsNode())
         assertTrue(

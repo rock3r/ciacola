@@ -106,19 +106,22 @@ internal fun DocumentTrackRowItem(
     ref: DocumentTimelineTrackRef?,
     document: DeckDocument,
     surface: TimelineSurface,
-    isExpandedText: Boolean,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
     /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
     orderedRowIds: () -> List<String> = { listOf(row.trackId) },
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
-    val isSelected = row.trackId in controller.selectedTrackIds
+    // A merged row (see groupTrackRowsByElement) is selected when any of its bars is.
+    val refs = controller.snapshot.trackRefsByTrackId
+    val memberIds = row.memberTrackIds()
+    val selectedIds = controller.selectedTrackIds
+    val isSelected = memberIds.any { it in selectedIds }
+    val hasPhaseLanes = row.blocks.any { isTextMorphPhaseHost(refs[it.trackId]) }
     DisposableEffect(controller, row.trackId) {
         onDispose { if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null }
     }
-    val hasManualDelay = hasManualStaggerOverride(document, ref)
-    val isExpandable = controller.isExpandableTextTrack(ref)
+    val hasManualDelay = memberIds.any { hasManualStaggerOverride(document, refs[it]) }
     val accent = studioAccentColor()
     val isNodeHighlighted = !isSelected && controller.highlightedNodeId != null &&
         ref?.referencedNodeId() == controller.highlightedNodeId
@@ -135,7 +138,7 @@ internal fun DocumentTrackRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(DOC_TRACK_ROW_HEIGHT_DP)
+            .height(if (hasPhaseLanes) DOC_PHASE_ROW_HEIGHT_DP else DOC_TRACK_ROW_HEIGHT_DP)
             .background(
                 when {
                     isSelected -> accent.copy(alpha = 0.20f)
@@ -183,26 +186,6 @@ internal fun DocumentTrackRowItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (isExpandable) {
-                val expandInteraction = remember(row.trackId) { MutableInteractionSource() }
-                val expandHovered by expandInteraction.collectIsHoveredAsState()
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (expandHovered) timelineHoverTint() else Color.Transparent)
-                        .clickable(interactionSource = expandInteraction, indication = null) {
-                            controller.toggleExpandTextTrack(row.trackId)
-                        }
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                        .testTag("ciacola-doc-track-expand-${row.trackId}"),
-                ) {
-                    Text(
-                        text = if (isExpandedText) "▾" else "▸",
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.info,
-                    )
-                }
-            }
             Tooltip(tooltip = { Text(trackRowTooltip(row)) }, modifier = Modifier.weight(1f)) {
                 TrackRowLabel(row)
             }
@@ -250,21 +233,14 @@ internal fun DocumentTrackRowItem(
         // NEVER `pxPerMs` or `totalDurationMs`) so moving/resizing a bar past `segmentMs` never
         // self-cancels or suffers layout-shift coordinate feedback.
         val isLoopRow = ref is DocumentTimelineTrackRef.LoopTrackBar
-        val block = row.blocks.firstOrNull()
         val pxPerMs = controller.viewport.pxPerMs(surface)
-        val barLeftPx = if (block != null) controller.viewport.xForTime(block.startMs.toFloat(), surface) else 0f
-        val barWidthPx = if (block != null) (block.durationMs * pxPerMs).coerceAtLeast(18f) else 0f
         val resizeHandleDp = 8.dp
         val resizeHandlePx = with(density) { resizeHandleDp.toPx() }
         val dragSlopPx = with(density) { 3.dp.toPx() }
         val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
         var activeDragMode by remember(row.trackId) { mutableIntStateOf(0) }
-        val latestBlock by rememberUpdatedState(block)
-        val latestRef by rememberUpdatedState(ref)
         val latestRow by rememberUpdatedState(row)
-        val latestBarLeftPx by rememberUpdatedState(barLeftPx)
-        val latestBarWidthPx by rememberUpdatedState(barWidthPx)
         val latestOnDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
 
         Box(
@@ -288,13 +264,13 @@ internal fun DocumentTrackRowItem(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // ⌘/Ctrl- and Shift-clicks change the row selection instead of dragging.
                             if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
-                            val b = latestBlock ?: return@awaitEachGesture
+                            // A phase bar of a text morph handles its own press.
+                            if (down.isConsumed) return@awaitEachGesture
                             val r = latestRow
-                            val rf = latestRef ?: return@awaitEachGesture
+                            val (b, left, width) = r.hitBar(controller, surface, down.position.x) ?: return@awaitEachGesture
+                            val rf = controller.snapshot.trackRefsByTrackId[b.trackId] ?: return@awaitEachGesture
                             // Loop bars span their declaring slide(s); period is edited in Animate or Loop sub-comp.
                             if (rf is DocumentTimelineTrackRef.LoopTrackBar) return@awaitEachGesture
-                            val left = latestBarLeftPx
-                            val width = latestBarWidthPx
                             val right = left + width
                             val effectiveHandleW = resizeHandlePx.coerceAtMost(width * 0.35f)
                             val resizeStart = right - effectiveHandleW
@@ -320,7 +296,14 @@ internal fun DocumentTrackRowItem(
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                     ?: event.changes.firstOrNull()
                                     ?: return@awaitEachGesture
-                                if (!change.pressed) return@awaitEachGesture
+                                if (!change.pressed) {
+                                    // A click on a bar selects that bar's build or move, not the row's first.
+                                    change.consume()
+                                    controller.selectTrack(b.trackId, b.id)
+                                    controller.selectedMorphPhase = null
+                                    controller.onPointerSelection?.invoke()
+                                    return@awaitEachGesture
+                                }
                                 lastX = change.position.x
                                 if (abs(lastX - down.position.x) >= dragSlopPx) {
                                     change.consume()
@@ -330,7 +313,7 @@ internal fun DocumentTrackRowItem(
 
                             activeDragMode = dragMode
                             latestOnDragCursorChange(dragCursor)
-                            controller.selectTrack(r.trackId, b.id)
+                            controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
                             gestureOpen = true
                             controller.beginGesture(
@@ -338,7 +321,7 @@ internal fun DocumentTrackRowItem(
                             )
 
                             fun applyAt(pointerX: Float) {
-                                val currentRef = latestRef ?: return
+                                val currentRef = controller.snapshot.trackRefsByTrackId[b.trackId] ?: return
                                 if (dragMode == 1) {
                                     val targetLeftPx = pointerX - grabOffsetFromLeftPx
                                     val targetAbsMs = controller.viewport.timeForX(targetLeftPx, surface).roundToInt()
@@ -396,38 +379,39 @@ internal fun DocumentTrackRowItem(
                 },
         ) {
             if (ref != null && row.blocks.isNotEmpty()) {
-                val barColor = when (row.category) {
-                    TrackCategory.MagicText -> Color(0xFF4FB3D9)
-                    TrackCategory.WarpCode -> Color(0xFFD59BF6)
-                    TrackCategory.SharedElement -> Color(0xFF66C285)
-                    TrackCategory.LoopSubComp -> Color(0xFFF5A623)
-                    else -> Color(0xFF7B93DB)
-                }
-
-                row.blocks.forEachIndexed { idx, b ->
+                val taggedBars = HashSet<String>()
+                row.blocks.forEach { b ->
+                    val barRef = refs[b.trackId]
+                    val barSelected = b.trackId in selectedIds
+                    val barColor = when (b.category) {
+                        TrackCategory.MagicText -> Color(0xFF4FB3D9)
+                        TrackCategory.WarpCode -> Color(0xFFD59BF6)
+                        TrackCategory.SharedElement -> Color(0xFF66C285)
+                        TrackCategory.LoopSubComp -> Color(0xFFF5A623)
+                        else -> Color(0xFF7B93DB)
+                    }
                     val bLeftPx = controller.viewport.xForTime(b.startMs.toFloat(), surface)
                     val bWidthPx = (b.durationMs * pxPerMs).coerceAtLeast(18f)
-                    val barTag = if (idx == 0) {
-                        "ciacola-doc-track-bar-${row.trackId}"
-                    } else {
-                        "ciacola-doc-track-bar-${row.trackId}-${b.sceneIndex}"
-                    }
+                    // A loop bar repeats its track id on every slide it spans.
+                    val firstBarOfTrack = taggedBars.add(b.trackId)
+                    val barTag = if (firstBarOfTrack) "ciacola-doc-track-bar-${b.trackId}" else "ciacola-doc-track-bar-${b.trackId}-${b.sceneIndex}"
+                    val barModifier = Modifier
+                        .offset { IntOffset(bLeftPx.roundToInt(), 0) }
+                        .width(with(density) { bWidthPx.roundToInt().toDp() })
+                        .then(if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight())
                     // Where the bar starts in its step, from the click: the Delay field shows only the build's own delay.
                     Tooltip(
                         tooltip = { Text("${b.label}\nStarts ${b.delayMs} ms after the click · ${b.durationMs} ms") },
-                        modifier = Modifier
-                            .offset { IntOffset(bLeftPx.roundToInt(), 0) }
-                            .width(with(density) { bWidthPx.roundToInt().toDp() })
-                            .fillMaxHeight(),
+                        modifier = barModifier,
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(barColor.copy(alpha = if (isSelected) 0.95f else 0.72f))
+                                .background(barColor.copy(alpha = if (barSelected) 0.95f else 0.72f))
                                 .border(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) Color.White else globalColors.borders.normal,
+                                    width = if (barSelected) 1.5.dp else 1.dp,
+                                    color = if (barSelected) Color.White else globalColors.borders.normal,
                                     shape = RoundedCornerShape(3.dp),
                                 )
                                 .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
@@ -444,10 +428,23 @@ internal fun DocumentTrackRowItem(
                                         .fillMaxHeight()
                                         .background(Color.White.copy(alpha = 0.3f))
                                         .pointerHoverIcon(resizeCursor, overrideDescendants = true)
-                                        .testTag("ciacola-doc-track-resize-${row.trackId}"),
+                                        .then(if (firstBarOfTrack) Modifier.testTag("ciacola-doc-track-resize-${b.trackId}") else Modifier),
                                 )
                             }
                         }
+                    }
+                    if (barRef != null && isTextMorphPhaseHost(barRef)) {
+                        TextMorphPhaseLanes(
+                            controller = controller,
+                            ref = barRef,
+                            trackAbsStartMs = b.startMs,
+                            surface = surface,
+                            originPx = bLeftPx,
+                            modifier = Modifier
+                                .offset { IntOffset(bLeftPx.roundToInt(), 0) }
+                                .width(with(density) { bWidthPx.roundToInt().toDp() })
+                                .padding(top = DOC_PHASE_ROW_BAR_HEIGHT_DP + 2.dp),
+                        )
                     }
                 }
             }
@@ -457,93 +454,33 @@ internal fun DocumentTrackRowItem(
 }
 
 /**
- * Inline expanded text sub-rows rendered directly beneath an expanded text morph or text delivery
- * track in the Timeline: shows `Exit / Move / Enter` phase sub-bars AND draggable per-fragment
- * ticks (`"token#0"`, `"-old#1"`, etc.) positioned on the master timeline scale.
+ * Per-word rows under a text morph or text delivery bar, on the master timeline scale. They list
+ * only the words placed by hand (`stagger.manual`), or every word when [showAll] is set (the
+ * Animate pane's "Show fragment bars"). Each word bar drags to place that word by hand.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun InlineExpandedTextTrackSubRows(
+internal fun TextFragmentSubRows(
     controller: DocumentTimelineController,
-    row: TimelineTrackRow,
     ref: DocumentTimelineTrackRef,
+    trackAbsStartMs: Int,
+    showAll: Boolean,
     surface: TimelineSurface,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
-    val slots = controller.fragmentSlotsFor(ref)
-    if (slots.isEmpty()) return
-
     val manualMap = controller.currentFragmentManualDelays(ref)
-    val morphSpec = controller.currentTextMorphSpec(ref)
-    val resolvedPhases = controller.resolvedTextMorphPhases(ref)
-    val trackAbsStartMs = row.blocks.firstOrNull()?.startMs ?: 0
+    val slots = controller.fragmentSlotsFor(ref).filter { showAll || it.address in manualMap }
+    if (slots.isEmpty()) return
     val pxPerMs = controller.viewport.pxPerMs(surface)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(globalColors.borders.normal.copy(alpha = 0.08f))
-            .testTag("ciacola-timeline-expanded-text-${row.trackId}"),
+            .testTag("ciacola-timeline-expanded-text-${ref.trackId}"),
     ) {
-        // 1. Inline Exit / Move / Enter phase sub-bars (for text morphs).
-        if (morphSpec != null) {
-            val phaseEntries = listOf(
-                SlotPhase.Exit to resolvedPhases.exit,
-                SlotPhase.Move to resolvedPhases.move,
-                SlotPhase.Enter to resolvedPhases.enter,
-            )
-            for ((phase, timing) in phaseEntries) {
-                val pDelay = timing.delayMs ?: 0
-                val pDur = effectivePhaseDurationMs(timing)
-                val accent = phaseAccentColor(phase)
-                val leftPx = controller.viewport.xForTime((trackAbsStartMs + pDelay).toFloat(), surface).roundToInt()
-                val widthPx = (pDur * pxPerMs).roundToInt().coerceAtLeast(16)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(DOC_SUB_ROW_HEIGHT_DP)
-                        .testTag("ciacola-timeline-phase-subrow-${row.trackId}-${phase.name.lowercase()}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(controller.viewport.layerColumnWidthDp.dp)
-                            .fillMaxHeight()
-                            .padding(start = 24.dp, end = 8.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = "${phase.name} (+${pDelay}ms · ${pDur}ms)",
-                            style = JewelTheme.typography.small,
-                            color = accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Divider(Orientation.Vertical, Modifier.fillMaxHeight().padding(horizontal = 2.dp))
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clipToBounds()
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset(leftPx, 0) }
-                                .width(with(density) { widthPx.toDp() })
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(accent.copy(alpha = 0.55f)),
-                        )
-                    }
-                }
-            }
-        }
-
         // 2. Draggable per-fragment ticks inline on the master timeline scale.
         val baseTokenCounts = remember(slots) { computeFragmentBaseTokenCounts(slots) }
         for (slot in slots) {
@@ -609,7 +546,7 @@ internal fun InlineExpandedTextTrackSubRows(
                         .clipToBounds()
                         .padding(vertical = 4.dp)
                         // Stationary lane drag keyed ONLY on stable (trackId, address, surface).
-                        .pointerInput(row.trackId, slot.address, surface) {
+                        .pointerInput(ref.trackId, slot.address, surface) {
                             var gestureOpen = false
                             try {
                                 awaitEachGesture {
@@ -702,15 +639,6 @@ internal fun InlineExpandedTextTrackSubRows(
                 }
             }
         }
-    }
-}
-
-private fun effectivePhaseDurationMs(timing: Timing): Int {
-    val curve = timing.curve
-    return if (curve is Curve.Spring) {
-        CurveEvaluator.springSettleDurationMs(curve.damping, curve.stiffness)
-    } else {
-        (timing.durationMs ?: 500).coerceAtLeast(0)
     }
 }
 

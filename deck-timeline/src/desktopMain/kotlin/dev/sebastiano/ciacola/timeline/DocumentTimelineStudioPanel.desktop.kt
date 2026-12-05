@@ -146,8 +146,17 @@ fun DocumentTimelineStudioPanel(
 
     val activeSceneIndex = controller.currentPresentedSceneIndex
     val activeSlideId = controller.currentPresentedSlideId
-    val filteredTracks = remember(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery) {
-        filterTracksForScope(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery)
+    // One row per element and slide: its builds and its Magic Move moves share the row.
+    val filteredTracks = remember(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery, currentDoc) {
+        groupTrackRowsByElement(
+            rows = filterTracksForScope(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery),
+            refs = docSnapshot.trackRefsByTrackId,
+        ) { ref -> timelineElementName(currentDoc, controller.specimens, ref) }
+    }
+    // Up/Down step from the selected bar's row, whichever bar of a merged row is selected.
+    fun navigationRowIds(): List<String> {
+        val selected = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
+        return filteredTracks.map { row -> selected?.takeIf { it in row.memberTrackIds() } ?: row.trackId }
     }
     // Presented slides, filtered once per document instead of once per group header row (#235).
     val presentedSlides = remember(currentDoc) { currentDoc.slides.filterNot { it.skipped } }
@@ -235,10 +244,10 @@ fun DocumentTimelineStudioPanel(
             .timelinePanelCommandBindings(controller, textInputHasFocus, onFindTrack = filterFocusRequest::request)
             // Up/Down walk the master rows, never in a loop sub-composition, which shows a single row.
             .shortcut(StudioActions.TimelineNextTrack, enabled = traversalEnabled) {
-                controller.selectAdjacentTrack(filteredTracks.map { it.trackId }, +1)
+                controller.selectAdjacentTrack(navigationRowIds(), +1)
             }
             .shortcut(StudioActions.TimelinePreviousTrack, enabled = traversalEnabled) {
-                controller.selectAdjacentTrack(filteredTracks.map { it.trackId }, -1)
+                controller.selectAdjacentTrack(navigationRowIds(), -1)
             }
             // ⌘A / Ctrl+A anywhere in the panel selects the presented slide's rows (a focused text
             // field keeps it to select its text).
@@ -246,7 +255,7 @@ fun DocumentTimelineStudioPanel(
                 controller.selectAllTracks(
                     filteredTracks.filterIndexed { index, _ ->
                         controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide || groupScenes[index] == activeSceneIndex
-                    }.map { it.trackId },
+                    }.flatMap { it.memberTrackIds() },
                 )
             }
             .timelineTransportBindings(
@@ -523,7 +532,7 @@ fun DocumentTimelineStudioPanel(
                 } else {
                     fun selectTrackRowFromKeyboard(delta: Int) {
                         val currentTrackId = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
-                        val curIdx = filteredTracks.indexOfFirst { it.trackId == currentTrackId }
+                        val curIdx = currentTrackId?.let(filteredTracks::indexOfRowShowing) ?: -1
                         val nextIdx = when {
                             curIdx < 0 -> 0
                             else -> (curIdx + delta).coerceIn(0, filteredTracks.lastIndex)
@@ -557,8 +566,6 @@ fun DocumentTimelineStudioPanel(
                             contentType = { _, _ -> "track-row" },
                         ) { idx, row ->
                             val ref = docSnapshot.trackRefsByTrackId[row.trackId]
-                            val isExpandedText = controller.expandedTextTrackId == row.trackId &&
-                                controller.isExpandableTextTrack(ref)
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // `All` scope: a labelled slide group header opens each slide's tracks
                                 // (inside the row's item so list indices still match `filteredTracks`).
@@ -583,15 +590,19 @@ fun DocumentTimelineStudioPanel(
                                     ref = ref,
                                     document = currentDoc,
                                     surface = surface,
-                                    isExpandedText = isExpandedText,
                                     onActiveDragCursorChange = { activeDragCursor = it },
                                     orderedRowIds = { filteredTracks.map { it.trackId } },
                                 )
-                                if (isExpandedText && ref != null) {
-                                    InlineExpandedTextTrackSubRows(
+                                // Per-word rows: the words placed by hand, or every word while the
+                                // Animate pane shows the fragment bars.
+                                for (block in row.blocks) {
+                                    val blockRef = docSnapshot.trackRefsByTrackId[block.trackId] ?: continue
+                                    if (!controller.isExpandableTextTrack(blockRef)) continue
+                                    TextFragmentSubRows(
                                         controller = controller,
-                                        row = row,
-                                        ref = ref,
+                                        ref = blockRef,
+                                        trackAbsStartMs = block.startMs,
+                                        showAll = controller.expandedTextTrackId == block.trackId,
                                         surface = surface,
                                         onActiveDragCursorChange = { activeDragCursor = it },
                                     )
@@ -803,7 +814,7 @@ private suspend fun revealSelection(
 ) {
     if (controller.hasActiveGesture || controller.isScrubbingRuler) return
     val rowIdx = when (val sel = controller.selection) {
-        is DocumentTimelineSelection.Track -> rows.indexOfFirst { it.trackId == sel.trackId }
+        is DocumentTimelineSelection.Track -> rows.indexOfRowShowing(sel.trackId)
         is DocumentTimelineSelection.Loop -> rows.indexOfFirst { it.trackId == "doc:loop:${sel.loopId}" }
         is DocumentTimelineSelection.BeatHeader -> rows.indexOfFirst { row ->
             when (val ref = docSnapshot.trackRefsByTrackId[row.trackId]) {
@@ -826,7 +837,10 @@ private suspend fun revealSelection(
     if (!controller.suppressAutoFrameFromScrub &&
         (controller.selection is DocumentTimelineSelection.Track || controller.selection is DocumentTimelineSelection.Loop)
     ) {
-        rows[rowIdx].timeRange()?.let { (start, end) ->
+        // In a merged row, the selected bar's own span.
+        val selectedBar = (controller.selection as? DocumentTimelineSelection.Track)
+            ?.let { sel -> rows[rowIdx].blocks.firstOrNull { it.trackId == sel.trackId } }
+        (selectedBar?.let { it.startMs to it.startMs + it.durationMs } ?: rows[rowIdx].timeRange())?.let { (start, end) ->
             controller.viewport.ensureRangeVisible(start.toFloat(), end.toFloat(), surface = surface)
         }
     }

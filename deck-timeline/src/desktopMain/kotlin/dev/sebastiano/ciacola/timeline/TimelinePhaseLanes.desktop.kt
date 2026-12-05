@@ -1,0 +1,244 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.SlotPhase
+import java.awt.Cursor
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
+
+/** Height of a timeline row that shows a text morph's Exit, Move and Enter bars. */
+internal val DOC_PHASE_ROW_HEIGHT_DP = 56.dp
+
+/** Height of the build or move bars at the top of such a row; the phase bars sit under them. */
+internal val DOC_PHASE_ROW_BAR_HEIGHT_DP = 14.dp
+
+private val PHASE_LANE_HEIGHT_DP = 10.dp
+private val PHASE_LANE_GAP_DP = 1.dp
+
+/** Whether [ref] is a text morph whose Exit, Move and Enter bars the timeline row shows. */
+internal fun isTextMorphPhaseHost(ref: DocumentTimelineTrackRef?): Boolean = when (ref) {
+    is DocumentTimelineTrackRef.SlideBuildTrack -> ref.isTextMorph && ref.trackPlan.pieces != null
+    is DocumentTimelineTrackRef.TransitionTrackBar -> ref.isTextMorph && ref.trackPlan.pieces != null
+    else -> false
+}
+
+/** The bar of [this] row under the lane x position [x], with its left edge and width in pixels. */
+internal fun TimelineTrackRow.hitBar(
+    controller: DocumentTimelineController,
+    surface: TimelineSurface,
+    x: Float,
+): Triple<TimelineBlockBar, Float, Float>? {
+    val pxPerMs = controller.viewport.pxPerMs(surface)
+    // The last bar drawn is on top, so it wins where two bars overlap.
+    return blocks.asReversed().firstNotNullOfOrNull { b ->
+        val left = controller.viewport.xForTime(b.startMs.toFloat(), surface)
+        val width = (b.durationMs * pxPerMs).coerceAtLeast(18f)
+        if (x in (left - 4f)..(left + width + 4f)) Triple(b, left, width) else null
+    }
+}
+
+/**
+ * The Exit, Move and Enter bars of a text morph, one lane each, under its bar in the timeline row.
+ * The lanes span the morph's bar only, so two morphs in one row (a Change and its Magic Move)
+ * never cover each other's bars.
+ * The bars sit on the master timeline scale and follow the sequence the planner plays (see
+ * `TextMorphPhaseDefaults`). A click selects the phase, here and in the Animate pane. Dragging a
+ * bar moves that phase's start; dragging its right edge changes its length. Each edit writes only
+ * that one field, through [DocumentTimelineController.updateTextMorphPhaseTiming].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TextMorphPhaseLanes(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef,
+    trackAbsStartMs: Int,
+    surface: TimelineSurface,
+    /** The lane x position where [modifier] places this block of lanes (the morph bar's left edge). */
+    originPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val slots = ref.phaseSlots()
+    val phases = controller.resolvedTextMorphPhases(ref)
+    val pxPerMs = controller.viewport.pxPerMs(surface)
+    val selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == ref.trackId }?.second
+    val dragSlopPx = with(density) { 3.dp.toPx() }
+    val handlePx = with(density) { 6.dp.toPx() }
+    val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        for (phase in SlotPhase.entries) {
+            if (phase != SlotPhase.Exit) Spacer(Modifier.height(PHASE_LANE_GAP_DP))
+            if (slots.none { it == phase }) {
+                Spacer(Modifier.height(PHASE_LANE_HEIGHT_DP))
+                continue
+            }
+            val timing = when (phase) {
+                SlotPhase.Exit -> phases.exit
+                SlotPhase.Move -> phases.move
+                SlotPhase.Enter -> phases.enter
+            }
+            val delayMs = timing.delayMs ?: 0
+            val durationMs = effectiveTimingDurationMs(timing)
+            val resizable = timing.curve !is Curve.Spring
+            val leftPx = controller.viewport.xForTime((trackAbsStartMs + delayMs).toFloat(), surface) - originPx
+            val widthPx = (durationMs * pxPerMs).coerceAtLeast(10f)
+            val isSelected = phase == selectedPhase
+            val accent = phaseAccentColor(phase)
+            val latestLeftPx by rememberUpdatedState(leftPx)
+            val latestWidthPx by rememberUpdatedState(widthPx)
+            val latestDelayMs by rememberUpdatedState(delayMs)
+            val latestDurationMs by rememberUpdatedState(durationMs)
+            val latestResizable by rememberUpdatedState(resizable)
+
+            // The drag sits on the stationary lane, so the moving bar never shifts the pointer's frame.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(PHASE_LANE_HEIGHT_DP)
+                    .pointerInput(ref.trackId, phase, surface) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
+                            val left = latestLeftPx
+                            val right = left + latestWidthPx
+                            if (down.position.x !in (left - 3f)..(right + 3f)) return@awaitEachGesture
+                            down.consume()
+                            val resize = latestResizable && down.position.x >= right - handlePx
+                            val baseDelay = latestDelayMs
+                            val baseDuration = latestDurationMs
+                            val trackId = ref.trackId
+
+                            fun select() {
+                                controller.selectTrack(trackId)
+                                controller.selectedMorphPhase = trackId to phase
+                                controller.onPointerSelection?.invoke()
+                            }
+
+                            var started = false
+                            while (!started) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                                change.consume()
+                                if (!change.pressed) {
+                                    select()
+                                    return@awaitEachGesture
+                                }
+                                started = abs(change.position.x - down.position.x) >= dragSlopPx
+                            }
+                            select()
+                            if (!controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
+                            var completed = false
+                            try {
+                                while (true) {
+                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                    change.consume()
+                                    if (!change.pressed) {
+                                        completed = true
+                                        break
+                                    }
+                                    val deltaMs = ((change.position.x - down.position.x) /
+                                        controller.viewport.pxPerMs(surface)).roundToInt()
+                                    val current = controller.snapshot.trackRefsByTrackId[trackId] ?: break
+                                    if (resize) {
+                                        controller.updateTextMorphPhaseTiming(
+                                            ref = current,
+                                            phase = phase,
+                                            durationMs = (baseDuration + deltaMs).coerceAtLeast(0),
+                                            useActiveGesture = true,
+                                        )
+                                    } else {
+                                        controller.updateTextMorphPhaseTiming(
+                                            ref = current,
+                                            phase = phase,
+                                            delayMs = (baseDelay + deltaMs).coerceAtLeast(0),
+                                            useActiveGesture = true,
+                                        )
+                                    }
+                                }
+                            } finally {
+                                if (completed) controller.commitActiveGesture() else controller.cancelActiveGesture()
+                            }
+                        }
+                    }
+                    .testTag("ciacola-timeline-phase-lane-${ref.trackId}-${phase.name.lowercase()}"),
+            ) {
+                Tooltip(
+                    tooltip = { Text("${phase.name} · starts +$delayMs ms · $durationMs ms") },
+                    modifier = Modifier
+                        .offset { IntOffset(leftPx.roundToInt(), 0) }
+                        .width(with(density) { widthPx.roundToInt().toDp() })
+                        .fillMaxHeight(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accent.copy(alpha = if (isSelected) 0.95f else 0.6f))
+                            .then(
+                                if (isSelected) Modifier.border(1.dp, Color.White, RoundedCornerShape(2.dp)) else Modifier,
+                            )
+                            .semantics {
+                                selected = isSelected
+                                contentDescription = "${phase.name} phase, starts $delayMs ms after the morph, lasts $durationMs ms"
+                            }
+                            .testTag("ciacola-timeline-phase-bar-${ref.trackId}-${phase.name.lowercase()}"),
+                    ) {
+                        if (resizable) {
+                            Box(
+                                modifier = Modifier
+                                    .align(androidx.compose.ui.Alignment.CenterEnd)
+                                    .width(with(density) { handlePx.coerceAtMost(widthPx * 0.35f).toDp() })
+                                    .fillMaxHeight()
+                                    .pointerHoverIcon(resizeCursor, overrideDescendants = true),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The phases that have pieces in [this] text morph's plan (`@size` counts for Move). */
+private fun DocumentTimelineTrackRef.phaseSlots(): Set<SlotPhase> {
+    val slots = when (this) {
+        is DocumentTimelineTrackRef.SlideBuildTrack -> trackPlan.pieces?.slots
+        is DocumentTimelineTrackRef.TransitionTrackBar -> trackPlan.pieces?.slots
+        else -> null
+    }.orEmpty()
+    return slots.mapTo(HashSet()) { it.phase }
+}
