@@ -352,9 +352,18 @@ data class TextPayload(
     val layout: String? = null,
     /** Where text sits vertically inside a text area: [TextVerticalAligns] (default top). Boxes ignore it. */
     val verticalAlign: String? = null,
+    /**
+     * "Shrink text to fit" for a text area: when `true`, the text renders at a smaller size until
+     * it fits the frame height. It never grows above its authored size and never changes the stored
+     * size. Absent means off. Boxes ignore it.
+     */
+    val autofit: Boolean? = null,
 ) {
     /** True for a text box, whose height always follows its text. */
     val isTextBox: Boolean get() = layout == TextLayouts.BOX
+
+    /** True for a text area that shrinks its text to fit the frame height. */
+    val shrinksToFit: Boolean get() = !isTextBox && autofit == true
 }
 
 /** The frame height layout uses for this node: `null` for a text box, whose height follows its text. */
@@ -362,6 +371,9 @@ val NodeSpec.layoutFrameHeight: Double? get() = if (text?.isTextBox == true) nul
 
 /** True for a text box without `frame.w`: it is one line, as wide as its text. */
 val NodeSpec.isWidthlessTextBox: Boolean get() = text?.isTextBox == true && frame?.w == null
+
+/** The frame height a text area that shrinks its text to fit must fit in, or `null` when it does not shrink. */
+val NodeSpec.autofitFrameHeight: Double? get() = frame?.h?.takeIf { text?.shrinksToFit == true }
 
 /** Values of [TextPayload.layout], named after Keynote's two kinds of text. */
 object TextLayouts {

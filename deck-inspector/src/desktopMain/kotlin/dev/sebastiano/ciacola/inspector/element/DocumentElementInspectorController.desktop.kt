@@ -152,6 +152,10 @@ class DocumentElementInspectorController(
     var resizePreviewFrame: FrameSpec? by mutableStateOf(null)
         private set
 
+    /** The nodes a group resize is changing, so the stage shows their W × H readout; empty otherwise. */
+    var groupResizeIds: Set<String> by mutableStateOf(emptySet())
+        private set
+
     /** Active inline stage text editing session. */
     var inlineEditingNodeId: String? by mutableStateOf(null)
         private set
@@ -915,8 +919,16 @@ class DocumentElementInspectorController(
     }
 
     /** Resizes every node in [startRects] proportionally so their union becomes [nextUnion]. */
-    fun updateGroupResizeGesture(startUnion: Rect, nextUnion: Rect, startRects: Map<String, Rect>): Boolean =
-        DocumentElementArrangeOps.resizeGroupTo(this, startUnion, nextUnion, startRects)
+    fun updateGroupResizeGesture(startUnion: Rect, nextUnion: Rect, startRects: Map<String, Rect>): Boolean {
+        groupResizeIds = startRects.keys
+        return DocumentElementArrangeOps.resizeGroupTo(this, startUnion, nextUnion, startRects)
+    }
+
+    /** Ends a group resize: [commit] keeps it as one undo step, otherwise it is rolled back. */
+    fun endGroupResizeGesture(commit: Boolean) {
+        groupResizeIds = emptySet()
+        if (commit) commitGesture() else cancelGesture()
+    }
 
     /**
      * Commits a stage drag release as ONE `store.edit` snapping `frame.x` / `frame.y` to `0.5`

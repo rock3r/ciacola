@@ -148,8 +148,8 @@ internal object DeckStructureAuthoringEdits {
             val node = when (kind) {
                 InsertElementKind.Text -> NodeSpec(
                     id = id,
-                    frame = FrameSpec(x = snapToHalf(cx - 240.0), y = snapToHalf(cy - 40.0), w = 480.0, h = 80.0),
-                    text = TextPayload(value = RichTextValue.Plain("New text"), style = "body"),
+                    frame = FrameSpec(x = snapToHalf(cx - 240.0), y = snapToHalf(cy - 40.0), w = 480.0),
+                    text = TextPayload(value = RichTextValue.Plain("New text"), style = "body", layout = TextLayouts.BOX),
                 )
                 InsertElementKind.Shape -> NodeSpec(
                     id = id,

@@ -216,7 +216,8 @@ class DeckStructureEditsAuthoringTest {
         assertEquals("assets/hero.png", s1.nodes[2].image?.src)
 
         // Centered on 1920x1080 stage.
-        assertEquals(FrameSpec(720.0, 500.0, 480.0, 80.0), s1.nodes[0].frame)
+        assertEquals(FrameSpec(720.0, 500.0, 480.0), s1.nodes[0].frame, "a new text box stores no height")
+        assertTrue(s1.nodes[0].text?.isTextBox == true, "new text is a text box")
         assertEquals(FrameSpec(820.0, 450.0, 280.0, 180.0), s1.nodes[1].frame)
         assertEquals(FrameSpec(720.0, 380.0, 480.0, 320.0), s1.nodes[2].frame)
 

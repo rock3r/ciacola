@@ -175,6 +175,17 @@ expect fun DocumentTextPayloadView(
     maxWidthPxProvider: (() -> Int)? = null,
     /** Where the text sits inside a text area's frame; `null` keeps it at the top, as before. */
     verticalAlign: Alignment.Vertical? = null,
+    /**
+     * For a text area that shrinks its text to fit: the frame height, in document units, that the
+     * text at rest must fit in. `null` renders the text at its authored size.
+     */
+    autofitHeight: Double? = null,
+    /**
+     * The live [autofitHeight], read each time the text is fitted, for a node with a change build.
+     * When set, it replaces [autofitHeight]: a change build that changes the frame height, or
+     * turns the area into a box, refits the text while it plays.
+     */
+    autofitHeightProvider: (() -> Double?)? = null,
 )
 
 /**

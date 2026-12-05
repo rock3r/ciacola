@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** The resize readout never covers the text of the element being resized (#191). */
@@ -35,6 +36,13 @@ class ShortEdgeHandlesTest {
         assertTrue(StageResizeHandle.E !in handles && StageResizeHandle.W !in handles, "side handles on a 12px edge: $handles")
         assertTrue(StageResizeHandle.N in handles && StageResizeHandle.S in handles)
         assertTrue(listOf(StageResizeHandle.NW, StageResizeHandle.NE, StageResizeHandle.SE, StageResizeHandle.SW).all { it in handles })
+    }
+
+    @Test
+    fun `a short text box still gets its side handles`() {
+        val short = Rect(0f, 0f, 400f, 12f)
+        assertEquals(listOf(StageResizeHandle.E, StageResizeHandle.W), stageHandlesFor(short, handlePx = 8f, isTextBox = true))
+        assertEquals(visibleStageHandles(short, handlePx = 8f), stageHandlesFor(short, handlePx = 8f, isTextBox = false))
     }
 
     @Test

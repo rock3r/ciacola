@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
@@ -203,6 +204,7 @@ internal fun RenderStaticOverlaySubtree(
                 maxWidthPx = node.textMaxWidthPx(maxWidthPx),
                 modifier = effectiveMod,
                 verticalAlign = payload.textAreaVerticalAlignment(),
+                autofitHeight = node.autofitFrameHeight,
             )
         }
         NodeKind.Shape -> DocumentShapePayloadView(

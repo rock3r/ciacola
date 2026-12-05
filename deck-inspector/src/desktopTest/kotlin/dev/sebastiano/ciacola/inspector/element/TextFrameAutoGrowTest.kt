@@ -55,6 +55,22 @@ class TextFrameAutoGrowTest {
     }
 
     @Test
+    fun `a text area that shrinks to fit keeps its frame when text is added`() {
+        val autofitDoc = doc.copy(
+            slides = doc.slides.map { s ->
+                s.copy(nodes = s.nodes.map { it.copy(text = it.text?.copy(autofit = true)) })
+            },
+        )
+        val store = DeckDocumentStore(autofitDoc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store).apply { textHeightMeasurer = perLine }
+        controller.selectLocation("s1", 0)
+        controller.selectNode("eyebrow")
+
+        controller.applyWholeTextReplacement("FOUNDATION /\nPROVISIONAL")
+        assertEquals(44.0, frameHeight(store), "the text shrinks instead")
+    }
+
+    @Test
     fun `text that still fits leaves the frame alone`() {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store).apply { textHeightMeasurer = perLine }
