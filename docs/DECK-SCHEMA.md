@@ -592,7 +592,8 @@ Lint: `UNKNOWN_MOTION_CHANNEL` (warning), `INVALID_MOTION_WINDOW`, `EMPTY_MOTION
 `outlineDraw` and `auroraFill` change how each text piece is painted, not where it is. They need
 piece delivery (`by: "paragraph"`, `"word"` or `"character"`). On a whole text node there are no
 glyph pieces to paint, so `outlineDraw` only fades the node in and `auroraFill` does nothing; lint
-warns `TEXT_GLYPH_EFFECT_WHOLE_NODE`.
+warns `TEXT_GLYPH_EFFECT_WHOLE_NODE`. Both combine with the other channels: with an `axis.<tag>` or
+`scramble` channel, the outline traces and the aurora lights the varied or substitute glyphs.
 
 - `outlineDraw` traces the outline of every glyph with one stroke. Each contour starts tracing at
   the same time, and `stagger` spreads the pieces. The whole outline is drawn by `trace` of the
