@@ -95,8 +95,16 @@ internal object ZoomNavigationValidation {
                     },
                 )
             }
-            val shown = JsonMergePatch.resolveNodeAtBeat(via, shownBeat)
-            if (shown.rotation % 360.0 != 0.0 || (shown.scale?.scaleX ?: 1.0) <= 0.0 || (shown.scale?.scaleY ?: 1.0) <= 0.0) {
+            // A `set` patch on the node that does not decode is reported once, as `SET_INVALID_PATCH`;
+            // skip this check for it.
+            val shown = try {
+                JsonMergePatch.resolveNodeAtBeat(via, shownBeat)
+            } catch (_: Exception) {
+                null
+            }
+            if (shown != null &&
+                (shown.rotation % 360.0 != 0.0 || (shown.scale?.scaleX ?: 1.0) <= 0.0 || (shown.scale?.scaleY ?: 1.0) <= 0.0)
+            ) {
                 issues += lintWarning(
                     "ZOOM_VIA_ROTATED",
                     "$addr/via",

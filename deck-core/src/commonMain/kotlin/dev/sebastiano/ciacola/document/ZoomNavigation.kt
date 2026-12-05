@@ -66,7 +66,13 @@ object ZoomNavigation {
 
     private fun settle(raw: NodeSpec, beat: Int, overrides: Map<String, JsonObject>): NodeSpec? {
         if (!JsonMergePatch.isNodePresentAtBeat(raw, beat)) return null
-        val resolved = JsonMergePatch.resolveNodeAtBeat(raw, beat)
+        // A `set` patch that does not decode is a load error (`SET_INVALID_PATCH`), so such a deck never
+        // renders; validation still settles reprises, so keep the authored node instead of throwing.
+        val resolved = try {
+            JsonMergePatch.resolveNodeAtBeat(raw, beat)
+        } catch (_: Exception) {
+            raw
+        }
         fun kids(list: List<NodeSpec>) = list.mapNotNull { settle(it, beat, overrides) }
         var node = resolved.copy(
             builds = settledStateBuilds(raw.builds, beat),

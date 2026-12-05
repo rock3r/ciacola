@@ -16,7 +16,7 @@ internal object DeckJsonScanner {
     val FRAME_KEYS: Set<String> = setOf("x", "y", "w", "h")
     val VEC2_KEYS: Set<String> = setOf("x", "y")
     val ALLOWED_NODE_SET_KEYS: Set<String> = setOf(
-        "frame", "align", "weight", "offset", "opacity", "rotation", "scale", "origin", "interactive",
+        "frame", "align", "weight", "offset", "opacity", "rotation", "scale", "origin", "interactive", "repeat",
     ) + NodeKind.ALL_PAYLOAD_KEYS
 
     val PAYLOAD_KEYS_BY_KIND: Map<NodeKind, Set<String>> = mapOf(

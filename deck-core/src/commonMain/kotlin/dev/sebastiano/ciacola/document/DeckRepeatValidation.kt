@@ -28,8 +28,14 @@ internal object DeckRepeatValidation {
         var changeAddsRepeat = false
         for ((index, build) in node.builds.withIndex()) {
             if (build !is Build.Change || build.set["repeat"] !is JsonObject) continue
-            val after = JsonMergePatch.resolveNodeAfterBuild(node, index).repeat ?: continue
             changeAddsRepeat = true
+            // A patch (this one or an earlier one on the node) that does not decode is reported once,
+            // as `SET_INVALID_PATCH`, by the patch validator; skip the repeat checks for it here.
+            val after = try {
+                JsonMergePatch.resolveNodeAfterBuild(node, index).repeat
+            } catch (_: Exception) {
+                null
+            } ?: continue
             val buildAddr = build.id?.let { "$addr#$it" } ?: "$addr#builds[$index]"
             validateSpec(after, "$buildAddr/set/repeat", issues)
         }
