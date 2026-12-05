@@ -63,7 +63,8 @@ internal fun DocumentStaticRootOverlayNode(
         effectiveAlphaProvider = effectiveAlphaProvider,
         enabled = hooksEnabled,
     )
-    val holdsNestedParticles = remember(node) { node.particles == null && containsParticles(node) }
+    // Particles and repeat copies draw outside the node frame, so such a node fades without a bounded layer.
+    val holdsNestedParticles = remember(node) { node.particles == null && (containsParticles(node) || containsRepeater(node)) }
     val rootMod = Modifier
         .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}")
         .trackLookaheadGeometry(lookaheadStore)
@@ -95,6 +96,8 @@ internal fun DocumentStaticRootOverlayNode(
         }
         .unboundedFade(holdsNestedParticles, effectiveAlphaProvider)
         .applyDocumentLayerState { effectLayerProvider() ?: LayerState.Identity }
+        // An unmatched node keeps the copies of the beat it rests on while it fades.
+        .let { if (node.kind != NodeKind.Loupe && node.repeat != null) it.documentRepeat(node.repeat, ctx.colorResolver) { null } else it }
         .then(stageHooksMod)
         .approachSlideConstraints(
             store = lookaheadStore,
@@ -174,7 +177,14 @@ internal fun DocumentTravellingOverlayNode(
         enabled = true,
     )
 
-    val holdsNestedParticles = remember(baseNode) { baseNode.particles == null && containsParticles(baseNode) }
+    val fromRepeat = pair.fromNode.repeat
+    val toRepeat = pair.toNode.repeat
+    val drawsRepeat = baseNode.kind != NodeKind.Loupe && (fromRepeat != null || toRepeat != null)
+    // Particles and repeat copies draw outside the node frame, so such a node fades without a bounded layer.
+    val holdsNestedParticles = remember(pair) {
+        baseNode.particles == null &&
+            (containsParticles(baseNode) || containsRepeater(pair.fromNode) || containsRepeater(pair.toNode))
+    }
     val overlayTransformMod = Modifier
         .testTag("doc-overlay-node-${pair.nodeId}")
         .trackLookaheadGeometry(lookaheadStore)
@@ -195,6 +205,14 @@ internal fun DocumentTravellingOverlayNode(
             alpha = if (baseNode.particles != null || holdsNestedParticles) 1f else eval.opacity
         }
         .unboundedFade(holdsNestedParticles) { evalProvider().opacity }
+        // The copies follow the move: they blend from the outgoing slide's repeat to the incoming one's.
+        .let {
+            if (drawsRepeat) {
+                it.documentRepeatTransition(fromRepeat, toRepeat, ctx.colorResolver) { evalProvider().moveProgress }
+            } else {
+                it
+            }
+        }
         .then(stageHooksMod)
         .approachSlideConstraints(
             store = lookaheadStore,

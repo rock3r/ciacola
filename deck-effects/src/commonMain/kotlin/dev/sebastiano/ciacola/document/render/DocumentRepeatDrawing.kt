@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -97,9 +98,7 @@ internal fun Modifier.documentRepeat(
     colorResolver: DocumentColorResolver,
     motion: () -> RepeatMotion?,
 ): Modifier = this.drawWithCache {
-    val content = obtainGraphicsLayer()
-    val layerPaint = Paint()
-    val sprite = RepeatSprite()
+    val state = RepeatDrawState(obtainGraphicsLayer())
     var colorsFor: RepeatSpec? = null
     var fromColor = Color.Unspecified
     var toColor = Color.Unspecified
@@ -119,24 +118,87 @@ internal fun Modifier.documentRepeat(
             toColor = colorResolver.resolve(spec.colors?.to, Color.Black)
             colorsFor = spec
         }
-        content.record { this@onDrawWithContent.drawContent() }
-        val ink = measuredInkBounds { this@onDrawWithContent.drawContent() }?.inflate(AA_MARGIN)
-        if (ink != null && copies.size >= SPRITE_MIN_COPIES && sprite.fits(ink)) {
-            sprite.raster(this, content, ink)
-            for (copy in copies) sprite.drawCopy(this, copy, fromColor, toColor)
-        } else {
-            drawCopies(content, copies, fromColor, toColor, layerPaint, ink)
-        }
-        if (spec.original) {
-            val originalAlpha = (effective?.originalAlpha ?: 1f).coerceIn(0f, 1f)
-            when {
-                originalAlpha >= 0.999f -> drawLayer(content)
-                originalAlpha > 0.001f -> withPaintLayer(inkBounds(listOf(IDENTITY_COPY), ink), layerPaint.also {
-                    it.alpha = originalAlpha
-                    it.colorFilter = null
-                }) { drawLayer(content) }
-            }
-        }
+        val originalAlpha = if (spec.original) (effective?.originalAlpha ?: 1f) else 0f
+        drawRepeated(state, copies, fromColor, toColor, originalAlpha)
+    }
+}
+
+/**
+ * Draws a matched node's copies while a Magic Move carries it from a slide where its `repeat` is
+ * [from] to one where it is [to] (either may be `null`, not both). [progress] is the move progress
+ * (`0` = the outgoing slide, `1` = the incoming one), read at draw time.
+ *
+ * Both ends are laid out by [RepeaterMath.layout] at the node's current (moving) size and blended
+ * by [RepeaterMath.blend]: paired copies move and change between the two layouts, and copies that
+ * only one end has fade in or out. A side without a repeat has no copies, so they all fade. The
+ * colour ramp's ends blend from one spec's to the other's, and the original fades between the two
+ * specs' `original`. Copies are drawn at rest: build-level repeater motion does not play during a
+ * slide transition.
+ */
+internal fun Modifier.documentRepeatTransition(
+    from: RepeatSpec?,
+    to: RepeatSpec?,
+    colorResolver: DocumentColorResolver,
+    progress: () -> Float,
+): Modifier = this.drawWithCache {
+    val state = RepeatDrawState(obtainGraphicsLayer())
+    val fromA = from?.colors?.let { colorResolver.resolve(it.from, Color.Black) }
+    val toA = from?.colors?.let { colorResolver.resolve(it.to, Color.Black) }
+    val fromB = to?.colors?.let { colorResolver.resolve(it.from, Color.Black) }
+    val toB = to?.colors?.let { colorResolver.resolve(it.to, Color.Black) }
+    val emptyCopies = emptyList<RepeatCopy>()
+    onDrawWithContent {
+        val p = progress().coerceIn(0f, 1f)
+        val a = from?.let { RepeaterMath.layout(it, size.width, size.height) } ?: emptyCopies
+        val b = to?.let { RepeaterMath.layout(it, size.width, size.height) } ?: emptyCopies
+        val copies = RepeaterMath.blend(a, b, p)
+        val rampFrom = blendColor(fromA, fromB, p)
+        val rampTo = blendColor(toA, toB, p)
+        val originalA = if (from?.original == false) 0f else 1f
+        val originalB = if (to?.original == false) 0f else 1f
+        drawRepeated(state, copies, rampFrom, rampTo, originalA + (originalB - originalA) * p)
+    }
+}
+
+/** One end of a colour ramp mid-transition: both specs' ends blended, or the one spec that has a ramp. */
+private fun blendColor(a: Color?, b: Color?, p: Float): Color = when {
+    a != null && b != null -> lerp(a, b, p)
+    else -> a ?: b ?: Color.Black
+}
+
+/** Per-modifier drawing state: the recorded content, a reusable paint and the copy bitmap. */
+private class RepeatDrawState(val content: GraphicsLayer) {
+    val layerPaint = Paint()
+    val sprite = RepeatSprite()
+}
+
+/**
+ * Records the content once, draws [copies] (from the bitmap when there are many, as vectors
+ * otherwise), then the original on top at [originalAlpha].
+ */
+private fun ContentDrawScope.drawRepeated(
+    state: RepeatDrawState,
+    copies: List<RepeatCopy>,
+    fromColor: Color,
+    toColor: Color,
+    originalAlpha: Float,
+) {
+    val content = state.content
+    content.record { this@drawRepeated.drawContent() }
+    val ink = measuredInkBounds { this@drawRepeated.drawContent() }?.inflate(AA_MARGIN)
+    if (ink != null && copies.size >= SPRITE_MIN_COPIES && state.sprite.fits(ink)) {
+        state.sprite.raster(this, content, ink)
+        for (copy in copies) state.sprite.drawCopy(this, copy, fromColor, toColor)
+    } else {
+        drawCopies(content, copies, fromColor, toColor, state.layerPaint, ink)
+    }
+    val alpha = originalAlpha.coerceIn(0f, 1f)
+    when {
+        alpha >= 0.999f -> drawLayer(content)
+        alpha > 0.001f -> withPaintLayer(inkBounds(listOf(IDENTITY_COPY), ink), state.layerPaint.also {
+            it.alpha = alpha
+            it.colorFilter = null
+        }) { drawLayer(content) }
     }
 }
 
