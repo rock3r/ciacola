@@ -3,6 +3,7 @@ import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -598,7 +599,7 @@ val jbrSdkMacosArm64Sha256 = "377cb7114042cd50178ee68614176b05e20c32eabc51c026ea
 val macosSigningIdentity = providers.gradleProperty("ciacola.macos.signingIdentity")
 val aotTrainingDeck = providers.gradleProperty("ciacola.aot.deck").orElse("jewel-talk-2024")
 // The Compose plugin registers its uber jar task late, so look it up only when the value is read.
-val uberJarFile = provider { tasks.getByName<Jar>("packageUberJarForCurrentOS").archiveFile.get() }
+val uberJarFile = provider { tasks.getByName<AbstractArchiveTask>("packageUberJarForCurrentOS").archiveFile.get() }
 val signedUberJarFile = uberJarFile.flatMap { jar ->
     layout.buildDirectory.file("construo/signed-jar/macosArm64/${jar.asFile.name}")
 }
