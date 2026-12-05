@@ -1,6 +1,16 @@
 package dev.sebastiano.ciacola.document
 
 import kotlin.test.Test
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -195,5 +205,42 @@ class DeckSlideEditsTest {
         assertEquals(1500, auto.slides.single { it.id == "b" }.beats[1].autoAdvanceMs)
         assertNull(DeckSlideEdits.setBeatAutoAdvance(auto, "b", 1, null).slides.single { it.id == "b" }.beats[1].autoAdvanceMs)
         assertNotNull(DeckSlideEdits.setBackground(deck(), "a", null))
+    }
+
+    @Test
+    fun duplicateRenamesNodeReferencesInsideChangePatches() {
+        val patch = buildJsonObject {
+            putJsonObject("connector") { put("from", "caption"); put("to", "title") }
+            putJsonObject("loupe") { put("target", "title"); put("zoom", 2.0) }
+            putJsonObject("particles") {
+                putJsonArray("fields") { addJsonObject { put("target", "caption") } }
+                putJsonObject("physics") { putJsonArray("bodies") { addJsonObject { put("text", "title"); put("node", "elsewhere") } } }
+            }
+        }
+        val source = deck().let { doc ->
+            doc.copy(
+                slides = doc.slides.map { slide ->
+                    if (slide.id != "b") slide else slide.copy(
+                        nodes = slide.nodes.map { if (it.id == "arrow") it.copy(builds = listOf(Build.Change(beat = 1, set = patch))) else it },
+                    )
+                },
+            )
+        }
+        val (after, newId) = DeckSlideEdits.duplicateSlide(source, "b")
+        fun changeSet(slideId: String): JsonObject =
+            (after.slides.single { it.id == slideId }.nodes.single { it.id.startsWith("arrow") }.builds.single() as Build.Change).set
+        val copied = changeSet(newId)
+        val connector = copied.getValue("connector").jsonObject
+        assertEquals("caption-copy", connector.getValue("from").jsonPrimitive.content)
+        assertEquals("title-copy", connector.getValue("to").jsonPrimitive.content)
+        val loupe = copied.getValue("loupe").jsonObject
+        assertEquals("title-copy", loupe.getValue("target").jsonPrimitive.content)
+        assertEquals(JsonPrimitive(2.0), loupe.getValue("zoom"))
+        val particles = copied.getValue("particles").jsonObject
+        assertEquals("caption-copy", particles.getValue("fields").jsonArray.single().jsonObject.getValue("target").jsonPrimitive.content)
+        val body = particles.getValue("physics").jsonObject.getValue("bodies").jsonArray.single().jsonObject
+        assertEquals("title-copy", body.getValue("text").jsonPrimitive.content)
+        assertEquals("elsewhere", body.getValue("node").jsonPrimitive.content, "ids outside the slide stay as they are")
+        assertEquals(patch, changeSet("b"), "the original slide keeps its patch")
     }
 }

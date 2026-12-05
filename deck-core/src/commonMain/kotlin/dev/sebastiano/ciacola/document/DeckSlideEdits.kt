@@ -1,6 +1,11 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * What [DeckSlideEdits.deleteSlide] changed besides removing the slide, and what it left for lint.
@@ -180,7 +185,8 @@ object DeckSlideEdits {
      *
      * The copy and every node in it get fresh ids that no other slide uses (`<id>-copy`, then
      * `<id>-copy-2`, …), and references inside the slide (`after`, connector ends, loupe and
-     * particle targets, the transition's `via` and text morphs) follow them. Magic Move `match`
+     * particle targets, the same references inside `change` patches, the transition's `via` and
+     * text morphs) follow them. Magic Move `match`
      * keys are kept, so keyed nodes still morph with the neighbouring slides; nodes that paired by
      * `id` alone no longer do. The slide's loop settings are copied under the new ids.
      */
@@ -219,6 +225,10 @@ object DeckSlideEdits {
             val suffix = after.substring(node.length)
             return (idMap[node] ?: node) + suffix
         }
+        fun copyBuild(build: Build): Build {
+            val moved = build.withAfter(remapAfter(build.after))
+            return if (moved is Build.Change) moved.copy(set = remapPatchReferences(moved.set) { idMap[it] }) else moved
+        }
         fun copyNode(node: NodeSpec): NodeSpec {
             val particles = node.particles?.let { p ->
                 p.copy(
@@ -230,7 +240,7 @@ object DeckSlideEdits {
             }
             val copied = node.copy(
                 id = idMap.getValue(node.id),
-                builds = node.builds.map { it.withAfter(remapAfter(it.after)) },
+                builds = node.builds.map(::copyBuild),
                 connector = node.connector?.let { c -> c.copy(from = remap(c.from)!!, to = remap(c.to)!!) },
                 loupe = node.loupe?.let { l -> l.copy(target = remap(l.target)!!) },
                 particles = particles,
@@ -258,6 +268,44 @@ object DeckSlideEdits {
 
         val slides = document.slides.toMutableList().apply { add(index + 1, copy) }
         return document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs) to newSlideId
+    }
+
+    /**
+     * [patch] (a `change` build's merge patch on a node) with the node ids it names renamed by
+     * [rename]: connector `from` / `to`, loupe `target`, particle field `target` and physics body
+     * `text` / `node`. These are the same references [duplicateSlide] follows in a node's own
+     * payloads. Ids [rename] maps to `null` stay as they are.
+     */
+    internal fun remapPatchReferences(patch: JsonObject, rename: (String) -> String?): JsonObject {
+        fun renamed(element: JsonElement?): JsonElement? {
+            val id = (element as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return element
+            return rename(id)?.let(::JsonPrimitive) ?: element
+        }
+        fun JsonObject.withIds(vararg keys: String): JsonObject =
+            JsonObject(mapValues { (key, value) -> if (key in keys) renamed(value) ?: value else value })
+        fun JsonElement.objects(transform: (JsonObject) -> JsonObject): JsonElement =
+            (this as? JsonArray)?.let { array -> JsonArray(array.map { (it as? JsonObject)?.let(transform) ?: it }) } ?: this
+        return JsonObject(
+            patch.mapValues { (key, value) ->
+                val obj = value as? JsonObject ?: return@mapValues value
+                when (key) {
+                    "connector" -> obj.withIds("from", "to")
+                    "loupe" -> obj.withIds("target")
+                    "particles" -> JsonObject(
+                        obj.mapValues { (pKey, pValue) ->
+                            when (pKey) {
+                                "fields" -> pValue.objects { it.withIds("target") }
+                                "physics" -> (pValue as? JsonObject)?.let { physics ->
+                                    JsonObject(physics.mapValues { (k, v) -> if (k == "bodies") v.objects { it.withIds("text", "node") } else v })
+                                } ?: pValue
+                                else -> pValue
+                            }
+                        },
+                    )
+                    else -> value
+                }
+            },
+        )
     }
 
     /**

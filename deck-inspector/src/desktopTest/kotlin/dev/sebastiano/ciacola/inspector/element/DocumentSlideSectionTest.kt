@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.ImageFillSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -103,5 +105,40 @@ class DocumentSlideSectionTest {
         val (_, c) = setup(slides = 1)
         show(c)
         onNodeWithTag("ciacola-doc-slide-skipped", useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    /**
+     * Types [text] into the field tagged [tag] without committing it, then moves the stage to s2.
+     * Moving disposes the field, and a disposed field saves its pending text.
+     */
+    private fun androidx.compose.ui.test.ComposeUiTest.typeThenMoveToS2(c: DocumentElementInspectorController, tag: String, text: String) {
+        val field = onNodeWithTag(tag, useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement(text)
+        runOnIdle { c.selectLocation("s2", 0) }
+        waitForIdle()
+    }
+
+    @Test
+    fun aPendingTitleRenamesItsOwnSlideWhenTheStageMovesOn() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        typeThenMoveToS2(c, "ciacola-doc-slide-title", "Pending")
+        assertEquals("Pending", store.document.slides.single { it.id == "s1" }.title)
+        assertNull(store.document.slides.single { it.id == "s2" }.title, "the slide the stage moved to keeps its title")
+    }
+
+    @Test
+    fun aPendingImageSourceSavesToItsOwnSlideWhenTheStageMovesOn() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle {
+            store.edit("Image background") { doc ->
+                doc.copy(slides = doc.slides.map { if (it.id == "s1") it.copy(background = Fill.Image(ImageFillSpec(src = "old.png"))) else it })
+            }
+        }
+        show(c)
+        typeThenMoveToS2(c, "ciacola-doc-slide-image-src", "new.png")
+        assertEquals("new.png", (store.document.slides.single { it.id == "s1" }.background as Fill.Image).image.src)
+        assertNull(store.document.slides.single { it.id == "s2" }.background, "the slide the stage moved to keeps no background")
     }
 }

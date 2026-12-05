@@ -50,13 +50,18 @@ class SlideSectionRequests {
     var focusTitle: Boolean by mutableStateOf(false)
 }
 
-/** Applies a [DeckSlideEdits] change to the active slide as one undo step (or as part of an open gesture). */
+/**
+ * Applies a [DeckSlideEdits] change to [slideId] as one undo step (or as part of an open gesture).
+ * Callers pass the id of the slide the field was showing, never the active slide at save time: a
+ * text field saves when it loses focus, which can happen after the stage has moved to another slide.
+ */
 private fun DocumentElementInspectorController.editSlide(
+    slideId: String,
     label: String,
     inGesture: Boolean = false,
     transform: (DeckDocument, String) -> DeckDocument,
 ): Boolean {
-    val slideId = activeSlide()?.id ?: return false
+    if (store.document.slides.none { it.id == slideId }) return false
     return applyMutation(label, useActiveGesture = inGesture) { transform(it, slideId) }
 }
 
@@ -79,7 +84,7 @@ internal fun DocumentSlideSection(controller: DocumentElementInspectorController
                     checked = slide.skipped,
                     enabled = LocalInspectorEnabled.current && (slide.skipped || DeckSlideEdits.canSkipSlide(document, slide.id)),
                     onCheckedChange = { skip ->
-                        controller.editSlide(if (skip) "Skip slide" else "Unskip slide") { d, id -> DeckSlideEdits.setSkipped(d, id, skip) }
+                        controller.editSlide(slide.id, if (skip) "Skip slide" else "Unskip slide") { d, id -> DeckSlideEdits.setSkipped(d, id, skip) }
                     },
                     modifier = Modifier.semantics { contentDescription = "Skipped" }.testTag("ciacola-doc-slide-skipped"),
                 )
@@ -91,8 +96,9 @@ internal fun DocumentSlideSection(controller: DocumentElementInspectorController
 
 @Composable
 private fun SlideTitleRow(controller: DocumentElementInspectorController, slide: SlideSpec) {
+    val slideId = slide.id
     val edit = rememberElementTextEdit(slide.title.orEmpty()) { text ->
-        controller.editSlide("Rename slide") { d, id -> DeckSlideEdits.setTitle(d, id, text) }
+        controller.editSlide(slideId, "Rename slide") { d, id -> DeckSlideEdits.setTitle(d, id, text) }
     }
     val focusRequester = remember { FocusRequester() }
     val requests = controller.slideSectionRequests
@@ -148,9 +154,10 @@ private fun defaultBackground(kind: BackgroundKind, current: Fill?): Fill? {
 
 @Composable
 private fun SlideBackgroundRows(controller: DocumentElementInspectorController, slide: SlideSpec) {
+    val slideId = slide.id
     val background = slide.background
     fun set(fill: Fill?, inGesture: Boolean = false, label: String = "Edit slide background") =
-        controller.editSlide(label, inGesture) { d, id -> DeckSlideEdits.setBackground(d, id, fill) }
+        controller.editSlide(slideId, label, inGesture) { d, id -> DeckSlideEdits.setBackground(d, id, fill) }
 
     SlideChoiceRow(
         label = "Background",
@@ -171,7 +178,7 @@ private fun SlideBackgroundRows(controller: DocumentElementInspectorController, 
             onReset = { set(null) },
         )
         is Fill.Gradient -> GradientRows(controller, background.gradient) { spec, inGesture -> set(Fill.Gradient(spec), inGesture) }
-        is Fill.Image -> ImageRows(controller, background.image) { spec -> set(Fill.Image(spec)) }
+        is Fill.Image -> ImageRows(controller, slideId, background.image) { spec -> set(Fill.Image(spec)) }
     }
 }
 
@@ -229,10 +236,15 @@ private fun GradientRows(
 }
 
 @Composable
-private fun ImageRows(controller: DocumentElementInspectorController, image: ImageFillSpec, onChange: (ImageFillSpec) -> Unit) {
+private fun ImageRows(
+    controller: DocumentElementInspectorController,
+    slideId: String,
+    image: ImageFillSpec,
+    onChange: (ImageFillSpec) -> Unit,
+) {
     val edit = rememberElementTextEdit(image.src) { text ->
         val src = text.trim()
-        src.isNotEmpty() && (src == image.src || controller.editSlide("Edit slide background") { d, id ->
+        src.isNotEmpty() && (src == image.src || controller.editSlide(slideId, "Edit slide background") { d, id ->
             DeckSlideEdits.setBackground(d, id, Fill.Image(image.copy(src = src)))
         })
     }
@@ -266,7 +278,7 @@ private fun ImageRows(controller: DocumentElementInspectorController, image: Ima
         tagPrefix = "slide-image-tint",
         modified = image.tint != null,
         onChanged = { value, inGesture ->
-            controller.editSlide("Edit slide background", inGesture) { d, id ->
+            controller.editSlide(slideId, "Edit slide background", inGesture) { d, id ->
                 DeckSlideEdits.setBackground(d, id, Fill.Image(image.copy(tint = value)))
             }
         },
@@ -276,6 +288,7 @@ private fun ImageRows(controller: DocumentElementInspectorController, image: Ima
 
 @Composable
 private fun SlidePaletteRow(controller: DocumentElementInspectorController, slide: SlideSpec, document: DeckDocument) {
+    val slideId = slide.id
     val keys = document.palettes.keys.sorted()
     val choices: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "None") + keys.map { it to it }
     SlideChoiceRow(
@@ -284,15 +297,16 @@ private fun SlidePaletteRow(controller: DocumentElementInspectorController, slid
         choices = choices,
         current = slide.palette,
         enabled = keys.isNotEmpty() || slide.palette != null,
-    ) { palette -> controller.editSlide("Edit slide palette") { d, id -> DeckSlideEdits.setPalette(d, id, palette) } }
+    ) { palette -> controller.editSlide(slideId, "Edit slide palette") { d, id -> DeckSlideEdits.setPalette(d, id, palette) } }
 }
 
 @Composable
 private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController, slide: SlideSpec) {
+    val slideId = slide.id
     val beat = controller.activeBeat.coerceIn(0, slide.beats.lastIndex.coerceAtLeast(0))
     val autoAdvance = slide.beats.getOrNull(beat)?.autoAdvanceMs
     fun set(ms: Int?, inGesture: Boolean = false) =
-        controller.editSlide("Edit auto-advance", inGesture) { d, id -> DeckSlideEdits.setBeatAutoAdvance(d, id, beat, ms) }
+        controller.editSlide(slideId, "Edit auto-advance", inGesture) { d, id -> DeckSlideEdits.setBeatAutoAdvance(d, id, beat, ms) }
     InspectorLabeledRow("Advance") {
         Checkbox(
             checked = autoAdvance != null,
