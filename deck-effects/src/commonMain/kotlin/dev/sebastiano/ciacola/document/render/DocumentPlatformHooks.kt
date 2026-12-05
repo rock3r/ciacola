@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -176,6 +177,35 @@ fun TextPayload.textAreaVerticalAlignment(): Alignment.Vertical? = when {
     verticalAlign == TextVerticalAligns.MIDDLE -> Alignment.CenterVertically
     verticalAlign == TextVerticalAligns.BOTTOM -> Alignment.Bottom
     else -> null
+}
+
+/** The bias of a text's vertical placement in its frame: -1 at the top, 0 in the middle, 1 at the bottom. */
+internal fun TextPayload?.textAreaVerticalBias(): Float = when {
+    this == null || isTextBox -> -1f
+    verticalAlign == TextVerticalAligns.MIDDLE -> 0f
+    verticalAlign == TextVerticalAligns.BOTTOM -> 1f
+    else -> -1f
+}
+
+/**
+ * The vertical alignment of a text that Magic Move carries from [from] to [to]. When both ends sit
+ * the same way, this is the plain alignment of [to] (`null` for the top). Otherwise the placement
+ * moves from the source alignment at progress 0 to the destination alignment at progress 1, so the
+ * text does not jump on the first frame. [progress] is read at layout time, so the move only
+ * re-places the text.
+ */
+internal fun travellingTextVerticalAlignment(
+    from: TextPayload?,
+    to: TextPayload?,
+    progress: () -> Float,
+): Alignment.Vertical? {
+    val fromBias = from.textAreaVerticalBias()
+    val toBias = to.textAreaVerticalBias()
+    if (fromBias == toBias) return (to ?: from)?.textAreaVerticalAlignment()
+    return Alignment.Vertical { size, space ->
+        val p = progress().coerceIn(0f, 1f)
+        BiasAlignment.Vertical(fromBias + (toBias - fromBias) * p).align(size, space)
+    }
 }
 
 /** Renders a document `shape` node (`rect`, `ellipse`, `line`, `path`) with optional Path-tier `lineDraw`. */

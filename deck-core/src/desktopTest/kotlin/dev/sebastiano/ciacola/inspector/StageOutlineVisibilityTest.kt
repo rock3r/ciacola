@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector
 
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -53,6 +54,29 @@ class StageOutlineVisibilityTest {
         assertEquals(0f, registry.visibleAlphaOf("label", ancestors))
         groupAlpha = 1f
         assertEquals(1f, registry.visibleAlphaOf("label", ancestors))
+    }
+
+    @Test
+    fun `a child of a loupe whose lens has not entered keeps its outline`() {
+        val registry = StageInspectionRegistry()
+        var groupAlpha = 1f
+        // The loupe registers its lens alpha, which the stage never applies to the loupe's children.
+        registry.record(snapshot("group"), alphaProvider = { groupAlpha })
+        registry.record(snapshot("lens"), alphaProvider = { 0f })
+        registry.record(snapshot("label"), alphaProvider = { 1f })
+        val loupe = NodeSpec(id = "lens", loupe = LoupePayload(target = "label", children = listOf(NodeSpec(id = "label"))))
+        val nodes = listOf(NodeSpec(id = "group", stack = ContainerPayload(children = listOf(loupe))))
+        val ancestors = stageAncestorIdsOf(nodes, "label")
+
+        assertEquals(listOf("group"), ancestors, "the loupe is not a fading ancestor")
+        assertEquals(StageOutlineStyle.Visible, stageOutlineStyleFor(registry.visibleAlphaOf("label", ancestors)))
+        groupAlpha = 0f
+        assertEquals(
+            StageOutlineStyle.NotVisibleNow,
+            stageOutlineStyleFor(registry.visibleAlphaOf("label", ancestors)),
+            "a container around the loupe still fades its content",
+        )
+        assertEquals(StageOutlineStyle.NotVisibleNow, stageOutlineStyleFor(registry.visibleAlphaOf("lens", stageAncestorIdsOf(nodes, "lens"))))
     }
 
     @Test

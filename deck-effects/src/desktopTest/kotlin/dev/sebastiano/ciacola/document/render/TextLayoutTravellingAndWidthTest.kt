@@ -54,17 +54,33 @@ class TextLayoutTravellingAndWidthTest {
     )
 
     /** Renders the Magic Move from a slide with [fromX] to one with [toX], half way through. */
-    private fun midMagicMove(node: (x: Double) -> NodeSpec): RenderedFrame {
+    private fun midMagicMove(node: (x: Double) -> NodeSpec): RenderedFrame = magicMoveAt(0.5f) { x, _ -> node(x) }
+
+    /** Renders the Magic Move from slide `a` to slide `b` at [progress]; [node] gets the slide's x and index. */
+    private fun magicMoveAt(progress: Float, node: (x: Double, slide: Int) -> NodeSpec): RenderedFrame {
         val doc = DeckDocument(
             id = "text-layout-travelling",
             stage = compactStage(STAGE_W, STAGE_H),
-            slides = listOf(slide("a", listOf(node(0.0)), magicMove = true), slide("b", listOf(node(80.0)))),
+            slides = listOf(slide("a", listOf(node(0.0, 0)), magicMove = true), slide("b", listOf(node(80.0, 1)))),
         )
         return DocumentStageHarness(doc).use { h ->
             h.settle(4)
-            h.seekSegment(h.crossFromStateIndex(0), 0.5f)
+            h.seekSegment(h.crossFromStateIndex(0), progress)
         }
     }
+
+    /** A text area that is bottom aligned on the first slide and top aligned on the second. */
+    private fun bottomToTop(x: Double, slide: Int) = NodeSpec(
+        id = "t",
+        frame = FrameSpec(x = x, y = 0.0, w = 300.0, h = FRAME_H),
+        text = text("Ow", verticalAlign = if (slide == 0) TextVerticalAligns.BOTTOM else null),
+    )
+
+    private fun inMovingGroup(child: NodeSpec, x: Double) = NodeSpec(
+        id = "group",
+        frame = FrameSpec(x = x, y = 0.0, w = 300.0, h = FRAME_H),
+        stack = ContainerPayload(children = listOf(child.copy(frame = child.frame?.copy(x = 0.0)))),
+    )
 
     private fun renderStill(nodes: List<NodeSpec>): RenderedFrame =
         DocumentStageHarness(
@@ -118,6 +134,24 @@ class TextLayoutTravellingAndWidthTest {
             )
         }.inkRows(2)!!
         assertTrue(blue.last < FRAME_H.toInt() / 2, "the box is only as tall as one line, was $blue")
+    }
+
+    @Test
+    fun `a text area that changes its vertical alignment starts the magic move where it was`() {
+        val start = magicMoveAt(0.02f, ::bottomToTop).inkRows(0)!!
+        val middle = magicMoveAt(0.5f, ::bottomToTop).inkRows(0)!!
+        assertTrue(start.last >= FRAME_H.toInt() - 40, "the text starts at the bottom, was $start")
+        val centre = (middle.first + middle.last) / 2
+        assertTrue(centre in (FRAME_H.toInt() / 2 - 16)..(FRAME_H.toInt() / 2 + 16), "half way, the text is half way, was $middle")
+    }
+
+    @Test
+    fun `a text area inside a moving container that changes its vertical alignment starts where it was`() {
+        val start = magicMoveAt(0.02f) { x, slide -> inMovingGroup(bottomToTop(x, slide), x) }.inkRows(0)!!
+        val middle = magicMoveAt(0.5f) { x, slide -> inMovingGroup(bottomToTop(x, slide), x) }.inkRows(0)!!
+        assertTrue(start.last >= FRAME_H.toInt() - 40, "the text starts at the bottom, was $start")
+        val centre = (middle.first + middle.last) / 2
+        assertTrue(centre in (FRAME_H.toInt() / 2 - 16)..(FRAME_H.toInt() / 2 + 16), "half way, the text is half way, was $middle")
     }
 
     @Test

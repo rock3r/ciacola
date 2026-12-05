@@ -451,6 +451,9 @@ internal fun RenderTravellingChildEntry(
                     }
                     val textSurface = settledNode.text?.surface ?: entry.toNode.text?.surface ?: entry.fromNode.text?.surface
                     val hasAnySurface = entry.fromNode.text?.surface != null || entry.toNode.text?.surface != null
+                    val travellingVerticalAlign = remember(entry.fromNode.text, entry.toNode.text, ev) {
+                        travellingTextVerticalAlignment(entry.fromNode.text, entry.toNode.text) { ev().moveProgress }
+                    }
                     DocumentTextPayloadView(
                         renderState = lazyTextRenderState,
                         surface = textSurface,
@@ -465,7 +468,7 @@ internal fun RenderTravellingChildEntry(
                         maxWidthPx = settledNode.textMaxWidthPx(maxWidthPx),
                         modifier = childMod,
                         surfaceProvider = if (hasAnySurface) ({ ev().resolvedNode.text?.surface }) else null,
-                        verticalAlign = settledNode.text?.textAreaVerticalAlignment(),
+                        verticalAlign = travellingVerticalAlign,
                     )
                 }
                 NodeKind.Shape -> {

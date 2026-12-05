@@ -286,6 +286,9 @@ internal fun DocumentTravellingOverlayNode(
                 }
             }
             val textSurface = pair.toNode.text?.surface ?: pair.fromNode.text?.surface
+            val travellingVerticalAlign = remember(pair.fromNode.text, pair.toNode.text, evalProvider) {
+                travellingTextVerticalAlignment(pair.fromNode.text, pair.toNode.text) { evalProvider().moveProgress }
+            }
             DocumentTextPayloadView(
                 renderState = lazyTextRenderState,
                 surface = textSurface,
@@ -299,7 +302,7 @@ internal fun DocumentTravellingOverlayNode(
                 assetsRootDir = ctx.config.assetsRootDir,
                 maxWidthPx = baseNode.frame?.w?.roundToInt() ?: Int.MAX_VALUE,
                 modifier = overlayTransformMod,
-                verticalAlign = (pair.toNode.text ?: pair.fromNode.text)?.textAreaVerticalAlignment(),
+                verticalAlign = travellingVerticalAlign,
                 surfaceProvider = if (pair.fromNode.text?.surface != null || pair.toNode.text?.surface != null) {
                     { evalProvider().resolvedNode.text?.surface }
                 } else {

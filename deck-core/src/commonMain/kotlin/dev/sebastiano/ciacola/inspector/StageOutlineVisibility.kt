@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector
 
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 
 /**
@@ -38,12 +39,22 @@ fun StageInspectionRegistry.visibleAlphaOf(elementId: String, ancestorIds: List<
     return alpha.coerceIn(0f, 1f)
 }
 
-/** The ids of the nodes that contain [nodeId] in [nodes], outermost first, or an empty list. */
+/**
+ * The ids of the nodes that contain [nodeId] in [nodes] and whose alpha also fades [nodeId],
+ * outermost first, or an empty list.
+ *
+ * A loupe is left out. Its registered alpha is the visibility of its lens, which its own build
+ * drives, and the stage does not apply that alpha to the loupe's children. So a child of a loupe
+ * whose entrance has not played yet still draws, and keeps its normal outline.
+ */
 fun stageAncestorIdsOf(nodes: List<NodeSpec>, nodeId: String): List<String> {
     fun walk(level: List<NodeSpec>, path: List<String>): List<String>? {
         for (node in level) {
             if (node.id == nodeId) return path
-            if (node.children.isNotEmpty()) walk(node.children, path + node.id)?.let { return it }
+            if (node.children.isNotEmpty()) {
+                val childPath = if (node.kind == NodeKind.Loupe) path else path + node.id
+                walk(node.children, childPath)?.let { return it }
+            }
         }
         return null
     }
