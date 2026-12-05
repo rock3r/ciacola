@@ -21,7 +21,6 @@ import java.text.Bidi
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.math.roundToInt
-import org.jetbrains.skia.Canvas as SkiaCanvas
 import org.jetbrains.skia.Font as SkiaFont
 import org.jetbrains.skia.FontEdging
 import org.jetbrains.skia.FontHinting
@@ -260,7 +259,7 @@ internal object AxisPiecePainter {
         density: Density,
         fontResolver: DeckFontResolver?,
         scramble: GlyphScramble? = null,
-    ): ((SkiaCanvas) -> Unit)? {
+    ): PieceGlyphRuns? {
         if (offsets.isEmpty() && scramble == null) return null
         if (piece.isRtl) return null
         val layout = piece.layout
@@ -350,7 +349,7 @@ internal object AxisPiecePainter {
             // once and cached, so a 48-glyph wave only looks up advances each frame. Variation
             // clones share the resting face's glyph ids, and without FeatureVariations the axis
             // position cannot change which glyph shaping picks.
-            return paint@{ canvas ->
+            return PieceGlyphRuns paint@{ canvas, stroke ->
                 val glyphs = shortArrayOf(singleGlyph)
                 val restAdvance = SkiaFont(rest, sizePx).use { font ->
                     configure(font, raster)
@@ -364,17 +363,13 @@ internal object AxisPiecePainter {
                         arrayOf(Point((restAdvance - advance) / 2f, baselineLocal)),
                         font,
                     ) ?: return@paint
-                    SkiaPaint().use { paint ->
-                        paint.isAntiAlias = true
-                        paint.color = argb
-                        canvas.drawTextBlob(blob, 0f, 0f, paint)
-                    }
+                    PieceGlyphRuns.drawBlob(canvas, blob, argb, stroke)
                     blob.close()
                 }
             }
         }
 
-        return paint@{ canvas ->
+        return PieceGlyphRuns paint@{ canvas, stroke ->
             val restAdvance = SkiaFont(rest, sizePx).use { font ->
                 configure(font, raster)
                 SingleFaceShaper.shape(raw, font, options).width
@@ -393,11 +388,7 @@ internal object AxisPiecePainter {
                     )
                 }
                 val blob = TextBlob.makeFromPos(glyphs, placed, font) ?: return@paint
-                SkiaPaint().use { paint ->
-                    paint.isAntiAlias = true
-                    paint.color = argb
-                    canvas.drawTextBlob(blob, 0f, 0f, paint)
-                }
+                PieceGlyphRuns.drawBlob(canvas, blob, argb, stroke)
                 blob.close()
             }
         }
@@ -422,7 +413,7 @@ internal object AxisPiecePainter {
         baselineLocal: Float,
         moved: Boolean,
         swapFace: (String) -> SkiaTypeface?,
-    ): ((SkiaCanvas) -> Unit)? {
+    ): PieceGlyphRuns? {
         if (raw.any { it.isSurrogate() || it.isCombiningMark() }) return null
         val candidates = raw.indices.filter { !raw[it].isWhitespace() }
         val scrambled = scramble.scrambledCount(candidates.size)
@@ -437,7 +428,7 @@ internal object AxisPiecePainter {
         val alpha = (argb ushr 24) and 0xFF
         val dimArgb = (((alpha * scramble.dim.coerceIn(0f, 1f)) + 0.5f).toInt().coerceIn(0, 255) shl 24) or (argb and 0xFFFFFF)
 
-        return paint@{ canvas ->
+        return PieceGlyphRuns paint@{ canvas, stroke ->
             SkiaFont(typeface, sizePx).use { font ->
                 configure(font, raster)
                 val substitutes = ScrambleGlyphs.available(font, typeface, scramble.characters)
@@ -499,8 +490,7 @@ internal object AxisPiecePainter {
                             val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineY)), glyphFont)
                             glyphFont.scaleX = 1f
                             if (blob == null) continue
-                            paint.color = if (isScrambled) dimArgb else argb
-                            canvas.drawTextBlob(blob, 0f, 0f, paint)
+                            PieceGlyphRuns.drawBlob(canvas, blob, if (isScrambled) dimArgb else argb, stroke, fill = paint)
                             blob.close()
                         } finally {
                             if (drawFont !== font) drawFont.close()

@@ -6,19 +6,62 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextPainter
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import dev.sebastiano.ciacola.effects.v2.GlyphPaint
 import org.jetbrains.skia.BlendMode as SkiaBlendMode
+import org.jetbrains.skia.Canvas as SkiaCanvas
 import org.jetbrains.skia.Paint as SkiaPaint
+import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.PaintStrokeCap
+import org.jetbrains.skia.PaintStrokeJoin
+import org.jetbrains.skia.PathEffect as SkiaPathEffect
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.Shader
+import org.jetbrains.skia.TextBlob
+
+/**
+ * A piece's glyphs drawn from their own source instead of its paragraph: axis-varied or scrambled
+ * glyphs ([AxisPiecePainter]). Glyph paint ([TextGlyphPainter]) fills and strokes through it, so
+ * `outlineDraw` and `auroraFill` combine with axis motion and scramble.
+ */
+internal fun interface PieceGlyphRuns {
+
+    /** Fills the glyphs in their own colours, or, with [stroke], draws every glyph with that paint. */
+    fun draw(canvas: SkiaCanvas, stroke: SkiaPaint?)
+
+    companion object {
+        /**
+         * Draws [blob] filled with [argb] (through [fill] when given), or with [stroke], whose alpha
+         * is scaled by [argb]'s so dimmed glyphs stay dimmed.
+         */
+        fun drawBlob(canvas: SkiaCanvas, blob: TextBlob, argb: Int, stroke: SkiaPaint?, fill: SkiaPaint? = null) {
+            if (stroke != null) {
+                val alpha = stroke.alpha
+                stroke.alpha = (alpha * ((argb ushr 24) and 0xFF) + 127) / 255
+                canvas.drawTextBlob(blob, 0f, 0f, stroke)
+                stroke.alpha = alpha
+            } else if (fill != null) {
+                fill.color = argb
+                canvas.drawTextBlob(blob, 0f, 0f, fill)
+            } else {
+                SkiaPaint().use { paint ->
+                    paint.isAntiAlias = true
+                    paint.color = argb
+                    canvas.drawTextBlob(blob, 0f, 0f, paint)
+                }
+            }
+        }
+    }
+}
 
 /**
  * Paints a text piece with its [GlyphPaint] (`outlineDraw`, `auroraFill`) in place of its normal
- * paint, in the piece's own coordinates. `null` paints the piece normally.
+ * paint, in the piece's own coordinates. `null` paints the piece normally. Every draw path of a
+ * text piece ends here, so glyph paint is never skipped.
  */
 internal object TextGlyphPainter {
 
@@ -26,10 +69,12 @@ internal object TextGlyphPainter {
     private const val DASH_GAP_PX: Float = 1_000_000f
 
     private val reusablePaint = ThreadLocal.withInitial { SkiaPaint() }
+    private val reusableStrokePaint = ThreadLocal.withInitial { SkiaPaint() }
 
     /**
      * Paints [layout] with [glyph]. [originX] and [originY] place the piece inside its text box, so
      * an aurora field runs on across pieces; [inkBounds] (piece coordinates) bounds the layers.
+     * [source], when set, supplies the glyphs in place of [layout]'s paragraph.
      */
     fun paint(
         canvas: Canvas,
@@ -38,12 +83,17 @@ internal object TextGlyphPainter {
         originX: Float,
         originY: Float,
         inkBounds: SkiaRect?,
+        source: PieceGlyphRuns? = null,
     ) {
         when (glyph) {
-            null -> TextPainter.paint(canvas, layout)
-            is GlyphPaint.Outline -> paintOutline(canvas, layout, glyph, inkBounds)
-            is GlyphPaint.Aurora -> paintAurora(canvas, layout, glyph, originX, originY, inkBounds)
+            null -> fill(canvas, layout, source)
+            is GlyphPaint.Outline -> paintOutline(canvas, layout, glyph, inkBounds, source)
+            is GlyphPaint.Aurora -> paintAurora(canvas, layout, glyph, originX, originY, inkBounds, source)
         }
+    }
+
+    private fun fill(canvas: Canvas, layout: TextLayoutResult, source: PieceGlyphRuns?) {
+        if (source != null) source.draw(canvas.nativeCanvas, null) else TextPainter.paint(canvas, layout)
     }
 
     private fun layerBounds(layout: TextLayoutResult, inkBounds: SkiaRect?, pad: Float): SkiaRect {
@@ -54,24 +104,49 @@ internal object TextGlyphPainter {
         return SkiaRect.makeLTRB(ink.left - pad, ink.top - pad, ink.right + pad, ink.bottom + pad)
     }
 
-    private fun paintOutline(canvas: Canvas, layout: TextLayoutResult, glyph: GlyphPaint.Outline, inkBounds: SkiaRect?) {
+    private fun paintOutline(
+        canvas: Canvas,
+        layout: TextLayoutResult,
+        glyph: GlyphPaint.Outline,
+        inkBounds: SkiaRect?,
+        source: PieceGlyphRuns?,
+    ) {
         val native = canvas.nativeCanvas
         val fill = glyph.fillAlpha.coerceIn(0f, 1f)
         if (fill >= 0.999f) {
-            TextPainter.paint(canvas, layout)
+            fill(canvas, layout, source)
         } else if (fill > 0.002f) {
             val paint = reusablePaint.get()
             paint.reset()
             paint.color = ((fill * 255f + 0.5f).toInt().coerceIn(0, 255)) shl 24
             native.saveLayer(layerBounds(layout, inkBounds, 0f), paint)
             try {
-                TextPainter.paint(canvas, layout)
+                fill(canvas, layout, source)
             } finally {
                 native.restore()
             }
         }
         if (glyph.strokeColor.alpha <= 0.002f || !(glyph.dashPx > 0.25f)) return
         // Skia dashes each contour from its own start, so every glyph contour traces at once.
+        if (source != null) {
+            val stroke = reusableStrokePaint.get()
+            stroke.reset()
+            stroke.isAntiAlias = true
+            stroke.mode = PaintMode.STROKE
+            stroke.strokeWidth = glyph.strokeWidthPx
+            stroke.strokeCap = PaintStrokeCap.ROUND
+            stroke.strokeJoin = PaintStrokeJoin.ROUND
+            stroke.color = glyph.strokeColor.toArgb()
+            val dash = if (glyph.dashPx.isFinite()) SkiaPathEffect.makeDash(floatArrayOf(glyph.dashPx, DASH_GAP_PX), 0f) else null
+            stroke.pathEffect = dash
+            try {
+                source.draw(native, stroke)
+            } finally {
+                stroke.pathEffect = null
+                dash?.close()
+            }
+            return
+        }
         val dash = if (glyph.dashPx.isFinite()) PathEffect.dashPathEffect(floatArrayOf(glyph.dashPx, DASH_GAP_PX), 0f) else null
         // TextPainter.paint always passes its own draw style, so the stroke does not stick to the
         // layout's next normal paint.
@@ -89,17 +164,18 @@ internal object TextGlyphPainter {
         originX: Float,
         originY: Float,
         inkBounds: SkiaRect?,
+        source: PieceGlyphRuns?,
     ) {
         val native = canvas.nativeCanvas
         val bounds = layerBounds(layout, inkBounds, 0f)
         val shader = AuroraShader.make(glyph, originX, originY)
         if (shader == null) {
-            TextPainter.paint(canvas, layout)
+            fill(canvas, layout, source)
             return
         }
         native.saveLayer(bounds, null)
         try {
-            TextPainter.paint(canvas, layout)
+            fill(canvas, layout, source)
             val paint = reusablePaint.get()
             paint.reset()
             paint.shader = shader

@@ -34,14 +34,20 @@ class TextGlyphPresetsRenderTest {
 
     private class Frames(val rest: ByteArray, val render: (Float) -> ByteArray)
 
-    private fun frames(effectId: String, kind: EffectBuildKind, args: EffectArgs, by: DeliveryBy = DeliveryBy.Character): Frames {
+    private fun frames(
+        effectId: String,
+        kind: EffectBuildKind,
+        args: EffectArgs,
+        by: DeliveryBy = DeliveryBy.Character,
+        family: String = "Inter",
+    ): Frames {
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val measurer = MagicTextV2TestSupport.createMeasurer(density)
         val renderer = MagicTextV2Renderer()
         val config = MagicTextV2Config(fontResolver = resolver)
         val text = "Glyphs"
         val style = resolver.resolveTextStyle(
-            "Inter",
+            family,
             TextStyle(color = Color.White, fontSize = 64.sp, lineHeight = 76.sp, fontWeight = FontWeight.Bold),
         )
         val styled = StyledTextV2(AnnotatedString(text), style, maxWidthPx = 860)
@@ -149,5 +155,43 @@ class TextGlyphPresetsRenderTest {
         val drifting = listOf(0.40f, 0.45f, 0.50f, 0.55f).map { f.render(durationMs * it) }
         for ((i, frame) in drifting.withIndex()) assertDiffers(f.rest, frame, "tinted aurora frame $i")
         for (i in 1 until drifting.size) assertDiffers(drifting[i - 1], drifting[i], "the lights move between frames ${i - 1} and $i")
+    }
+
+    private fun withChannel(args: EffectArgs, channel: String, value: Double): EffectArgs =
+        EffectArgs(args.values + (MotionPresets.CHANNELS_ARG to mapOf(channel to MotionChannelSpec(from = value, to = value))))
+
+    @Test
+    fun `outlineDraw strokes the axis-varied glyphs`() {
+        val args = EffectArgs(mapOf("strokeColor" to Color(0xFFFF3B30), "strokeWidth" to 0.04f))
+        val id = TextGlyphPresetDeclarations.OUTLINE_DRAW
+        val plain = frames(id, EffectBuildKind.Enter, args, family = "HankenGrotesk")
+        val f = frames(id, EffectBuildKind.Enter, withChannel(args, "axis.wght", -300.0), family = "HankenGrotesk")
+        val restInk = MagicTextV2TestSupport.countInkPixels(f.rest)
+        val tracing = listOf(0.30f, 0.32f, 0.34f, 0.36f).map { f.render(durationMs * it) }
+        for ((i, frame) in tracing.withIndex()) {
+            assertDiffers(f.rest, frame, "axis tracing frame $i")
+            assertTrue(MagicTextV2TestSupport.countColoredNonGrayscalePixels(frame) > 200, "axis frame $i shows the red stroke")
+            assertTrue(MagicTextV2TestSupport.countInkPixels(frame) < restInk, "axis frame $i is still an outline, not filled text")
+        }
+        assertDiffers(tracing[0], tracing[3], "the trace keeps growing")
+        // The lighter weight is traced, not the paragraph's own glyphs.
+        assertDiffers(plain.render(durationMs * 0.36f), tracing[3], "the axis-varied outline")
+    }
+
+    @Test
+    fun `auroraFill lights the scrambled glyphs`() {
+        val colors = listOf(Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFF0A84FF))
+        val args = EffectArgs(mapOf("colors" to colors, "speed" to 4f, "fade" to 0f))
+        val id = TextGlyphPresetDeclarations.AURORA_FILL
+        val plain = frames(id, EffectBuildKind.Emphasis, args, by = DeliveryBy.Word)
+        val f = frames(id, EffectBuildKind.Emphasis, withChannel(args, "scramble", 1.0), by = DeliveryBy.Word)
+        val drifting = listOf(0.40f, 0.45f, 0.50f, 0.55f).map { f.render(durationMs * it) }
+        for ((i, frame) in drifting.withIndex()) {
+            assertDiffers(f.rest, frame, "scrambled aurora frame $i")
+            assertTrue(MagicTextV2TestSupport.countColoredNonGrayscalePixels(frame) > 1_000, "scrambled frame $i shows the lights")
+        }
+        for (i in 1 until drifting.size) assertDiffers(drifting[i - 1], drifting[i], "the lights move between frames ${i - 1} and $i")
+        // The substitute glyphs carry the lights, not the paragraph's own glyphs.
+        assertDiffers(plain.render(durationMs * 0.40f), drifting[0], "the scrambled aurora")
     }
 }
