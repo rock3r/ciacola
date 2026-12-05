@@ -45,11 +45,38 @@ class ChangeBuildInspectorTest {
             text = TextPayload(RichTextValue.Plain("one two"), morph = TextMorphSpec(pruneStopwords = false)),
         )
         val build = change(buildJsonObject { put("text", buildJsonObject { put("value", "one three") }) })
-        val updated = BuildChangeEdits.withMorphBy(build, node, MorphBy.Character) as Build.Change
+        val withBuild = node.copy(builds = listOf(build))
+        val updated = BuildChangeEdits.withMorphBy(withBuild, 0, MorphBy.Character).builds[0] as Build.Change
         assertEquals(TextMorphSpec(by = MorphBy.Character, pruneStopwords = false), updated.morph)
 
-        val again = BuildChangeEdits.withMorphBy(updated, node, MorphBy.Line) as Build.Change
+        val again = BuildChangeEdits.withMorphBy(withBuild.copy(builds = listOf(updated)), 0, MorphBy.Line).builds[0] as Build.Change
         assertEquals(TextMorphSpec(by = MorphBy.Line, pruneStopwords = false), again.morph)
         assertEquals("Letter", BuildChangeEdits.matchLabel(MorphBy.Character))
+    }
+
+    @Test
+    fun matchByStartsFromTheMorphThePlannerResolves() {
+        // An earlier Change sets the node's morph (no stopword pruning, a 40 ms stagger). The
+        // second Change inherits it, as SegmentPlanner resolves it, not the node's original morph.
+        val inherited = buildJsonObject {
+            put("pruneStopwords", false)
+            put("stagger", buildJsonObject { put("ms", 40) })
+        }
+        val node = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 100.0, h = 40.0),
+            text = TextPayload(RichTextValue.Plain("one two")),
+            builds = listOf(
+                change(buildJsonObject { put("text", buildJsonObject { put("value", "one three"); put("morph", inherited) }) }),
+                Build.Change(beat = 2, set = buildJsonObject { put("text", buildJsonObject { put("value", "four three") }) }),
+            ),
+        )
+        val effective = BuildChangeEdits.effectiveMorph(node, 1)
+        assertEquals(false, effective.pruneStopwords)
+        assertEquals(40, effective.stagger?.ms)
+
+        val updated = BuildChangeEdits.withMorphBy(node, 1, MorphBy.Character).builds[1] as Build.Change
+        assertEquals(effective.copy(by = MorphBy.Character), updated.morph, "Only the unit changes")
+        assertEquals(node.builds[0], BuildChangeEdits.withMorphBy(node, 1, MorphBy.Character).builds[0])
     }
 }

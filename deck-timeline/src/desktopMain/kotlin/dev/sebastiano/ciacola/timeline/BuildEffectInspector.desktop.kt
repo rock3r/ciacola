@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
@@ -144,8 +145,8 @@ private fun BuildChangeInspectorSection(
                     modifier = Modifier.testTag("ciacola-track-change-summary"),
                 )
             }
-            val morph = controller.currentTextMorphSpec(ref)
-            if (morph != null) {
+            if (ref.isTextMorph) {
+                val morph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
                 InspectorRow("Match by", labelStyle = studioLabelStyle()) {
                     InspectorMenuComboBox(
                         labelContent = { Text(BuildChangeEdits.matchLabel(morph.by), style = studioLabelStyle()) },
@@ -157,8 +158,8 @@ private fun BuildChangeInspectorSection(
                                     selected = by == morph.by,
                                     onClick = {
                                         controller.applyDocumentMutation("Match by ${BuildChangeEdits.matchLabel(by).lowercase()}", useActiveGesture = false) { doc ->
-                                            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) {
-                                                BuildChangeEdits.withMorphBy(it, node, by)
+                                            DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) {
+                                                BuildChangeEdits.withMorphBy(it, ref.buildIndex, by)
                                             }
                                         }
                                     },
@@ -183,13 +184,26 @@ internal object BuildChangeEdits {
     }
 
     /**
-     * [build] matching by [by]. A build without its own morph starts from the morph it inherits
-     * from the node, so choosing a unit changes nothing else.
+     * The morph that build [buildIndex] of [node] plays with, resolved exactly as
+     * `SegmentPlanner` resolves it: the build's own morph, else the node's morph after the build
+     * (which includes a `set.text.morph` patch and earlier builds), else the node's morph before it.
      */
-    fun withMorphBy(build: Build, node: NodeSpec, by: MorphBy): Build {
-        if (build !is Build.Change) return build
-        val base = build.morph ?: node.text?.morph ?: TextMorphSpec()
-        return build.copy(morph = base.copy(by = by))
+    fun effectiveMorph(node: NodeSpec, buildIndex: Int): TextMorphSpec {
+        val build = node.builds.getOrNull(buildIndex) as? Build.Change
+        return build?.morph
+            ?: JsonMergePatch.resolveNodeAfterBuild(node, buildIndex).text?.morph
+            ?: JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).text?.morph
+            ?: TextMorphSpec()
+    }
+
+    /**
+     * [node] with build [buildIndex] matching by [by]. The build's morph becomes the effective
+     * morph with only the unit changed, so inherited phases, stagger and stopwords still apply.
+     */
+    fun withMorphBy(node: NodeSpec, buildIndex: Int, by: MorphBy): NodeSpec {
+        val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return node
+        val updated = build.copy(morph = effectiveMorph(node, buildIndex).copy(by = by))
+        return node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = updated })
     }
 }
 
