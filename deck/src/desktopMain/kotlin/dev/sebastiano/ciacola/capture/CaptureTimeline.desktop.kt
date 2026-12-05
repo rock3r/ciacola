@@ -95,16 +95,23 @@ internal class CaptureTimeline(private val snapshot: DeckTimelineSnapshot) {
     fun loopMsFor(timeMs: Long, sceneIndex: Int): Long = (timeMs - slideStartMs(sceneIndex)).coerceAtLeast(0L)
 
     /**
-     * Where loop [loopId] starts on the deck clock around deck time [clockMs], the same origin
-     * Studio's playhead uses: the start of the loop's Timeline bar. A slide's loop bar covers the
-     * slide and its incoming and outgoing transitions, so an outgoing slide's loop keeps its phase
-     * while the next slide comes in. `null` when the loop has no bar.
+     * Where loop [loopId] starts on the deck clock for a frame whose stage sits at deck time
+     * [stageTimeMs], the same origin Studio's playhead uses: the start of the loop's Timeline bar.
+     * A slide's loop bar covers the slide and its incoming and outgoing transitions, so an outgoing
+     * slide's loop keeps its phase while the next slide comes in.
+     *
+     * The bar is chosen from the stage position, never from the loop clock. A loop clock that runs
+     * on past the slide (a long loop video, or a large `loopMs`) must keep the origin of the slide
+     * on stage, even when the same loop also appears on a later slide. `null` when the loop has no bar.
      */
-    fun loopOriginMs(loopId: String, clockMs: Long): Long? {
+    fun loopOriginMs(loopId: String, stageTimeMs: Long): Long? {
         val row = snapshot.tracks.firstOrNull { it.trackId == "doc:loop:$loopId" } ?: return null
-        val block = row.blocks.firstOrNull { clockMs in it.startMs.toLong()..(it.startMs + it.durationMs).toLong() }
-            ?: row.blocks.lastOrNull { it.startMs.toLong() <= clockMs }
+        val block = row.blocks.firstOrNull { stageTimeMs in it.startMs.toLong()..(it.startMs + it.durationMs).toLong() }
+            ?: row.blocks.lastOrNull { it.startMs.toLong() <= stageTimeMs }
             ?: row.blocks.firstOrNull()
         return block?.startMs?.toLong()
     }
+
+    /** [loopOriginMs] for the stage position of [frame]; the loop clock never picks the bar. */
+    fun loopOriginMs(loopId: String, frame: PlannedFrame): Long? = loopOriginMs(loopId, frame.moment.timeMs.toLong())
 }

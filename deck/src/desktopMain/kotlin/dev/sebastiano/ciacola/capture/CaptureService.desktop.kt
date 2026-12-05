@@ -68,6 +68,9 @@ class CaptureService(
             .toAbsolutePath().normalize()
         Files.createDirectories(outDir)
 
+        // The frame being rendered. Loop origins key on its stage position, so they stay fixed
+        // while the frame's loop clock runs past the slide on stage.
+        val stage = StageFrame()
         val storyboard = DeckAgentCli.buildHeadlessStoryboard(
             entry = resolved.entry,
             source = resolved.source,
@@ -75,18 +78,19 @@ class CaptureService(
             themeName = themeName,
             forVideo = true,
             decksDir = resolved.decksDir,
-            loopOriginMillis = { loopId, clockMs -> timeline.loopOriginMs(loopId, clockMs) },
+            loopOriginMillis = { loopId, _ -> stage.frame?.let { timeline.loopOriginMs(loopId, it) } },
         )
         val files = ArrayList<CaptureFile>()
         CaptureRenderer(storyboard, request.width, request.height).use { renderer ->
             for (still in plan.stills) {
                 val path = outDir.resolve(still.fileName)
+                stage.frame = still.frame
                 Files.write(path, renderer.encodePng(renderer.captureRgba(still.frame)))
                 files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment)
             }
             for (clip in plan.clips) {
                 val path = outDir.resolve(clip.fileName)
-                writeClip(renderer, clip, path)
+                writeClip(renderer, stage, clip, path)
                 files += CaptureFile(
                     kind = "mp4",
                     path = path.toString(),
@@ -113,7 +117,7 @@ class CaptureService(
         return result
     }
 
-    private fun writeClip(renderer: CaptureRenderer, clip: PlannedClip, path: Path) {
+    private fun writeClip(renderer: CaptureRenderer, stage: StageFrame, clip: PlannedClip, path: Path) {
         val sink = try {
             sinkFactory(path, renderer.width, renderer.height, clip.fps)
         } catch (e: IOException) {
@@ -122,6 +126,7 @@ class CaptureService(
         var finished = false
         try {
             for (frame in clip.frames) {
+                stage.frame = frame
                 val rgba = renderer.captureRgba(frame)
                 runBlocking { sink.writeFrame(rgba) }
             }
@@ -166,6 +171,11 @@ class CaptureService(
  * One frame to render: where to seek, the deck clock while the scene mounts ([mountClockMs]) and
  * when the frame is taken ([clockMs]). Loops count from their Timeline origin on that clock.
  */
+/** The frame being rendered; read on the render thread. */
+private class StageFrame {
+    @Volatile var frame: PlannedFrame? = null
+}
+
 internal data class PlannedFrame(
     val seek: CaptureSeek,
     val mountClockMs: Long,

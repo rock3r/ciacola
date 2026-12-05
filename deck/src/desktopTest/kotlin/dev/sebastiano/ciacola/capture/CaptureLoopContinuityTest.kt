@@ -42,7 +42,7 @@ class CaptureLoopContinuityTest {
         for (loopId in loopIds) {
             var previous = Long.MIN_VALUE
             for (frame in onStage) {
-                val origin = timeline.loopOriginMs(loopId, frame.clockMs) ?: error("No origin for loop $loopId")
+                val origin = timeline.loopOriginMs(loopId, frame) ?: error("No origin for loop $loopId")
                 val elapsed = frame.clockMs - origin
                 assertTrue(
                     elapsed > previous,
