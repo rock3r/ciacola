@@ -87,7 +87,9 @@ actual fun DocumentTextPayloadView(
     surfaceProvider: (() -> SurfaceSpec?)?,
     maxWidthPxProvider: (() -> Int)?,
     verticalAlign: Alignment.Vertical?,
+    autofitHeight: Double?,
 ) {
+    val fittedRenderState = rememberAutofitRenderState(renderState, document, fontResolverHandle, maxWidthPx, autofitHeight)
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
     val themeTypography = colorResolver.themeSpec?.typography ?: activeThemeSpec?.typography.orEmpty()
@@ -114,7 +116,7 @@ actual fun DocumentTextPayloadView(
     val storyboardTransition = LocalStoryboardTransition.current
     val holder = remember { DeferredTextPayloadHolder() }
     holder.bind(
-        renderStateProvider = renderState,
+        renderStateProvider = fittedRenderState,
         storyboardTransition = storyboardTransition,
         document = document,
         theme = theme,
@@ -166,7 +168,7 @@ actual fun DocumentTextPayloadView(
         val clipProvider: (() -> Boolean)? = if (imageFill != null) {
             null
         } else {
-            { renderState() !is DocumentTextRenderState.Morph }
+            { fittedRenderState() !is DocumentTextRenderState.Morph }
         }
         val chromeMod = if (surfaceProvider != null) {
             modifier.applyDocumentSurfaceChrome(

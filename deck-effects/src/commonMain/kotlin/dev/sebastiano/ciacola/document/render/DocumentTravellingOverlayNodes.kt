@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.MatchedPair
@@ -305,6 +306,7 @@ internal fun DocumentTravellingOverlayNode(
                 maxWidthPx = baseNode.frame?.w?.roundToInt() ?: Int.MAX_VALUE,
                 modifier = overlayTransformMod,
                 verticalAlign = travellingVerticalAlign,
+                autofitHeight = pair.toNode.autofitFrameHeight,
                 surfaceProvider = if (pair.fromNode.text?.surface != null || pair.toNode.text?.surface != null) {
                     { evalProvider().resolvedNode.text?.surface }
                 } else {

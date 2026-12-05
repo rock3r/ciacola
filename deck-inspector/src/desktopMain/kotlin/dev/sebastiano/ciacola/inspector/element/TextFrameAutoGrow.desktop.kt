@@ -26,6 +26,8 @@ internal fun growFrameToFitText(
     val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return doc
     val resolved = JsonMergePatch.resolveNodeAtBeat(base, beat)
     val text = resolved.text ?: return doc
+    // A text box hugs its text and stores no height; a text area that shrinks to fit keeps its frame.
+    if (text.isTextBox || text.shrinksToFit) return doc
     val width = resolved.frame?.w ?: return doc
     val height = resolved.frame?.h ?: return doc
     val needed = ceil(measurer.heightAt(text, width) * 2.0) / 2.0

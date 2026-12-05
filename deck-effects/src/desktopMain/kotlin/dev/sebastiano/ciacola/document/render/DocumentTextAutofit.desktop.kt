@@ -1,0 +1,166 @@
+package dev.sebastiano.ciacola.document.render
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.TextPayload
+import kotlin.math.roundToInt
+
+/**
+ * "Shrink text to fit" for text areas: the payload a text area renders so that its text fits the
+ * frame height. The stored payload never changes; this runs at render time.
+ */
+fun interface DocumentTextFitter {
+    /**
+     * [payload] at the largest scale, never above 1, whose text fits [frameHeight] in a frame
+     * [frameWidth] wide (document units, surface padding included). Returns [payload] itself when it
+     * already fits.
+     */
+    fun fit(payload: TextPayload, frameWidth: Double, frameHeight: Double): TextPayload
+}
+
+/** The smallest scale "Shrink text to fit" goes down to, so an empty frame never hides the text. */
+const val MIN_AUTOFIT_SCALE = 0.05
+
+/**
+ * A [DocumentTextFitter] that styles and measures text exactly like
+ * [documentTextHeightMeasurer]. It searches the font scale with a fixed number of halving steps,
+ * so the cost per fit is bounded, and it remembers the last answer for each input.
+ */
+fun documentTextFitter(document: DeckDocument, fontResolverHandle: Any?): DocumentTextFitter {
+    val themeSpec = resolveActiveThemeSpec(document)
+    val theme = resolveDeckTheme(document)
+    val colorResolver = DocumentColorResolver(themeSpec = themeSpec, baseTheme = theme, fontResolverHandle = fontResolverHandle)
+    val density = Density(DocumentRenderConfig().baseDensity)
+    val fontResolver = fontResolverHandle as? DeckFontResolver
+    val textMeasurer = TextMeasurer(
+        defaultFontFamilyResolver = createFontFamilyResolver(),
+        defaultDensity = density,
+        defaultLayoutDirection = LayoutDirection.Ltr,
+    )
+    fun styled(payload: TextPayload, innerWidth: Int) = buildStyledTextV2(
+        payload = payload,
+        theme = theme,
+        themeTypography = themeSpec?.typography.orEmpty(),
+        colorResolver = colorResolver,
+        fontResolver = fontResolver,
+        density = density,
+        maxWidthPx = innerWidth,
+        disableLigatures = false,
+    )
+    fun heightOf(payload: TextPayload, frameWidth: Double): Double {
+        val padding = payload.surface?.padding
+        val innerWidth = (frameWidth - (padding?.left ?: 0.0) - (padding?.right ?: 0.0)).roundToInt().coerceAtLeast(1)
+        val s = styled(payload, innerWidth)
+        val layout = textMeasurer.measure(text = s.text, style = s.style, constraints = Constraints(maxWidth = innerWidth), density = density)
+        return layout.size.height + (padding?.top ?: 0.0) + (padding?.bottom ?: 0.0)
+    }
+    val cache = HashMap<Triple<TextPayload, Double, Double>, TextPayload>()
+    return DocumentTextFitter { payload, frameWidth, frameHeight ->
+        val key = Triple(payload, frameWidth, frameHeight)
+        cache[key]?.let { return@DocumentTextFitter it }
+        val result = if (heightOf(payload, frameWidth) <= frameHeight + FIT_TOLERANCE) {
+            payload
+        } else {
+            val base = styled(payload, frameWidth.roundToInt().coerceAtLeast(1)).style
+            val metrics = BaseMetrics(
+                sizeUnits = base.fontSize.toUnits(density),
+                lineHeightUnits = base.lineHeight.toUnits(density),
+                trackingUnits = base.letterSpacing.toUnits(density),
+                lineHeightEm = base.lineHeight.takeIf { it.isEm }?.value?.toDouble(),
+            )
+            var lo = MIN_AUTOFIT_SCALE
+            var hi = 1.0
+            repeat(FIT_STEPS) {
+                val mid = (lo + hi) / 2.0
+                if (heightOf(payload.scaledForFit(mid, metrics), frameWidth) <= frameHeight + FIT_TOLERANCE) lo = mid else hi = mid
+            }
+            payload.scaledForFit(lo, metrics)
+        }
+        if (cache.size > MAX_CACHE) cache.clear()
+        cache[key] = result
+        result
+    }
+}
+
+/** The resolved base metrics of a payload, in document units (`null` when not given in units). */
+internal data class BaseMetrics(
+    val sizeUnits: Double?,
+    val lineHeightUnits: Double?,
+    val trackingUnits: Double?,
+    val lineHeightEm: Double? = null,
+)
+
+private fun TextUnit.toUnits(density: Density): Double? = if (isSp) value.toDouble() * density.density else null
+
+/**
+ * [this] payload with every absolute size multiplied by [scale]: the font size, an absolute line
+ * height, tracking, and each run's size and tracking. Relative values (an `em` line height, a
+ * baseline shift) scale with the font by themselves. Surface padding does not scale.
+ */
+internal fun TextPayload.scaledForFit(scale: Double, base: BaseMetrics): TextPayload {
+    val size = base.sizeUnits ?: return this
+    // An explicit size drops the theme's line height, so keep it as a multiplier of the size.
+    val authoredLineHeight = lineHeight
+    val lineHeight = when {
+        authoredLineHeight != null && authoredLineHeight < 6.0 -> authoredLineHeight
+        base.lineHeightUnits != null -> base.lineHeightUnits / size
+        base.lineHeightEm != null -> base.lineHeightEm
+        else -> null
+    }
+    val value = when (val v = value) {
+        is RichTextValue.Plain -> v
+        is RichTextValue.Runs -> RichTextValue.Runs(
+            v.runs.map { run -> run.copy(size = run.size?.times(scale), tracking = run.tracking?.times(scale)) },
+        )
+    }
+    return copy(
+        value = value,
+        size = size * scale,
+        lineHeight = lineHeight,
+        tracking = base.trackingUnits?.times(scale) ?: tracking,
+    )
+}
+
+/**
+ * [renderState], with the payload of a text at rest scaled down to fit [autofitHeight] when it is a
+ * text area that shrinks to fit. Other states, and texts without [autofitHeight], pass through
+ * unchanged: a text that is building in or morphing keeps its authored size.
+ */
+@Composable
+internal fun rememberAutofitRenderState(
+    renderState: () -> DocumentTextRenderState,
+    document: DeckDocument,
+    fontResolverHandle: Any?,
+    maxWidthPx: Int,
+    autofitHeight: Double?,
+): () -> DocumentTextRenderState {
+    if (autofitHeight == null || maxWidthPx == Int.MAX_VALUE) return renderState
+    val fitter = remember(document.themes, document.defaultTheme, fontResolverHandle) {
+        documentTextFitter(document, fontResolverHandle)
+    }
+    return remember(renderState, fitter, maxWidthPx, autofitHeight) {
+        {
+            when (val state = renderState()) {
+                is DocumentTextRenderState.Rest -> if (state.payload.shrinksToFit) {
+                    state.copy(payload = fitter.fit(state.payload, maxWidthPx.toDouble(), autofitHeight))
+                } else {
+                    state
+                }
+                else -> state
+            }
+        }
+    }
+}
+
+private const val FIT_STEPS = 12
+private const val FIT_TOLERANCE = 0.5
+private const val MAX_CACHE = 256

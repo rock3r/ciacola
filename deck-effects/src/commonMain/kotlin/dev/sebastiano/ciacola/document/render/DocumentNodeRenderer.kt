@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
@@ -679,6 +680,7 @@ internal fun DocumentNodeItem(
                         } else {
                             settledText.textAreaVerticalAlignment()
                         },
+                        autofitHeight = settledNode.autofitFrameHeight,
                     )
                 }
             }
