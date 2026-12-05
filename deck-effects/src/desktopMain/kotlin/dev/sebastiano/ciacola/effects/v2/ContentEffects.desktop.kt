@@ -20,6 +20,7 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import dev.sebastiano.ciacola.document.render.NodeVisualOverflow
 import dev.sebastiano.ciacola.document.render.unboundedFade
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import org.jetbrains.skia.ColorFilter
@@ -42,26 +43,38 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * With [fadeUnbounded], the alpha is drawn in a layer without bounds instead of on the graphics
  * layer, so content outside the node frame (particles) is not cut off (see [unboundedFade]).
+ *
+ * [overflow] grows the graphics layer by what the node draws past its frame (a centred stroke, a
+ * line head), so the offscreen buffer that an alpha or a filter needs does not cut it off.
  */
-fun Modifier.applyLayerState(state: LayerState, fadeUnbounded: Boolean = false): Modifier =
-    if (state.isIdentity) this else applyLayerState(fadeUnbounded) { state }
+fun Modifier.applyLayerState(
+    state: LayerState,
+    fadeUnbounded: Boolean = false,
+    overflow: NodeVisualOverflow = NodeVisualOverflow.None,
+): Modifier = if (state.isIdentity) this else applyLayerState(fadeUnbounded, overflow) { state }
 
 /**
  * Deferred [applyLayerState] that reads [stateProvider] strictly inside `graphicsLayer` and
  * `drawWithContent` so animated layer frames never trigger recomposition.
  */
-fun Modifier.applyLayerState(fadeUnbounded: Boolean = false, stateProvider: () -> LayerState): Modifier {
+fun Modifier.applyLayerState(
+    fadeUnbounded: Boolean = false,
+    overflow: NodeVisualOverflow = NodeVisualOverflow.None,
+    stateProvider: () -> LayerState,
+): Modifier {
     val filterCache = object {
         var hasCached: Boolean = false
         var blurRadiusPx: Float = 0f
         var colorMatrix: FloatArray? = null
         var distortion: LiquidDistortion? = null
+        var originPx: Int = 0
         var renderEffect: RenderEffect? = null
 
-        fun resolve(state: LayerState): RenderEffect? {
+        fun resolve(state: LayerState, originPx: Int): RenderEffect? {
             if (hasCached &&
                 blurRadiusPx == state.blurRadiusPx &&
                 distortion == state.distortion &&
+                (distortion == null || this.originPx == originPx) &&
                 ((colorMatrix == null && state.colorMatrix == null) ||
                     (colorMatrix != null && state.colorMatrix != null && colorMatrix.contentEquals(state.colorMatrix)))
             ) {
@@ -71,7 +84,8 @@ fun Modifier.applyLayerState(fadeUnbounded: Boolean = false, stateProvider: () -
             blurRadiusPx = state.blurRadiusPx
             colorMatrix = state.colorMatrix
             distortion = state.distortion
-            renderEffect = buildSkiaImageFilter(state)?.asComposeRenderEffect()
+            this.originPx = originPx
+            renderEffect = buildSkiaImageFilter(state, originPx)?.asComposeRenderEffect()
             return renderEffect
         }
     }
@@ -105,7 +119,10 @@ fun Modifier.applyLayerState(fadeUnbounded: Boolean = false, stateProvider: () -
             rotationX = state.rotationX
             rotationY = state.rotationY
             cameraDistance = if (state.cameraDistance > 0f) state.cameraDistance else DefaultCameraDistance
-            renderEffect = filterCache.resolve(state)
+            overflow.applyTo(this)
+            // The outsets shift the recorded content inside the layer; the distortion's wave field
+            // shifts back by the same amount, so it stays where it was without them.
+            renderEffect = filterCache.resolve(state, if (state.distortion != null) overflow.outsetPx(this) else 0)
         }
         .unboundedFade(fadeUnbounded) { stateProvider().alpha }
         .drawWithContent {
@@ -186,7 +203,7 @@ private fun Modifier.perspective(state: LayerState): Modifier {
     }
 }
 
-private fun buildSkiaImageFilter(state: LayerState): ImageFilter? {
+private fun buildSkiaImageFilter(state: LayerState, originPx: Int): ImageFilter? {
     val blur = if (state.blurRadiusPx > 0.05f) {
         val sigma = state.blurRadiusPx * 0.57735f
         ImageFilter.makeBlur(sigma, sigma, FilterTileMode.DECAL)
@@ -202,7 +219,7 @@ private fun buildSkiaImageFilter(state: LayerState): ImageFilter? {
     }
     val base = colorFilter ?: blur
     val distortion = state.distortion ?: return base
-    return LiquidDistortionFilter.make(distortion, 0f, 0f, base) ?: base
+    return LiquidDistortionFilter.make(distortion, -originPx.toFloat(), -originPx.toFloat(), base) ?: base
 }
 
 /**

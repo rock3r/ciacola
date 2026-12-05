@@ -330,6 +330,7 @@ internal fun RenderTravellingChildEntry(
 
     // A child that is or holds a particles system fades without cutting particles to its frame.
     val holdsParticles = remember(settledNode) { containsParticles(settledNode) }
+    val overflow = remember(settledNode) { NodeVisualOverflow.of(settledNode) }
     if (entry is TravellingChildEntry.Matched) {
         val ev = evalProvider!!
         childMod = childMod.graphicsLayer {
@@ -341,6 +342,7 @@ internal fun RenderTravellingChildEntry(
             scaleY = (node.scale?.scaleY ?: 1.0).toFloat()
             transformOrigin = node.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
             alpha = if (holdsParticles) 1f else node.opacity.toFloat().coerceIn(0f, 1f)
+            overflow.applyTo(this)
         }.unboundedFade(holdsParticles) { ev().resolvedNode.opacity.toFloat() }
     } else {
         val nodeTx = (settledNode.offset?.x ?: 0.0).toFloat()
@@ -357,6 +359,7 @@ internal fun RenderTravellingChildEntry(
             scaleY = nodeSy
             transformOrigin = nodeOrigin
             alpha = if (holdsParticles) 1f else effectiveAlphaProvider()
+            overflow.applyTo(this)
         }.unboundedFade(holdsParticles, effectiveAlphaProvider)
     }
     childMod = childMod.then(childHooksMod)

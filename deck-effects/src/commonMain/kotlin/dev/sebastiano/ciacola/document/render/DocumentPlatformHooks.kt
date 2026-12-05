@@ -125,12 +125,21 @@ expect fun documentFontAxisDefaults(
 
 /**
  * Applies a full [LayerState] (including blur, colorMatrix, Wipe/Iris clip). With [fadeUnbounded],
- * the alpha does not cut off content outside the node frame (see [unboundedFade]).
+ * the alpha does not cut off content outside the node frame (see [unboundedFade]). [overflow] grows
+ * the layer by what the node draws past its frame, so a translucent or filtered frame keeps it.
  */
-expect fun Modifier.applyDocumentLayerState(state: LayerState, fadeUnbounded: Boolean = false): Modifier
+expect fun Modifier.applyDocumentLayerState(
+    state: LayerState,
+    fadeUnbounded: Boolean = false,
+    overflow: NodeVisualOverflow = NodeVisualOverflow.None,
+): Modifier
 
 /** Deferred [applyDocumentLayerState] reading [stateProvider] inside layer/draw scopes. */
-expect fun Modifier.applyDocumentLayerState(fadeUnbounded: Boolean = false, stateProvider: () -> LayerState): Modifier
+expect fun Modifier.applyDocumentLayerState(
+    fadeUnbounded: Boolean = false,
+    overflow: NodeVisualOverflow = NodeVisualOverflow.None,
+    stateProvider: () -> LayerState,
+): Modifier
 
 /** Applies a Content-tier SkSL shader (`trace`, `sparkle`, `shimmer`) on platforms that support it. */
 expect fun Modifier.applyDocumentContentEffect(

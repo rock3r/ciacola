@@ -601,6 +601,7 @@ private fun staticOverlayNodeModifier(
     if (tx != 0f || ty != 0f || rot != 0f || sx != 1f || sy != 1f || alpha < 0.9999f) {
         val holdsParticles = alpha < 0.9999f && containsParticles(node)
         val origin = node.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
+        val overflow = if (alpha < 0.9999f) NodeVisualOverflow.of(node) else NodeVisualOverflow.None
         mod = mod.graphicsLayer {
             translationX = tx
             translationY = ty
@@ -610,6 +611,7 @@ private fun staticOverlayNodeModifier(
             transformOrigin = origin
             // A node that is or holds a particles system fades without cutting them to its frame.
             this.alpha = if (holdsParticles) 1f else alpha
+            overflow.applyTo(this)
         }.unboundedFade(holdsParticles) { alpha }
     }
     return mod
