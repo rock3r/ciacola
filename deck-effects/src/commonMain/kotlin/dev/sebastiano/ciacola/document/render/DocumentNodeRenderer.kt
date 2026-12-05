@@ -523,7 +523,7 @@ internal fun DocumentNodeItem(
 
     // A node that is or holds a particles system or repeat copies fades without cutting what it
     // draws outside its frame.
-    val holdsParticles = remember(settledNode, rawNode) { containsParticles(settledNode) || containsRepeater(rawNode) }
+    val holdsParticles = remember(settledNode, rawNode) { containsParticles(settledNode) || containsRepeater(rawNode) || containsRepeater(settledNode) }
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
     if (desc.settledHasNodeTransform || desc.hasBeatChangeBuild || dragPreview != null) {
@@ -557,10 +557,13 @@ internal fun DocumentNodeItem(
         }
     }
 
-    // Draw the node's `repeat` copies (and repeater preset motion) behind its content.
-    if (settledNode.kind != NodeKind.Loupe && usesRepeater(rawNode)) {
+    // Draw the node's `repeat` copies (and repeater preset motion) behind its content. The spec is the
+    // one resolved at the settled beat, never the raw node's: a `change` can add a repeat or clear it
+    // with `null`, and a cleared repeat draws no copies. During the transition between two beats, in
+    // either direction, the settled beat is the earlier one, so the copies show its state.
+    if (settledNode.kind != NodeKind.Loupe && (usesRepeater(rawNode) || settledNode.repeat != null)) {
         val staticMotion = if (desc.isAnimatedOnSegment) null else Snapshot.withoutReadObservation { evalProvider().layerState.repeat }
-        nodeModifier = nodeModifier.documentRepeat(settledNode.repeat ?: rawNode.repeat, ctx.colorResolver) {
+        nodeModifier = nodeModifier.documentRepeat(settledNode.repeat, ctx.colorResolver) {
             if (desc.isAnimatedOnSegment) evalProvider().layerState.repeat else staticMotion
         }
     }

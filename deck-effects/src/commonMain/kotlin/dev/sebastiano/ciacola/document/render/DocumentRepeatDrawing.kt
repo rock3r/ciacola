@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.RepeatCopy
 import dev.sebastiano.ciacola.document.RepeatMotion
 import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RepeaterMath
+import kotlinx.serialization.json.JsonNull
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -36,13 +37,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** True when [node] draws copies: it has a `repeat`, or a build plays a repeater preset. */
+/**
+ * True when [node] can draw copies on some beat of its slide: it has a `repeat`, a `change` build
+ * sets one, or a build plays a repeater preset. This decides only whether the node gets the repeat
+ * drawing at all. Which copies it draws comes from the node resolved at the settled beat, so a
+ * `change` that adds `repeat` shows copies and one that sets it to `null` hides them.
+ */
 internal fun usesRepeater(node: NodeSpec): Boolean =
     node.repeat != null || node.builds.any { build ->
         val effect = when (build) {
             is Build.Enter -> build.effect
             is Build.Exit -> build.effect
             is Build.Emphasis -> build.effect
+            is Build.Change -> return@any build.set["repeat"].let { it != null && it !is JsonNull }
             else -> null
         }
         effect in MotionPresetDeclarations.REPEATER_PRESETS

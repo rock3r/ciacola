@@ -1,6 +1,9 @@
 package dev.sebastiano.ciacola.document
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
@@ -240,6 +243,21 @@ class RepeaterTest {
         assertTrue(issues.any { it.code == "REPEAT_PRESET_WITHOUT_REPEAT" })
         val field = Build.Enter(beat = 1, effect = MotionPresetDeclarations.LETTER_FIELD, args = mapOf("mode" to JsonPrimitive("spin")))
         assertTrue(issuesFor(textNode(RepeatSpec(layout = RepeatLayouts.GRID), listOf(field))).any { it.code.startsWith("EFFECT_ARG_") })
+    }
+
+    @Test
+    fun `a repeat that a change build sets is linted, and counts for a preset`() {
+        val change = Build.Change(
+            beat = 1,
+            set = buildJsonObject { putJsonObject("repeat") { put("count", -1) } },
+        )
+        val bad = issuesFor(textNode(repeat = null, builds = listOf(change)))
+        val range = bad.single { it.code == "REPEAT_BAD_RANGE" }
+        assertTrue(range.address.endsWith("/set/repeat/count"), range.address)
+
+        val adds = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("repeat") { put("count", 5) } })
+        val preset = Build.Emphasis(beat = 1, effect = MotionPresetDeclarations.DEPTH_STACK)
+        assertEquals(emptyList(), issuesFor(textNode(repeat = null, builds = listOf(adds, preset))))
     }
 
     @Test

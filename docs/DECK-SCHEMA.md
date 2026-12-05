@@ -458,15 +458,23 @@ The Design inspector has a **Repeat** section to turn copies on and off, pick th
 the count, step or grid, the far scale, turn and opacity, the colour ramp (on or off; edit the ends
 in the deck file) and whether the original draws.
 
-Known limits: `repeat` fields do not tween. A `change` build that sets `repeat` is not tested. A
-node that travels in a Magic Move draws its copies before and after the move, but the travelling
-overlay does not draw them during it.
+A `change` build can add a `repeat`, change it, or remove it with `"repeat": null`. The copies
+always come from the node as it is on the settled beat: `null` means no copies, even when the node
+itself has a `repeat`. `repeat` fields do not tween. During the transition between two beats, in
+either direction, the copies show the earlier beat's `repeat`. Moving forward, they switch at once
+when the later beat settles. Stepping back, they show the earlier beat's state as soon as the step
+starts.
+
+Known limits: a node that travels in a Magic Move draws its copies before and after the move, but
+the travelling overlay does not draw them during it.
 
 Lint: `REPEAT_UNKNOWN_LAYOUT`, `REPEAT_BAD_RANGE` (a negative `count`, `columns` or `rows` below 1,
 a scale at or below 0, an opacity outside `0..1`, or a value that is not finite) and
 `REPEAT_BAD_COLOR` are errors; `REPEAT_OVER_BUDGET`, `REPEAT_FIELD_IGNORED` (a field the layout
 does not read) and `REPEAT_PRESET_WITHOUT_REPEAT` are warnings. Preset args outside their range
-report the usual `EFFECT_ARG_*` issues. A worked example lives in
+report the usual `EFFECT_ARG_*` issues. Lint checks a `repeat` that a `change` sets in the same
+way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
+`REPEAT_PRESET_WITHOUT_REPEAT`. A worked example lives in
 [`docs/decks/repeater.deck.json`](decks/repeater.deck.json).
 
 ### `Stagger` & `Timing`

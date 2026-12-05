@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * Lint for a node's `repeat` and for the repeater presets (`depthStack`, `letterField`):
  *
@@ -11,7 +13,10 @@ package dev.sebastiano.ciacola.document
  *   measured to hold 60 fps; the renderer never draws more than [RepeatDefaults.COPY_HARD_CAP].
  * - `REPEAT_FIELD_IGNORED` (warning): a field the layout does not read (`count` or `step` on a
  *   grid, `columns`, `rows` or `spacing` on a line).
- * - `REPEAT_PRESET_WITHOUT_REPEAT` (warning): a repeater preset on a node without `repeat`. The
+ * A `repeat` that a `change` build sets is checked the same way, at `…/set/repeat`.
+ *
+ * - `REPEAT_PRESET_WITHOUT_REPEAT` (warning): a repeater preset on a node without `repeat` (and with
+ *   no `change` that sets one). The
  *   preset then draws its own default copies, which show only while the build plays.
  */
 internal object DeckRepeatValidation {
@@ -19,7 +24,16 @@ internal object DeckRepeatValidation {
 
     fun validate(node: NodeSpec, addr: String, issues: MutableList<DocumentIssue>) {
         node.repeat?.let { validateSpec(it, "$addr/repeat", issues) }
-        if (node.repeat != null) return
+        // A `change` that sets `repeat` draws the repeat it produces from its beat on, so lint that one too.
+        var changeAddsRepeat = false
+        for ((index, build) in node.builds.withIndex()) {
+            if (build !is Build.Change || build.set["repeat"] !is JsonObject) continue
+            val after = JsonMergePatch.resolveNodeAfterBuild(node, index).repeat ?: continue
+            changeAddsRepeat = true
+            val buildAddr = build.id?.let { "$addr#$it" } ?: "$addr#builds[$index]"
+            validateSpec(after, "$buildAddr/set/repeat", issues)
+        }
+        if (node.repeat != null || changeAddsRepeat) return
         for ((index, build) in node.builds.withIndex()) {
             val effect = when (build) {
                 is Build.Enter -> build.effect
