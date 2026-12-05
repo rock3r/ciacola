@@ -1,0 +1,96 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.window.MenuScope
+import androidx.compose.ui.window.setContent
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import javax.swing.JMenu
+import javax.swing.JMenuBar
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class StudioMenuBarTest {
+
+    @Test
+    fun menuBarFollowsMacOsOrderWithHelpLastAndPlacesEveryWindowsItems() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val bar = JMenuBar()
+        setContent {
+            val workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(
+                        store = store,
+                        specimens = AllDocumentDecks.foundation.specimens,
+                    ),
+                    elementController = DocumentElementInspectorController(store = store),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = AllDocumentDecks.foundation.specimens),
+                )
+            }
+            val actions = StudioMenuActions(
+                onOpenDeck = {},
+                onExportPdf = {},
+                onExportVideo = {},
+                isExporting = false,
+                reducedMotion = false,
+                onToggleReducedMotion = {},
+                ambientLoopsPaused = false,
+                onToggleAmbientLoopsPaused = {},
+            )
+            val sections = StudioMenuSections(
+                stageWindowItems = { Marker("stage") },
+                deckItems = { Marker("deck") },
+                showItems = { Marker("show") },
+                timelineItems = { Marker("timeline") },
+                reviewItems = { Marker("review") },
+                themeItems = { Marker("theme") },
+                linterItems = { Marker("linter") },
+                insightsSettingsItem = { Marker("insights") },
+                inspectorTabItems = { Marker("tabs") },
+            )
+            val parent = rememberCompositionContext()
+            DisposableEffect(Unit) {
+                val composition = bar.setContent(parent) { StudioMenus(workspace, actions, sections) }
+                onDispose { composition.dispose() }
+            }
+        }
+        waitForIdle()
+
+        val menus = (0 until bar.menuCount).map { bar.getMenu(it) }
+        assertEquals(StudioMenuTitles, menus.map { it.text })
+        assertEquals(listOf("File", "Edit", "View", "Deck", "Show", "Window", "Help"), StudioMenuTitles)
+        assertTrue(menus.all { it.itemCount > 0 }, "No top-level menu may be empty")
+
+        fun labels(title: String): List<String> = menus.single { it.text == title }.allLabels()
+        assertEquals(listOf("Open .deck.json…", "Export", "PDF…", "Video (MP4)…"), labels("File"))
+        assertTrue("stage" in labels("View"))
+        assertEquals(
+            listOf("deck", "insights", "Theme", "theme", "Linter", "linter", "Review Comments", "review"),
+            labels("Deck"),
+        )
+        assertEquals(listOf("show"), labels("Show"))
+        assertEquals(listOf("timeline", "tabs"), labels("Window"))
+        assertEquals(listOf("Keyboard Shortcuts…", "Show Log File"), labels("Help"))
+    }
+
+    private fun JMenu.allLabels(): List<String> = (0 until itemCount).mapNotNull { getItem(it) }.flatMap { item ->
+        if (item is JMenu) listOf(item.text) + item.allLabels() else listOf(item.text)
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun MenuScope.Marker(label: String) {
+    Item(text = label, onClick = {})
+}

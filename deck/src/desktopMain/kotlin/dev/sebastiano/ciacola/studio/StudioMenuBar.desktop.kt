@@ -26,115 +26,80 @@ class StudioMenuActions(
 )
 
 /**
- * Studio's File, Edit and View menus. Labels and accelerators come from
- * [StudioWorkspaceController.keymap], so every accelerator uses the host OS's primary modifier.
+ * Menu items that other windows own (the Story window's Fullscreen and Scale, and each sidecar
+ * window's commands). [StudioMenus] places them in its own menus instead of giving each window a
+ * top-level menu.
+ */
+class StudioMenuSections(
+    /** Fullscreen and the Scale submenu of the Story window. */
+    val stageWindowItems: @Composable MenuScope.() -> Unit,
+    /** One radio item per deck. */
+    val deckItems: @Composable MenuScope.() -> Unit,
+    /** Presenter View, Build Step navigation, Jump to Slide, curtains and displays. */
+    val showItems: @Composable MenuScope.() -> Unit,
+    /** Timeline docking, the detached Timeline window and Timeline zoom. */
+    val timelineItems: @Composable MenuScope.() -> Unit,
+    /** Inspect mode, stage pins, the Review panel and the comment queue. */
+    val reviewItems: @Composable MenuScope.() -> Unit,
+    /** Deck themes, motion and the Theme & Palette inspector. */
+    val themeItems: @Composable MenuScope.() -> Unit,
+    /** The Deck Linter panel and its checks. */
+    val linterItems: @Composable MenuScope.() -> Unit,
+    /** The Insights settings sheet. */
+    val insightsSettingsItem: @Composable MenuScope.() -> Unit,
+    /** One radio item per inspector tab. */
+    val inspectorTabItems: @Composable MenuScope.() -> Unit,
+)
+
+/** The top-level menus [StudioMenus] adds, in menu bar order. Help is always last. */
+val StudioMenuTitles: List<String> = listOf("File", "Edit", "View", "Deck", "Show", "Window", "Help")
+
+/**
+ * Studio's whole menu bar: File, Edit, View, Deck, Show, Window and Help, in macOS order. Studio
+ * labels and accelerators come from [StudioWorkspaceController.keymap], so every accelerator uses the
+ * host OS's primary modifier.
  */
 @Composable
-fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: StudioMenuActions) {
+fun MenuBarScope.StudioMenus(
+    workspace: StudioWorkspaceController,
+    actions: StudioMenuActions,
+    sections: StudioMenuSections,
+) {
     Menu("File") {
         CommandItem(workspace, StudioActions.OpenDeck, onClick = actions.onOpenDeck)
         Separator()
-        CommandItem(workspace, StudioActions.ExportPdf, enabled = !actions.isExporting, onClick = actions.onExportPdf)
-        CommandItem(workspace, StudioActions.ExportVideo, enabled = !actions.isExporting, onClick = actions.onExportVideo)
-    }
-    Menu("Edit") {
-        // A focused text field owns its own undo stack, so document undo/redo steps aside entirely:
-        // no accelerator a native menu bar could consume before the field sees the key. A captured
-        // keyboard specimen likewise keeps every key, so the accelerators go away while it holds
-        // capture, but an explicit menu click still undoes the document.
-        val textEditing = workspace.isTextEditingActive
-        val withShortcut = !textEditing && !workspace.isKeyboardCapturedBySpecimen
-        CommandItem(
-            workspace,
-            StudioActions.Undo,
-            enabled = workspace.store.canUndo && !textEditing,
-            withShortcut = withShortcut,
-            onClick = { workspace.undo() },
-        )
-        CommandItem(
-            workspace,
-            StudioActions.Redo,
-            enabled = workspace.store.canRedo && !textEditing,
-            withShortcut = withShortcut,
-            onClick = { workspace.redo() },
-        )
-        Separator()
-        CommandItem(
-            workspace,
-            StudioActions.AddBuildStep,
-            enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly,
-            withShortcut = withShortcut,
-            onClick = { workspace.addBuildStep() },
-        )
-        CommandItem(
-            workspace,
-            StudioActions.AddAnimation,
-            enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly &&
-                workspace.elementController.selectedNodeId != null,
-            withShortcut = withShortcut,
-            onClick = { workspace.openAddAnimationForNode() },
-        )
-        CommandItem(
-            workspace,
-            StudioActions.AskAgent,
-            enabled = !workspace.isAudiencePresenting,
-            withShortcut = withShortcut,
-            onClick = { workspace.askAgentAbout() },
-        )
-    }
-    Menu("View") {
-        // Like the window's key handler, View accelerators yield while a text field or a captured
-        // keyboard specimen owns the keyboard (a native menu bar would otherwise take keys such as
-        // F7 first). The items stay clickable.
-        val withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
-        StudioMode.entries.forEachIndexed { index, mode ->
-            val action = StudioActions.Modes[index]
-            RadioButtonItem(
-                text = action.title,
-                selected = workspace.mode == mode,
-                shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
-                onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu) { workspace.switchMode(mode) } },
+        Menu("Export") {
+            CommandItem(
+                workspace,
+                StudioActions.ExportPdf,
+                text = "PDF…",
+                enabled = !actions.isExporting,
+                onClick = actions.onExportPdf,
+            )
+            CommandItem(
+                workspace,
+                StudioActions.ExportVideo,
+                text = "Video (MP4)…",
+                enabled = !actions.isExporting,
+                onClick = actions.onExportVideo,
             )
         }
+    }
+    Menu("Edit") { EditItems(workspace) }
+    Menu("View") { ViewItems(workspace, actions, sections) }
+    Menu("Deck") {
+        sections.deckItems(this)
         Separator()
-        ToggleItem(
-            workspace,
-            StudioActions.Timeline,
-            workspace.isTimelineTracksOpen,
-            withShortcut,
-            workspace::toggleStudioTimeline,
-        )
-        ToggleItem(
-            workspace,
-            StudioActions.Inspector,
-            workspace.isInspectorVisible,
-            withShortcut,
-            workspace::toggleInspector,
-        )
-        ToggleItem(
-            workspace,
-            StudioActions.DeckTheme,
-            workspace.themeSheetOpen,
-            withShortcut,
-            workspace::toggleDesignSystemEditor,
-        )
-        ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, withShortcut, workspace::toggleDeckLinter)
-        ToggleItem(workspace, StudioActions.Overview, workspace.overviewOpen, withShortcut, workspace::toggleOverview)
+        sections.insightsSettingsItem(this)
+        Menu("Theme") { sections.themeItems(this) }
+        Menu("Linter") { sections.linterItems(this) }
+        Menu("Review Comments") { sections.reviewItems(this) }
+    }
+    Menu("Show") { sections.showItems(this) }
+    Menu("Window") {
+        sections.timelineItems(this)
         Separator()
-        ToggleItem(
-            workspace,
-            StudioActions.ReducedMotion,
-            actions.reducedMotion,
-            withShortcut,
-            actions.onToggleReducedMotion,
-        )
-        ToggleItem(
-            workspace,
-            StudioActions.PauseAmbientLoops,
-            actions.ambientLoopsPaused,
-            withShortcut,
-            actions.onToggleAmbientLoopsPaused,
-        )
+        sections.inspectorTabItems(this)
     }
     Menu("Help") {
         CommandItem(
@@ -149,15 +114,125 @@ fun MenuBarScope.StudioMenus(workspace: StudioWorkspaceController, actions: Stud
 }
 
 @Composable
+private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
+    // A focused text field owns its own undo stack, so document undo/redo steps aside entirely:
+    // no accelerator a native menu bar could consume before the field sees the key. A captured
+    // keyboard specimen likewise keeps every key, so the accelerators go away while it holds
+    // capture, but an explicit menu click still undoes the document.
+    val textEditing = workspace.isTextEditingActive
+    val withShortcut = !textEditing && !workspace.isKeyboardCapturedBySpecimen
+    CommandItem(
+        workspace,
+        StudioActions.Undo,
+        enabled = workspace.store.canUndo && !textEditing,
+        withShortcut = withShortcut,
+        onClick = { workspace.undo() },
+    )
+    CommandItem(
+        workspace,
+        StudioActions.Redo,
+        enabled = workspace.store.canRedo && !textEditing,
+        withShortcut = withShortcut,
+        onClick = { workspace.redo() },
+    )
+    Separator()
+    CommandItem(
+        workspace,
+        StudioActions.AddBuildStep,
+        enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly,
+        withShortcut = withShortcut,
+        onClick = { workspace.addBuildStep() },
+    )
+    CommandItem(
+        workspace,
+        StudioActions.AddAnimation,
+        enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly &&
+            workspace.elementController.selectedNodeId != null,
+        withShortcut = withShortcut,
+        onClick = { workspace.openAddAnimationForNode() },
+    )
+    CommandItem(
+        workspace,
+        StudioActions.AskAgent,
+        enabled = !workspace.isAudiencePresenting,
+        withShortcut = withShortcut,
+        onClick = { workspace.askAgentAbout() },
+    )
+}
+
+@Composable
+private fun MenuScope.ViewItems(
+    workspace: StudioWorkspaceController,
+    actions: StudioMenuActions,
+    sections: StudioMenuSections,
+) {
+    // Like the window's key handler, View accelerators yield while a text field or a captured
+    // keyboard specimen owns the keyboard (a native menu bar would otherwise take keys such as
+    // F7 first). The items stay clickable.
+    val withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
+    StudioMode.entries.forEachIndexed { index, mode ->
+        val action = StudioActions.Modes[index]
+        RadioButtonItem(
+            text = action.title,
+            selected = workspace.mode == mode,
+            shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
+            onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu) { workspace.switchMode(mode) } },
+        )
+    }
+    Separator()
+    ToggleItem(
+        workspace,
+        StudioActions.Timeline,
+        workspace.isTimelineTracksOpen,
+        withShortcut,
+        workspace::toggleStudioTimeline,
+    )
+    ToggleItem(
+        workspace,
+        StudioActions.Inspector,
+        workspace.isInspectorVisible,
+        withShortcut,
+        workspace::toggleInspector,
+    )
+    ToggleItem(
+        workspace,
+        StudioActions.DeckTheme,
+        workspace.themeSheetOpen,
+        withShortcut,
+        workspace::toggleDesignSystemEditor,
+    )
+    ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, withShortcut, workspace::toggleDeckLinter)
+    ToggleItem(workspace, StudioActions.Overview, workspace.overviewOpen, withShortcut, workspace::toggleOverview)
+    Separator()
+    sections.stageWindowItems(this)
+    Separator()
+    ToggleItem(
+        workspace,
+        StudioActions.ReducedMotion,
+        actions.reducedMotion,
+        withShortcut,
+        actions.onToggleReducedMotion,
+    )
+    ToggleItem(
+        workspace,
+        StudioActions.PauseAmbientLoops,
+        actions.ambientLoopsPaused,
+        withShortcut,
+        actions.onToggleAmbientLoopsPaused,
+    )
+}
+
+@Composable
 private fun MenuScope.CommandItem(
     workspace: StudioWorkspaceController,
     action: JewelAction,
+    text: String = action.title,
     enabled: Boolean = true,
     withShortcut: Boolean = true,
     onClick: () -> Unit,
 ) {
     Item(
-        text = action.title,
+        text = text,
         enabled = enabled,
         shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onClick) },
