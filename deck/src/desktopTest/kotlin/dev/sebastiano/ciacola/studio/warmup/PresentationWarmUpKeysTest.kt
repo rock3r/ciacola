@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio.warmup
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -16,6 +17,9 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class PresentationWarmUpKeysTest {
     private val document: DeckDocument = createLoadedTestDeckStore().document
@@ -150,6 +154,7 @@ class PresentationWarmUpKeysTest {
             i != aIndex && plain(visible[i]) && allNodes(visible[i].nodes).any { n -> n.text?.let { it.font == null } == true }
         } ?: visible.indices.first { it != aIndex && plain(visible[it]) }
         val b = visible[bIndex]
+        val c = visible.first { it.id != a.id && it.id != b.id && plain(it) }
 
         /**
          * The test deck, with [a] using palette `warmup-a`, loops under its id and the declared font
@@ -295,6 +300,41 @@ class PresentationWarmUpKeysTest {
         val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
         assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "the thumbnail shows the edited target")
     }
+
+    @Test
+    fun `editing a zoom target that a change build sets changes the key of the slide that shows it`() {
+        val slides = TwoSlides()
+        // The thumbnail starts on slide b itself; a change build points it at slide a.
+        val retarget = Build.Change(beat = 0, set = zoomTargetPatch(slides.a.id))
+        val zoom = NodeSpec(id = "warmup-zoom", zoom = ZoomPayload(target = slides.b.id), builds = listOf(retarget))
+        val base = slides.withB(slides.base()) { it.copy(nodes = it.nodes + zoom) }
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "the built thumbnail shows the edited target")
+    }
+
+    @Test
+    fun `editing a zoom target that a reprise override sets changes the key of the reprise`() {
+        val slides = TwoSlides()
+        // Slide b reprises hub c, whose thumbnail shows c itself; b's override points it at slide a.
+        val c = slides.c
+        val zoom = NodeSpec(id = "warmup-zoom", zoom = ZoomPayload(target = c.id))
+        val base = slides.base().let { doc ->
+            doc.copy(
+                slides = doc.slides.map {
+                    when (it.id) {
+                        c.id -> it.copy(nodes = it.nodes + zoom)
+                        slides.b.id -> it.copy(reprise = c.id, overrides = mapOf(zoom.id to zoomTargetPatch(slides.a.id)))
+                        else -> it
+                    }
+                },
+            )
+        }
+        val edited = base.copy(palettes = base.palettes + ("warmup-a" to SlidePaletteSpec(canvas = "#202020")))
+        assertNotEquals(keys(base)[slides.bIndex], keys(edited)[slides.bIndex], "the overridden thumbnail shows the edited target")
+    }
+
+    private fun zoomTargetPatch(target: String): JsonObject =
+        buildJsonObject { put("zoom", buildJsonObject { put("target", target) }) }
 
     private fun states(): List<Animatic.StateDescriptor> =
         (0 until sceneCount).map { Animatic.StateDescriptor(it, it, 0, isBoundaryStart = false, isBoundaryEnd = false) }

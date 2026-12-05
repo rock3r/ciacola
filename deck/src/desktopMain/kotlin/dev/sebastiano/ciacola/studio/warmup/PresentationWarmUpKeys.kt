@@ -1,13 +1,16 @@
 package dev.sebastiano.ciacola.studio.warmup
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -138,14 +141,27 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
         return SceneLook(shown, deckWide, uses)
     }
 
-    /** [slide], then the slide it reprises and every zoom target it or that slide shows. */
+    /**
+     * [slide], then the slide it reprises and every zoom target it or that slide shows.
+     *
+     * Zoom targets come from the base nodes, from every state a `change` build sets, and from the
+     * reprise as the renderer resolves it (the hub settled on its last beat, with the reprise's
+     * `overrides` merged on). When a target cannot be resolved, the slide may show any slide, so
+     * every slide of the deck is in its key.
+     */
     private fun shownSlides(slide: SlideSpec): List<SlideSpec> {
         val shown = LinkedHashMap<String, SlideSpec>()
         shown[slide.id] = slide
         val hub = slide.reprise?.let { slidesById[it] }
         if (hub != null) shown.putIfAbsent(hub.id, hub)
-        for (source in listOfNotNull(slide, hub)) {
-            for (target in zoomTargetsOf(source.nodes)) {
+        val resolvedReprise = if (hub != null) ZoomNavigation.resolveReprise(slide, slidesById) else null
+        for (source in listOfNotNull(slide, hub, resolvedReprise)) {
+            val targets = zoomTargetsShownBy(source.nodes)
+            if (targets == null) {
+                document.slides.forEach { shown.putIfAbsent(it.id, it) }
+                break
+            }
+            for (target in targets) {
                 slidesById[target]?.let { shown.putIfAbsent(it.id, it) }
             }
         }
@@ -182,8 +198,31 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
         fun specimenRefsOf(nodes: List<NodeSpec>): List<String> =
             nodes.flatMap { listOfNotNull(it.specimen?.ref) + specimenRefsOf(it.children) }
 
-        fun zoomTargetsOf(nodes: List<NodeSpec>): List<String> =
-            nodes.flatMap { listOfNotNull(it.zoom?.target) + zoomTargetsOf(it.children) }
+        /**
+         * The zoom targets of [nodes] in every state they can show: as authored, and after each of
+         * their `change` builds (resolved with the renderer's [JsonMergePatch.resolveNodeAfterBuild]).
+         * `null` when a build state does not resolve.
+         */
+        fun zoomTargetsShownBy(nodes: List<NodeSpec>): Set<String>? {
+            val out = LinkedHashSet<String>()
+            fun collect(node: NodeSpec) {
+                node.zoom?.target?.let(out::add)
+                node.children.forEach(::collect)
+            }
+            fun walk(raw: NodeSpec) {
+                collect(raw)
+                raw.builds.forEachIndexed { index, build ->
+                    if (build is Build.Change) collect(JsonMergePatch.resolveNodeAfterBuild(raw, index))
+                }
+                raw.children.forEach(::walk)
+            }
+            return try {
+                nodes.forEach(::walk)
+                out
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         /**
          * Every string value in [element] as a [familyKey], and each part of it split at commas (a
