@@ -277,7 +277,7 @@ internal object DocumentTimelineTrackEdits {
             val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
             val next = prev.copy(iterations = stored)
             val updated = LinkedHashMap(doc.loopConfigs)
-            if (next.pauseMs == null && next.iterations == null) {
+            if (next.isDefault) {
                 updated.remove(loopId)
             } else {
                 updated[loopId] = next

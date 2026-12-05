@@ -32,7 +32,7 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 | `fonts` | `List<DeckFontDeclaration>` | `[]` | Bundled or system font declarations with fallback families. |
 | `palettes` | `Map<String, SlidePaletteSpec>` | `{}` | Optional per-slide palette presets referenced by `slide.palette`. |
 | `loopPeriodsMs` | `Map<String, Long>` | `{}` | Loop clock periods in ms (`"<specimenRef>/time"` or `"<slideId>/<nodeId>/<name>"`). |
-| `loopConfigs` | `Map<String, LoopConfigSpec>` | `{}` | Optional per-loop `{ pauseMs, iterations }` overrides (`pauseMs < periodMs`, `iterations >= 1` or omitted for infinite). |
+| `loopConfigs` | `Map<String, LoopConfigSpec>` | `{}` | Optional per-loop `{ pauseMs, iterations, start }` overrides (`pauseMs < periodMs`, `iterations >= 1` or omitted for infinite). `start` is `{ after, beat, delayMs }`: the loop starts `delayMs` after its anchor. `delayMs` must be between 0 and 600000 (10 minutes). `after` is `"slide"` (default: when the slide starts to appear, the original timing), `"transition"` (when the incoming transition ends), or `"beat"` (when beat `beat` is reached, at its click; `beat` is 0-based, so Studio shows it as Build Step `beat + 1`). Before its start the loop holds its first frame. A shared loop carried over from the previous slide keeps running. |
 | `slides` | `List<SlideSpec>` | `[]` | Ordered list of slides in the deck. |
 
 ### `DeckThemeSpec` & `SlidePaletteSpec`

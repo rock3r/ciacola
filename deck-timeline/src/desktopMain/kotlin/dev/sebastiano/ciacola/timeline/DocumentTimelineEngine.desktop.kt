@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.LoopStartSpec
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
@@ -106,6 +107,8 @@ sealed interface DocumentTimelineTrackRef {
         val effectivePauseMs: Long = defaultPauseMs,
         val defaultIterations: Int? = null,
         val effectiveIterations: Int? = defaultIterations,
+        /** When the loop starts on its slide (`loopConfigs[loopId].start`); `null` = with the slide. */
+        val start: LoopStartSpec? = null,
     ) : DocumentTimelineTrackRef
 }
 
@@ -545,7 +548,8 @@ class DocumentTimelinePlannerCache {
                 .toHashSet()
             activeSharedLoopRunStartMs.keys.retainAll(slideSharedLoopIds)
             for (loopId in slideSharedLoopIds) {
-                activeSharedLoopRunStartMs.putIfAbsent(loopId, slideStartMs)
+                // -1 marks a run that starts on this slide; its start is resolved once beat times are known.
+                activeSharedLoopRunStartMs.putIfAbsent(loopId, -1)
             }
 
             // Match Animatic.buildStates: scenes after Scene 0 start with a Frame.Start boundary state.
@@ -717,6 +721,13 @@ class DocumentTimelinePlannerCache {
                 emptySet()
             }
             var loopHoldDeficitMs = 0
+            val slideBeatStartsMs = beatHeaders.filter { it.sceneIndex == sceneIdx }.map { it.startMs }
+            for (loop in entry.loopDecls) {
+                if (!loop.perNode && activeSharedLoopRunStartMs[loop.loopId] == -1) {
+                    activeSharedLoopRunStartMs[loop.loopId] =
+                        document.loopRunStartMs(loop.loopId, slideStartMs, trackSlideStartMs, slideBeatStartsMs)
+                }
+            }
             for (loop in entry.loopDecls) {
                 // Shared loops exempt intermediate slides (S_first .. S_last - 1) and expand only S_last.
                 if (!loop.perNode && loop.loopId in nextSlideSharedLoopIds) continue
@@ -724,9 +735,11 @@ class DocumentTimelinePlannerCache {
                     .coerceAtLeast(1L)
                     .coerceAtMost(Int.MAX_VALUE.toLong())
                     .toInt()
-                val runStartMs = if (loop.perNode) slideStartMs else (activeSharedLoopRunStartMs[loop.loopId] ?: slideStartMs)
-                val coveredSpanMs = (cursorMs + slideOverlapOutMs - runStartMs).coerceAtLeast(0)
-                val deficitMs = (effectivePeriodMs - coveredSpanMs).coerceAtLeast(0)
+                // A shared loop keeps the resolved start (anchor + delay) of the slide where its run began.
+                val runStartMs = activeSharedLoopRunStartMs[loop.loopId]?.takeIf { !loop.perNode }
+                    ?: document.loopRunStartMs(loop.loopId, slideStartMs, trackSlideStartMs, slideBeatStartsMs)
+                // Hold until the loop's start (which may lie past the current end) plus one full period.
+                val deficitMs = (runStartMs + effectivePeriodMs - (cursorMs + slideOverlapOutMs)).coerceAtLeast(0)
                 if (deficitMs > loopHoldDeficitMs) {
                     loopHoldDeficitMs = deficitMs
                 }
@@ -749,6 +762,8 @@ class DocumentTimelinePlannerCache {
                 sceneIdx = sceneIdx,
                 loopDecls = entry.loopDecls,
                 loopStartMs = slideStartMs,
+                transitionEndMs = trackSlideStartMs,
+                beatStartsMs = slideBeatStartsMs,
                 loopEndMs = holdEndMs + slideOverlapOutMs,
                 loopSceneIndices = loopSceneIndices,
                 sharedLoopRowIndices = sharedLoopRowIndices,

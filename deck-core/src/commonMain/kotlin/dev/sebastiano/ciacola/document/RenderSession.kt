@@ -92,6 +92,8 @@ class RenderSession private constructor(
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()
     private val mountedLoopCounts = HashMap<String, Int>()
     private val mountedLoopOrigins = HashMap<String, Long>()
+    private val mountedLoopOriginSlides = HashMap<String, String>()
+    private val mountedLoopOriginStarts = HashMap<String, LoopStartSpec?>()
     private var lastPresentClockDomain: PresentClockDomain? = null
 
     private enum class PresentClockDomain {
@@ -340,7 +342,7 @@ class RenderSession private constructor(
         val next = (mountedLoopCounts[loopId] ?: 0) - 1
         if (next <= 0) {
             mountedLoopCounts.remove(loopId)
-            mountedLoopOrigins.remove(loopId)
+            forgetLoopOrigin(loopId)
         } else {
             mountedLoopCounts[loopId] = next
         }
@@ -358,9 +360,17 @@ class RenderSession private constructor(
         if (lastPresentClockDomain != null && lastPresentClockDomain != domain) {
             // Do not carry mounted-loop timestamps across incompatible clock domains.
             mountedLoopOrigins.clear()
+            mountedLoopOriginSlides.clear()
+            mountedLoopOriginStarts.clear()
         }
         lastPresentClockDomain = domain
         return masterMs ?: freeClockMillis()
+    }
+
+    private fun forgetLoopOrigin(loopId: String) {
+        mountedLoopOrigins.remove(loopId)
+        mountedLoopOriginSlides.remove(loopId)
+        mountedLoopOriginStarts.remove(loopId)
     }
 
     private fun elapsedLoopSinceActivation(loopId: String, rawMs: Long): Long {
@@ -369,14 +379,35 @@ class RenderSession private constructor(
             return (rawMs - explicitOrigin).coerceAtLeast(0L)
         }
         if ((mountedLoopCounts[loopId] ?: 0) > 0) {
+            val start = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }
+            if (loopId in mountedLoopOrigins && mountedLoopOriginStarts[loopId] != start) {
+                // The start was edited while the loop runs: drop its activation so the new start applies.
+                forgetLoopOrigin(loopId)
+            }
+            var startSlideId: String? = null
+            if (start != null) {
+                val segment = currentStructuralClock().segment
+                startSlideId = segment.loopStartSlideId()
+                // A loop carried over from an earlier slide keeps running; a loop that starts on this
+                // slide holds its first frame (and drops its origin, for a step back) until its start.
+                val startsHere = mountedLoopOrigins[loopId] == null || mountedLoopOriginSlides[loopId] == startSlideId
+                if (startsHere && !start.isReached(segment, document.slides)) {
+                    forgetLoopOrigin(loopId)
+                    return 0L
+                }
+            }
             val existing = mountedLoopOrigins[loopId]
             val origin = if (existing == null || rawMs < existing) {
                 mountedLoopOrigins[loopId] = rawMs
+                // Record where and under which start the loop began, for every loop, so a later
+                // start edit or a step back on the same slide can tell it from a carried-over loop.
+                mountedLoopOriginSlides[loopId] = startSlideId ?: currentStructuralClock().segment.loopStartSlideId()
+                mountedLoopOriginStarts[loopId] = start
                 rawMs
             } else {
                 existing
             }
-            return (rawMs - origin).coerceAtLeast(0L)
+            return (rawMs - origin - (start?.effectiveDelayMs ?: 0L)).coerceAtLeast(0L)
         }
         return rawMs
     }
