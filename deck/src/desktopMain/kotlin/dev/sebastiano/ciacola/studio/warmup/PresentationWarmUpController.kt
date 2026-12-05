@@ -64,7 +64,7 @@ class PresentationWarmUpController {
 
     private val warmed = HashSet<Int>()
 
-    /** Segments drawn by this run, the bulk warm-up and the look-ahead together. */
+    /** Segments drawn by this run. */
     val warmedSegments: Set<Int> get() = warmed
 
     /** Called once by [presentNow] with the beat to return the live stage to. */
@@ -72,9 +72,6 @@ class PresentationWarmUpController {
 
     /** `true` while the notice covers the stage and the live stage is not composed. */
     val isCovering: Boolean get() = phase == WarmUpPhase.Running || phase == WarmUpPhase.Paused
-
-    /** `true` when Present now left some units undrawn, so a look-ahead may draw them later. */
-    val hasUnwarmedUnits: Boolean get() = phase == WarmUpPhase.Stopped && plan.any { it.segment !in warmed }
 
     /**
      * Starts a run over [units] from [startIndex]. An empty plan finishes at once. Returns `false`
@@ -101,11 +98,6 @@ class PresentationWarmUpController {
             progressVersion++
             if (nextUnit >= plan.size) phase = WarmUpPhase.Finished
         }
-    }
-
-    /** Records a unit drawn by the look-ahead after the run stopped. */
-    fun completeLookAhead(unit: WarmUpUnit) {
-        warmed += unit.segment
     }
 
     fun pause() {

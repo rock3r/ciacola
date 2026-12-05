@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -176,6 +177,7 @@ internal fun StudioShell(
     content: @Composable () -> Unit,
 ) {
     StudioShortcutsDialog(workspace)
+    WarmUpFocusHandBack(workspace, warmUp)
     val overviewOpen = LocalOverviewOpen.current
     val fullscreen = LocalPresentingFullscreen.current
     SideEffect {
@@ -576,3 +578,23 @@ fun rememberStudioOverviewChromeStyle(): OverviewChromeStyle {
 /** Platform-aware Quick Jump hint: `⌘K` on macOS, `Ctrl+K` elsewhere. */
 fun quickJumpShortcutLabel(osName: String = System.getProperty("os.name").orEmpty()): String =
     if (osName.lowercase().contains("mac")) "⌘K" else "Ctrl+K"
+
+/**
+ * The warm-up notice holds key focus while it is up. When it goes away the focused node goes with
+ * it, so this hands focus back to the live stage once it has composed, and the presenter's keys
+ * keep working.
+ */
+@Composable
+private fun WarmUpFocusHandBack(workspace: StudioWorkspaceController, warmUp: PresentationWarmUp?) {
+    val covering = warmUp?.controller?.isCovering == true
+    var wasCovering by remember { mutableStateOf(false) }
+    LaunchedEffect(covering) {
+        if (covering) {
+            wasCovering = true
+        } else if (wasCovering) {
+            wasCovering = false
+            withFrameNanos { }
+            workspace.onRestoreStageFocus?.invoke()
+        }
+    }
+}

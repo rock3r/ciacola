@@ -66,10 +66,6 @@ object PresentationWarmUpPlanner {
         )
         return units
     }
-
-    /** The unit that warms the transition leaving state [stateIndex], if there is one. */
-    fun unitLeaving(plan: List<WarmUpUnit>, stateIndex: Int): WarmUpUnit? =
-        plan.firstOrNull { it.segment == stateIndex && !it.isFinalRest }
 }
 
 /**

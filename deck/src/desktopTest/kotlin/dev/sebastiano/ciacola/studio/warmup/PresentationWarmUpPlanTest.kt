@@ -64,14 +64,6 @@ class PresentationWarmUpPlanTest {
     }
 
     @Test
-    fun `unitLeaving finds the transition after a state but not the final rest`() {
-        val plan = PresentationWarmUpPlanner.plan(states)
-        assertEquals(3, PresentationWarmUpPlanner.unitLeaving(plan, 3)?.segment)
-        assertNull(PresentationWarmUpPlanner.unitLeaving(plan, states.lastIndex))
-        assertNull(PresentationWarmUpPlanner.unitLeaving(plan, 99))
-    }
-
-    @Test
     fun `progress counts units and estimates time from the recent mean`() {
         val progress = WarmUpProgress(totalUnits = 10, window = 2)
         assertEquals(0, progress.percent)

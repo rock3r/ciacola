@@ -110,6 +110,8 @@ import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
+import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpController
+import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveInitialDeckId
 import dev.sebastiano.ciacola.studio.saveSpeakerNote
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
@@ -197,6 +199,7 @@ class QaStudioRule : TestRule {
         evidenceDir: File? = null,
         findingsFile: File? = null,
         captureDir: File? = defaultSpectreCaptureDir(),
+        presentationWarmUp: Boolean = false,
     ): QaStudio = launchStudio(
         automator = automator,
         preset = preset,
@@ -222,6 +225,7 @@ class QaStudioRule : TestRule {
         evidenceDir = evidenceDir,
         findingsFile = findingsFile,
         captureDir = captureDir,
+        presentationWarmUp = presentationWarmUp,
     ).also { launchedStudios += it }
 
     override fun apply(base: Statement, description: Description): Statement {
@@ -309,6 +313,7 @@ class QaStudio internal constructor(
     private val exitAppRef: AtomicReference<(() -> Unit)?>,
     private val appThread: Thread,
     val deckId: String? = null,
+    private val warmUpControllerRef: AtomicReference<PresentationWarmUpController?> = AtomicReference(null),
 ) : AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -345,6 +350,10 @@ class QaStudio internal constructor(
 
     val animatic: Animatic
         get() = checkNotNull(animaticRef.get()) { "Animatic is not active" }
+
+    /** The presentation warm-up, when the studio was launched with `presentationWarmUp = true`. */
+    val warmUpController: PresentationWarmUpController
+        get() = checkNotNull(warmUpControllerRef.get()) { "Presentation warm-up is not wired" }
 
     val input: SyntheticInput by lazy { SyntheticInput() }
 
@@ -787,6 +796,7 @@ fun launchStudio(
     evidenceDir: File? = null,
     findingsFile: File? = null,
     captureDir: File? = defaultSpectreCaptureDir(),
+    presentationWarmUp: Boolean = false,
 ): QaStudio {
     val resolvedWorker = QaPaths.resolveWorker(worker)
     val resolvedEvidenceDir = evidenceDir ?: QaPaths.evidenceDir(worker = resolvedWorker, qaRoot = qaRoot)
@@ -811,6 +821,7 @@ fun launchStudio(
     val timelineWindowRef = AtomicReference<DocumentTimelineWindow?>(null)
     val reviewWindowRef = AtomicReference<SlideReviewWindow?>(null)
     val animaticRef = AtomicReference<Animatic?>(null)
+    val warmUpControllerRef = AtomicReference<PresentationWarmUpController?>(null)
     val inspectionRegistryRef = AtomicReference<StageInspectionRegistry?>(null)
     val elementControllerRef = AtomicReference<DocumentElementInspectorController?>(null)
     val themeControllerRef = AtomicReference<DocumentThemeInspectorController?>(null)
@@ -1530,6 +1541,21 @@ fun launchStudio(
                 },
             )
 
+            if (presentationWarmUp) {
+                val warmUpSession = remember(store, activeDeck.id) {
+                    RenderSession.forPresent(store = store, freeClockMillis = { freeClockMs })
+                }
+                val warmUpConfig = stillConfig.copy(clipScrubbing = true)
+                val qaWarmUp = rememberPresentationWarmUp(
+                    animatic = animatic,
+                    presenting = studioWorkspace.mode == StudioMode.Present,
+                    enabled = true,
+                    warmStoryboard = { rememberDocumentStoryboard(session = warmUpSession, config = warmUpConfig) },
+                )
+                warmUpControllerRef.set(qaWarmUp.controller)
+                shellWindow.warmUp = qaWarmUp
+            }
+
             val deckMenuWindow = rememberDeckMenuWindow(
                 activeDeckProvider = { activeDeck },
                 onSelectDeck = ::switchToDeck,
@@ -1712,5 +1738,6 @@ fun launchStudio(
         exitAppRef = exitAppRef,
         appThread = hostThread,
         deckId = deckId,
+        warmUpControllerRef = warmUpControllerRef,
     )
 }

@@ -72,7 +72,7 @@ class PresentationWarmUpControllerTest {
         assertEquals(listOf<Storyboard.Index?>(start), calls)
         assertEquals(WarmUpPhase.Stopped, controller.phase)
         assertFalse(controller.isCovering)
-        assertTrue(controller.hasUnwarmedUnits)
+        assertEquals(setOf(0), controller.warmedSegments)
     }
 
     @Test
@@ -108,7 +108,6 @@ class PresentationWarmUpControllerTest {
         assertNull(controller.progress)
         assertEquals(0, controller.nextUnit)
         assertTrue(controller.warmedSegments.isEmpty())
-        assertFalse(controller.hasUnwarmedUnits)
     }
 
     @Test
