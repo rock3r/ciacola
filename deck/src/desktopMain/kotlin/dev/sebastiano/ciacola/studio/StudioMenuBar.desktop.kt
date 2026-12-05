@@ -241,7 +241,7 @@ private fun MenuScope.ViewItems(
     )
     actions.onTogglePresentationWarmUp?.let { toggle ->
         CheckboxItem(
-            text = "Warm Up Before Presenting",
+            text = "Warm Up Presentation in Background",
             checked = actions.presentationWarmUp,
             onCheckedChange = { toggle() },
         )

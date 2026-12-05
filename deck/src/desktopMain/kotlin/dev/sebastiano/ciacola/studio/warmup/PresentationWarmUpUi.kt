@@ -1,12 +1,8 @@
-@file:OptIn(ExperimentalJewelApi::class)
-
 package dev.sebastiano.ciacola.studio.warmup
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,280 +11,311 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.rememberWindowState
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
+import java.awt.AWTEvent
+import java.awt.Toolkit
+import java.awt.event.AWTEventListener
+import java.awt.event.MouseEvent
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import org.jetbrains.jewel.foundation.ExperimentalJewelApi
-import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
-import org.jetbrains.jewel.foundation.shortcut.shortcut
+import kotlinx.coroutines.flow.first
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.HorizontalProgressBar
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.typography
 import org.slf4j.LoggerFactory
 
 /** Frames drawn at each sampled point, so the point is recorded and flushed to the GPU at least once. */
 private const val FRAMES_PER_POINT = 2
 
-/** The run waits until the stage size holds this long (entering full screen resizes the window). */
-private const val STABLE_SIZE_MS = 400L
-private const val STABLE_SIZE_POLL_MS = 100L
-private const val STABLE_SIZE_MAX_WAIT_MS = 2_500L
+/** Pause between units, so Studio frames always get the event thread between warm-up frames. */
+private const val UNIT_GAP_MS = 40L
+
+/** Wait after the deck loads before the first pass, so loading the deck stays fast. */
+private const val FIRST_PASS_DELAY_MS = 1_000L
+
+/** Studio must stay unedited this long before a pass re-warms the changed segments. */
+private const val IDLE_AFTER_EDIT_MS = 2_000L
+
+/** A drag counts as finished this long after the mouse button is released. */
+private const val DRAG_SETTLE_MS = 400L
+
+private const val ACTIVITY_POLL_MS = 100L
+
+/** How long "Presentation ready" stays in the Studio notice. */
+private const val READY_NOTICE_MS = 5_000L
+
+/** Where the warm-up window sits: far off every screen, so nobody sees it. */
+private const val OFF_SCREEN_X_DP = -6_000
 
 private val log = LoggerFactory.getLogger("dev.sebastiano.ciacola.WarmUp")
 
 /**
- * Debug switch for measuring where the warm-up must draw. `stage` (the default) draws under the
- * notice in the stage window; `window` draws in a separate, borderless window instead, so its frames
- * use another GPU context. Only the measurements in the pull request need `window`.
- */
-internal const val WARM_UP_HOST_PROPERTY: String = "ciacola.debug.warmUpHost"
-
-/**
- * The presentation warm-up of one Story window: its [controller] and the [stageContent] that the
- * Studio shell draws in place of the live stage while the notice is up.
+ * The background presentation warm-up of one Story window: its [controller], plus what the Studio
+ * shell shows for it ([PresentationWarmUpWindow] and [PresentationWarmUpNotice]).
  */
 @Stable
 class PresentationWarmUp internal constructor(
     val controller: PresentationWarmUpController,
-    val stageContent: @Composable () -> Unit,
+    internal val storyboard: @Composable () -> Storyboard,
 )
 
 /**
- * Runs a presentation warm-up each time [presenting] turns on while [enabled].
+ * Warms the deck in the background while it is open in Studio.
  *
- * [warmStoryboard] builds the storyboard that the warm-up draws. It must render the same slides as
- * the live stage, but through its own render session and without authoring decorators, so nothing
- * the warm-up does reaches the live stage. It is only composed while the notice is up.
+ * The warm-up draws every beat and every slide transition at fixed points in a separate, hidden
+ * window, with its own animatic and render session ([warmStoryboard]), so nothing it does reaches
+ * the live stage. That warms the work shared by the whole process (class loading and compiled code,
+ * text and image caches). It runs at low priority: one unit at a time with a pause in between, and
+ * held while [isBusy] or while the user drags with the mouse.
  *
- * Present now (the button, Esc, or the presenter's Next key) leaves [animatic] where presenting
- * started. A navigation of [animatic] from anywhere else while the notice is up (for example from
- * the presenter view window) also counts as Present now; it returns [animatic] to the resting beat
- * where presenting started.
+ * The first pass starts shortly after the deck loads. After an edit ([contentVersion] changes), a
+ * new pass draws only the units whose slides changed, once Studio has been idle for a moment.
+ * [presenting] holds the work: Present never waits for it.
+ *
+ * [sceneKey] gives the content of a slide by scene index (for example the slide spec and the theme
+ * name), so the warm-up can tell which units changed.
  */
 @Composable
 fun rememberPresentationWarmUp(
     animatic: Animatic,
-    presenting: Boolean,
     enabled: Boolean,
+    presenting: Boolean,
+    contentVersion: Any?,
+    sceneKey: (sceneIndex: Int) -> Any?,
+    isBusy: () -> Boolean,
     warmStoryboard: @Composable () -> Storyboard,
 ): PresentationWarmUp {
     val controller = remember { PresentationWarmUpController() }
-    val scope = rememberCoroutineScope()
     val latestAnimatic by rememberUpdatedState(animatic)
+    val latestSceneKey by rememberUpdatedState(sceneKey)
+    val latestBusy by rememberUpdatedState(isBusy)
     val latestStoryboard by rememberUpdatedState(warmStoryboard)
-    controller.onPresentNow = { index ->
-        log.info("Presentation warm-up stopped by Present now")
-        val live = latestAnimatic
-        // Move the live stage only if something navigated while the notice was up. A start between
-        // two build steps stays as it was, so Present now never snaps back a step.
-        if (index != null && controller.isAwayFromStart(live.currentIndex, live.targetIndex)) {
-            scope.launch { live.jumpTo(index) }
+
+    SideEffect { controller.presenting = presenting }
+
+    val mouse = remember { MouseDragTracker() }
+    DisposableEffect(mouse) {
+        mouse.install()
+        onDispose { mouse.uninstall() }
+    }
+    LaunchedEffect(controller, mouse) {
+        while (true) {
+            controller.heldByActivity = latestBusy() || mouse.isDragging(System.nanoTime())
+            delay(ACTIVITY_POLL_MS)
         }
     }
-    LaunchedEffect(controller, presenting, enabled) {
-        if (presenting && enabled) {
-            val live = latestAnimatic
-            val plan = PresentationWarmUpPlanner.plan(live.stateDescriptors)
-            if (controller.begin(plan, live.currentIndex, live.targetIndex)) {
-                log.info("Presentation warm-up started: {} units", plan.size)
-            }
-        } else {
+
+    LaunchedEffect(controller, enabled, animatic, contentVersion) {
+        if (!enabled) {
             controller.reset()
+            return@LaunchedEffect
         }
+        val firstPass = controller.phase == WarmUpPhase.Idle
+        delay(if (firstPass) FIRST_PASS_DELAY_MS else IDLE_AFTER_EDIT_MS)
+        snapshotFlow { controller.heldByActivity || controller.presenting }.first { !it }
+        val live = latestAnimatic
+        val states = live.stateDescriptors
+        val current = live.currentIndex
+        val startState = states.indexOfFirst {
+            it.sceneIndex == current.sceneIndex && it.frameIndex == current.frameIndex
+        }.coerceAtLeast(0)
+        val plan = PresentationWarmUpPlanner.plan(states, startState = startState, sceneKey = latestSceneKey)
+        val queued = controller.schedule(plan)
+        log.info("Presentation warm-up scheduled: {} of {} units", queued, plan.size)
     }
-    LaunchedEffect(controller, animatic) {
-        snapshotFlow { Triple(controller.isCovering, animatic.currentIndex, animatic.targetIndex) }
-            .collect { (covering, current, target) ->
-                if (covering && controller.isAwayFromStart(current, target)) controller.presentNow()
-            }
-    }
-    return remember(controller) {
-        PresentationWarmUp(controller) {
-            PresentationWarmUpStage(controller) { latestStoryboard() }
-        }
-    }
+
+    return remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
 }
 
-/** The notice over the warm-up drawing. Shown by the Studio shell while [PresentationWarmUpController.isCovering]. */
+/**
+ * The hidden window the warm-up draws in. The Studio shell composes it; it exists only while units
+ * are left and Studio is not presenting, and sizes itself like the Story window.
+ */
 @Composable
-internal fun PresentationWarmUpStage(
-    controller: PresentationWarmUpController,
-    warmStoryboard: @Composable () -> Storyboard,
-) {
-    Box(Modifier.fillMaxSize().testTag("ciacola-warmup-stage")) {
-        when (System.getProperty(WARM_UP_HOST_PROPERTY)) {
-            "window" -> WarmUpSeparateWindow(controller, warmStoryboard)
-            else -> WarmUpRunner(controller, warmStoryboard())
-        }
-        WarmUpNotice(controller)
+fun PresentationWarmUpWindow(warmUp: PresentationWarmUp) {
+    val controller = warmUp.controller
+    if (controller.phase != WarmUpPhase.Warming || controller.presenting) return
+    val density = LocalDensity.current
+    val size = LocalWindowInfo.current.containerSize
+    if (size.width <= 0 || size.height <= 0) return
+    val dpSize = with(density) { DpSize(size.width.toDp(), size.height.toDp()) }
+    val state = rememberWindowState(size = dpSize, position = WindowPosition(OFF_SCREEN_X_DP.dp, 0.dp))
+    Window(
+        onCloseRequest = {},
+        title = "Ciacola warm-up",
+        state = state,
+        undecorated = true,
+        focusable = false,
+        resizable = false,
+    ) {
+        SideEffect { window.isAutoRequestFocus = false }
+        WarmUpRunner(controller, warmUp.storyboard())
     }
 }
 
 /**
- * Draws the deck with its own animatic, one sampled point after the other, as fast as the window
- * draws frames. Each point is a fixed fraction of a segment, not a moment of real time.
+ * Draws the deck with its own animatic, one sampled point after the other. Each point is a fixed
+ * fraction of a segment, not a moment of real time.
  */
 @Composable
 private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: Storyboard) {
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
     Easel(warm, modifier = Modifier.fillMaxSize())
-    val windowInfo = LocalWindowInfo.current
-    val latestSize by rememberUpdatedState(windowInfo.containerSize)
     LaunchedEffect(warm, controller) {
-        awaitStableSize { latestSize }
+        var activeTotal = 0L
         val startedAt = System.nanoTime()
-        while (controller.awaitRunning()) {
-            val unit = controller.plan.getOrNull(controller.nextUnit) ?: break
-            var activeNanos = 0L
-            for (fraction in unit.fractions) {
-                if (!controller.awaitRunning()) return@LaunchedEffect
-                val t0 = System.nanoTime()
-                warm.seekToSegment(unit.segment, fraction, rebuildScene = false)
-                repeat(FRAMES_PER_POINT) { withFrameNanos { } }
-                activeNanos += System.nanoTime() - t0
+        var drawn = 0
+        while (controller.awaitCanRun()) {
+            val unit = controller.nextUnit ?: break
+            val t0 = System.nanoTime()
+            if (unit.segment < warm.stateDescriptors.size) {
+                for (fraction in unit.fractions) {
+                    warm.seekToSegment(unit.segment, fraction, rebuildScene = false)
+                    repeat(FRAMES_PER_POINT) { withFrameNanos { } }
+                }
             }
-            controller.completeUnit(unit, activeNanos)
+            val active = System.nanoTime() - t0
+            activeTotal += active
+            drawn++
+            controller.completeUnit(unit, active)
+            delay(UNIT_GAP_MS)
         }
-        if (controller.phase == WarmUpPhase.Finished) {
+        if (controller.phase == WarmUpPhase.Ready && drawn > 0) {
             log.info(
-                "Presentation warm-up finished: {} units in {} ms",
-                controller.plan.size,
+                "Presentation warm-up finished: {} units, {} ms active, {} ms in all",
+                drawn,
+                activeTotal / 1_000_000L,
                 (System.nanoTime() - startedAt) / 1_000_000L,
             )
         }
     }
 }
 
-private suspend fun awaitStableSize(size: () -> Any) {
-    var last = size()
-    var stableFor = 0L
-    var waited = 0L
-    while (stableFor < STABLE_SIZE_MS && waited < STABLE_SIZE_MAX_WAIT_MS) {
-        delay(STABLE_SIZE_POLL_MS)
-        waited += STABLE_SIZE_POLL_MS
-        val now = size()
-        stableFor = if (now == last) stableFor + STABLE_SIZE_POLL_MS else 0L
-        last = now
-    }
-}
-
 /**
- * The calm notice over the stage: what is happening, how far it got, and the two controls.
- *
- * Its backdrop is a gradient on purpose. Skia turns an opaque single-colour rectangle that covers
- * the whole window into a clear and throws away every draw before it in the frame, so a flat black
- * cover would stop the warm-up drawing from ever reaching the GPU.
+ * The small Studio notice: what the warm-up is doing, how far it got, Pause/Resume and Present now.
+ * When the whole deck is drawn it says "Presentation ready" for a few seconds, then goes away. It is
+ * never shown while presenting.
  */
 @Composable
-private fun WarmUpNotice(controller: PresentationWarmUpController) {
-    val focus = remember { FocusRequester() }
-    val presentNowKeys = setOf(StudioActions.Cancel, StudioActions.Advance, StudioActions.Continue, StudioActions.NextStep)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Black, Color(0xFF0A0A0A))))
-            .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { controller.presentNow() }
-            .shortcut(StudioActions.Advance, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { controller.presentNow() }
-            .shortcut(StudioActions.Continue, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { controller.presentNow() }
-            .shortcut(StudioActions.NextStep, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { controller.presentNow() }
-            // Every other key does nothing while the notice is up: the live stage is not there.
-            .yieldShortcutsToEditor(except = presentNowKeys)
-            .focusRequester(focus)
-            .focusable()
+fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Unit, modifier: Modifier = Modifier) {
+    val controller = warmUp.controller
+    var showReady by remember { mutableStateOf(false) }
+    var sawWork by remember { mutableStateOf(false) }
+    LaunchedEffect(controller.phase) {
+        when (controller.phase) {
+            WarmUpPhase.Warming -> {
+                sawWork = true
+                showReady = false
+            }
+            WarmUpPhase.Ready -> if (sawWork) {
+                sawWork = false
+                showReady = true
+                delay(READY_NOTICE_MS)
+                showReady = false
+            }
+            WarmUpPhase.Idle -> showReady = false
+        }
+    }
+    if (controller.presenting) return
+    val warming = controller.phase == WarmUpPhase.Warming
+    if (!warming && !showReady) return
+
+    @Suppress("UNUSED_VARIABLE")
+    val version = controller.progressVersion
+    val progress = controller.progress
+    val colors = JewelTheme.globalColors
+    Column(
+        modifier = modifier
+            .width(280.dp)
+            .background(colors.panelBackground, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.borders.normal, RoundedCornerShape(6.dp))
+            .padding(12.dp)
             .testTag("ciacola-warmup-notice"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-        @Suppress("UNUSED_VARIABLE")
-        val version = controller.progressVersion
-        val progress = controller.progress
-        val paused = controller.phase == WarmUpPhase.Paused
-        val colors = JewelTheme.globalColors
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .width(360.dp)
-                .background(JewelTheme.globalColors.panelBackground, RoundedCornerShape(6.dp))
-                .border(1.dp, colors.borders.normal, RoundedCornerShape(6.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Optimising presentation")
-            HorizontalProgressBar(
-                progress = progress?.fraction ?: 0f,
-                modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-progress"),
-            )
-            val status = when {
-                paused -> "Paused at ${progress?.percent ?: 0}%"
-                else -> "${progress?.percent ?: 0}% · ${WarmUpProgress.formatEta(progress?.etaMillis)}"
-            }
-            Text(status, color = colors.text.info, modifier = Modifier.testTag("ciacola-warmup-status"))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { controller.togglePause() },
-                    modifier = Modifier.testTag("ciacola-warmup-pause"),
-                ) { Text(if (paused) "Resume" else "Pause") }
-                DefaultButton(
-                    onClick = { controller.presentNow() },
-                    modifier = Modifier.testTag("ciacola-warmup-present-now"),
-                ) { Text("Present now") }
-            }
-            Text("Esc or Next presents now", color = colors.text.info, style = JewelTheme.typography.small)
+        if (!warming) {
+            Text("Presentation ready", modifier = Modifier.testTag("ciacola-warmup-ready"))
+            return@Column
+        }
+        Text("Optimising presentation")
+        HorizontalProgressBar(
+            progress = progress?.fraction ?: 0f,
+            modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-progress"),
+        )
+        val percent = progress?.percent ?: 0
+        val status = when {
+            controller.userPaused -> "Paused at $percent%"
+            controller.heldByActivity -> "$percent% · Waiting while you edit"
+            else -> "$percent% · ${WarmUpProgress.formatEta(progress?.etaMillis)}"
+        }
+        Text(status, color = colors.text.info, modifier = Modifier.testTag("ciacola-warmup-status"))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { controller.togglePause() },
+                modifier = Modifier.testTag("ciacola-warmup-pause"),
+            ) { Text(if (controller.userPaused) "Resume" else "Pause") }
+            DefaultButton(
+                onClick = onPresentNow,
+                modifier = Modifier.testTag("ciacola-warmup-present-now"),
+            ) { Text("Present now") }
         }
     }
 }
 
 /**
- * Debug only ([WARM_UP_HOST_PROPERTY] = `window`): draws the warm-up in a separate borderless
- * window of the stage's size, placed off screen, so its frames go through a different GPU context
- * than the stage. Used to measure whether such a window warms the stage.
+ * Watches the mouse in every window of the app, so the warm-up can hold while the user drags:
+ * moving a node, scrubbing the timeline, resizing a panel.
  */
-@Composable
-private fun WarmUpSeparateWindow(
-    controller: PresentationWarmUpController,
-    warmStoryboard: @Composable () -> Storyboard,
-) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val size = LocalWindowInfo.current.containerSize
-    val dpSize = with(density) { androidx.compose.ui.unit.DpSize(size.width.toDp(), size.height.toDp()) }
-    androidx.compose.ui.window.Window(
-        onCloseRequest = {},
-        title = "Warm-up",
-        undecorated = true,
-        focusable = false,
-        state = androidx.compose.ui.window.rememberWindowState(
-            size = dpSize,
-            position = androidx.compose.ui.window.WindowPosition(
-                (System.getProperty("ciacola.debug.warmUpWindowX")?.toIntOrNull() ?: -6000).dp,
-                0.dp,
-            ),
-        ),
-    ) {
-        WarmUpRunner(controller, warmStoryboard())
+private class MouseDragTracker : AWTEventListener {
+    @Volatile private var buttonDown = false
+
+    @Volatile private var lastReleaseNanos = 0L
+
+    fun install() {
+        runCatching {
+            Toolkit.getDefaultToolkit().addAWTEventListener(this, AWTEvent.MOUSE_EVENT_MASK)
+        }
     }
+
+    fun uninstall() {
+        runCatching { Toolkit.getDefaultToolkit().removeAWTEventListener(this) }
+    }
+
+    override fun eventDispatched(event: AWTEvent) {
+        when (event.id) {
+            MouseEvent.MOUSE_PRESSED -> buttonDown = true
+            MouseEvent.MOUSE_RELEASED -> {
+                buttonDown = false
+                lastReleaseNanos = System.nanoTime()
+            }
+        }
+    }
+
+    fun isDragging(nowNanos: Long): Boolean =
+        buttonDown || (lastReleaseNanos != 0L && nowNanos - lastReleaseNanos < DRAG_SETTLE_MS * 1_000_000L)
 }

@@ -10,6 +10,9 @@ import dev.bnorm.storyboard.easel.Animatic
  * step inside a slide) and every slide transition, including the start and end boundary states that
  * the animatic places between slides. The last state of the deck has no segment after it, so its
  * unit has the single fraction `0`, which draws it at rest.
+ *
+ * [key] identifies what the unit draws: the content of the slides at both ends and the beats. A unit
+ * whose key was already warmed does not need to be drawn again after an edit elsewhere in the deck.
  */
 data class WarmUpUnit(
     val segment: Int,
@@ -18,6 +21,7 @@ data class WarmUpUnit(
     val toSceneIndex: Int,
     val toFrameIndex: Int,
     val fractions: List<Float>,
+    val key: Any? = null,
 ) {
     /** `true` for the unit that only draws the last state at rest. */
     val isFinalRest: Boolean get() = fractions.size == 1 && fractions[0] == 0f &&
@@ -33,10 +37,18 @@ object PresentationWarmUpPlanner {
      */
     val DefaultFractions: List<Float> = listOf(0f, 0.25f, 0.5f, 0.75f)
 
-    /** Plans one unit per segment of [states], then one unit for the last state at rest. */
+    /**
+     * Plans one unit per segment of [states], then one unit for the last state at rest.
+     *
+     * The units come in the order the talk will most likely need them: from [startState] forwards to
+     * the end of the deck, then the segments before [startState]. [sceneKey] gives the content of a
+     * slide (by scene index), so a unit's key changes when either of its slides changes.
+     */
     fun plan(
         states: List<Animatic.StateDescriptor>,
         fractions: List<Float> = DefaultFractions,
+        startState: Int = 0,
+        sceneKey: (sceneIndex: Int) -> Any? = { it },
     ): List<WarmUpUnit> {
         require(fractions.isNotEmpty()) { "fractions must not be empty" }
         require(fractions.all { it in 0f..1f }) { "fractions must be in 0..1, got $fractions" }
@@ -53,6 +65,10 @@ object PresentationWarmUpPlanner {
                 toSceneIndex = to.sceneIndex,
                 toFrameIndex = to.frameIndex,
                 fractions = sorted,
+                key = UnitKey(
+                    sceneKey(from.sceneIndex), from.frameIndex,
+                    sceneKey(to.sceneIndex), to.frameIndex, sorted,
+                ),
             )
         }
         val last = states.last()
@@ -63,15 +79,25 @@ object PresentationWarmUpPlanner {
             toSceneIndex = last.sceneIndex,
             toFrameIndex = last.frameIndex,
             fractions = listOf(0f),
+            key = UnitKey(sceneKey(last.sceneIndex), last.frameIndex, null, -1, listOf(0f)),
         )
-        return units
+        val start = startState.coerceIn(0, units.lastIndex)
+        return units.subList(start, units.size) + units.subList(0, start)
     }
+
+    private data class UnitKey(
+        val from: Any?,
+        val fromFrame: Int,
+        val to: Any?,
+        val toFrame: Int,
+        val fractions: List<Float>,
+    )
 }
 
 /**
- * Progress and remaining-time estimate of a warm-up run.
+ * Progress and remaining-time estimate of a warm-up pass.
  *
- * The estimate uses the mean time of the last [window] completed units, so it follows the run as
+ * The estimate uses the mean time of the last [window] completed units, so it follows the pass as
  * the cost per unit drops (the first units pay for most of the one-time work). Time spent paused is
  * not counted, because the caller reports only the active time of each unit.
  */

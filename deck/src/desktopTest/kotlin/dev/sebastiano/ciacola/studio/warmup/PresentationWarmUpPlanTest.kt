@@ -64,6 +64,30 @@ class PresentationWarmUpPlanTest {
     }
 
     @Test
+    fun `plan starts at the current state and wraps around to the segments before it`() {
+        val plan = PresentationWarmUpPlanner.plan(states, startState = 4)
+        assertEquals(listOf(4, 5, 6, 0, 1, 2, 3), plan.map { it.segment })
+        assertEquals(
+            PresentationWarmUpPlanner.plan(states).map { it.segment },
+            PresentationWarmUpPlanner.plan(states, startState = -3).map { it.segment },
+        )
+        assertEquals(listOf(6, 0, 1, 2, 3, 4, 5), PresentationWarmUpPlanner.plan(states, startState = 99).map { it.segment })
+    }
+
+    @Test
+    fun `unit keys change only for units that touch a changed slide`() {
+        val before = PresentationWarmUpPlanner.plan(states, sceneKey = { "slide-$it-v1" })
+        val after = PresentationWarmUpPlanner.plan(
+            states,
+            sceneKey = { if (it == 1) "slide-1-v2" else "slide-$it-v1" },
+        )
+        val changed = before.zip(after).filter { (a, b) -> a.key != b.key }.map { it.first.segment }
+        // Segment 3 crosses into slide 1, and 4..6 are inside slide 1.
+        assertEquals(listOf(3, 4, 5, 6), changed)
+        assertEquals(before.map { it.key }.toSet().size, before.size, "every unit has its own key")
+    }
+
+    @Test
     fun `progress counts units and estimates time from the recent mean`() {
         val progress = WarmUpProgress(totalUnits = 10, window = 2)
         assertEquals(0, progress.percent)

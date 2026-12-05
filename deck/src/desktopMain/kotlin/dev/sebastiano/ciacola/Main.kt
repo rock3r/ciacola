@@ -480,19 +480,25 @@ private fun ApplicationScope.CiacolaStudioApplication(
         paused = studioWorkspace.isTimelineBackgroundSyncPaused,
     )
 
-    // Presentation warm-up: draws every beat and transition once under a notice when presenting starts.
+    // Presentation warm-up: draws every beat and transition in the background while the deck is open
+    // in Studio, so the first play of each transition while presenting has fewer slow frames.
     var warmUpEnabled by remember(rootStoryboardDir) { mutableStateOf(loadPresentationWarmUpEnabled(rootStoryboardDir)) }
     val presentationWarmUp = rememberPresentationWarmUp(
         animatic = animatic,
-        presenting = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present,
         enabled = warmUpEnabled,
+        presenting = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present,
+        contentVersion = store.revision to themeController.activeThemeName,
+        sceneKey = { sceneIndex ->
+            store.document.slides.filterNot { it.skipped }.getOrNull(sceneIndex) to themeController.activeThemeName
+        },
+        isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
         warmStoryboard = renderPipelines.warmUpStoryboard,
     )
 
     AutoAdvanceEffect(
         animatic = animatic,
         session = renderPipelines.liveSession,
-        enabled = !studioWorkspace.isStudioOpen && !presentationWarmUp.controller.isCovering,
+        enabled = !studioWorkspace.isStudioOpen,
         isScrubbing = timelineController.hasActiveGesture || timelineController.isScrubbingRuler,
     )
 
@@ -661,7 +667,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         slideIdAt = { sceneIndex -> currentDoc.slides.filterNot { it.skipped }.getOrNull(sceneIndex)?.id },
         onEnterPresent = { studioWorkspace.switchMode(dev.sebastiano.ciacola.studio.StudioMode.Present) },
         onExitApplication = ::requestExitApplication,
-        isWarmingUp = { presentationWarmUp.controller.isCovering },
+        isWarmingUp = {
+            warmUpEnabled && presentationWarmUp.controller.phase != dev.sebastiano.ciacola.studio.warmup.WarmUpPhase.Ready
+        },
     )
 
     val isAnyTextInputActive = {

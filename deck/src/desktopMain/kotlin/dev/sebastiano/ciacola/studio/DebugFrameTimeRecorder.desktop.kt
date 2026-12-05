@@ -114,7 +114,6 @@ internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Dou
         this[(ceil(fraction * size).toInt() - 1).coerceIn(0, lastIndex)]
 }
 
-private const val WARM_UP_START_GRACE_MS = 500L
 private const val WARM_UP_POLL_MS = 100L
 
 /** Names the window a frame belongs to: the beat on stage, or the transition towards it. */
@@ -240,10 +239,9 @@ internal fun DebugFrameTimeRecorderEffect(
     val dwellMs = DebugFrameTimes.autoAdvanceDwellMs ?: return
     LaunchedEffect(recorder, animatic) {
         delay(DebugFrameTimes.AUTO_ADVANCE_START_DELAY_MS)
-        latestEnterPresent()
-        // Let a presentation warm-up start and finish before the measured run.
-        delay(WARM_UP_START_GRACE_MS)
+        // Let the background presentation warm-up finish before the measured run.
         while (isActive && latestWarmingUp()) delay(WARM_UP_POLL_MS)
+        latestEnterPresent()
         // The app restores the last viewed beat, so start the run from the first beat.
         animatic.jumpTo(animatic.storyboard.indices.first())
         delay(dwellMs)

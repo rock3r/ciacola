@@ -6,58 +6,52 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import dev.bnorm.storyboard.Storyboard
 import kotlinx.coroutines.flow.first
 
-/** Where a presentation warm-up run is. */
+/** Where the background presentation warm-up is. */
 enum class WarmUpPhase {
-    /** No run: not presenting, or warm-up is off. */
+    /** Nothing scheduled: warm-up is off, or no deck is loaded yet. */
     Idle,
 
-    /** Drawing the deck under the notice. */
-    Running,
+    /** Some units of the deck are not drawn yet. */
+    Warming,
 
-    /** Stopped by Pause; the notice stays until Resume or Present now. */
-    Paused,
-
-    /** Every unit was drawn. */
-    Finished,
-
-    /** Stopped early by Present now; some units were not drawn. */
-    Stopped,
+    /** Every unit of the current deck is drawn: the presentation is ready. */
+    Ready,
 }
 
 /**
- * State of the presentation warm-up: which units are done, the progress, and the controls of the
- * notice (Pause, Resume and Present now).
+ * State of the background presentation warm-up: which units are drawn, which are left, the
+ * progress, and the reasons the work is held.
  *
- * The controller holds no presentation state. The warm-up draws the deck with its own animatic and
- * its own render session, so the live animatic, its loops, auto-advance, the speaker timer and the
- * playback statistics never see the warm-up frames. While the notice covers the stage the live stage
- * is not composed at all; when the notice goes away the live stage composes again from scratch where
- * presenting started, so it starts clean.
+ * The warm-up runs while the deck is open in Studio. It never runs while presenting: Present starts
+ * at once, and the warm-up is held ([presenting]) until Studio is back. Work is also held while the
+ * user pauses it ([userPaused]) and while they drag or scrub ([heldByActivity]), so Studio stays
+ * smooth.
+ *
+ * Units are remembered by [WarmUpUnit.key]. After an edit, [schedule] queues only the units whose
+ * slides changed.
  */
 @Stable
 class PresentationWarmUpController {
     var phase: WarmUpPhase by mutableStateOf(WarmUpPhase.Idle)
         private set
 
-    /** The units of the current run; empty while [phase] is [WarmUpPhase.Idle]. */
-    var plan: List<WarmUpUnit> = emptyList()
+    /** Set by the Pause button in the Studio notice. */
+    var userPaused: Boolean by mutableStateOf(false)
         private set
 
-    /** The live animatic's current state when presenting started. */
-    var startIndex: Storyboard.Index? = null
+    /** Set while the user drags or scrubs in Studio. */
+    var heldByActivity: Boolean by mutableStateOf(false)
+
+    /** Set while presenting. Present never waits for the warm-up. */
+    var presenting: Boolean by mutableStateOf(false)
+
+    /** The units still to draw, most valuable first. */
+    var pending: List<WarmUpUnit> by mutableStateOf(emptyList())
         private set
 
-    /**
-     * The live animatic's target state when presenting started. It differs from [startIndex] when
-     * presenting starts while the timeline is scrubbed between two build steps.
-     */
-    var startTarget: Storyboard.Index? = null
-        private set
-
-    /** Progress of the current run, or `null` while idle. Read [progressVersion] to observe it. */
+    /** Progress of the current pass, or `null` while idle. Read [progressVersion] to observe it. */
     var progress: WarmUpProgress? = null
         private set
 
@@ -65,108 +59,61 @@ class PresentationWarmUpController {
     var progressVersion: Int by mutableIntStateOf(0)
         private set
 
-    /** Index in [plan] of the next unit to draw. */
-    var nextUnit: Int = 0
-        private set
+    private val warmedKeys = HashSet<Any?>()
 
-    private val warmed = HashSet<Int>()
+    /** How many distinct units have been drawn since the deck was loaded. */
+    val warmedCount: Int get() = warmedKeys.size
 
-    /** Segments drawn by this run. */
-    val warmedSegments: Set<Int> get() = warmed
+    /** `true` when units are left and nothing holds the work. */
+    val canRun: Boolean
+        get() = phase == WarmUpPhase.Warming && !userPaused && !heldByActivity && !presenting
 
-    /**
-     * Called once by [presentNow] with the resting beat to return the live stage to ([startTarget]).
-     * The caller moves the live stage only if [isAwayFromStart] says something moved it.
-     */
-    var onPresentNow: ((Storyboard.Index?) -> Unit)? = null
-
-    /** `true` while the notice covers the stage and the live stage is not composed. */
-    val isCovering: Boolean get() = phase == WarmUpPhase.Running || phase == WarmUpPhase.Paused
+    /** The next unit to draw, or `null` when none is left. */
+    val nextUnit: WarmUpUnit? get() = pending.firstOrNull()
 
     /**
-     * Starts a run over [units] with the live animatic at [startIndex] heading to [startTarget].
-     * An empty plan finishes at once. Returns `false` (and changes nothing) while a run is already
-     * covering the stage.
+     * Queues the units of [units] that are not drawn yet, keeping their order, and starts a new
+     * progress count for them. Returns how many units were queued.
      */
-    fun begin(
-        units: List<WarmUpUnit>,
-        startIndex: Storyboard.Index,
-        startTarget: Storyboard.Index = startIndex,
-    ): Boolean {
-        if (isCovering) return false
-        plan = units
-        this.startIndex = startIndex
-        this.startTarget = startTarget
-        progress = WarmUpProgress(units.size)
-        nextUnit = 0
-        warmed.clear()
+    fun schedule(units: List<WarmUpUnit>): Int {
+        val todo = units.filter { it.key !in warmedKeys }.distinctBy { it.key }
+        pending = todo
+        progress = WarmUpProgress(todo.size)
         progressVersion++
-        phase = if (units.isEmpty()) WarmUpPhase.Finished else WarmUpPhase.Running
-        return true
+        phase = if (todo.isEmpty()) WarmUpPhase.Ready else WarmUpPhase.Warming
+        return todo.size
     }
 
-    /** Records that [unit] was drawn, after [activeNanos] of active (not paused) work. */
+    /** Records that [unit] was drawn, after [activeNanos] of active (not held) work. */
     fun completeUnit(unit: WarmUpUnit, activeNanos: Long) {
-        warmed += unit.segment
-        if (phase == WarmUpPhase.Running || phase == WarmUpPhase.Paused) {
-            if (plan.getOrNull(nextUnit) == unit) nextUnit++
-            progress?.recordUnit(activeNanos)
-            progressVersion++
-            if (nextUnit >= plan.size) phase = WarmUpPhase.Finished
-        }
-    }
-
-    fun pause() {
-        if (phase == WarmUpPhase.Running) phase = WarmUpPhase.Paused
-    }
-
-    fun resume() {
-        if (phase == WarmUpPhase.Paused) phase = WarmUpPhase.Running
+        warmedKeys += unit.key
+        if (unit !in pending) return
+        pending = pending - unit
+        progress?.recordUnit(activeNanos)
+        progressVersion++
+        if (pending.isEmpty() && phase == WarmUpPhase.Warming) phase = WarmUpPhase.Ready
     }
 
     fun togglePause() {
-        if (phase == WarmUpPhase.Paused) resume() else pause()
+        userPaused = !userPaused
     }
 
-    /**
-     * Stops the run at once and uncovers the stage on [startIndex]. Does nothing unless the notice
-     * is up. Returns `true` if it stopped a run.
-     */
-    fun presentNow(): Boolean {
-        if (!isCovering) return false
-        phase = if (nextUnit >= plan.size) WarmUpPhase.Finished else WarmUpPhase.Stopped
-        onPresentNow?.invoke(startTarget)
-        return true
-    }
-
-    /**
-     * `true` when the live animatic at [current] heading to [target] is no longer where it was when
-     * the run started, so something navigated while the notice was up. A start between two build
-     * steps is not a navigation.
-     */
-    fun isAwayFromStart(current: Storyboard.Index, target: Storyboard.Index): Boolean {
-        val start = startIndex ?: return false
-        return current != start || target != (startTarget ?: start)
-    }
-
-    /** Ends everything without moving the live stage, for example when presenting ends. */
+    /** Forgets every drawn unit and stops, for example when warm-up is turned off or the deck changes. */
     fun reset() {
         phase = WarmUpPhase.Idle
-        plan = emptyList()
-        startIndex = null
-        startTarget = null
+        pending = emptyList()
         progress = null
-        nextUnit = 0
-        warmed.clear()
+        warmedKeys.clear()
+        userPaused = false
         progressVersion++
     }
 
     /**
-     * Suspends while the run is paused. Returns `true` when the run may go on, `false` once it no
-     * longer covers the stage (finished, stopped or reset).
+     * Suspends while the work is held. Returns `true` when a unit may be drawn, `false` once
+     * nothing is left (ready or reset).
      */
-    suspend fun awaitRunning(): Boolean {
-        val settled = snapshotFlow { phase }.first { it != WarmUpPhase.Paused }
-        return settled == WarmUpPhase.Running
+    suspend fun awaitCanRun(): Boolean {
+        snapshotFlow { phase != WarmUpPhase.Warming || canRun }.first { it }
+        return canRun
     }
 }

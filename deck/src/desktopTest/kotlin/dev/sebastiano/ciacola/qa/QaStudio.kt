@@ -1548,8 +1548,11 @@ fun launchStudio(
                 val warmUpConfig = stillConfig.copy(clipScrubbing = true)
                 val qaWarmUp = rememberPresentationWarmUp(
                     animatic = animatic,
-                    presenting = studioWorkspace.mode == StudioMode.Present,
                     enabled = true,
+                    presenting = studioWorkspace.mode == StudioMode.Present,
+                    contentVersion = store.revision,
+                    sceneKey = { sceneIndex -> store.document.slides.filterNot { it.skipped }.getOrNull(sceneIndex) },
+                    isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
                     warmStoryboard = { rememberDocumentStoryboard(session = warmUpSession, config = warmUpConfig) },
                 )
                 warmUpControllerRef.set(qaWarmUp.controller)

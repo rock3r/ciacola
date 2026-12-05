@@ -1,165 +1,146 @@
 package dev.sebastiano.ciacola.studio.warmup
 
-import dev.bnorm.storyboard.Storyboard
-import kotlinx.coroutines.runBlocking
+import androidx.compose.runtime.snapshots.Snapshot
+import dev.bnorm.storyboard.easel.Animatic
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 
 class PresentationWarmUpControllerTest {
-    private val units = (0 until 3).map { i ->
-        WarmUpUnit(i, 0, i, 0, i + 1, PresentationWarmUpPlanner.DefaultFractions)
-    }
-    private val start = Storyboard.Index(0, 1)
+    private val states = listOf(
+        Animatic.StateDescriptor(0, 0, 0, isBoundaryStart = false, isBoundaryEnd = false),
+        Animatic.StateDescriptor(1, 0, 1, isBoundaryStart = false, isBoundaryEnd = true),
+        Animatic.StateDescriptor(2, 1, 0, isBoundaryStart = true, isBoundaryEnd = false),
+        Animatic.StateDescriptor(3, 1, 1, isBoundaryStart = false, isBoundaryEnd = false),
+    )
+
+    private fun plan(slide1: String = "v1") =
+        PresentationWarmUpPlanner.plan(states, sceneKey = { if (it == 1) "slide-1-$slide1" else "slide-$it" })
 
     @Test
-    fun `a run covers the stage until every unit is drawn`() {
+    fun `starts idle and cannot run`() {
         val controller = PresentationWarmUpController()
-        assertTrue(controller.begin(units, start))
-        assertEquals(WarmUpPhase.Running, controller.phase)
-        assertTrue(controller.isCovering)
-
-        units.forEach { controller.completeUnit(it, 1_000_000L) }
-
-        assertEquals(WarmUpPhase.Finished, controller.phase)
-        assertFalse(controller.isCovering)
-        assertEquals(100, controller.progress?.percent)
-        assertEquals(setOf(0, 1, 2), controller.warmedSegments)
-    }
-
-    @Test
-    fun `an empty plan finishes at once`() {
-        val controller = PresentationWarmUpController()
-        assertTrue(controller.begin(emptyList(), start))
-        assertEquals(WarmUpPhase.Finished, controller.phase)
-        assertFalse(controller.isCovering)
-    }
-
-    @Test
-    fun `begin is refused while a run covers the stage`() {
-        val controller = PresentationWarmUpController()
-        controller.begin(units, start)
-        assertFalse(controller.begin(units.take(1), Storyboard.Index(1, 0)))
-        assertEquals(units, controller.plan)
-        assertEquals(start, controller.startIndex)
-    }
-
-    @Test
-    fun `pause and resume keep the notice up`() {
-        val controller = PresentationWarmUpController()
-        controller.begin(units, start)
-        controller.togglePause()
-        assertEquals(WarmUpPhase.Paused, controller.phase)
-        assertTrue(controller.isCovering)
-        controller.togglePause()
-        assertEquals(WarmUpPhase.Running, controller.phase)
-    }
-
-    @Test
-    fun `present now stops the run and returns the stage to the start beat once`() {
-        val controller = PresentationWarmUpController()
-        val calls = mutableListOf<Storyboard.Index?>()
-        controller.onPresentNow = { calls += it }
-        controller.begin(units, start)
-        controller.completeUnit(units[0], 1L)
-        controller.pause()
-
-        assertTrue(controller.presentNow())
-        assertFalse(controller.presentNow())
-
-        assertEquals(listOf<Storyboard.Index?>(start), calls)
-        assertEquals(WarmUpPhase.Stopped, controller.phase)
-        assertFalse(controller.isCovering)
-        assertEquals(setOf(0), controller.warmedSegments)
-    }
-
-    @Test
-    fun `a start between two build steps is not a navigation`() {
-        val controller = PresentationWarmUpController()
-        val current = Storyboard.Index(0, 1)
-        val target = Storyboard.Index(0, 2)
-        controller.begin(units, current, target)
-
-        assertFalse(controller.isAwayFromStart(current, target), "the scrubbed start itself")
-        assertTrue(controller.isCovering, "the run keeps going")
-        assertTrue(controller.isAwayFromStart(target, target), "settling counts as moving away")
-        assertTrue(controller.isAwayFromStart(current, Storyboard.Index(0, 3)), "a new target counts")
-        assertTrue(controller.isAwayFromStart(Storyboard.Index(1, 0), Storyboard.Index(1, 0)))
-    }
-
-    @Test
-    fun `present now from a scrubbed start reports the resting target, not the step before`() {
-        val controller = PresentationWarmUpController()
-        val calls = mutableListOf<Storyboard.Index?>()
-        controller.onPresentNow = { calls += it }
-        controller.begin(units, Storyboard.Index(0, 1), Storyboard.Index(0, 2))
-
-        assertTrue(controller.presentNow())
-
-        assertEquals(listOf<Storyboard.Index?>(Storyboard.Index(0, 2)), calls)
-        assertEquals(Storyboard.Index(0, 1), controller.startIndex)
-        assertEquals(Storyboard.Index(0, 2), controller.startTarget)
-    }
-
-    @Test
-    fun `a resting start is away as soon as either index changes`() {
-        val controller = PresentationWarmUpController()
-        controller.begin(units, start)
-        assertFalse(controller.isAwayFromStart(start, start))
-        assertTrue(controller.isAwayFromStart(start, Storyboard.Index(0, 2)))
-        assertEquals(start, controller.startTarget)
-    }
-
-    @Test
-    fun `nothing is away from the start while idle`() {
-        val controller = PresentationWarmUpController()
-        assertFalse(controller.isAwayFromStart(start, Storyboard.Index(3, 0)))
-    }
-
-    @Test
-    fun `present now does nothing when no run covers the stage`() {
-        val controller = PresentationWarmUpController()
-        var called = false
-        controller.onPresentNow = { called = true }
-        assertFalse(controller.presentNow())
-        assertFalse(called)
         assertEquals(WarmUpPhase.Idle, controller.phase)
-    }
-
-    @Test
-    fun `units finished after present now do not move progress`() {
-        val controller = PresentationWarmUpController()
-        controller.begin(units, start)
-        controller.presentNow()
-        controller.completeUnit(units[0], 1L)
-        assertEquals(0, controller.progress?.completedUnits)
-        assertEquals(WarmUpPhase.Stopped, controller.phase)
-    }
-
-    @Test
-    fun `reset clears every trace of the run`() {
-        val controller = PresentationWarmUpController()
-        controller.begin(units, start)
-        controller.completeUnit(units[0], 1L)
-        controller.reset()
-
-        assertEquals(WarmUpPhase.Idle, controller.phase)
-        assertTrue(controller.plan.isEmpty())
-        assertNull(controller.startIndex)
-        assertNull(controller.startTarget)
+        assertFalse(controller.canRun)
+        assertNull(controller.nextUnit)
         assertNull(controller.progress)
-        assertEquals(0, controller.nextUnit)
-        assertTrue(controller.warmedSegments.isEmpty())
     }
 
     @Test
-    fun `awaitRunning reports whether the run may go on`() = runBlocking {
+    fun `schedule queues every unit and completing them all makes the presentation ready`() {
         val controller = PresentationWarmUpController()
-        controller.begin(units, start)
-        assertTrue(controller.awaitRunning())
-        controller.presentNow()
-        assertFalse(controller.awaitRunning())
+        val units = plan()
+        assertEquals(units.size, controller.schedule(units))
+        assertEquals(WarmUpPhase.Warming, controller.phase)
+        assertTrue(controller.canRun)
+
+        units.forEachIndexed { i, unit ->
+            assertEquals(unit, controller.nextUnit)
+            controller.completeUnit(unit, activeNanos = 10_000_000L)
+            assertEquals(i + 1, controller.progress?.completedUnits)
+        }
+        assertEquals(WarmUpPhase.Ready, controller.phase)
+        assertFalse(controller.canRun)
+        assertEquals(100, controller.progress?.percent)
+        assertEquals(units.size, controller.warmedCount)
+    }
+
+    @Test
+    fun `after an edit only the units that touch the changed slide are scheduled again`() {
+        val controller = PresentationWarmUpController()
+        plan().forEach { controller.schedule(listOf(it)); controller.completeUnit(it, 1L) }
+
+        val edited = plan(slide1 = "v2")
+        val queued = controller.schedule(edited)
+        // Segment 1 crosses into slide 1; segments 2 and 3 (the final rest) are inside it.
+        assertEquals(listOf(1, 2, 3), controller.pending.map { it.segment })
+        assertEquals(3, queued)
+        assertEquals(3, controller.progress?.totalUnits)
+
+        assertEquals(0, controller.schedule(plan(slide1 = "v2").filter { it.segment == 0 }))
+        assertEquals(WarmUpPhase.Ready, controller.phase, "nothing new to draw means ready at once")
+    }
+
+    @Test
+    fun `nothing changed means ready without any work`() {
+        val controller = PresentationWarmUpController()
+        val units = plan()
+        controller.schedule(units)
+        units.forEach { controller.completeUnit(it, 1L) }
+        assertEquals(0, controller.schedule(plan()))
+        assertEquals(WarmUpPhase.Ready, controller.phase)
+    }
+
+    @Test
+    fun `pause, activity and presenting each hold the work`() {
+        val controller = PresentationWarmUpController()
+        controller.schedule(plan())
+        assertTrue(controller.canRun)
+
+        controller.togglePause()
+        assertTrue(controller.userPaused)
+        assertFalse(controller.canRun)
+        controller.togglePause()
+        assertTrue(controller.canRun)
+
+        controller.heldByActivity = true
+        assertFalse(controller.canRun)
+        controller.heldByActivity = false
+
+        controller.presenting = true
+        assertFalse(controller.canRun, "the warm-up never runs while presenting")
+        controller.presenting = false
+        assertTrue(controller.canRun)
+    }
+
+    @Test
+    fun `a unit completed after a reschedule does not count against the new pass`() {
+        val controller = PresentationWarmUpController()
+        val units = plan()
+        controller.schedule(units)
+        val stale = units.first()
+        controller.schedule(units.drop(1))
+        controller.completeUnit(stale, 1L)
+        assertEquals(0, controller.progress?.completedUnits)
+        assertEquals(units.size - 1, controller.pending.size)
+        assertEquals(1, controller.warmedCount, "the drawn unit is still remembered")
+    }
+
+    @Test
+    fun `reset forgets every drawn unit`() {
+        val controller = PresentationWarmUpController()
+        val units = plan()
+        controller.schedule(units)
+        controller.completeUnit(units.first(), 1L)
+        controller.togglePause()
+        controller.reset()
+        assertEquals(WarmUpPhase.Idle, controller.phase)
+        assertFalse(controller.userPaused)
+        assertEquals(0, controller.warmedCount)
+        assertEquals(units.size, controller.schedule(units))
+    }
+
+    @Test
+    fun `awaitCanRun waits while held and returns false once nothing is left`() = runBlocking {
+        val controller = PresentationWarmUpController()
+        val units = plan()
+        controller.schedule(units)
+        controller.heldByActivity = true
+        val waiting = async { controller.awaitCanRun() }
+        repeat(5) { yield() }
+        assertFalse(waiting.isCompleted)
+        controller.heldByActivity = false
+        // Studio's recomposer sends these; a plain test has to send them itself.
+        Snapshot.sendApplyNotifications()
+        assertTrue(withTimeout(2_000) { waiting.await() })
+
+        units.forEach { controller.completeUnit(it, 1L) }
+        assertFalse(withTimeout(2_000) { controller.awaitCanRun() })
     }
 }
