@@ -36,6 +36,12 @@ fun rememberStudioInsightsController(
             workspace.timelineController.currentPresentedSceneIndex.coerceAtLeast(0)
         }
     }
+    DisposableEffect(controller, workspace) {
+        // Credential helpers read the live presenting state, so even the frame before the Present
+        // pause hook runs cannot show an authorization prompt on stage.
+        controller.credentialGate.bindPresentingSignal { workspace.isAudiencePresenting }
+        onDispose { controller.credentialGate.unbindPresentingSignal() }
+    }
     DisposableEffect(controller) {
         onDispose {
             if (workspace.insightsController === controller) {

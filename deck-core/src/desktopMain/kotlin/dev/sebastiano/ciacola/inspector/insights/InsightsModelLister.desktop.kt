@@ -49,7 +49,9 @@ class InsightsModelLister(
         val token = when (credential) {
             is CredentialResolution.BearerToken -> credential.token
             CredentialResolution.Keyless -> null
-            is CredentialResolution.MissingOrInvalid -> return null
+            is CredentialResolution.MissingOrInvalid,
+            is CredentialResolution.Deferred,
+            -> return null
         }
         val response = try {
             transport.get(url, token, timeoutMs)

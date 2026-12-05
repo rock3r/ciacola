@@ -782,6 +782,11 @@ class StudioInsightsControllerTest {
             val controller = StudioInsightsController(
                 lintController = lint,
                 appPaths = paths,
+                // A fake helper that never resolves: tests must not start the real `op` CLI.
+                credentialResolver = InsightsCredentialResolver(
+                    env = { null },
+                    commandRunner = InsightsCommandRunner { _, _ -> InsightsCommandOutput(1, "", "not signed in") },
+                ),
                 evaluatorFactory = { p, _ ->
                     SystemOneInsightsEvaluator(
                         client = FakeDecisionClient(gateDeferred = gate),

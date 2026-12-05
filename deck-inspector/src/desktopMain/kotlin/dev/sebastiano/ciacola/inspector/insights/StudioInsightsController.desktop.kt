@@ -50,6 +50,9 @@ sealed interface InsightsTestConnectionState {
  * Coordinates Studio's Hector state (`Off | Structure | All`), `insights.json` persistence,
  * Present-mode pause/resume for Tier 2 copy checks, verdict cache maintenance, and connection
  * testing against `/v1/systemone`.
+ *
+ * Credential helpers that can show an authorization prompt (`op://`, `!command`) only run through
+ * [credentialGate]: never while presenting, never at startup, and at most once per launch.
  */
 @Stable
 class StudioInsightsController(
@@ -65,6 +68,13 @@ class StudioInsightsController(
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val modelLister: InsightsModelLister = InsightsModelLister(credentialResolver),
 ) : AutoCloseable {
+
+    /**
+     * The single gate for prompting credential helpers. Present-mode pause and resume update it,
+     * and every scheduler here checks it before starting work that may need a credential.
+     */
+    val credentialGate: InsightsCredentialGate
+        get() = credentialResolver.gate
 
     private var evaluatorHolder: SystemOneInsightsEvaluator? = null
     private val evaluator: SystemOneInsightsEvaluator
@@ -123,6 +133,12 @@ class StudioInsightsController(
     private var resolvedCredentialConfigKey: CredentialCacheKey? by mutableStateOf(null)
     private var resolvedCredentialValid: Boolean by mutableStateOf(false)
 
+    /**
+     * Set when a prompting credential (`op://`, `!command`) was not looked up because no Insights
+     * action asked for it yet. It counts as configured: the first check resolves it.
+     */
+    private var deferredCredentialConfigKey: CredentialCacheKey? by mutableStateOf(null)
+
     private var closed: Boolean = false
     private val backgroundScope = CoroutineScope(SupervisorJob() + backgroundDispatcher)
     private var credentialJob: Job? = null
@@ -152,7 +168,8 @@ class StudioInsightsController(
 
     init {
         syncLintControllerStructuralFlag()
-        refreshCredentialAvailabilityAsync()
+        // Startup never runs a prompting helper; it only reuses a result this launch already has.
+        refreshCredentialAvailabilityAsync(allowPrompt = false)
     }
 
     val level: InsightsLevel
@@ -164,7 +181,7 @@ class StudioInsightsController(
      * [InsightsLevel.All]. Never executes blocking credential helpers synchronously on Compose reads.
      */
     val isModelConfigured: Boolean
-        get() = computeIsModelConfigured(allowAsyncRefresh = false)
+        get() = computeIsModelConfigured(pendingLookupCounts = false)
 
     /**
      * App Bar `· ⓘ I` segment is shown only when Insights is active (`Structure` or `All`) AND a
@@ -246,6 +263,11 @@ class StudioInsightsController(
             backendConfigured = true,
         ).normalized()
         if (next == config && configPersistedOnDisk) return
+        if (next.apiKey != config.apiKey) {
+            // Setting or editing the reference invalidates what this launch remembered for it.
+            credentialResolver.forgetRemembered(config)
+            credentialResolver.forgetRemembered(next)
+        }
         val endpointOrModelChanged = next.provider != config.provider ||
             next.resolvedEndpointSafely() != config.resolvedEndpointSafely() ||
             next.resolvedRequestModel() != config.resolvedRequestModel() ||
@@ -261,7 +283,9 @@ class StudioInsightsController(
             evaluatorHolder?.clearSessionCalibrationCache()
             resolvedCredentialConfigKey = null
             resolvedCredentialValid = false
-            refreshCredentialAvailabilityAsync()
+            deferredCredentialConfigKey = null
+            // The user just saved these settings in Studio, so a helper may prompt (never while presenting).
+            refreshCredentialAvailabilityAsync(allowPrompt = true)
         }
     }
 
@@ -320,6 +344,8 @@ class StudioInsightsController(
         val targetConfig = (overrideConfig ?: config).copy(backendConfigured = true).normalized()
         persistConfig(targetConfig)
         val targetCredentialKey = credentialCacheKeyFor(targetConfig)
+        // An explicit test retries a helper that failed recently instead of reusing the failure.
+        credentialResolver.forgetRememberedFailure(targetConfig)
         testConnectionState = InsightsTestConnectionState.Testing
         val job = scope.launch {
             val outcome = try {
@@ -354,6 +380,7 @@ class StudioInsightsController(
                     if (targetCredentialKey != null) {
                         resolvedCredentialConfigKey = targetCredentialKey
                         resolvedCredentialValid = true
+                        deferredCredentialConfigKey = null
                     }
                     copyInsightsError = null
                 }
@@ -491,6 +518,7 @@ class StudioInsightsController(
     }
 
     fun pauseForPresenting() {
+        credentialGate.setPresenting(true)
         if (closed || isPaused) return
         isPaused = true
         visualCritique?.pauseForPresenting()
@@ -504,6 +532,7 @@ class StudioInsightsController(
     }
 
     fun resumeAfterPresenting(scope: CoroutineScope) {
+        credentialGate.setPresenting(false)
         if (closed) {
             isPaused = false
             pausedCopyScope = null
@@ -521,7 +550,7 @@ class StudioInsightsController(
     }
 
     private fun startCopyCheck(scope: CoroutineScope, spec: PendingCopyRun) {
-        if (isPaused || lintController.isPaused || closed) {
+        if (isPaused || lintController.isPaused || closed || credentialGate.isPresenting) {
             pausedCopyScope = spec
             hasPausedCopyCheck = true
             return
@@ -586,8 +615,21 @@ class StudioInsightsController(
                 }
             } catch (c: CancellationException) {
                 throw c
+            } catch (deferred: SystemOneCredentialDeferredException) {
+                // Presenting started before the credential was known: park the check silently and
+                // let resumeAfterPresenting run it again.
+                if (copyRunId == runId && !closed) {
+                    pausedCopyScope = spec
+                    hasPausedCopyCheck = true
+                }
             } catch (t: Throwable) {
                 val configMatches = credentialCacheKeyFor(config.normalized()) == expectedConfigKey
+                if (t is SystemOneCredentialException && configMatches && expectedConfigKey != null) {
+                    // Automatic checks stop asking a broken helper until the settings change or a test passes.
+                    resolvedCredentialConfigKey = expectedConfigKey
+                    resolvedCredentialValid = false
+                    deferredCredentialConfigKey = null
+                }
                 if (copyRunId == runId && !isPaused && !closed && configMatches) {
                     val msg = formatConnectionErrorMessage(t, activeConfig)
                     copyInsightsError = msg
@@ -645,7 +687,11 @@ class StudioInsightsController(
         lintController.updateIncludeStructuralInsights(config.level != InsightsLevel.Off)
     }
 
-    private fun hasConfiguredModelAndEndpoint(): Boolean {
+    /** Like [isModelConfigured], but a credential lookup still running counts as configured. */
+    private fun hasConfiguredModelAndEndpoint(): Boolean =
+        computeIsModelConfigured(pendingLookupCounts = credentialJob?.isActive == true)
+
+    private fun computeIsModelConfigured(pendingLookupCounts: Boolean): Boolean {
         val current = config
         val connectionVerified = testConnectionState is InsightsTestConnectionState.Success
         if (!hasConfiguredEndpointAndModel(current, configPersistedOnDisk, connectionVerified)) {
@@ -662,33 +708,16 @@ class StudioInsightsController(
         if (resolvedCredentialConfigKey == key) {
             return resolvedCredentialValid
         }
-        return credentialJob?.isActive == true
+        // A prompting credential not looked up yet: the first Insights action resolves it.
+        return deferredCredentialConfigKey == key || pendingLookupCounts
     }
 
-    private fun computeIsModelConfigured(allowAsyncRefresh: Boolean): Boolean {
-        val current = config
-        val connectionVerified = testConnectionState is InsightsTestConnectionState.Success
-        if (!hasConfiguredEndpointAndModel(current, configPersistedOnDisk, connectionVerified)) {
-            return false
-        }
-        val key = credentialCacheKeyFor(current) ?: return false
-        if (InsightsConfig.isLoopbackEndpoint(key.endpointUrl) || connectionVerified) {
-            return true
-        }
-        val spec = current.apiKey?.trim()?.takeIf { it.isNotEmpty() }
-        if (spec != null && !isExternalCredentialSpec(spec)) {
-            return true
-        }
-        if (resolvedCredentialConfigKey == key) {
-            return resolvedCredentialValid
-        }
-        if (allowAsyncRefresh) {
-            refreshCredentialAvailabilityAsync()
-        }
-        return false
-    }
-
-    private fun refreshCredentialAvailabilityAsync() {
+    /**
+     * Updates whether the saved credential resolves. With [allowPrompt] `false`, or while
+     * presenting, a prompting reference (`op://`, `!command`) is only answered from this launch's
+     * remembered result; otherwise it is marked deferred and resolved by the first Insights action.
+     */
+    private fun refreshCredentialAvailabilityAsync(allowPrompt: Boolean) {
         if (closed) return
         credentialJob?.cancel()
         val snapshot = config.normalized()
@@ -709,14 +738,31 @@ class StudioInsightsController(
             resolvedCredentialValid = true
             return
         }
+        if (spec != null && InsightsCredentialResolver.isPromptingCredentialSpec(spec) &&
+            (!allowPrompt || credentialGate.isPresenting)
+        ) {
+            recordCredentialAvailability(key, credentialResolver.resolve(snapshot, allowPrompt = false))
+            return
+        }
         credentialJob = backgroundScope.launch {
             val resolved = withContext(backgroundDispatcher) {
-                credentialResolver.resolve(snapshot)
+                credentialResolver.resolve(snapshot, allowPrompt = allowPrompt)
             }
             if (!closed && credentialCacheKeyFor(config.normalized()) == key) {
-                resolvedCredentialConfigKey = key
-                resolvedCredentialValid = resolved !is CredentialResolution.MissingOrInvalid
+                recordCredentialAvailability(key, resolved)
             }
+        }
+    }
+
+    private fun recordCredentialAvailability(key: CredentialCacheKey, resolved: CredentialResolution) {
+        if (resolved is CredentialResolution.Deferred) {
+            resolvedCredentialConfigKey = null
+            resolvedCredentialValid = false
+            deferredCredentialConfigKey = key
+        } else {
+            resolvedCredentialConfigKey = key
+            resolvedCredentialValid = resolved !is CredentialResolution.MissingOrInvalid
+            deferredCredentialConfigKey = null
         }
     }
 
@@ -986,7 +1032,7 @@ fun hasConfiguredSystemOneModel(
     if (!hasConfiguredEndpointAndModel(config, configSavedOnDisk, connectionVerified)) return false
     val resolvedEndpoint = runCatching { config.resolvedEndpointUrl() }.getOrNull() ?: return false
     if (InsightsConfig.isLoopbackEndpoint(resolvedEndpoint)) return true
-    return credentialResolver.resolve(config) !is CredentialResolution.MissingOrInvalid
+    return credentialResolver.resolve(config, allowPrompt = false) !is CredentialResolution.MissingOrInvalid
 }
 
 internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConfig): String = when (error) {

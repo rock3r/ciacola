@@ -331,6 +331,7 @@ internal fun SystemOneException.toCalibrationItemError(): CalibrationItemError? 
         }
         is SystemOneConfigurationException,
         is SystemOneCredentialException,
+        is SystemOneCredentialDeferredException,
         is SystemOneCalibrationException,
         -> null
     }

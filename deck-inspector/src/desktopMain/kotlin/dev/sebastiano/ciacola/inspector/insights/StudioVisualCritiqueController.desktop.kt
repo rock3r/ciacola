@@ -91,7 +91,7 @@ class StudioVisualCritiqueController(
     /** Starts a full-deck visual critique, replacing a running one. No-op while presenting. */
     fun start(scope: CoroutineScope) {
         if (closed) return
-        if (insights.isPaused || insights.lintController.isPaused) {
+        if (insights.isPaused || insights.lintController.isPaused || insights.credentialGate.isPresenting) {
             resumeAfterPresent = true
             return
         }
@@ -158,6 +158,12 @@ class StudioVisualCritiqueController(
                 }
             } catch (c: CancellationException) {
                 throw c
+            } catch (deferred: SystemOneCredentialDeferredException) {
+                // Presenting started before the credential was known: stop silently and rerun afterwards.
+                if (runId == currentRun && !closed) {
+                    resumeAfterPresent = true
+                    state = VisualCritiqueRunState.Cancelled(byPresentMode = true)
+                }
             } catch (t: Throwable) {
                 if (runId == currentRun && !closed) {
                     val message = formatConnectionErrorMessage(t, config)
