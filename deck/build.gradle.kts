@@ -672,6 +672,9 @@ afterEvaluate {
             systemProperty("ciacola.decks.dir", decksCopy.absolutePath)
             systemProperty("ciacola.home.dir", File(scratch, "home").absolutePath)
             systemProperty("ciacola.log.dir", File(scratch, "logs").absolutePath)
+            // The check below needs the app's INFO "Loaded deck" line. This property wins over
+            // a CIACOLA_LOG_LEVEL set in the environment.
+            systemProperty("ciacola.log.level", "INFO")
             logger.lifecycle("Training the JDK AOT cache with deck '$deck'")
         }
         doLast {
