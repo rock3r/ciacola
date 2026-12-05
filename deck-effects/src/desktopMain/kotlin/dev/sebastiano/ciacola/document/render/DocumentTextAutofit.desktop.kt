@@ -134,6 +134,10 @@ internal fun TextPayload.scaledForFit(scale: Double, base: BaseMetrics): TextPay
  * [renderState], with the payload of a text at rest scaled down to fit [autofitHeight] when it is a
  * text area that shrinks to fit. Other states, and texts without [autofitHeight], pass through
  * unchanged: a text that is building in or morphing keeps its authored size.
+ *
+ * When [autofitHeightProvider] is set, it replaces [autofitHeight], and [maxWidthPxProvider]
+ * replaces [maxWidthPx]. Both are read each time the state is read, so a change build that
+ * changes the frame refits the text while it plays, not when the step settles.
  */
 @Composable
 internal fun rememberAutofitRenderState(
@@ -142,20 +146,22 @@ internal fun rememberAutofitRenderState(
     fontResolverHandle: Any?,
     maxWidthPx: Int,
     autofitHeight: Double?,
+    maxWidthPxProvider: (() -> Int)? = null,
+    autofitHeightProvider: (() -> Double?)? = null,
 ): () -> DocumentTextRenderState {
-    if (autofitHeight == null || maxWidthPx == Int.MAX_VALUE) return renderState
+    if (autofitHeightProvider == null && (autofitHeight == null || maxWidthPx == Int.MAX_VALUE)) return renderState
     val fitter = remember(document.themes, document.defaultTheme, fontResolverHandle) {
         documentTextFitter(document, fontResolverHandle)
     }
-    return remember(renderState, fitter, maxWidthPx, autofitHeight) {
+    return remember(renderState, fitter, maxWidthPx, autofitHeight, maxWidthPxProvider, autofitHeightProvider) {
         {
-            when (val state = renderState()) {
-                is DocumentTextRenderState.Rest -> if (state.payload.shrinksToFit) {
-                    state.copy(payload = fitter.fit(state.payload, maxWidthPx.toDouble(), autofitHeight))
-                } else {
-                    state
-                }
-                else -> state
+            val state = renderState()
+            val height = if (autofitHeightProvider != null) autofitHeightProvider() else autofitHeight
+            val width = maxWidthPxProvider?.invoke() ?: maxWidthPx
+            if (state is DocumentTextRenderState.Rest && state.payload.shrinksToFit && height != null && width != Int.MAX_VALUE) {
+                state.copy(payload = fitter.fit(state.payload, width.toDouble(), height))
+            } else {
+                state
             }
         }
     }

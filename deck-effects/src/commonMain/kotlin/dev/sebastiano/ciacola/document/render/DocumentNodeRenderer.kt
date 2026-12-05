@@ -681,6 +681,12 @@ internal fun DocumentNodeItem(
                             settledText.textAreaVerticalAlignment()
                         },
                         autofitHeight = settledNode.autofitFrameHeight,
+                        // A change build can change the frame height, so fit the text to the live frame.
+                        autofitHeightProvider = if (desc.hasBeatChangeBuild) {
+                            remember(evalProvider) { { evalProvider().resolvedNode.autofitFrameHeight } }
+                        } else {
+                            null
+                        },
                     )
                 }
             }

@@ -88,8 +88,17 @@ actual fun DocumentTextPayloadView(
     maxWidthPxProvider: (() -> Int)?,
     verticalAlign: Alignment.Vertical?,
     autofitHeight: Double?,
+    autofitHeightProvider: (() -> Double?)?,
 ) {
-    val fittedRenderState = rememberAutofitRenderState(renderState, document, fontResolverHandle, maxWidthPx, autofitHeight)
+    val fittedRenderState = rememberAutofitRenderState(
+        renderState = renderState,
+        document = document,
+        fontResolverHandle = fontResolverHandle,
+        maxWidthPx = maxWidthPx,
+        autofitHeight = autofitHeight,
+        maxWidthPxProvider = maxWidthPxProvider,
+        autofitHeightProvider = autofitHeightProvider,
+    )
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
     val themeTypography = colorResolver.themeSpec?.typography ?: activeThemeSpec?.typography.orEmpty()

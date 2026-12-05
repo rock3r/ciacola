@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -18,6 +21,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** "Shrink text to fit" scales a text area's text down at render time, and never up. */
 @OptIn(ExperimentalTestApi::class)
@@ -89,6 +95,49 @@ class TextAutofitTest {
         val node = NodeSpec(id = "t", frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 240.0), text = long)
         assertEquals(240.0, node.autofitFrameHeight)
         assertEquals(null, node.copy(text = long.copy(autofit = false)).autofitFrameHeight)
+    }
+
+    private fun RenderedFrame.inkRows(): IntRange? {
+        var first = -1
+        var last = -1
+        for (y in 0 until height) {
+            if ((0 until width).any { x -> pixelRgba(x, y)[0] > 128 }) {
+                if (first < 0) first = y
+                last = y
+            }
+        }
+        return if (first < 0) null else first..last
+    }
+
+    @Test
+    fun `a change build that makes the frame taller refits the text while it plays`() {
+        fun during(fraction: Float): IntRange {
+            val text = long.copy(style = null, size = 60.0, color = "#FFFFFF")
+            val node = NodeSpec(
+                id = "t",
+                frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 120.0),
+                text = text,
+                builds = listOf(
+                    Build.Change(
+                        beat = 1,
+                        durationMs = 400,
+                        curve = Curve.Linear,
+                        set = buildJsonObject { putJsonObject("frame") { put("h", 380.0) } },
+                    ),
+                ),
+            )
+            val slide = SlideSpec(id = "a", background = Fill.Solid("#000000"), beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node))
+            return DocumentStageHarness(
+                DeckDocument(id = "autofit-change", stage = compactStage(480, 400), slides = listOf(slide)),
+            ).use { h ->
+                h.settle(4)
+                h.seekSegment(h.valueStateIndex(0, 0), fraction)
+            }.inkRows()!!
+        }
+        val before = during(0f)
+        val late = during(0.9f)
+        assertTrue(before.last <= 122, "before the build the text fits the short frame, was $before")
+        assertTrue(late.last > 200, "the text grows with the frame before the step settles, was $late")
     }
 
     @Test

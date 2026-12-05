@@ -171,6 +171,12 @@ expect fun DocumentTextPayloadView(
      * text at rest must fit in. `null` renders the text at its authored size.
      */
     autofitHeight: Double? = null,
+    /**
+     * The live [autofitHeight], read each time the text is fitted, for a node with a change build.
+     * When set, it replaces [autofitHeight]: a change build that changes the frame height, or
+     * turns the area into a box, refits the text while it plays.
+     */
+    autofitHeightProvider: (() -> Double?)? = null,
 )
 
 /**
