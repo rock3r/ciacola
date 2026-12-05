@@ -23,7 +23,13 @@ internal enum class ReviewComposerEntryPoint(val logName: String) {
     Unknown("unknown"),
 }
 
-/** Why the composer anchor ended up in the window's top-left corner. */
+/** Which review popup a log line is about. */
+internal enum class ReviewPopupKind(val logName: String) {
+    Composer("Review composer"),
+    Pin("Review pin popup"),
+}
+
+/** Why the popup anchor ended up in the window's top-left corner. */
 internal enum class ReviewPopupAnchorFallback {
     /** The stage or the review overlay had no bounds, so the anchor fell back to (48, 48). */
     BoundsMissing,
@@ -33,8 +39,8 @@ internal enum class ReviewPopupAnchorFallback {
 }
 
 /**
- * App-log lines for a comment composer that opens in the window's top-left corner instead of next to
- * its target. Only ids, indexes, bounds, sizes and densities are logged, never comment text.
+ * App-log lines about where the review popups (the comment composer and the selected-pin popup)
+ * open. Only ids, indexes, bounds, sizes and densities are logged, never comment text.
  */
 internal object ReviewPopupAnchorLog {
     private val log = CiacolaLoggers.Review
@@ -52,10 +58,87 @@ internal object ReviewPopupAnchorLog {
         else -> null
     }
 
-    /** Writes one WARN line when the anchor used a fallback. Does nothing otherwise. */
+    /** Writes one WARN line when the composer anchor used a fallback. Does nothing otherwise. */
     fun report(
         entryPoint: ReviewComposerEntryPoint,
         pending: PendingReviewSelection,
+        outerBoundsInRoot: Rect?,
+        stageBoundsInRoot: Rect?,
+        popupSizePx: Size,
+        anchorPx: Offset,
+        marginPx: Float,
+        windowDensity: Float,
+    ) = warnOnFallback(
+        kind = ReviewPopupKind.Composer,
+        entry = "entry=${entryPoint.logName}, ",
+        sceneIndex = pending.sceneIndex,
+        frameIndex = pending.frameIndex,
+        nodeId = pending.target.nodeId,
+        outerBoundsInRoot = outerBoundsInRoot,
+        stageBoundsInRoot = stageBoundsInRoot,
+        popupSizePx = popupSizePx,
+        anchorPx = anchorPx,
+        marginPx = marginPx,
+        windowDensity = windowDensity,
+    )
+
+    /** Writes one WARN line when the selected-pin popup anchor used a fallback. Does nothing otherwise. */
+    fun reportPin(
+        comment: SlideReviewComment,
+        outerBoundsInRoot: Rect?,
+        stageBoundsInRoot: Rect?,
+        popupSizePx: Size,
+        anchorPx: Offset,
+        marginPx: Float,
+        windowDensity: Float,
+    ) = warnOnFallback(
+        kind = ReviewPopupKind.Pin,
+        entry = "",
+        sceneIndex = comment.sceneIndex,
+        frameIndex = comment.frameIndex,
+        nodeId = comment.nodeId ?: comment.target.nodeId,
+        outerBoundsInRoot = outerBoundsInRoot,
+        stageBoundsInRoot = stageBoundsInRoot,
+        popupSizePx = popupSizePx,
+        anchorPx = anchorPx,
+        marginPx = marginPx,
+        windowDensity = windowDensity,
+    )
+
+    /**
+     * Writes one INFO line when a review popup opens: where it is anchored and the densities involved.
+     *
+     * [windowDensity] is the density of the window on its current screen, [popupDensity] the density
+     * the popup is composed with, and [slideDensity] Storyboard's scene density (`null` when unknown).
+     */
+    fun opened(
+        kind: ReviewPopupKind,
+        sceneIndex: Int,
+        frameIndex: Int,
+        anchorPx: Offset,
+        windowDensity: Float,
+        popupDensity: Float,
+        slideDensity: Float?,
+    ) {
+        log.info(
+            "{} opened. slide=#{}, build={}, anchorPx=({}, {}), windowDensity={}, popupDensity={}, slideDensity={}",
+            kind.logName,
+            sceneIndex + 1,
+            frameIndex + 1,
+            format(anchorPx.x),
+            format(anchorPx.y),
+            format(windowDensity),
+            format(popupDensity),
+            slideDensity?.let(::format) ?: "unknown",
+        )
+    }
+
+    private fun warnOnFallback(
+        kind: ReviewPopupKind,
+        entry: String,
+        sceneIndex: Int,
+        frameIndex: Int,
+        nodeId: String?,
         outerBoundsInRoot: Rect?,
         stageBoundsInRoot: Rect?,
         popupSizePx: Size,
@@ -69,13 +152,14 @@ internal object ReviewPopupAnchorLog {
             ReviewPopupAnchorFallback.PinnedToCorner -> "was pinned to the top-left margin: the popup does not fit"
         }
         log.warn(
-            "Review composer anchor {}. entry={}, slide=#{}, build={}, node={}, outerBoundsInRoot={}, " +
+            "{} anchor {}. {}slide=#{}, build={}, node={}, outerBoundsInRoot={}, " +
                 "stageBoundsInRoot={}, popupSizePx={}, anchorPx={}, windowDensity={}",
+            kind.logName,
             reason,
-            entryPoint.logName,
-            pending.sceneIndex + 1,
-            pending.frameIndex + 1,
-            pending.target.nodeId ?: "none",
+            entry,
+            sceneIndex + 1,
+            frameIndex + 1,
+            nodeId ?: "none",
             format(outerBoundsInRoot),
             format(stageBoundsInRoot),
             "${format(popupSizePx.width)}x${format(popupSizePx.height)}",
