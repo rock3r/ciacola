@@ -384,8 +384,8 @@ node size and the build progress, so previews, stills and video export always sh
 - `letterField` (enter, exit or emphasis) brings a field in from the centre out (`spread` sets how
   much later the edge starts than the centre), takes it out from the edge in, or runs a wave
   through it. With `"mode": "ripple"` the wave travels out from the centre; with `"wave"` it
-  travels across the columns. The wave lifts each copy up to `lift` em, swells it by `swell`, tilts
-  it by `tilt` degrees, and dims it by up to `dim` at its trough.
+  travels across the columns from left to right. The wave lifts each copy up to `lift` em, swells
+  it by `swell`, tilts it by `tilt` degrees, and dims it by up to `dim` at its trough.
 
 Both presets are whole-node builds (no `by` piece delivery) and keep the node at rest under reduced
 motion. On a node without `repeat` they draw their own default copies, built from their args
@@ -436,7 +436,7 @@ times vary from run to run. Up to 47 copies replay the content as vectors, so a 
 sharp at any size. Each translucent copy then draws in its own offscreen layer, so overlapping
 copies blend one by one; this is why a faded depth stack costs about twice an opaque one. From 48
 copies on, the renderer draws the content once per frame into a bitmap at 2× stage resolution
-(sharp up to 4K output) and draws each copy from that bitmap. Copies that overlap a lot cost more
+(sharp up to 4K output) and draws each copy from that bitmap. A container, or a particles node, always keeps the vector path, because its children can draw outside its frame and a bitmap of the frame would cut them off. Copies that overlap a lot cost more
 than this budget suggests:
 a 399-copy field of large words packed on top of each other measured over 60 ms.
 

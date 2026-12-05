@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -86,6 +87,18 @@ class RepeaterTest {
         assertEquals(RepeatDefaults.COPY_HARD_CAP, RepeaterMath.layout(RepeatSpec(count = 100_000), 1f, 1f).size)
         val grid = RepeatSpec(layout = RepeatLayouts.GRID, columns = 100, rows = 100)
         assertEquals(RepeatDefaults.COPY_HARD_CAP, RepeaterMath.layout(grid, 1f, 1f).size)
+    }
+
+    @Test
+    fun `a wave travels left to right across the columns, a ripple out from the centre`() {
+        val row = RepeatSpec(layout = RepeatLayouts.GRID, columns = 5, rows = 1, spacing = Vec2(100.0, 100.0))
+        val wave = RepeatMotion(wave = 1f, wavePhase = 0.3f, phasePerCopy = 0.1f, liftEm = 1f, radial = false)
+        fun liftAt(motion: RepeatMotion, dx: Float) = RepeaterMath.layout(row, 100f, 40f, motion).single { it.dx == dx }.dy
+        // The rightmost column (dx 200) shows what the leftmost (dx -200) showed four columns of delay earlier.
+        assertEquals(liftAt(wave.copy(wavePhase = 0.3f - 0.4f), -200f), liftAt(wave, 200f), 1e-4f)
+        assertTrue(abs(liftAt(wave, -200f) - liftAt(wave, 200f)) > 1f, "a wave is not mirrored about the centre")
+        val ripple = wave.copy(radial = true)
+        assertEquals(liftAt(ripple, -200f), liftAt(ripple, 200f), 1e-4f, "a ripple is mirrored about the centre")
     }
 
     @Test

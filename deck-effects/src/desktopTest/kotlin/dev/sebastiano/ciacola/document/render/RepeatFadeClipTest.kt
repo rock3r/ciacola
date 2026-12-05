@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RepeatLayouts
 import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
@@ -18,7 +19,8 @@ import kotlin.test.assertTrue
 
 /**
  * Repeat copies outside the node frame fade with the node instead of being cut to the frame: through
- * the node's own opacity, a fading container around it, and a dissolve build.
+ * the node's own opacity, a fading container around it, and a dissolve build. A container's copies
+ * also keep what its children draw outside the container frame.
  */
 class RepeatFadeClipTest {
 
@@ -81,6 +83,33 @@ class RepeatFadeClipTest {
         DocumentStageHarness(doc(node, beats = 2)).use { h ->
             h.settle(4)
             assertCopiesFade(h.seekSegment(h.valueStateIndex(0, 0), 0.5f), "dissolve enter", faded = 20..235)
+        }
+    }
+
+    @Test
+    fun `a large container field keeps what its children draw outside the container`() {
+        // 48 container copies (the bitmap threshold), 120 px apart. The child's own copy sits 60 px
+        // to the right, outside the 40 px container frame and its padding.
+        val child = NodeSpec(
+            id = "child",
+            frame = FrameSpec(0.0, 0.0, 40.0, 40.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#FFFFFF")),
+            repeat = RepeatSpec(count = 1, step = Vec2(60.0, 0.0)),
+        )
+        val group = NodeSpec(
+            id = "group",
+            frame = FrameSpec(480.0, 480.0, 40.0, 40.0),
+            stack = ContainerPayload(children = listOf(child)),
+            repeat = RepeatSpec(layout = RepeatLayouts.GRID, columns = 7, rows = 7, spacing = Vec2(120.0, 120.0)),
+        )
+        val document = doc(group).copy(stage = compactStage(1000, 1000))
+        DocumentStageHarness(document).use { h ->
+            val frame = h.settle(4)
+            assertTrue(frame.pixelRgba(560, 500)[0] > 200, "the child's own copy draws (red ${frame.pixelRgba(560, 500)[0]})")
+            // The container copy one cell to the right holds the child at x 600..640 and its copy at 660..700.
+            assertTrue(frame.pixelRgba(620, 500)[0] > 200, "the container copy draws its child")
+            val outside = frame.pixelRgba(680, 500)[0]
+            assertTrue(outside > 200, "the container copy keeps the child's copy outside its frame (red $outside)")
         }
     }
 }

@@ -90,7 +90,7 @@ object RepeatDefaults {
  *   from the original starts at `d × revealSpread` and is fully in by `d × revealSpread + (1 − revealSpread)`.
  * - [wave]: travelling-wave strength (`0..1`, already faded in and out); [wavePhase] is the cycles
  *   elapsed, [phasePerCopy] the delay per copy step (line) or per cell of distance (grid; along
- *   columns only when [radial] is false). [liftEm], [swell], [tiltDeg] and [dim] are the wave's
+ *   the column index, so it travels left to right, when [radial] is false). [liftEm], [swell], [tiltDeg] and [dim] are the wave's
  *   offset (em of the node's line height, up), scale, turn and opacity dip at its trough.
  * - [copiesAlpha] fades every copy (used when a preset borrows its own defaults because the node
  *   has no `repeat`), [originalAlpha] fades the original.
@@ -209,7 +209,8 @@ object RepeaterMath {
         return cells.map { cell ->
             val t = (cell.dist / maxDist).coerceIn(0f, 1f)
             val base = baseCopy(spec, (cell.c - cx) * px, (cell.r - cy) * py, t)
-            val waveDistance = if (motion?.radial == false) abs(cell.c - cx) else cell.dist
+            // Ripple: distance from the centre. Wave: the column index, so it travels left to right.
+            val waveDistance = if (motion?.radial == false) cell.c.toFloat() else cell.dist
             animate(base, spec, motion, t, waveDistance, height)
         }
     }

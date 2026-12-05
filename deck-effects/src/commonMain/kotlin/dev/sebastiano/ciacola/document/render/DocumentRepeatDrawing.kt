@@ -47,6 +47,12 @@ internal fun usesRepeater(node: NodeSpec): Boolean =
     }
 
 /**
+ * True when everything [node] draws stays near its frame: it has no children and is not a particles
+ * system. Only such a node may draw its copies from a bitmap of the frame (see [documentRepeat]).
+ */
+internal fun hasBoundedContent(node: NodeSpec): Boolean = node.children.isEmpty() && node.particles == null
+
+/**
  * True when [node] or a node inside it draws repeat copies. Copies land outside the node frame, so a
  * fade on such a node must not use a translucent graphics layer, which would cut them to the frame
  * (see [unboundedFade]).
@@ -72,10 +78,15 @@ internal fun containsRepeater(node: NodeSpec): Boolean = usesRepeater(node) || n
  *
  * [nodeRepeat] and [motion] are read at draw time, so an animating repeat redraws without
  * recomposing. Nodes without a repeat never get this modifier, so their drawing is unchanged.
+ *
+ * The bitmap covers the node frame plus a fixed padding for glyph overhang. Pass [boundedContent]
+ * false when the content can draw further out (a container with children, which may overflow or
+ * carry their own copies, or particles): such a node always keeps the vector path.
  */
 internal fun Modifier.documentRepeat(
     nodeRepeat: RepeatSpec?,
     colorResolver: DocumentColorResolver,
+    boundedContent: Boolean = true,
     motion: () -> RepeatMotion?,
 ): Modifier = this.drawWithCache {
     val content = obtainGraphicsLayer()
@@ -101,7 +112,7 @@ internal fun Modifier.documentRepeat(
             colorsFor = spec
         }
         content.record { this@onDrawWithContent.drawContent() }
-        if (copies.size >= SPRITE_MIN_COPIES && sprite.fits(size)) {
+        if (boundedContent && copies.size >= SPRITE_MIN_COPIES && sprite.fits(size)) {
             sprite.raster(this, content)
             for (copy in copies) sprite.drawCopy(this, copy, fromColor, toColor)
         } else {
