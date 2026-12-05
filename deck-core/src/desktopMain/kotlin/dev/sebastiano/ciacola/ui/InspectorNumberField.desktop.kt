@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +129,7 @@ fun InspectorNumberField(
     onBeginGesture: () -> Unit = {},
     onCommitGesture: () -> Unit = {},
     leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
+    editTarget: Any? = null,
 ) = InspectorNumberField(
     value = value.toDouble(),
     onValueChange = { v, inGesture -> onValueChange(v.roundToInt(), inGesture) },
@@ -145,6 +147,7 @@ fun InspectorNumberField(
     onBeginGesture = onBeginGesture,
     onCommitGesture = onCommitGesture,
     leading = leading,
+    editTarget = editTarget,
 )
 
 /**
@@ -155,7 +158,8 @@ fun InspectorNumberField(
  *
  * - Typing: focusing selects the value, so typing replaces it; `Enter` or focus loss commits, `Esc`
  *   reverts and leaves. An out-of-range or non-numeric entry is never clamped into the document:
- *   `Enter` keeps focus and flags the error, and leaving reverts.
+ *   `Enter` keeps focus and flags the error, and leaving reverts. A typed entry always goes to the
+ *   element it was typed for, also when the selection changes or the field goes away first.
  * - Scrubbing: drag the [label] or the unfocused field body sideways (a click without a drag still
  *   focuses the field). `Shift` ×10, `Alt` ×0.1. Each drag is one gesture: [onBeginGesture], changes
  *   with `inGesture = true`, then [onCommitGesture], so it undoes in one step.
@@ -171,6 +175,10 @@ fun InspectorNumberField(
  * own value; typed entries still set every element through [onValueChange]. [leading] goes before the
  * label (a modified dot), [onReset] runs on a right-click, [placeholder] replaces `Mixed` and
  * [trimTrailingZeros] shows `12.5` and `100` rather than `12.50` and `100.00`.
+ *
+ * [editTarget] names what the field edits (a track, a loop, an element). When it changes while the
+ * field holds a typed edit, the edit goes to the old target and the field then shows the new one, also
+ * when both have the same value. Without it, only a change of [value] or [mixed] tells the field.
  */
 @Composable
 fun InspectorNumberField(
@@ -196,6 +204,7 @@ fun InspectorNumberField(
     leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
     onReset: (() -> Unit)? = null,
     onFocusChanged: (Boolean) -> Unit = {},
+    editTarget: Any? = null,
 ) {
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
@@ -210,6 +219,7 @@ fun InspectorNumberField(
     // The scrub handler outlives recompositions, so it reads the bounds and step through these.
     val latestRange by rememberUpdatedState(range)
     val latestStep by rememberUpdatedState(step)
+    val latestEditTarget by rememberUpdatedState(editTarget)
     val unit = 10.0.pow(-decimals)
     val latestUnit by rememberUpdatedState(unit)
 
@@ -231,6 +241,10 @@ fun InspectorNumberField(
     // Whether the text holds an edit that is not committed yet. Until it does, the field follows the
     // value (an undo, a stage drag) even while focused, and leaving it commits nothing.
     var edited by remember(tag) { mutableStateOf(false) }
+    // Who the pending edit was typed for. The selection can change while the field holds an edit
+    // (a stage click, a timeline click), and the field can leave the composition before it hears
+    // that it lost focus: the edit still goes, once, to the element it was typed for.
+    val pending = remember(tag) { PendingEdit() }
     LaunchedEffect(value, mixed, focused) {
         if (!focused || !edited) {
             val text = shown(value)
@@ -241,6 +255,7 @@ fun InspectorNumberField(
 
     fun revert() {
         edited = false
+        pending.clear()
         val text = shown(latestValue)
         field = TextFieldValue(text, selection = TextRange(0, text.length))
         invalid = false
@@ -251,25 +266,52 @@ fun InspectorNumberField(
         if (next != latestValue || latestMixed) latestOnChange(next, inGesture)
     }
 
+    // An edit typed for a target the field no longer shows is checked against that target's range.
+    fun typedRange() = pending.rangeFor(latestEditTarget) ?: latestRange
+
     /** Commits a valid entry; returns `false` (and flags the field) when the entry cannot be committed. */
     fun commitTyped(): Boolean = if (!edited || (latestMixed && field.text.isEmpty())) {
         // Nothing typed: leaving must not round `100.14` to the `100.1` it shows and push an undo step.
         edited = false
         invalid = false
         true
-    } else when (val input = parseNumberInput(field.text, range)) {
+    } else when (val input = parseNumberInput(field.text, typedRange())) {
         is NumberFieldInput.Valid -> {
             edited = false
             invalid = false
-            val next = snap(input.value)
+            val next = round(input.value).coerceIn(typedRange())
             val text = format(next)
             field = field.copy(text = text, selection = TextRange(text.length))
-            emit(next, inGesture = false)
+            val target = pending.onChange
+            if (target == null) {
+                emit(next, inGesture = false)
+            } else if (next != pending.base || pending.mixed) {
+                target(next, false)
+            }
+            pending.clear()
             true
         }
         else -> {
             invalid = true
             false
+        }
+    }
+
+    // Leaving the composition with an edit commits it, as losing focus does; an invalid one is dropped.
+    // The effect outlives recompositions, so it calls the latest commit, with the latest range.
+    val latestCommitTyped by rememberUpdatedState({ commitTyped() })
+    DisposableEffect(tag) {
+        onDispose { if (edited) latestCommitTyped() }
+    }
+
+    // The value or the edit target changed under a pending edit (the selection moved to another
+    // element): the edit goes to the element it was typed for, then the field shows the new value.
+    LaunchedEffect(value, mixed, editTarget) {
+        val moved = value != pending.base || mixed != pending.mixed || editTarget != pending.target
+        if (focused && edited && pending.onChange != null && moved) {
+            if (!commitTyped()) revert()
+            val text = shown(value)
+            field = TextFieldValue(text, selection = TextRange(0, text.length))
         }
     }
 
@@ -384,6 +426,7 @@ fun InspectorNumberField(
                     if (text != next.text) return@BasicTextField
                     if (text != field.text) {
                         invalid = false
+                        if (!edited) pending.begin(latestOnChange, latestValue, latestMixed, latestEditTarget, latestRange)
                         edited = true
                     }
                     field = next
@@ -437,6 +480,7 @@ fun InspectorNumberField(
                         }
                         invalid = false
                         edited = false
+                        pending.clear()
                         val nudge = latestNudge
                         if (nudge != null) nudge(delta, false) else emit(next, inGesture = false)
                     }
@@ -467,6 +511,41 @@ val MIN_FIELD_WIDTH: Dp = 56.dp
 
 private val FieldShape = RoundedCornerShape(InspectorTokens.Corner)
 private val ScrubCursor = PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))
+
+/** The target of a typed edit, taken when the edit starts: the value change, and the value it started from. */
+private class PendingEdit {
+    var onChange: ((Double, Boolean) -> Unit)? = null
+        private set
+    var base: Double = 0.0
+        private set
+    var mixed: Boolean = false
+        private set
+    var target: Any? = null
+        private set
+    private var range: ClosedFloatingPointRange<Double>? = null
+
+    fun begin(
+        onChange: (Double, Boolean) -> Unit,
+        base: Double,
+        mixed: Boolean,
+        target: Any?,
+        range: ClosedFloatingPointRange<Double>,
+    ) {
+        this.onChange = onChange
+        this.base = base
+        this.mixed = mixed
+        this.target = target
+        this.range = range
+    }
+
+    /** The range the edit was typed against, when the field now edits another target; else `null`. */
+    fun rangeFor(current: Any?): ClosedFloatingPointRange<Double>? =
+        if (onChange != null && current != target) range else null
+
+    fun clear() {
+        onChange = null
+    }
+}
 
 /** The callbacks of one field's scrub gestures, shared by its label and its body. */
 private class NumberScrubber(

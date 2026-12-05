@@ -78,6 +78,7 @@ internal fun BuildRepeatInspectorSection(
             value = DocumentTimelineRepeatEdits.count(build),
             onValueChange = { v, g -> controller.setBuildRepeat(ref, BuildRepeat.Count(v), useActiveGesture = g) },
             tag = "track-repeat-count",
+            editTarget = ref.trackId,
             step = 1,
             range = 1..DocumentTimelineRepeatEdits.MAX_COUNT,
             suffix = "×",

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -308,6 +310,131 @@ class InspectorNumberFieldTest {
         input.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(0, commits, "Tabbing through a field or pressing Enter must not round 100.14 to 100.1")
+    }
+
+    @Test
+    fun aTypedEntryCommitsOnceWhenTheFieldLeavesTheCompositionWhileFocused() = runComposeUiTest {
+        var shown by mutableStateOf(true)
+        val commits = mutableListOf<Int>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                if (shown) {
+                    InspectorNumberField(
+                        label = "Duration",
+                        value = 683,
+                        onValueChange = { v, _ -> commits += v },
+                        tag = "d",
+                        modifier = Modifier.width(200.dp),
+                    )
+                }
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-d", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("350")
+        waitForIdle()
+        runOnIdle { shown = false }
+        waitForIdle()
+        assertEquals(listOf(350), commits)
+    }
+
+    @Test
+    fun aTypedEntryGoesToTheTargetItWasTypedForWhenTheTargetChangesBeforeFocusLeaves() = runComposeUiTest {
+        var target by mutableStateOf("a")
+        val values = mutableMapOf("a" to 683, "b" to 200)
+        val other = FocusRequester()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column {
+                    val current = target
+                    InspectorNumberField(
+                        label = "Duration",
+                        value = values.getValue(current),
+                        onValueChange = { v, _ -> values[current] = v },
+                        tag = "d",
+                        modifier = Modifier.width(200.dp),
+                    )
+                    Box(Modifier.size(20.dp).focusRequester(other).focusable())
+                }
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-d", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("350")
+        waitForIdle()
+        runOnIdle { target = "b" }
+        waitForIdle()
+        assertEquals(mapOf("a" to 350, "b" to 200), values.toMap(), "the switch commits the edit to its own target")
+        input.assertTextEquals("200")
+        runOnIdle { other.requestFocus() }
+        waitForIdle()
+        assertEquals(mapOf("a" to 350, "b" to 200), values.toMap())
+    }
+
+    @Test
+    fun aTypedEntryGoesToItsOwnTargetWhenTheEditTargetChangesToOneWithTheSameValue() = runComposeUiTest {
+        var target by mutableStateOf("a")
+        val values = mutableMapOf("a" to 200, "b" to 200)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                val current = target
+                InspectorNumberField(
+                    label = "Duration",
+                    value = values.getValue(current),
+                    onValueChange = { v, _ -> values[current] = v },
+                    tag = "d",
+                    editTarget = current,
+                    modifier = Modifier.width(200.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-d", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("350")
+        waitForIdle()
+        runOnIdle { target = "b" }
+        waitForIdle()
+        assertEquals(mapOf("a" to 350, "b" to 200), values.toMap(), "the switch commits the edit to its own target")
+        input.assertTextEquals("200")
+        input.performTextReplacement("420")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(mapOf("a" to 350, "b" to 420), values.toMap(), "a later edit goes to the target now shown")
+    }
+
+    @Test
+    fun aTypedEntryLeavingTheCompositionIsCheckedAgainstTheLatestRange() = runComposeUiTest {
+        var shown by mutableStateOf(true)
+        var max by mutableIntStateOf(500)
+        val commits = mutableListOf<Int>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                if (shown) {
+                    InspectorNumberField(
+                        label = "Pause",
+                        value = 100,
+                        range = 0..max,
+                        onValueChange = { v, _ -> commits += v },
+                        tag = "p",
+                        modifier = Modifier.width(200.dp),
+                    )
+                }
+            }
+        }
+        // The period grows, so the pause may now be longer than the first range allowed.
+        runOnIdle { max = 2_000 }
+        waitForIdle()
+        val input = onNodeWithTag("ciacola-scrub-input-p", useUnmergedTree = true)
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("1500")
+        waitForIdle()
+        runOnIdle { shown = false }
+        waitForIdle()
+        assertEquals(listOf(1_500), commits)
     }
 
     @Test
