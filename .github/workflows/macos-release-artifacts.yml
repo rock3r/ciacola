@@ -1,0 +1,190 @@
+name: macOS release artifacts
+
+# Shared privileged path for tag releases and for operator-triggered notarization checks.
+# It builds, signs, notarizes and staples the macOS app. It never publishes anything.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version stamped into the app bundle.
+        required: true
+        type: string
+      ref:
+        description: Commit or ref, resolved to a trusted full SHA before the privileged job runs.
+        required: true
+        type: string
+    secrets:
+      APPLE_DEVELOPER_ID_P12:
+        required: true
+      APPLE_DEVELOPER_ID_P12_PASSWORD:
+        required: true
+      APPLE_SIGNING_KEYCHAIN_PASSWORD:
+        required: true
+      APPLE_DEVELOPER_IDENTITY:
+        required: true
+      APPLE_NOTARY_API_KEY:
+        required: true
+      APPLE_NOTARY_API_KEY_ID:
+        required: true
+      APPLE_NOTARY_API_ISSUER:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx8g -Dorg.gradle.daemon=false -Dkotlin.incremental=false"
+
+jobs:
+  validate:
+    name: Validate trusted inputs
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.validate.outputs.sha }}
+
+    steps:
+      - name: Check out requested ref
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref }}
+
+      - name: Validate version and default-branch ancestry
+        id: validate
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          TRUSTED_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          git fetch --no-tags origin "+refs/heads/$TRUSTED_BRANCH:refs/remotes/origin/$TRUSTED_BRANCH"
+          if ! git merge-base --is-ancestor "$sha" "origin/$TRUSTED_BRANCH"; then
+            echo "$sha is not reachable from the trusted branch $TRUSTED_BRANCH" >&2
+            exit 1
+          fi
+          validated_version="$(bash .github/scripts/derive-release-version.sh "v$REQUESTED_VERSION")"
+          if [[ "$validated_version" != "$REQUESTED_VERSION" ]]; then
+            echo "version validation changed the requested value" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Validated $sha at version $validated_version"
+
+  mac-app:
+    name: Build, sign and notarize Ciacola.app (arm64)
+    runs-on: macos-latest
+    needs:
+      - validate
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Import Developer ID certificate
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_SIGNING_KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_DEVELOPER_ID_P12"
+          test -n "$APPLE_DEVELOPER_ID_P12_PASSWORD"
+          test -n "$KEYCHAIN_PASSWORD"
+
+          CERTIFICATE_PATH="$RUNNER_TEMP/developer-id.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/ciacola-signing.keychain-db"
+
+          echo "$APPLE_DEVELOPER_ID_P12" | base64 --decode > "$CERTIFICATE_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" \
+            -P "$APPLE_DEVELOPER_ID_P12_PASSWORD" \
+            -A \
+            -t cert \
+            -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: Build the app with a trained AOT cache
+        env:
+          APPLE_DEVELOPER_IDENTITY: ${{ secrets.APPLE_DEVELOPER_IDENTITY }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_DEVELOPER_IDENTITY"
+          # Signs the libraries inside the jar, trains the AOT cache against that jar, packages
+          # the app, and launches the unpacked app with the cache required.
+          ./gradlew :deck:packageCiacolaMacosArm64 \
+            -Pciacola.version="$RELEASE_VERSION" \
+            -Pciacola.macos.signingIdentity="$APPLE_DEVELOPER_IDENTITY"
+
+      - name: Sign, notarize and staple
+        env:
+          APPLE_DEVELOPER_IDENTITY: ${{ secrets.APPLE_DEVELOPER_IDENTITY }}
+          APPLE_NOTARY_API_KEY: ${{ secrets.APPLE_NOTARY_API_KEY }}
+          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_API_ISSUER: ${{ secrets.APPLE_NOTARY_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_NOTARY_API_KEY"
+          test -n "$APPLE_NOTARY_API_KEY_ID"
+          test -n "$APPLE_NOTARY_API_ISSUER"
+
+          export APPLE_NOTARY_API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_API_KEY_ID}.p8"
+          echo "$APPLE_NOTARY_API_KEY" | base64 --decode > "$APPLE_NOTARY_API_KEY_PATH"
+
+          mkdir -p "$RUNNER_TEMP/release"
+          deck/packaging/macos/sign-and-notarize.sh \
+            deck/build/construo/dist/Ciacola-macos-arm64.zip \
+            "$RUNNER_TEMP/release/Ciacola-$RELEASE_VERSION-macos-arm64.zip"
+
+      - name: Upload the signed app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ciacola-macos-arm64
+          path: ${{ runner.temp }}/release/Ciacola-${{ inputs.version }}-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the app log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ciacola-macos-arm64-build-logs
+          path: deck/build/construo/verify/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean up Apple credentials and signing keychain
+        if: always()
+        env:
+          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/ciacola-signing.keychain-db"
+          if [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          if [ -n "${APPLE_NOTARY_API_KEY_ID:-}" ]; then
+            rm -f "$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_API_KEY_ID}.p8"
+          fi
