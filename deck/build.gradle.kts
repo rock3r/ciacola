@@ -3,6 +3,9 @@ import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
+import io.github.fourlastor.construo.task.windows.ReplaceWinIconTask
+import java.net.URI
+import java.security.MessageDigest
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
 plugins {
@@ -753,9 +756,9 @@ construo {
                 }
                 PackagingOs.WINDOWS -> create<Target.Windows>(spec.name) {
                     configureCommon()
-                    // Construo writes this into the launcher's icon resources (it reads any image
-                    // format, including .ico, and makes the 16 to 256 px sizes from the largest).
-                    icon.set(windowsPackagingDir.file("Ciacola.ico"))
+                    // No Construo icon: its icon writer decodes only the largest .ico image and
+                    // scales it down, which drops the hand-made 16 to 32 px frames. rcedit writes
+                    // the whole Ciacola.ico instead (see applyWindowsIcon below).
                 }
                 PackagingOs.LINUX -> create<Target.Linux>(spec.name) {
                     configureCommon()
@@ -772,6 +775,31 @@ fun powerShellOrScript(spec: PackagingTarget, script: RegularFile): List<String>
     } else {
         listOf(script.asFile.absolutePath)
     }
+
+// rcedit writes a complete .ico into the Windows launcher. Pinned by SHA-256, taken from the
+// official v2.0.0 release asset.
+val rceditVersion = "v2.0.0"
+val rceditSha256 = "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a"
+val rceditExe = layout.buildDirectory.file("construo/tools/rcedit-$rceditVersion-x64.exe")
+val downloadRcedit = tasks.register("downloadRcedit") {
+    description = "Downloads the pinned rcedit release that writes the Windows launcher icon."
+    group = "distribution"
+    val target = rceditExe
+    val url = "https://github.com/electron/rcedit/releases/download/$rceditVersion/rcedit-x64.exe"
+    val expected = rceditSha256
+    outputs.file(target)
+    doLast {
+        val file = target.get().asFile
+        file.parentFile.mkdirs()
+        val bytes = URI(url).toURL().openStream().use { it.readBytes() }
+        val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        if (actual != expected) {
+            throw GradleException("rcedit download has SHA-256 $actual, expected $expected")
+        }
+        file.writeBytes(bytes)
+    }
+}
 
 // Both macOS targets share one Assets.car: it holds images only, so it does not depend on the CPU.
 val macosAssetCatalogDir = layout.buildDirectory.dir("construo/macos-icon")
@@ -828,6 +856,28 @@ packagingTargets.forEach { spec ->
                 val target = resourcesDir.get().file("Assets.car").asFile
                 target.parentFile.mkdirs()
                 assetCatalog.get().asFile.copyTo(target, overwrite = true)
+            }
+        }
+    }
+
+    if (spec.os == PackagingOs.WINDOWS) {
+        // Writes every frame of Ciacola.ico into the launcher, after Construo has copied it.
+        tasks.named<ReplaceWinIconTask>("replaceIcon$cap") {
+            dependsOn(downloadRcedit, checkHost)
+            val rcedit = rceditExe
+            val ico = windowsPackagingDir.file("Ciacola.ico")
+            inputs.file(rcedit)
+            inputs.file(ico)
+            doLast {
+                val launcher = outputFile.get().asFile
+                val process = ProcessBuilder(
+                    rcedit.get().asFile.absolutePath,
+                    launcher.absolutePath,
+                    "--set-icon",
+                    ico.asFile.absolutePath,
+                ).inheritIO().start()
+                val exit = process.waitFor()
+                if (exit != 0) throw GradleException("rcedit failed with exit code $exit on $launcher")
             }
         }
     }

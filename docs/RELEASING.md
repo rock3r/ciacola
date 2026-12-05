@@ -43,8 +43,8 @@ each download against that file before you take its SHA-256.
 |---|---|---|
 | macOS 26 and later | `deck/packaging/macos/Ciacola.icon` | `:deck:compileMacosAppIcon` compiles it to `Assets.car` with `actool`, and `Info.plist` names it in `CFBundleIconName`. This keeps the light, dark, tinted and clear variants. It needs Xcode 26 or later. The build fails without it. |
 | macOS before 26 | `deck/packaging/macos/Ciacola.icns` | Construo copies it to `Resources`, and `Info.plist` names it in `CFBundleIconFile`. |
-| Windows | `deck/packaging/windows/Ciacola.ico` | Construo writes it into the icon resources of `ciacola.exe`. It takes the largest image (256 px) and makes the smaller sizes from it. |
-| Linux | `deck/packaging/linux/` | Construo has no Linux icon option, so the zip carries the hicolor PNGs (`icons/hicolor/<size>/apps/ciacola.png`), a `ciacola.desktop` entry and `install-desktop-entry.sh`. Run `sh install-desktop-entry.sh` in the unpacked folder to add Ciacola to the application menu of the current user. |
+| Windows | `deck/packaging/windows/Ciacola.ico` | rcedit v2.0.0 (downloaded by `:deck:downloadRcedit` and checked against a pinned SHA-256) writes every frame of the `.ico` into `ciacola.exe`. This keeps the hand-made 16 to 32 px frames. Construo's own icon option is not used, because it decodes only the largest image (256 px) and scales it down. |
+| Linux | `deck/packaging/linux/` | Construo has no Linux icon option, so the zip carries the hicolor PNGs (`icons/hicolor/<size>/apps/ciacola.png`), a `ciacola.desktop` entry and `install-desktop-entry.sh`. The entry sets `StartupWMClass=dev-sebastiano-ciacola-MainKt`, the AWT window class, so the desktop can match the running window to the entry. Run `sh install-desktop-entry.sh` in the unpacked folder to add Ciacola to the application menu of the current user. |
 
 The Windows and Linux icons are those of the launcher and the menu entry. The icon of the app
 window is set by the app itself, not by the package.
