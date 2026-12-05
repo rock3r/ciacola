@@ -11,10 +11,18 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.LoopStartAnchor
 import dev.sebastiano.ciacola.document.LoopStartSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import kotlin.test.Test
@@ -79,6 +87,50 @@ class LoopStartTest {
 
     private fun DocumentTimelineSnapshot.transitionEnd(): Int =
         transitionHeader("s002", "s003")!!.let { it.startMs + it.segmentMs }
+
+    private fun loopDeck(slideCount: Int, periodMs: Long, start: LoopStartSpec): DeckDocument = DeckDocument(
+        id = "loop-start-hold",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        defaultTheme = "dark",
+        loopPeriodsMs = mapOf(pulseLoopId to periodMs),
+        loopConfigs = mapOf(pulseLoopId to LoopConfigSpec(start = start)),
+        slides = List(slideCount) { i ->
+            SlideSpec(
+                id = "h$i",
+                beats = listOf(BeatSpec()),
+                nodes = listOf(
+                    NodeSpec(
+                        id = "h$i:pulse",
+                        frame = FrameSpec(x = 100.0, y = 100.0, w = 400.0, h = 300.0),
+                        specimen = SpecimenPayload(ref = "demo.pulse"),
+                    ),
+                ),
+                transition = TransitionSpec(type = TransitionType.None),
+            )
+        },
+    )
+
+    @Test
+    fun `a start delay past the slide end holds the slide for the wait plus one period`() {
+        for (delayMs in listOf(2_000L, 10_000L)) {
+            val (snapshot, row) = pulse(loopDeck(slideCount = 1, periodMs = 4_000L, start = LoopStartSpec(delayMs = delayMs)))
+            val slide = snapshot.snapshot.slides.single()
+            val bar = row.blocks.single()
+            assertEquals(slide.startMs + delayMs.toInt(), bar.startMs, "The bar starts after the full $delayMs ms delay")
+            assertEquals(bar.startMs + 4_000, slide.endMs, "The slide holds for the delay plus one period ($delayMs ms)")
+            assertEquals(slide.endMs, bar.startMs + bar.durationMs)
+        }
+    }
+
+    @Test
+    fun `a shared loop measures its hold from its delayed start`() {
+        val (snapshot, row) = pulse(loopDeck(slideCount = 2, periodMs = 5_000L, start = LoopStartSpec(delayMs = 500L)))
+        val bar = row.blocks.single()
+        assertEquals(500, bar.startMs)
+        val lastSlide = snapshot.snapshot.slides.last()
+        assertEquals(5_500, lastSlide.endMs, "The second slide holds until one full period after the delayed start")
+        assertEquals(lastSlide.endMs, bar.startMs + bar.durationMs)
+    }
 
     @Test
     fun `during the wait the loop origin is the start of its upcoming bar`() {

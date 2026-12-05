@@ -548,7 +548,8 @@ class DocumentTimelinePlannerCache {
                 .toHashSet()
             activeSharedLoopRunStartMs.keys.retainAll(slideSharedLoopIds)
             for (loopId in slideSharedLoopIds) {
-                activeSharedLoopRunStartMs.putIfAbsent(loopId, slideStartMs)
+                // -1 marks a run that starts on this slide; its start is resolved once beat times are known.
+                activeSharedLoopRunStartMs.putIfAbsent(loopId, -1)
             }
 
             // Match Animatic.buildStates: scenes after Scene 0 start with a Frame.Start boundary state.
@@ -722,17 +723,23 @@ class DocumentTimelinePlannerCache {
             var loopHoldDeficitMs = 0
             val slideBeatStartsMs = beatHeaders.filter { it.sceneIndex == sceneIdx }.map { it.startMs }
             for (loop in entry.loopDecls) {
+                if (!loop.perNode && activeSharedLoopRunStartMs[loop.loopId] == -1) {
+                    activeSharedLoopRunStartMs[loop.loopId] =
+                        document.loopRunStartMs(loop.loopId, slideStartMs, trackSlideStartMs, slideBeatStartsMs)
+                }
+            }
+            for (loop in entry.loopDecls) {
                 // Shared loops exempt intermediate slides (S_first .. S_last - 1) and expand only S_last.
                 if (!loop.perNode && loop.loopId in nextSlideSharedLoopIds) continue
                 val effectivePeriodMs = (document.loopPeriodsMs[loop.loopId] ?: loop.defaultPeriodMs)
                     .coerceAtLeast(1L)
                     .coerceAtMost(Int.MAX_VALUE.toLong())
                     .toInt()
-                val ownStartMs = document.loopRunStartMs(loop.loopId, slideStartMs, trackSlideStartMs, slideBeatStartsMs)
-                // A shared loop carried over from an earlier slide keeps its run start there.
-                val runStartMs = activeSharedLoopRunStartMs[loop.loopId]?.takeIf { !loop.perNode && it != slideStartMs } ?: ownStartMs
-                val coveredSpanMs = (cursorMs + slideOverlapOutMs - runStartMs).coerceAtLeast(0)
-                val deficitMs = (effectivePeriodMs - coveredSpanMs).coerceAtLeast(0)
+                // A shared loop keeps the resolved start (anchor + delay) of the slide where its run began.
+                val runStartMs = activeSharedLoopRunStartMs[loop.loopId]?.takeIf { !loop.perNode }
+                    ?: document.loopRunStartMs(loop.loopId, slideStartMs, trackSlideStartMs, slideBeatStartsMs)
+                // Hold until the loop's start (which may lie past the current end) plus one full period.
+                val deficitMs = (runStartMs + effectivePeriodMs - (cursorMs + slideOverlapOutMs)).coerceAtLeast(0)
                 if (deficitMs > loopHoldDeficitMs) {
                     loopHoldDeficitMs = deficitMs
                 }

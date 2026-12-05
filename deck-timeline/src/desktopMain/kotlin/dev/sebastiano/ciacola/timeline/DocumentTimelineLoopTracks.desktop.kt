@@ -104,7 +104,7 @@ internal fun appendSlideLoopTracks(
     for (loop in loopDecls) {
         if (!loop.perNode && !seenSharedOnSlide.add(loop.loopId)) continue
         val runStartMs = document.loopRunStartMs(loop.loopId, loopStartMs, transitionEndMs, beatStartsMs)
-            .coerceIn(loopStartMs, maxOf(loopStartMs, loopEndMs - 1))
+            .coerceAtLeast(loopStartMs)
         val effectivePeriod = document.loopPeriodsMs[loop.loopId] ?: loop.defaultPeriodMs
         val trackId = "doc:loop:${loop.loopId}"
         val spanMs = (loopEndMs - runStartMs).coerceAtLeast(1)
