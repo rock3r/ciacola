@@ -167,6 +167,16 @@ internal object DocumentTimelineTrackEdits {
                         ) { d ->
                             DocumentTimelineMutationSupport.applyTransitionTextMorphResizeDoc(d, c.activeThemeName, ref, plan)
                         }
+                        // Write the planned base as it is: the inspector's 10 s cap on the
+                        // transition field does not apply to a timeline resize.
+                        plan.fallbackDurationMs != null && plan.baseIsTransitionDuration -> c.applyDocumentMutation(
+                            label = "Resize transition text morph duration",
+                            useActiveGesture = useActiveGesture,
+                        ) { d ->
+                            DocumentTimelineMutationSupport.updateSlideTransition(d, c.activeThemeName, ref.fromSlideId) {
+                                it.copy(durationMs = plan.fallbackDurationMs)
+                            }
+                        }
                         plan.fallbackDurationMs != null -> c.updateTransitionPhaseTiming(
                             fromSlideId = ref.fromSlideId,
                             phase = phase,
