@@ -20,7 +20,8 @@ import kotlin.math.sqrt
  *   apart (default: the node's size × 1.1). The centre cell is the original itself.
  *
  * Every ramp runs from `from` on the copy nearest the original to `to` on the farthest one (the
- * last copy of a line, the corner cells of a grid). [colors] tints each copy to a single colour
+ * first and last copies of a line; the cells next to the centre and the corner cells of a grid).
+ * When every copy is equally far (one copy, or a 2 × 2 grid), they all get `from`. [colors] tints each copy to a single colour
  * (keeping its alpha); without it the copies keep the content's own colours. [phase] is the
  * per-copy delay, in cycles, that the repeater presets (`depthStack`, `letterField`) use instead of
  * their `phasePerCopy` arg.
@@ -190,7 +191,8 @@ object RepeaterMath {
         val py = pitch?.y?.toFloat() ?: (height * RepeatDefaults.GRID_PITCH.toFloat())
         val cx = (cols - 1) / 2f
         val cy = (rows - 1) / 2f
-        val maxDist = sqrt(cx * cx + cy * cy).takeIf { it > 0f } ?: 1f
+        // Reveal order: distance from the centre, over the corner distance.
+        val revealDist = sqrt(cx * cx + cy * cy).takeIf { it > 0f } ?: 1f
         data class Cell(val c: Int, val r: Int, val dist: Float)
         // Long arithmetic: columns × rows can overflow Int, and a huge grid must not size the list.
         val cells = ArrayList<Cell>(minOf(cols.toLong() * rows.toLong(), RepeatDefaults.COPY_HARD_CAP.toLong()).toInt())
@@ -206,12 +208,18 @@ object RepeaterMath {
         }
         // Farthest first, then reading order, so the order never depends on sort stability.
         cells.sortWith(compareByDescending<Cell> { it.dist }.thenBy { it.r }.thenBy { it.c })
+        // Ramps run over the copies actually drawn: `from` on the nearest, `to` on the farthest. The
+        // centre cell (the original) is never a copy, so the ramp must not start at distance 0.
+        val nearest = cells.minOfOrNull { it.dist } ?: 0f
+        val farthest = cells.maxOfOrNull { it.dist } ?: 0f
+        val span = farthest - nearest
         return cells.map { cell ->
-            val t = (cell.dist / maxDist).coerceIn(0f, 1f)
+            val t = if (span > 1e-6f) ((cell.dist - nearest) / span).coerceIn(0f, 1f) else 0f
             val base = baseCopy(spec, (cell.c - cx) * px, (cell.r - cy) * py, t)
+            val reveal = (cell.dist / revealDist).coerceIn(0f, 1f)
             // Ripple: distance from the centre. Wave: the column index, so it travels left to right.
             val waveDistance = if (motion?.radial == false) cell.c.toFloat() else cell.dist
-            animate(base, spec, motion, t, waveDistance, height)
+            animate(base, spec, motion, reveal, waveDistance, height)
         }
     }
 
@@ -232,8 +240,9 @@ object RepeaterMath {
     }
 
     /**
-     * Applies [motion] to [base]: [t] is the copy's normalised distance (reveal order),
-     * [waveDistance] its distance in copy steps or cells (wave delay).
+     * Applies [motion] to [base]: [t] is the copy's reveal order (`0..1`; on a grid, its distance from
+     * the centre over the corner distance), [waveDistance] its distance in copy steps or cells (wave
+     * delay). Neither is the ramp position, which [baseCopy] has already applied.
      */
     private fun animate(
         base: RepeatCopy,

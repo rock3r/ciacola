@@ -371,8 +371,10 @@ except connectors and loupes. Two layouts exist:
 | `phase` | both | none | Per-copy delay, in cycles, that `letterField` uses instead of its `phasePerCopy` arg |
 | `original` | both | `true` | `false` draws only the copies, not the original |
 
-Every ramp runs from `from` on the copy nearest the original to `to` on the farthest one (the last
-copy of a line, the corner cells of a grid). A missing ramp end uses the rest value. Copies draw
+Every ramp runs from `from` on the copy nearest the original to `to` on the farthest one. On a
+line, these are the first and the last copy. On a grid, they are the cells closest to the centre and
+the corner cells. When every copy is equally far (one copy, or a 2 × 2 grid), they all get `from`. A
+missing ramp end uses the rest value. Copies draw
 farthest first, so nearer copies and the original sit on top. The layout is a pure function of the
 node size and the build progress, so previews, stills and video export always show the same frames.
 

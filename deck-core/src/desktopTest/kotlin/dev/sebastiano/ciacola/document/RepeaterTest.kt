@@ -52,6 +52,68 @@ class RepeaterTest {
     }
 
     @Test
+    fun `every ramp gives from to the nearest copies and to to the farthest, in every layout`() {
+        // Square pitch, so a copy's distance from the original is the length of its offset.
+        val layouts = mapOf(
+            "line" to RepeatSpec(count = 6, step = Vec2(3.0, 4.0)),
+            "grid 3x3" to RepeatSpec(layout = RepeatLayouts.GRID, columns = 3, rows = 3, spacing = Vec2(10.0, 10.0)),
+            "grid 7x5" to RepeatSpec(layout = RepeatLayouts.GRID, columns = 7, rows = 5, spacing = Vec2(10.0, 10.0)),
+            "grid 4x3" to RepeatSpec(layout = RepeatLayouts.GRID, columns = 4, rows = 3, spacing = Vec2(10.0, 10.0)),
+            "grid 1x5" to RepeatSpec(layout = RepeatLayouts.GRID, columns = 1, rows = 5, spacing = Vec2(10.0, 10.0)),
+        )
+        val channels: Map<String, Pair<(RepeatSpec) -> RepeatSpec, (RepeatCopy) -> Float>> = mapOf(
+            "opacity" to Pair({ s -> s.copy(opacity = RepeatRamp(1.0, 0.0)) }, { c -> c.alpha }),
+            "scale" to Pair({ s -> s.copy(scale = RepeatRamp(1.0, 0.4)) }, { c -> c.scale }),
+            "rotation" to Pair({ s -> s.copy(rotation = RepeatRamp(0.0, 90.0)) }, { c -> c.rotationDeg }),
+            "colors" to Pair({ s -> s.copy(colors = RepeatColorRamp("#FFFFFF", "#000000")) }, { c -> c.colorT }),
+        )
+        val ends = mapOf("opacity" to (1f to 0f), "scale" to (1f to 0.4f), "rotation" to (0f to 90f), "colors" to (0f to 1f))
+        for ((layoutName, layout) in layouts) {
+            for ((channel, def) in channels) {
+                for (original in listOf(true, false)) {
+                    val case = "$layoutName, $channel, original=$original"
+                    val copies = RepeaterMath.layout(def.first(layout.copy(original = original)), 50f, 50f)
+                    val dist = copies.map { kotlin.math.hypot(it.dx, it.dy) }
+                    val near = dist.min()
+                    val far = dist.max()
+                    assertTrue(far - near > 1e-3f, "$case: the layout needs copies at different distances")
+                    val (from, to) = ends.getValue(channel)
+                    copies.forEachIndexed { i, copy ->
+                        val value = def.second(copy)
+                        if (abs(dist[i] - near) < 1e-3f) assertEquals(from, value, 1e-5f, "$case: nearest copy $i")
+                        if (abs(dist[i] - far) < 1e-3f) assertEquals(to, value, 1e-5f, "$case: farthest copy $i")
+                    }
+                    // Drawing order is farthest first, so the last copy drawn is a nearest one.
+                    assertEquals(from, def.second(copies.last()), 1e-5f, "$case: last copy drawn")
+                    assertEquals(to, def.second(copies.first()), 1e-5f, "$case: first copy drawn")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a grid whose copies are all equally far gives them the from value`() {
+        val copies = RepeaterMath.layout(
+            RepeatSpec(layout = RepeatLayouts.GRID, columns = 2, rows = 2, opacity = RepeatRamp(1.0, 0.0)),
+            10f,
+            10f,
+        )
+        assertEquals(4, copies.size)
+        assertTrue(copies.all { it.alpha == 1f })
+    }
+
+    @Test
+    fun `a grid reveal still follows the distance from the centre`() {
+        // The nearest cells sit one cell from the centre of a 3x3 grid, so they start revealing
+        // at 1/sqrt(2) of the spread, not at once.
+        val spec = RepeatSpec(layout = RepeatLayouts.GRID, columns = 3, rows = 3)
+        val copies = RepeaterMath.layout(spec, 10f, 10f, RepeatMotion(reveal = 0.3f, revealSpread = 0.7f))
+        val start = 0.7f / kotlin.math.sqrt(2f)
+        assertTrue(start > 0.3f)
+        assertTrue(copies.all { it.alpha == 0f })
+    }
+
+    @Test
     fun `the grid pitch defaults to the node size`() {
         val copies = RepeaterMath.layout(RepeatSpec(layout = RepeatLayouts.GRID, columns = 3, rows = 1), 100f, 40f)
         assertEquals(setOf(-110f, 110f), copies.map { it.dx }.toSet())
