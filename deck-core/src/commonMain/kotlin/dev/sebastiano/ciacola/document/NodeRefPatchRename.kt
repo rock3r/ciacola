@@ -10,7 +10,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * the value of a reprise `overrides` entry. It covers every place a node object can name a node id:
  *
  * - its own `id`, and the `id` of nested nodes in `stack`, `row`, `column` and `loupe` `children`;
- * - `builds[].after` (`"id"` or `"id#build"`), and the `set` patch of nested change builds;
+ * - `builds[].after` (`"id"` or `"id#build"`), the `set` patch of nested change builds, and the
+ *   `stagger.manual` keys of builds delivered `by: child`;
  * - connector `from` and `to`, loupe `target`;
  * - particle field `target`, and physics body `text` and `node`.
  *
@@ -31,6 +32,10 @@ internal object NodeRefPatchRename {
                 }
             }
             b = b.updateObject("set") { rename(it, oldId, newId) }
+            // A `by: child` delivery keys its manual stagger delays by child id.
+            if ((b["by"] as? JsonPrimitive)?.content == "child") {
+                b = b.updateObject("stagger") { stagger -> stagger.updateObject("manual") { it.renameKey(oldId, newId) } }
+            }
             b
         }
         n = n.updateObject("connector") { it.renameValues(setOf("from", "to"), oldId, newId) }
@@ -65,6 +70,11 @@ internal object NodeRefPatchRename {
         if (!value.isString) return this
         val updated = transform(value.content)
         return if (updated == value.content) this else JsonObject(this + (key to JsonPrimitive(updated)))
+    }
+
+    private fun JsonObject.renameKey(oldKey: String, newKey: String): JsonObject {
+        if (oldKey !in this) return this
+        return JsonObject(entries.associate { (k, v) -> (if (k == oldKey) newKey else k) to v })
     }
 
     private fun JsonObject.renameValues(keys: Set<String>, oldId: String, newId: String): JsonObject {

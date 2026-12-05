@@ -134,6 +134,24 @@ class MagicMoveSectionTest {
     }
 
     @Test
+    fun aMatchKeyAnotherElementOnTheSlideOwnsIsFlaggedAndNotWritten() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectLocation("a", 0)
+        c.selectNode("logo")
+        show(c)
+        val field = onNodeWithTag(MagicMoveSectionTags.MATCH_FIELD, useUnmergedTree = true)
+        field.performClick()
+        // "title" on slide a already pairs by "hero".
+        field.performTextReplacement("hero")
+        waitForIdle()
+        onNodeWithTag(MagicMoveSectionTags.MATCH_ERROR, useUnmergedTree = true).assertExists()
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(null, store.node("a", "logo")!!.match)
+        assertFalse(store.canUndo)
+    }
+
+    @Test
     fun typingThenMovingTheStageSavesToTheSlideWhereTheTypingBegan() = runComposeUiTest {
         // Both slides have an element "card", so the field would survive the move if it were keyed by id only.
         val doc = DeckDocument(

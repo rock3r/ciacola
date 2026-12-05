@@ -40,6 +40,7 @@ object MagicMoveSectionTags {
     const val ID_FIELD = "ciacola-doc-node-id"
     const val ID_ERROR = "ciacola-doc-node-id-error"
     const val MATCH_FIELD = "ciacola-doc-node-match"
+    const val MATCH_ERROR = "ciacola-doc-node-match-error"
     const val PAIR_PICKER = "ciacola-doc-node-pair-picker"
 }
 
@@ -70,14 +71,21 @@ fun DocumentElementInspectorController.renameNodeId(slideId: String, nodeId: Str
     return ok
 }
 
-/** Sets (or, when blank, removes) the Magic Move `match` key of [nodeId] on [slideId]. */
-fun DocumentElementInspectorController.setNodeMatchKey(slideId: String, nodeId: String, key: String?): Boolean =
-    applyMutation("Edit Magic Move match key", useActiveGesture = false) { doc ->
-        NodeKeyEdits.setMatchKey(doc, slideId, nodeId, key)
+/**
+ * Sets (or, when blank, removes) the Magic Move `match` key of [nodeId] on [slideId]. Returns `false`
+ * and changes nothing when another element on the slide already has the key.
+ */
+fun DocumentElementInspectorController.setNodeMatchKey(slideId: String, nodeId: String, key: String?): Boolean {
+    val wanted = key?.trim()?.takeIf { it.isNotEmpty() }
+    if (wanted != null && NodeKeyEdits.isMatchKeyTaken(store.document, slideId, nodeId, wanted)) return false
+    return applyMutation("Edit Magic Move match key", useActiveGesture = false) { doc ->
+        NodeKeyEdits.setMatchKey(doc, slideId, nodeId, wanted)
     }
+}
 
 /** Pairs [nodeId] on [slideId] with a neighbour element in one undo step (see [NodeKeyEdits.pairWith]). */
 fun DocumentElementInspectorController.pairNodeWith(slideId: String, nodeId: String, suggestion: MatchSuggestion): Boolean {
+    if (NodeKeyEdits.pairWith(store.document, slideId, nodeId, suggestion) === store.document) return false
     return applyMutation("Pair for Magic Move", useActiveGesture = false) { doc ->
         NodeKeyEdits.pairWith(doc, slideId, nodeId, suggestion)
     }
@@ -163,11 +171,14 @@ private fun NodeMatchField(controller: DocumentElementInspectorController, slide
         val wanted = text.trim().takeIf { it.isNotEmpty() }
         wanted == node.match || controller.setNodeMatchKey(slideId, nodeId, wanted)
     }
+    val typed = edit.state.text.toString().trim()
+    val taken = typed.isNotEmpty() && typed != node.match &&
+        NodeKeyEdits.isMatchKeyTaken(controller.store.document, slideId, nodeId, typed)
     InspectorLabeledRow("Match") {
         TextField(
             state = edit.state,
             enabled = LocalInspectorEnabled.current,
-            outline = if (edit.invalid) Outline.Error else Outline.None,
+            outline = if (taken || edit.invalid) Outline.Error else Outline.None,
             placeholder = { Text("Pairs by id", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info) },
             textStyle = inspectorBodyStyle(),
             modifier = Modifier
@@ -179,6 +190,14 @@ private fun NodeMatchField(controller: DocumentElementInspectorController, slide
                 .shortcut(StudioActions.Cancel) { edit.revert() }
                 .semantics { contentDescription = "Magic Move match key" }
                 .testTag(MagicMoveSectionTags.MATCH_FIELD),
+        )
+    }
+    if (taken) {
+        Text(
+            "Another element on this slide already uses this match key.",
+            style = inspectorCaptionStyle(),
+            color = JewelTheme.globalColors.text.error,
+            modifier = Modifier.testTag(MagicMoveSectionTags.MATCH_ERROR),
         )
     }
 }

@@ -348,6 +348,100 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `renaming a child remaps every map key that names it`() {
+        val byChild = """{"by":"child","stagger":{"ms":40,"manual":{"kid":90,"sib":10}}}"""
+        fun childStagger() = Stagger(ms = 40, manual = mapOf("kid" to 90, "sib" to 10))
+        val patch = Json.parseToJsonElement(
+            """{"builds":[{"kind":"enter","beat":2,"effect":"dissolve",${byChild.drop(1).dropLast(1)}}]}""",
+        ).jsonObject
+        val parent = NodeSpec(
+            id = "group",
+            frame = FrameSpec(0.0, 0.0, 400.0, 100.0),
+            row = ContainerPayload(children = listOf(box("kid"), box("sib"))),
+            builds = listOf(
+                Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Child, stagger = childStagger()),
+                Build.Emphasis(beat = 2, effect = "pulse", by = DeliveryBy.Child, stagger = childStagger()),
+                Build.Exit(beat = 3, effect = "dissolve", by = DeliveryBy.Child, stagger = childStagger()),
+                Build.Change(beat = 2, set = patch),
+            ),
+        )
+        val doc = DeckDocument(
+            id = "keys",
+            loopPeriodsMs = mapOf("hub/kid/t" to 1000L, "hub-2/kid/t" to 1000L),
+            loopConfigs = mapOf("hub/kid/t" to LoopConfigSpec(pauseMs = 10L)),
+            slides = listOf(
+                SlideSpec(
+                    id = "hub",
+                    beats = listOf(BeatSpec(), BeatSpec(stagger = Stagger(ms = 10, manual = mapOf("kid" to 5))), BeatSpec(), BeatSpec()),
+                    nodes = listOf(parent),
+                    transition = TransitionSpec(type = TransitionType.Push, stagger = Stagger(ms = 10, manual = mapOf("kid" to 5))),
+                ),
+                SlideSpec(
+                    id = "hub-2",
+                    reprise = "hub",
+                    beats = listOf(BeatSpec(stagger = Stagger(ms = 10, manual = mapOf("kid" to 5)))),
+                    overrides = mapOf(
+                        "kid" to Json.parseToJsonElement("""{"opacity":0.5}""").jsonObject,
+                        "group" to patch,
+                    ),
+                ),
+            ),
+        )
+        val renamed = NodeKeyEdits.renameNode(doc, "hub", "kid", "hero")
+        val hub = renamed.slides[0]
+        val group = hub.nodes.single()
+        val renamedManual = mapOf("hero" to 90, "sib" to 10)
+        assertEquals(listOf("hero", "sib"), group.children.map { it.id })
+        assertEquals(renamedManual, (group.builds[0] as Build.Enter).stagger!!.manual)
+        assertEquals(renamedManual, (group.builds[1] as Build.Emphasis).stagger!!.manual)
+        assertEquals(renamedManual, (group.builds[2] as Build.Exit).stagger!!.manual)
+        fun patchManual(p: kotlinx.serialization.json.JsonObject) =
+            p["builds"]!!.jsonArray[0].jsonObject["stagger"]!!.jsonObject["manual"]!!.jsonObject.keys
+        assertEquals(setOf("hero", "sib"), patchManual((group.builds[3] as Build.Change).set))
+        assertEquals(setOf("hero"), hub.beats[1].stagger!!.manual.keys)
+        assertEquals(setOf("hero"), hub.transition!!.stagger!!.manual.keys)
+        val reprise = renamed.slides[1]
+        assertEquals(setOf("hero"), reprise.beats[0].stagger!!.manual.keys)
+        assertEquals(setOf("hero", "group"), reprise.overrides.keys)
+        assertEquals(setOf("hero", "sib"), patchManual(reprise.overrides.getValue("group")))
+        assertEquals(setOf("hub/hero/t", "hub-2/hero/t"), renamed.loopPeriodsMs.keys)
+        assertEquals(setOf("hub/hero/t"), renamed.loopConfigs.keys)
+        // Nothing that names the old child is left anywhere in the document.
+        val encoded = JsonMergePatch.strictJson.encodeToString(DeckDocument.serializer(), renamed)
+        assertFalse(Regex("\"kid\"|/kid/").containsMatchIn(encoded), encoded)
+    }
+
+    @Test
+    fun `a match key another element on the slide owns is neither suggested nor assigned`() {
+        val doc = DeckDocument(
+            id = "taken",
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    nodes = listOf(box("logo", match = "brand"), box("mark")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove),
+                ),
+                SlideSpec(id = "b", nodes = listOf(box("early", match = "brand"), box("card"), box("mark", match = "other"))),
+            ),
+        )
+        // "brand" belongs to "early" on b, so "card" is not offered it.
+        val keys = NodeKeyEdits.matchSuggestions(doc, "b", "card").map { it.key }
+        assertFalse("brand" in keys, "suggested: $keys")
+        // The unkeyed "mark" on a would take "mark", which is free on a, so it stays on offer.
+        assertTrue("mark" in keys, "suggested: $keys")
+        assertTrue(NodeKeyEdits.isMatchKeyTaken(doc, "b", "card", "brand"))
+        assertFalse(NodeKeyEdits.isMatchKeyTaken(doc, "b", "early", "brand"))
+        // Typing the key, or pairing with a stale suggestion, changes nothing.
+        assertSame(doc, NodeKeyEdits.setMatchKey(doc, "b", "card", " brand "))
+        val stale = MatchSuggestion("brand", "a", 0, "logo", keyed = true, neighbour = MatchNeighbour.Previous, magicMove = true)
+        assertSame(doc, NodeKeyEdits.pairWith(doc, "b", "card", stale))
+        // An unkeyed neighbour may not take a key already used on its own slide either.
+        val onA = MatchSuggestion("free", "a", 0, "mark", keyed = false, neighbour = MatchNeighbour.Previous, magicMove = true)
+        val withFreeOnA = NodeKeyEdits.setMatchKey(doc, "a", "logo", "free")
+        assertSame(withFreeOnA, NodeKeyEdits.pairWith(withFreeOnA, "b", "card", onA))
+    }
+
+    @Test
     fun `pair suggestions offer only elements Magic Move can pair with`() {
         fun text(id: String) = NodeSpec(id = id, text = TextPayload(value = RichTextValue.Plain(id)))
         fun specimen(id: String, ref: String) = NodeSpec(

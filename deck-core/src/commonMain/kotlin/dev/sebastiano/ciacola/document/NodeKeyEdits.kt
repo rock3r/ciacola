@@ -49,7 +49,8 @@ object NodeKeyEdits {
      *
      * - in nodes (base payloads, `Build.Change.set` patches and reprise override values alike): the
      *   node's `id`, `builds[].after`, connector `from`/`to`, loupe `target`, particle field
-     *   `target`, and physics body `text`/`node`;
+     *   `target`, physics body `text`/`node`, and the `stagger.manual` keys of builds delivered
+     *   `by: child` (keyed by child id);
      * - reprise `overrides` keys, on every reprise of this slide;
      * - `beats[].stagger.manual` keys on this slide and its reprises;
      * - transitions: zoom `via` (zoom in from this slide or a reprise, zoom out into one), `text`
@@ -95,7 +96,13 @@ object NodeKeyEdits {
             if (s.id in showing) {
                 s = s.copy(
                     beats = s.beats.map { b -> b.copy(stagger = b.stagger?.renameManualKey(oldId, newId)) },
-                    transition = s.transition?.renameOwnKeys(oldId, newId, renameStagger = s.id !in nextShowsOld),
+                    // Into another showing slide (a hub and its reprise), the key names the renamed node
+                    // on both sides, so it is renamed either way.
+                    transition = s.transition?.renameOwnKeys(
+                        oldId,
+                        newId,
+                        renameStagger = s.id !in nextShowsOld || s.id in leadingInto,
+                    ),
                 )
             }
             if (s.reprise == slideId) {
@@ -125,9 +132,24 @@ object NodeKeyEdits {
         )
     }
 
-    /** Sets (or, for a blank [key], removes) the `match` key of [nodeId] on [slideId]. */
+    /**
+     * Whether an element other than [nodeId] on [slideId] (as the slide shows it, so a reprise counts
+     * its hub's nodes) already has the `match` key [key]. When two elements on a slide share a key,
+     * Magic Move pairs only the earlier one, so the key is taken.
+     */
+    fun isMatchKeyTaken(document: DeckDocument, slideId: String, nodeId: String, key: String): Boolean {
+        val slide = document.slides.firstOrNull { it.id == slideId } ?: return false
+        val shown = ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
+        return flatten(shown.nodes).any { it.id != nodeId && it.match == key }
+    }
+
+    /**
+     * Sets (or, for a blank [key], removes) the `match` key of [nodeId] on [slideId]. Returns
+     * [document] unchanged when another element on the slide already has the key (see [isMatchKeyTaken]).
+     */
     fun setMatchKey(document: DeckDocument, slideId: String, nodeId: String, key: String?): DeckDocument {
         val normalized = key?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null && isMatchKeyTaken(document, slideId, nodeId, normalized)) return document
         return updateNode(document, slideId, nodeId) { it.copy(match = normalized) }
     }
 
@@ -137,7 +159,10 @@ object NodeKeyEdits {
      * pairs with an unkeyed one.
      */
     fun pairWith(document: DeckDocument, slideId: String, nodeId: String, suggestion: MatchSuggestion): DeckDocument {
+        // Neither side may take a key that another element on its slide already has.
+        if (isMatchKeyTaken(document, slideId, nodeId, suggestion.key)) return document
         if (suggestion.keyed) return setMatchKey(document, slideId, nodeId, suggestion.key)
+        if (isMatchKeyTaken(document, suggestion.slideId, suggestion.nodeId, suggestion.key)) return document
         // An unkeyed neighbour must take the key too. When it cannot (it is not among the neighbour's
         // own nodes, for example on a reprise), change nothing rather than break an id pair.
         val neighbour = document.slides.firstOrNull { it.id == suggestion.slideId } ?: return document
@@ -149,8 +174,9 @@ object NodeKeyEdits {
     /**
      * Pairing keys on the slides before and after [slideId] (skipped slides left out), Magic Move
      * neighbours first, then by key. Each neighbour node gives its `match` key, or its id when it
-     * has none. A key the node already pairs by on that neighbour is left out, and so is any node that
-     * Magic Move cannot pair with this one (see [CrossSlideGeometry.canPair]).
+     * has none. These are left out: a key the node already pairs by on that neighbour; any node that
+     * Magic Move cannot pair with this one (see [CrossSlideGeometry.canPair]); and a key that another
+     * element on this slide already has, or, for an unkeyed neighbour, one taken on its own slide.
      */
     fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String): List<MatchSuggestion> {
         val active = document.slides.filter { !it.skipped }
@@ -160,6 +186,9 @@ object NodeKeyEdits {
         val node = findNode(slide.nodes, nodeId) ?: return emptyList()
         val ownKey = node.match ?: node.id
         val slidesById = document.slides.associateBy { it.id }
+        val takenHere = flatten(ZoomNavigation.resolveReprise(slide, slidesById).nodes)
+            .filter { it.id != nodeId }
+            .mapNotNullTo(HashSet()) { it.match }
         val result = mutableListOf<MatchSuggestion>()
         fun collect(neighbour: SlideSpec?, which: MatchNeighbour, magicMove: Boolean) {
             if (neighbour == null) return
@@ -168,7 +197,8 @@ object NodeKeyEdits {
             // there, so a reprise offers only the keys its nodes already have.
             val isReprise = neighbour.reprise != null
             val seen = HashSet<String>()
-            for (n in flatten(shown.nodes)) {
+            val shownNodes = flatten(shown.nodes)
+            for (n in shownNodes) {
                 if (isReprise && n.match == null) continue
                 // Only elements that Magic Move can pair with this one: same kind and specimen ref.
                 if (!CrossSlideGeometry.canPair(node, n)) continue
@@ -176,6 +206,10 @@ object NodeKeyEdits {
                 if (key.isBlank() || !seen.add(key)) continue
                 // Already paired: same key, and keyed on both sides or on neither.
                 if (key == ownKey && (n.match != null) == (node.match != null)) continue
+                // A key that another element here already has would pair that element, not this one. An
+                // unkeyed neighbour takes the key too, so the key must also be free on its own slide.
+                if (key in takenHere) continue
+                if (n.match == null && shownNodes.any { it.id != n.id && it.match == key }) continue
                 result += MatchSuggestion(
                     key = key,
                     slideId = neighbour.id,
@@ -220,7 +254,7 @@ object NodeKeyEdits {
         val renamed = node.copy(
             id = if (node.id == oldId) newId else node.id,
             builds = node.builds.map { b ->
-                val linked = if (b.after != null) b.withAfter(after(b.after)) else b
+                val linked = (if (b.after != null) b.withAfter(after(b.after)) else b).renameChildStaggerKey(oldId, newId)
                 // A change patch can set a connector end or a target on a later beat; rename those too.
                 if (linked is Build.Change) linked.copy(set = NodeRefPatchRename.rename(linked.set, oldId, newId)) else linked
             },
@@ -236,6 +270,18 @@ object NodeKeyEdits {
             },
         )
         return if (renamed.children.isEmpty()) renamed else renamed.withChildren(renamed.children.map { renameInTree(it, oldId, newId) })
+    }
+
+    /**
+     * A build delivered `by: child` keys its stagger `manual` delays by child id (SegmentPlanner uses
+     * child ids as slot addresses), so those keys follow the rename. Other deliveries key text
+     * fragments or chart pieces, which are not node ids.
+     */
+    private fun Build.renameChildStaggerKey(oldId: String, newId: String): Build = when (this) {
+        is Build.Enter -> if (by == DeliveryBy.Child) copy(stagger = stagger?.renameManualKey(oldId, newId)) else this
+        is Build.Exit -> if (by == DeliveryBy.Child) copy(stagger = stagger?.renameManualKey(oldId, newId)) else this
+        is Build.Emphasis -> if (by == DeliveryBy.Child) copy(stagger = stagger?.renameManualKey(oldId, newId)) else this
+        else -> this
     }
 
     private fun Stagger.renameManualKey(oldId: String, newId: String): Stagger =
