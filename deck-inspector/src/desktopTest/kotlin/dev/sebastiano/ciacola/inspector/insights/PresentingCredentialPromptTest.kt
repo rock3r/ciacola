@@ -20,6 +20,7 @@ import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -72,11 +73,13 @@ class PresentingCredentialPromptTest {
     )
 
     /** Counts helper runs; it never starts a process. */
-    private class FakeHelper : InsightsCommandRunner {
+    private class FakeHelper(
+        private val output: InsightsCommandOutput = InsightsCommandOutput(0, "fake-token\n", ""),
+    ) : InsightsCommandRunner {
         val calls = AtomicInteger(0)
         override fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput {
             calls.incrementAndGet()
-            return InsightsCommandOutput(0, "fake-token\n", "")
+            return output
         }
     }
 
@@ -124,13 +127,14 @@ class PresentingCredentialPromptTest {
     private fun withController(
         beforeResolve: CompletableDeferred<Unit>? = null,
         modelListCalls: AtomicInteger = AtomicInteger(0),
+        apiKey: String? = savedConfig.apiKey,
+        helper: FakeHelper = FakeHelper(),
         block: suspend CoroutineScope.(StudioInsightsController, FakeHelper, DocumentDeckLintController) -> Unit,
     ) = runBlocking {
         val tmp = Files.createTempDirectory("ciacola-presenting-credential-")
         try {
             val paths = testPaths(tmp)
-            InsightsConfigStore(paths).save(savedConfig)
-            val helper = FakeHelper()
+            InsightsConfigStore(paths).save(savedConfig.copy(apiKey = apiKey))
             val resolver = InsightsCredentialResolver(env = { null }, commandRunner = helper)
             val lint = DocumentDeckLintController(DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded))
             val controller = StudioInsightsController(
@@ -231,6 +235,43 @@ class PresentingCredentialPromptTest {
             controller.checkSlide(this, 0)
             controller.awaitCopyCheckForTest()
             assertEquals(3, helper.calls.get())
+        }
+
+    @Test
+    fun `a key file that is briefly unreadable does not stop later checks`() {
+        val keyFile = Files.createTempFile("ciacola-test-key-", ".txt")
+        try {
+            Files.writeString(keyFile, "")
+            withController(apiKey = keyFile.toString()) { controller, _, _ ->
+                controller.awaitCredentialRefreshForTest()
+                // The check still runs and says why it failed, instead of skipping silently.
+                controller.checkSlide(this, 0)
+                controller.awaitCopyCheckForTest()
+                assertNotNull(controller.copyInsightsError)
+
+                Files.writeString(keyFile, "file-token\n")
+                controller.checkSlide(this, 0)
+                controller.awaitCopyCheckForTest()
+                assertNull(controller.copyInsightsError)
+                assertTrue(controller.isModelConfigured)
+            }
+        } finally {
+            Files.deleteIfExists(keyFile)
+        }
+    }
+
+    @Test
+    fun `a failed prompting helper is not run again, and the skipped check says why`() =
+        withController(helper = FakeHelper(InsightsCommandOutput(1, "", "denied"))) { controller, helper, _ ->
+            controller.checkSlide(this, 0)
+            controller.awaitCopyCheckForTest()
+            assertEquals(1, helper.calls.get())
+            assertNotNull(controller.copyInsightsError)
+
+            controller.checkSlide(this, 0)
+            controller.awaitCopyCheckForTest()
+            assertEquals(1, helper.calls.get())
+            assertNotNull(controller.copyInsightsError, "A skipped check must not be silent")
         }
 
     @Test

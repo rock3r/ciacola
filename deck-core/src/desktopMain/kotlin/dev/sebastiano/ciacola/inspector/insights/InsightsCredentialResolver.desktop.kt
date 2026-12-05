@@ -63,6 +63,7 @@ fun interface InsightsCommandRunner {
  */
 object DefaultInsightsCommandRunner : InsightsCommandRunner {
     private const val ABORT_POLL_MS: Long = 100L
+    private const val TREE_KILL_PASSES: Int = 3
 
     override fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput =
         run(command, timeoutMs) { false }
@@ -88,12 +89,10 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
                 }
             }
             if (aborted) {
-                process.destroyForcibly()
-                process.waitFor(500L, TimeUnit.MILLISECONDS)
+                destroyProcessTree(process)
                 InsightsCommandOutput(exitCode = -1, stdout = "", stderr = "Command stopped before it finished.")
             } else if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(500L, TimeUnit.MILLISECONDS)
+                destroyProcessTree(process)
                 val stdout = runCatching { Files.readString(stdoutTmp, StandardCharsets.UTF_8) }.getOrDefault("")
                 val stderr = runCatching { Files.readString(stderrTmp, StandardCharsets.UTF_8) }.getOrDefault("")
                 InsightsCommandOutput(
@@ -114,6 +113,25 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
             runCatching { Files.deleteIfExists(stdoutTmp) }
             runCatching { Files.deleteIfExists(stderrTmp) }
         }
+    }
+
+    /**
+     * Stops [process] and every process it started. A `!command` runs through a shell, and the
+     * real helper (which may show an authorization prompt) is a child of that shell: stopping
+     * only the shell would leave the helper running. Children are stopped first, then the shell.
+     */
+    internal fun destroyProcessTree(process: Process) {
+        val stopped = LinkedHashSet<ProcessHandle>()
+        repeat(TREE_KILL_PASSES) {
+            val descendants = runCatching { process.descendants().toList() }.getOrDefault(emptyList())
+                .filter { it !in stopped }
+            if (descendants.isEmpty()) return@repeat
+            descendants.asReversed().forEach { it.destroyForcibly() }
+            stopped += descendants
+        }
+        process.destroyForcibly()
+        process.waitFor(500L, TimeUnit.MILLISECONDS)
+        stopped.forEach { runCatching { it.onExit().get(500L, TimeUnit.MILLISECONDS) } }
     }
 }
 

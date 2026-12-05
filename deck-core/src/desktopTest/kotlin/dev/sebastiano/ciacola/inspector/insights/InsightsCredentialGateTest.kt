@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.insights
 
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -8,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -203,6 +205,27 @@ class InsightsCredentialGateTest {
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
         assertEquals(-1, output.exitCode)
         assertTrue(elapsedMs < 3_000L, "Helper should stop soon after presenting starts, took ${elapsedMs}ms")
+    }
+
+    @Test
+    fun `stopping a helper also stops the processes it started`() {
+        val pidFile = Files.createTempFile("ciacola-helper-child-", ".pid")
+        try {
+            // The shell starts a long-lived child, like a real helper behind a `!command` wrapper.
+            val script = "sleep 30 & echo \$! > '$pidFile'; wait"
+            val output = DefaultInsightsCommandRunner.run(listOf("sh", "-c", script), 10_000L) {
+                Files.size(pidFile) > 0L
+            }
+            assertEquals(-1, output.exitCode)
+            val childPid = Files.readString(pidFile).trim().toLong()
+            val child = ProcessHandle.of(childPid)
+            if (child.isPresent) {
+                runCatching { child.get().onExit().get(2, TimeUnit.SECONDS) }
+            }
+            assertFalse(ProcessHandle.of(childPid).map { it.isAlive }.orElse(false), "The helper's child must not survive")
+        } finally {
+            Files.deleteIfExists(pidFile)
+        }
     }
 
     @Test

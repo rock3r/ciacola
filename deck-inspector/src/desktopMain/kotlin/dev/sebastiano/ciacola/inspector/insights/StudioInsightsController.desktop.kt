@@ -181,7 +181,7 @@ class StudioInsightsController(
      * [InsightsLevel.All]. Never executes blocking credential helpers synchronously on Compose reads.
      */
     val isModelConfigured: Boolean
-        get() = computeIsModelConfigured(pendingLookupCounts = false)
+        get() = computeIsModelConfigured(forCheck = false)
 
     /**
      * App Bar `· ⓘ I` segment is shown only when Insights is active (`Structure` or `All`) AND a
@@ -436,8 +436,7 @@ class StudioInsightsController(
                 spec = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
             )
         } else {
-            copyInsightsError = null
-            lintController.replaceCopyInsights(emptyList())
+            skipCopyCheck()
         }
         recordTrendWhenSettled(scope, auditJob, copyJob.takeIf { expectsCopy }, expectsCopy, themeNames)
     }
@@ -507,8 +506,7 @@ class StudioInsightsController(
                 spec = PendingCopyRun(fullDeck = false, slideIndex = slideIndex, themeNames = themeNames),
             )
         } else {
-            copyInsightsError = null
-            lintController.replaceCopyInsights(emptyList())
+            skipCopyCheck()
         }
     }
 
@@ -612,6 +610,7 @@ class StudioInsightsController(
                         lintController.replaceCopyInsights(existingOther + collected)
                     }
                     cacheEntryCount = entryCount
+                    if (expectedConfigKey != null) recordCredentialAvailability(expectedConfigKey, CredentialResolution.Keyless)
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -624,8 +623,10 @@ class StudioInsightsController(
                 }
             } catch (t: Throwable) {
                 val configMatches = credentialCacheKeyFor(config.normalized()) == expectedConfigKey
-                if (t is SystemOneCredentialException && configMatches && expectedConfigKey != null) {
-                    // Automatic checks stop asking a broken helper until the settings change or a test passes.
+                if (t is SystemOneCredentialException && configMatches && expectedConfigKey != null &&
+                    isPromptingSpec(activeConfig.apiKey)
+                ) {
+                    // Only a prompting helper stays failed until the settings change or a test passes.
                     resolvedCredentialConfigKey = expectedConfigKey
                     resolvedCredentialValid = false
                     deferredCredentialConfigKey = null
@@ -687,11 +688,10 @@ class StudioInsightsController(
         lintController.updateIncludeStructuralInsights(config.level != InsightsLevel.Off)
     }
 
-    /** Like [isModelConfigured], but a credential lookup still running counts as configured. */
-    private fun hasConfiguredModelAndEndpoint(): Boolean =
-        computeIsModelConfigured(pendingLookupCounts = credentialJob?.isActive == true)
+    /** For starting a check: a running lookup counts, and a failed key file or variable is read again. */
+    private fun hasConfiguredModelAndEndpoint(): Boolean = computeIsModelConfigured(forCheck = true)
 
-    private fun computeIsModelConfigured(pendingLookupCounts: Boolean): Boolean {
+    private fun computeIsModelConfigured(forCheck: Boolean): Boolean {
         val current = config
         val connectionVerified = testConnectionState is InsightsTestConnectionState.Success
         if (!hasConfiguredEndpointAndModel(current, configPersistedOnDisk, connectionVerified)) {
@@ -706,10 +706,22 @@ class StudioInsightsController(
             return true
         }
         if (resolvedCredentialConfigKey == key) {
-            return resolvedCredentialValid
+            return resolvedCredentialValid || (forCheck && !isPromptingSpec(spec))
         }
         // A prompting credential not looked up yet: the first Insights action resolves it.
-        return deferredCredentialConfigKey == key || pendingLookupCounts
+        return deferredCredentialConfigKey == key || (forCheck && credentialJob?.isActive == true)
+    }
+
+    private fun isPromptingSpec(spec: String?): Boolean =
+        spec?.trim()?.let(InsightsCredentialResolver::isPromptingCredentialSpec) == true
+
+    /** Clears copy findings for a check that did not start, and says why when the key is the reason. */
+    private fun skipCopyCheck() {
+        val key = credentialCacheKeyFor(config)
+        val keyFailed = level == InsightsLevel.All && key != null &&
+            resolvedCredentialConfigKey == key && !resolvedCredentialValid
+        copyInsightsError = if (keyFailed) "Copy checks skipped: the API key could not be read. Use Test connection to retry." else null
+        lintController.replaceCopyInsights(emptyList())
     }
 
     /**
