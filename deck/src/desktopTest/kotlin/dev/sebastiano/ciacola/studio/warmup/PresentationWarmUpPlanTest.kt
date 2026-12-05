@@ -117,6 +117,20 @@ class PresentationWarmUpPlanTest {
     }
 
     @Test
+    fun `rebase moves to a new plan and keeps the time estimate`() {
+        val progress = WarmUpProgress(totalUnits = 10)
+        repeat(4) { progress.recordUnit(100_000_000L) }
+
+        progress.rebase(totalUnits = 8, completedUnits = 3)
+        assertEquals(3, progress.completedUnits)
+        assertEquals(37, progress.percent)
+        assertEquals(5 * 100L, progress.etaMillis, "the recent unit times survive the rebase")
+
+        progress.recordTime(300_000_000L)
+        assertEquals(3, progress.completedUnits, "a time alone does not move the progress")
+    }
+
+    @Test
     fun `percent rounds down so 100 means every unit is done`() {
         val progress = WarmUpProgress(totalUnits = 3)
         progress.recordUnit(1L)

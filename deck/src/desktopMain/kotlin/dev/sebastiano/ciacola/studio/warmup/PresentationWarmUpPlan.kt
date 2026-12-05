@@ -95,17 +95,26 @@ object PresentationWarmUpPlanner {
 }
 
 /**
- * Progress and remaining-time estimate of a warm-up pass.
+ * Progress and remaining-time estimate of the warm-up of the current deck.
  *
- * The estimate uses the mean time of the last [window] completed units, so it follows the pass as
- * the cost per unit drops (the first units pay for most of the one-time work). Time spent paused is
- * not counted, because the caller reports only the active time of each unit.
+ * The progress is cumulative: [completedUnits] counts the units of the current plan that are drawn,
+ * whenever they were drawn, out of [totalUnits] in that plan. A new plan after an edit calls [rebase]
+ * with the new counts, so the progress falls only by the share of the units that changed, never back
+ * to 0 because work was scheduled again.
+ *
+ * The estimate uses the mean time of the last [window] completed units, so it follows the warm-up as
+ * the cost per unit drops (the first units pay for most of the one-time work). [rebase] keeps those
+ * times, so a new plan has an estimate at once. Time spent held is not counted, because the caller
+ * reports only the active time of each unit.
  */
-class WarmUpProgress(val totalUnits: Int, private val window: Int = DEFAULT_WINDOW) {
+class WarmUpProgress(totalUnits: Int, private val window: Int = DEFAULT_WINDOW) {
     init {
         require(totalUnits >= 0) { "totalUnits must not be negative, got $totalUnits" }
         require(window > 0) { "window must be positive, got $window" }
     }
+
+    var totalUnits: Int = totalUnits
+        private set
 
     var completedUnits: Int = 0
         private set
@@ -116,8 +125,24 @@ class WarmUpProgress(val totalUnits: Int, private val window: Int = DEFAULT_WIND
     fun recordUnit(activeNanos: Long) {
         if (completedUnits >= totalUnits) return
         completedUnits++
+        recordTime(activeNanos)
+    }
+
+    /** Records the active time of a unit that does not count towards the progress. */
+    fun recordTime(activeNanos: Long) {
         recentNanos.addLast(activeNanos.coerceAtLeast(0L))
         while (recentNanos.size > window) recentNanos.removeFirst()
+    }
+
+    /**
+     * Moves to a new plan of [totalUnits] units, [completedUnits] of which are already drawn. Keeps
+     * the recent unit times, so the estimate stays.
+     */
+    fun rebase(totalUnits: Int, completedUnits: Int) {
+        require(totalUnits >= 0) { "totalUnits must not be negative, got $totalUnits" }
+        require(completedUnits in 0..totalUnits) { "completedUnits must be in 0..$totalUnits, got $completedUnits" }
+        this.totalUnits = totalUnits
+        this.completedUnits = completedUnits
     }
 
     /** Completed share of the work, from `0` to `1`. An empty plan counts as done. */
