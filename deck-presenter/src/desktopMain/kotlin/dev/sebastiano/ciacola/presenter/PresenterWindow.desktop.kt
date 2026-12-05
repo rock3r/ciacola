@@ -49,6 +49,12 @@ class PresenterWindow(
      */
     var commandBindings: Modifier? = null,
 ) : EaselWindow {
+    /**
+     * Wraps this window's own content. The app uses it to run work that needs this window's frame
+     * clock, such as ticking the ambient loop clock that the slide previews read.
+     */
+    var windowContentDecorator: ContentDecorator by mutableStateOf(ContentDecorator.None)
+
     override val name: String = "Presenter"
     private var visibleState: Boolean by mutableStateOf(false)
 
@@ -172,13 +178,15 @@ class PresenterWindow(
     @Composable
     override fun Content() {
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
-        CiacolaJewelTheme(isDark = isDark) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                PresenterDashboard(
-                    controller = controller,
-                    // F2 closes this window; the inline notes editor yields every key but this one.
-                    modifier = (commandBindings ?: Modifier).shortcut(StudioActions.PresenterView) { visible = false },
-                )
+        windowContentDecorator.decorate {
+            CiacolaJewelTheme(isDark = isDark) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    PresenterDashboard(
+                        controller = controller,
+                        // F2 closes this window; the inline notes editor yields every key but this one.
+                        modifier = (commandBindings ?: Modifier).shortcut(StudioActions.PresenterView) { visible = false },
+                    )
+                }
             }
         }
     }

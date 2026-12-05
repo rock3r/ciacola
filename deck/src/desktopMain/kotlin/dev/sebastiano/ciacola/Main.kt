@@ -95,7 +95,8 @@ import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
-import dev.sebastiano.ciacola.studio.rememberFreeLoopClockState
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
+import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockWindow
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
@@ -409,14 +410,16 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
     dev.sebastiano.ciacola.studio.rememberStudioVisualCritique(insightsController, activeSpecimens, assetsRootDir, deckFontsDir, activeDeck.id, resolvedDeckFilePath, resolvedThemeName)
 
-    // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview. The Story window
-    // ticks it (freeClockWindow), once per displayed frame.
+    // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview. Every window that
+    // shows loops ticks it from its own frame clock: the Story window (freeClockWindow) and the
+    // Presenter window (presenterClockTicker), so loops keep moving while either one is drawing.
     val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)
-    val freeClockState = rememberFreeLoopClockState(activeDeck.id)
-    val freeClockWindow = rememberFreeLoopClockWindow(
-        clock = freeClockState,
-        animate = !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive),
-    )
+    val freeLoopClock = rememberFreeLoopClock(activeDeck.id)
+    val freeClockState = freeLoopClock.millis
+    val loopClockAnimates =
+        !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive)
+    val freeClockWindow = rememberFreeLoopClockWindow(clock = freeLoopClock, animate = loopClockAnimates)
+    val presenterClockTicker = rememberFreeLoopClockDecorator(clock = freeLoopClock, animate = loopClockAnimates)
 
     val presenterVisible = presenterWindowHolder?.visible == true
     val animaticRef = remember { arrayOfNulls<Animatic>(1) }
@@ -796,7 +799,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         presentScreenMemory = remember(appScope, rootStoryboardDir) {
             dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope)
         },
-    ).also { presenterWindowHolder = it }
+    ).also {
+        it.windowContentDecorator = presenterClockTicker
+        presenterWindowHolder = it
+    }
     // Starting to present goes full screen on the chosen screen, with the presenter view on another
     // one when there are two or more; leaving Present mode leaves that full screen (#330).
     val presentMode = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present
