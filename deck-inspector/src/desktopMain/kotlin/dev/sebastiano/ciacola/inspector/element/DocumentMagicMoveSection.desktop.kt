@@ -141,6 +141,7 @@ private fun NodeIdField(controller: DocumentElementInspectorController, slideId:
     InspectorLabeledRow("Id") {
         TextField(
             state = edit.state,
+            readOnly = edit.readOnly,
             enabled = LocalInspectorEnabled.current,
             outline = if (problem != null || edit.invalid) Outline.Error else Outline.None,
             textStyle = inspectorBodyStyle(),
@@ -180,6 +181,7 @@ private fun NodeMatchField(controller: DocumentElementInspectorController, slide
     InspectorLabeledRow("Match") {
         TextField(
             state = edit.state,
+            readOnly = edit.readOnly,
             enabled = LocalInspectorEnabled.current,
             outline = if (taken || edit.invalid) Outline.Error else Outline.None,
             placeholder = { Text("Pairs by id", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info) },

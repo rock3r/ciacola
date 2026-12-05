@@ -136,6 +136,10 @@ object NodeKeyEdits {
      * Whether an element other than [nodeId] on [slideId] (as the slide shows it, so a reprise counts
      * its hub's nodes) already has the `match` key [key]. When two elements on a slide share a key,
      * Magic Move pairs only the earlier one, so the key is taken.
+     *
+     * This counts every element of the slide, not only those present at a transition endpoint. A slide
+     * has two endpoints (it is entered at its start and left at its last beat), and an element hidden
+     * at one may pair at the other; the `MATCH_KEY_AMBIGUOUS` lint also counts the whole slide.
      */
     fun isMatchKeyTaken(document: DeckDocument, slideId: String, nodeId: String, key: String): Boolean {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return false
@@ -189,6 +193,11 @@ object NodeKeyEdits {
      * has none. These are left out: a key the node already pairs by on that neighbour; any node that
      * Magic Move cannot pair with this one (see [CrossSlideGeometry.canPair]); and a key that another
      * element on this slide already has, or, for an unkeyed neighbour, one taken on its own slide.
+     *
+     * Only elements present where the transition meets them are offered, because Magic Move pairs
+     * nothing else (see [CrossSlideGeometry.endpointNodes]): on the previous slide, those still shown
+     * at its last beat; on the next slide, those shown before its `enter` builds. When this element
+     * is not present at its own end of a transition, that neighbour offers nothing.
      */
     fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String): List<MatchSuggestion> {
         val active = document.slides.filter { !it.skipped }
@@ -197,19 +206,24 @@ object NodeKeyEdits {
         val slide = active[index]
         val node = findNode(slide.nodes, nodeId) ?: return emptyList()
         val slidesById = document.slides.associateBy { it.id }
-        val takenHere = flatten(ZoomNavigation.resolveReprise(slide, slidesById).nodes)
+        val shownHere = ZoomNavigation.resolveReprise(slide, slidesById)
+        val takenHere = flatten(shownHere.nodes)
             .filter { it.id != nodeId }
             .mapNotNullTo(HashSet()) { it.match }
         val result = mutableListOf<MatchSuggestion>()
         fun collect(neighbour: SlideSpec?, which: MatchNeighbour, magicMove: Boolean) {
             if (neighbour == null) return
             val shown = ZoomNavigation.resolveReprise(neighbour, slidesById)
+            // The previous slide is left at its last beat and this one entered at its start; for the
+            // next slide it is the other way round.
+            val neighbourIsStart = which == MatchNeighbour.Next
+            if (CrossSlideGeometry.endpointNodes(shownHere, isStartEndpoint = !neighbourIsStart).none { it.id == nodeId }) return
             // A reprise shows its hub's nodes, but they are not its own: pairing cannot give them a key
             // there, so a reprise offers only the keys its nodes already have.
             val isReprise = neighbour.reprise != null
             val seen = HashSet<String>()
             val shownNodes = flatten(shown.nodes)
-            for (n in shownNodes) {
+            for (n in CrossSlideGeometry.endpointNodes(shown, isStartEndpoint = neighbourIsStart)) {
                 if (isReprise && n.match == null) continue
                 // Only elements that Magic Move can pair with this one: same kind and specimen ref.
                 if (!CrossSlideGeometry.canPair(node, n)) continue

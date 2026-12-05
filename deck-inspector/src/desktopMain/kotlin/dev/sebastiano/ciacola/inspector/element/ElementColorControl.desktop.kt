@@ -243,7 +243,8 @@ private fun ColorPopoverContent(
         if (parseHexColorOrNull(normalized) != null && !normalized.equals(currentValue, ignoreCase = true)) onPick(normalized.uppercase(), false)
     }
     // A hex typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck.
-    RegisterPendingTextEdit { if (hexFocused) commitHex() }
+    // While Studio is leaving the deck the field is read-only: its text was already flushed.
+    val leaving = RegisterPendingTextEdit { if (hexFocused) commitHex() }
 
     Column(
         modifier = Modifier
@@ -307,6 +308,7 @@ private fun ColorPopoverContent(
             TextField(
                 enabled = LocalInspectorEnabled.current,
                 state = hexState,
+                readOnly = leaving,
                 placeholder = { Text("#RRGGBB") },
                 modifier = Modifier
                     .weight(1f)

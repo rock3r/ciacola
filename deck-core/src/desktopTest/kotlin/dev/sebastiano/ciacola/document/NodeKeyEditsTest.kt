@@ -499,6 +499,66 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `suggestions offer only elements present where the transition meets them`() {
+        val exit = Build.Exit(beat = 1, effect = "dissolve")
+        val enter = Build.Enter(beat = 0, effect = "dissolve")
+        val magicMove = TransitionSpec(type = TransitionType.MagicMove)
+        val twoBeats = listOf(BeatSpec(), BeatSpec())
+        fun group(id: String, build: Build, child: NodeSpec) = NodeSpec(
+            id = id,
+            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+            stack = ContainerPayload(children = listOf(child)),
+            builds = listOf(build),
+        )
+        val doc = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "endpoints",
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    beats = twoBeats,
+                    transition = magicMove,
+                    nodes = listOf(
+                        box("stay"),
+                        // Exits by the last beat, so the transition never sees it.
+                        box("gone", builds = listOf(exit)),
+                        // The parent exits, so its child is hidden too.
+                        group("frame", exit, box("inner")),
+                    ),
+                ),
+                SlideSpec(
+                    id = "b",
+                    beats = twoBeats,
+                    transition = magicMove,
+                    // "late" enters on beat 1: absent when slide a hands over, present when b hands over.
+                    nodes = listOf(box("card"), box("late", builds = listOf(Build.Enter(beat = 1, effect = "dissolve")))),
+                ),
+                SlideSpec(
+                    id = "c",
+                    nodes = listOf(
+                        box("shown"),
+                        // Enters on c, so it is not there when the transition from b arrives.
+                        box("arriving", builds = listOf(enter)),
+                        group("wrap", enter, box("wrapped")),
+                    ),
+                ),
+            ),
+        )
+        val offered = NodeKeyEdits.matchSuggestions(doc, "b", "card").map { it.nodeId }.toSet()
+        assertEquals(setOf("stay", "shown"), offered)
+        // What is left out really never pairs: the transitions pair only what is offered (or ids already shared).
+        val ab = CrossSlideGeometry.matchCrossSlidePairs(doc.slides[0], doc.slides[1]).pairs.map { it.fromNodeId }
+        assertTrue(ab.none { it in setOf("gone", "frame", "inner") })
+        // An element absent at its own end of a transition gets nothing from that neighbour.
+        val forLate = NodeKeyEdits.matchSuggestions(doc, "b", "late")
+        assertTrue(forLate.none { it.neighbour == MatchNeighbour.Previous }, "$forLate")
+        assertEquals(setOf("shown"), forLate.filter { it.neighbour == MatchNeighbour.Next }.map { it.nodeId }.toSet())
+        // Picking an offered element really forms the pair.
+        val picked = NodeKeyEdits.pairWith(doc, "b", "card", NodeKeyEdits.matchSuggestions(doc, "b", "card").single { it.nodeId == "shown" })
+        assertTrue(CrossSlideGeometry.matchCrossSlidePairs(picked.slides[1], picked.slides[2]).pairs.any { it.fromNodeId == "card" && it.nodeId == "shown" })
+    }
+
+    @Test
     fun `rename reads the zoom direction trimmed and without case`() {
         for (direction in listOf("OUT", " out ")) {
             val doc = referenceDeck().let { d ->

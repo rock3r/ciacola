@@ -130,7 +130,8 @@ private fun TintColorRow(
         if (normalized != null && normalized != value) onCommit(normalized) else textState.setTextAndPlaceCursorAtEnd(shown)
     }
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
-    RegisterPendingTextEdit { if (isFocused && textState.text.toString() != shown) commitText() }
+    // While Studio is leaving the deck the field is read-only: its text was already flushed.
+    val leaving = RegisterPendingTextEdit { if (isFocused && textState.text.toString() != shown) commitText() }
 
     Row(
         modifier = Modifier.fillMaxWidth().testTag("ciacola-$tag"),
@@ -155,6 +156,7 @@ private fun TintColorRow(
         )
         TextField(
             state = textState,
+            readOnly = leaving,
             enabled = enabled,
             placeholder = { Text(placeholder, style = studioCaptionStyle()) },
             modifier = Modifier

@@ -166,11 +166,13 @@ private fun SpeakerNotesField(
     // Moving to another slide or beat disposes this field (it is keyed by location), which saves.
     DisposableEffect(draft) { onDispose { draft.flush() } }
     // Quitting, switching decks and starting Present do not wait for the pause: they flush it.
-    RegisterPendingTextEdit { draft.flush() }
+    // While Studio is leaving the deck the notes are read-only: the draft was already flushed.
+    val leaving = RegisterPendingTextEdit { draft.flush() }
 
     TextArea(
         state = state,
         enabled = enabled,
+        readOnly = leaving,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
         placeholder = { Text("What do you want to say here?", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info) },
         textStyle = inspectorBodyStyle(),

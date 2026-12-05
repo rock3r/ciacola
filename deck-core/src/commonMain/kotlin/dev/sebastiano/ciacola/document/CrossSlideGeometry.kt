@@ -309,9 +309,9 @@ object CrossSlideGeometry {
         stage: StageSize = StageSize(),
         shearTolerance: Double = Affine2D.DEFAULT_SHEAR_TOLERANCE,
     ): CrossSlideMatchResult {
-        val fromBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
-        val fromPresent = collectEndpointNodes(fromSlide.nodes, beat = fromBeat, isStartEndpoint = false)
-        val toPresent = collectEndpointNodes(toSlide.nodes, beat = 0, isStartEndpoint = true)
+        val fromBeat = endpointBeat(fromSlide, isStartEndpoint = false)
+        val fromPresent = endpointEntries(fromSlide, isStartEndpoint = false)
+        val toPresent = endpointEntries(toSlide, isStartEndpoint = true)
 
         val pairs = mutableListOf<MatchedPair>()
         val lintIssues = mutableListOf<DocumentIssue>()
@@ -614,6 +614,21 @@ object CrossSlideGeometry {
         val parentNode: NodeSpec?,
         val nearestLoupeId: String?,
     )
+
+    /**
+     * The nodes of [slide] that a Magic Move can pair, in document order, as [matchCrossSlidePairs]
+     * sees them. As the slide a transition leaves ([isStartEndpoint] `false`), these are the nodes
+     * present at its last beat. As the slide a transition enters ([isStartEndpoint] `true`), these are
+     * the nodes present before any beat-0 `enter` build. A node under a hidden ancestor is left out.
+     */
+    fun endpointNodes(slide: SlideSpec, isStartEndpoint: Boolean): List<NodeSpec> =
+        endpointEntries(slide, isStartEndpoint).values.map { it.raw }
+
+    private fun endpointBeat(slide: SlideSpec, isStartEndpoint: Boolean): Int =
+        if (isStartEndpoint) 0 else slide.beats.lastIndex.coerceAtLeast(0)
+
+    private fun endpointEntries(slide: SlideSpec, isStartEndpoint: Boolean): LinkedHashMap<String, EndpointNodeEntry> =
+        collectEndpointNodes(slide.nodes, beat = endpointBeat(slide, isStartEndpoint), isStartEndpoint = isStartEndpoint)
 
     private fun collectEndpointNodes(
         nodes: List<NodeSpec>,

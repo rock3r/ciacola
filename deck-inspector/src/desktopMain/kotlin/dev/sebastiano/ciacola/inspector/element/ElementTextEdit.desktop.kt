@@ -30,6 +30,13 @@ internal class ElementTextEdit(val state: TextFieldState, private val save: (Str
     var focused by mutableStateOf(false)
         internal set
 
+    /**
+     * Whether Studio is leaving the deck: the field is read-only, its text already flushed. Set on
+     * every composition by [rememberElementTextEdit], which reads the leave state in the caller's scope.
+     */
+    var readOnly: Boolean = false
+        internal set
+
     /** The last entry [save] refused (not a valid value); cleared by the next edit or the document. */
     var invalid by mutableStateOf(false)
         internal set
@@ -71,7 +78,7 @@ internal fun rememberElementTextEdit(documentText: String, save: (String) -> Boo
     }
     DisposableEffect(edit) { onDispose { edit.commit() } }
     // Quitting or switching decks neither blurs nor disposes the field before the save: it flushes it.
-    RegisterPendingTextEdit { edit.commit() }
+    edit.readOnly = RegisterPendingTextEdit { edit.commit() }
     return edit
 }
 

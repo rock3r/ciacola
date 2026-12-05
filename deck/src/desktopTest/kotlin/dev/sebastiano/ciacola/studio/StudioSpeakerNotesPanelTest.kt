@@ -245,6 +245,58 @@ class StudioSpeakerNotesPanelTest {
     }
 
     @Test
+    fun whileTheDeckIsLeavingTheNotesAreReadOnlyAndACancelledLeaveMakesThemEditableAgain() = runComposeUiTest {
+        val store = store()
+        val (workspace, elementController) = workspaceFor(store)
+        // The window wires the registry to the same check that blocks the Presenter's notes.
+        var leaving by mutableStateOf(false)
+        workspace.pendingTextEdits.leavingProvider = { leaving }
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(
+                LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker(),
+                LocalPendingTextEdits provides workspace.pendingTextEdits,
+            ) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = "s1", beatIndex = 1) }
+                }
+            }
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        mainClock.advanceTimeByFrame()
+        field.performTextReplacement("Last words")
+        mainClock.advanceTimeByFrame()
+
+        // A close starts: the drafts are flushed, then the close waits for the save or a prompt.
+        runOnIdle {
+            prepareToLeaveDeck(workspace, elementController, presenterController = null)
+            leaving = true
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        assertEquals("Last words", store.notes("s1", 1))
+        // Typing during the wait is refused, so nothing is lost after the flush.
+        runCatching { field.performTextInput(" and more") }
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS * 3)
+        waitForIdle()
+        field.assertTextEquals("Last words")
+        assertEquals("Last words", store.notes("s1", 1))
+        assertEquals(1, store.undoHistoryLabels().size)
+
+        // The close is cancelled (for example at the unsaved-changes prompt): the notes take text again.
+        leaving = false
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        field.performTextReplacement("Second thoughts")
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS * 3)
+        waitForIdle()
+        assertEquals("Second thoughts", store.notes("s1", 1))
+    }
+
+    @Test
     fun movingToAnotherSlideSavesAPendingNotesDraftToItsOwnSlide() = runComposeUiTest {
         val store = store()
         var slide by mutableStateOf("s1")

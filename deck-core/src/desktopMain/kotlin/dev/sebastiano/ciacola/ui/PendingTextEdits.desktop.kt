@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -15,12 +17,28 @@ import androidx.compose.runtime.staticCompositionLocalOf
  *
  * Moving to another slide or element needs no call: the fields are keyed by what they edit, so the
  * move disposes them, and they save on dispose.
+ *
+ * Once a leave has flushed the fields, it may still wait (for the file to save, or for the author
+ * to answer an unsaved-changes prompt), and nothing flushes again. So while [isLeaving] is `true`,
+ * every registered field is read-only: [RegisterPendingTextEdit] returns it for the field to use.
+ * When the leave is cancelled, [isLeaving] turns `false` and the fields can be edited again.
  */
 @Stable
 class PendingTextEdits {
     private class Entry(val flush: () -> Unit)
 
     private val entries = LinkedHashSet<Entry>()
+
+    /**
+     * Whether a leave (quitting, closing the window, switching or opening a deck) is in progress.
+     * The window sets it to the same check that stops the Presenter's notes from being edited. It
+     * reads Compose state, so a field that reads [isLeaving] updates when the leave starts or ends.
+     */
+    var leavingProvider: () -> Boolean by mutableStateOf<() -> Boolean>({ false })
+
+    /** Whether registered fields must not take typed text now (see [leavingProvider]). */
+    val isLeaving: Boolean
+        get() = leavingProvider()
 
     /** How many fields are registered now. */
     val size: Int
@@ -42,13 +60,17 @@ class PendingTextEdits {
 /** The [PendingTextEdits] of the Studio window; `null` where nothing leaves (previews, tests). */
 val LocalPendingTextEdits = staticCompositionLocalOf<PendingTextEdits?> { null }
 
-/** Registers [flush] with [LocalPendingTextEdits] while this call is in the composition. */
+/**
+ * Registers [flush] with [LocalPendingTextEdits] while this call is in the composition. Returns
+ * whether a leave is in progress; the field must then be read-only (see [PendingTextEdits.isLeaving]).
+ */
 @Composable
-fun RegisterPendingTextEdit(flush: () -> Unit) {
-    val registry = LocalPendingTextEdits.current ?: return
+fun RegisterPendingTextEdit(flush: () -> Unit): Boolean {
+    val registry = LocalPendingTextEdits.current ?: return false
     val latestFlush by rememberUpdatedState(flush)
     DisposableEffect(registry) {
         val unregister = registry.register { latestFlush() }
         onDispose { unregister() }
     }
+    return registry.isLeaving
 }

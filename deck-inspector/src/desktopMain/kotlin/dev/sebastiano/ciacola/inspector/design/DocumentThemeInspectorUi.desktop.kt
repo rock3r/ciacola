@@ -371,10 +371,12 @@ private fun HexField(
     }
     // A value typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck;
     // an invalid one stays in the field, as on blur it would be reverted rather than written.
-    RegisterPendingTextEdit { if (focused && tfState.text.toString() != syncedText) tryCommit() }
+    // While Studio is leaving the deck the field is read-only: its text was already flushed.
+    val leaving = RegisterPendingTextEdit { if (focused && tfState.text.toString() != syncedText) tryCommit() }
 
     TextField(
         state = tfState,
+        readOnly = leaving,
         outline = if (invalid) Outline.Error else Outline.None,
         modifier = modifier
             .height(InspectorTokens.RowHeight)

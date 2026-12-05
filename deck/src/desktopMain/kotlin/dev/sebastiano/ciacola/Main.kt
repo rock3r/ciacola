@@ -9,6 +9,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -492,6 +493,16 @@ private fun ApplicationScope.CiacolaStudioApplication(
     var pendingCloseAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     // `true` while a switch/quit flush is in flight; speaker-note editing is disabled meanwhile.
     var closingDeckTransition by remember { mutableStateOf(false) }
+    // A switch, open or quit is in progress, including while an unsaved-changes prompt is open. Typed
+    // text was flushed before it began, so neither the Presenter's notes nor any Studio text field
+    // takes new text until the leave completes or is cancelled.
+    val leavingDeck: () -> Boolean = remember(syncController) {
+        {
+            switchingToDeckId != null || closingDeckTransition ||
+                (syncController != null && syncController.closeGuard !is CloseGuardState.Idle)
+        }
+    }
+    SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
 
     fun isSameDeckTarget(a: DeckEntry, b: DeckEntry): Boolean =
         a.id == b.id && a.externalFilePath == b.externalFilePath
@@ -769,10 +780,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onNotesFontSizeChanged = remember(appScope, rootStoryboardDir) {
             createDebouncedNotesFontSizeSaver(appScope, rootStoryboardDir)
         },
-        notesEditingBlockedProvider = { // No new note edits mid switch/quit (drafts commit first).
-            switchingToDeckId != null || closingDeckTransition ||
-                (syncController != null && syncController.closeGuard !is CloseGuardState.Idle)
-        },
+        notesEditingBlockedProvider = leavingDeck, // No new note edits mid switch/quit (drafts commit first).
         previewStoryboardProvider = renderPipelines.presenterCurrentStoryboard?.let { sb -> { sb } },
         nextPreviewStoryboardProvider = renderPipelines.presenterNextStoryboard?.let { sb -> { sb } },
         currentPresetProvider = { currentPreset },
