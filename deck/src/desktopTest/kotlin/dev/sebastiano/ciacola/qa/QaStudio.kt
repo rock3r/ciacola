@@ -237,7 +237,8 @@ class QaStudioRule : TestRule {
         val inner = object : Statement() {
             override fun evaluate() {
                 try {
-                    base.evaluate()
+                    // The real cursor must not end or bend the test's synthetic gestures.
+                    OsMouseEventFilter.isolate { base.evaluate() }
                 } finally {
                     val toClose = launchedStudios.toList()
                     launchedStudios.clear()
