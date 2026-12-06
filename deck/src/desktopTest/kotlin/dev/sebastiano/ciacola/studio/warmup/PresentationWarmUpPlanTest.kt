@@ -100,7 +100,11 @@ class PresentationWarmUpPlanTest {
         progress.recordUnit(300_000_000L)
         progress.recordUnit(100_000_000L) // window keeps the last two: 300 and 100 ms
         assertEquals(200_000_000L, progress.meanUnitNanos)
+        assertEquals(300_000_000L, progress.longestRecentUnitNanos)
         assertEquals(7 * 200L, progress.etaMillis)
+
+        progress.recordUnit(100_000_000L) // the 300 ms unit leaves the window
+        assertEquals(100_000_000L, progress.longestRecentUnitNanos)
     }
 
     @Test
