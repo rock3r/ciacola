@@ -72,16 +72,22 @@ internal data class FrameTimeSummary(
     val p95Ms: Double,
     val maxMs: Double,
     val droppedFrames: Int,
+    /** Frames that missed at least one frame budget (they took 1.5 budgets or more to arrive). */
+    val overBudget: Int = 0,
+    /** Frames that missed at least two frame budgets (they took 2.5 budgets or more to arrive). */
+    val overTwoBudgets: Int = 0,
 ) {
     fun format(): String = String.format(
         Locale.ROOT,
-        "%s: frames=%d p50=%.1fms p95=%.1fms max=%.1fms dropped=%d",
+        "%s: frames=%d p50=%.1fms p95=%.1fms max=%.1fms dropped=%d over1x=%d over2x=%d",
         label,
         frames,
         p50Ms,
         p95Ms,
         maxMs,
         droppedFrames,
+        overBudget,
+        overTwoBudgets,
     )
 }
 
@@ -91,6 +97,9 @@ internal data class FrameTimeSummary(
  */
 internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Double) {
     private val intervalsMs = ArrayList<Double>()
+
+    /** How many intervals the window holds. */
+    val size: Int get() = intervalsMs.size
 
     fun add(intervalMs: Double) {
         intervalsMs += intervalMs
@@ -107,6 +116,8 @@ internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Dou
             p95Ms = sorted.nearestRank(0.95),
             maxMs = sorted.last(),
             droppedFrames = dropped,
+            overBudget = intervalsMs.count { it >= 1.5 * frameBudgetMs },
+            overTwoBudgets = intervalsMs.count { it >= 2.5 * frameBudgetMs },
         )
     }
 
@@ -115,6 +126,9 @@ internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Dou
 }
 
 private const val WARM_UP_POLL_MS = 100L
+
+/** A frame that takes this many budgets or more is logged on its own line. */
+private const val LATE_FRAME_LOG_BUDGETS = 1.5
 
 /** Names the window a frame belongs to: the beat on stage, or the transition towards it. */
 internal fun frameTimeWindowLabel(
@@ -169,7 +183,19 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
         }
         if (lastFrameNanos >= 0L && nanos > lastFrameNanos) {
             val intervalMs = (nanos - lastFrameNanos) / 1_000_000.0
-            if (intervalMs <= DebugFrameTimes.IDLE_GAP_MS) window?.add(intervalMs)
+            if (intervalMs <= DebugFrameTimes.IDLE_GAP_MS) {
+                val current = window
+                if (current != null) {
+                    // Name each late frame and its place in the window, to tell a slow first frame
+                    // (a scene that composes) from a stall in the middle of the motion.
+                    if (intervalMs >= LATE_FRAME_LOG_BUDGETS * budgetMs) {
+                        logger.info(
+                            String.format(Locale.ROOT, "Late frame: %s frame %d took %.1fms", current.label, current.size, intervalMs),
+                        )
+                    }
+                    current.add(intervalMs)
+                }
+            }
         }
         lastFrameNanos = nanos
     }
