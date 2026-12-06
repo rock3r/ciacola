@@ -12,8 +12,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import dev.bnorm.storyboard.ContentDecorator
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -37,7 +39,8 @@ import kotlin.test.assertTrue
  * The bounds Studio outlines and hit-tests for a node with its own `scale`, `origin` or `rotation`
  * are the bounds the renderer draws: the inspection registry's drawn bounds and the review target
  * both match the content's on-stage box, for a specimen scaled from its top-left corner, one
- * scaled about its centre, a rotated one, and a scaled text node.
+ * scaled about its centre, a rotated one, and a scaled text node. A code card that hugs its code
+ * inside a wider frame is outlined at the card, with and without its own scale.
  */
 class NodeDrawnBoundsTest {
 
@@ -50,6 +53,7 @@ class NodeDrawnBoundsTest {
     /** Records review targets the way the Studio review coordinator does. */
     private class RecordingReviewBridge : ReviewStageBridge {
         val targets = HashMap<String, Pair<LayoutCoordinates, NodeSpec?>>()
+        val extents = HashMap<String, NodeContentExtent?>()
         override fun updateSceneHeader(header: String) = Unit
         override fun registerTarget(
             key: Any,
@@ -60,8 +64,12 @@ class NodeDrawnBoundsTest {
             coordinates: LayoutCoordinates,
             nodeId: String?,
             drawnNode: NodeSpec?,
+            contentExtent: NodeContentExtent?,
         ) {
-            if (nodeId != null) targets[nodeId] = coordinates to drawnNode
+            if (nodeId != null) {
+                targets[nodeId] = coordinates to drawnNode
+                extents[nodeId] = contentExtent
+            }
         }
         override fun unregisterTarget(key: Any) = Unit
     }
@@ -107,7 +115,7 @@ class NodeDrawnBoundsTest {
                         ?.boundsInRoot
                 }
                 val review = bridge.targets[node.id]?.let { (coords, drawnNode) ->
-                    NodeDrawTransform.drawnBoundsIn(coords.findRootCoordinates(), coords, drawnNode)
+                    NodeDrawTransform.drawnBoundsIn(coords.findRootCoordinates(), coords, drawnNode, bridge.extents[node.id]?.size)
                 }
                 Rendered(
                     layoutBounds = registry.nodes[node.id]?.stageBounds,
@@ -190,6 +198,37 @@ class NodeDrawnBoundsTest {
             layout.center.y + layout.height * 0.75f,
         )
         assertRectNear(expected, r.drawnBounds, "Studio outline bounds")
+        assertRectNear(expected, r.reviewBounds, "review target bounds")
+    }
+
+    private fun huggingCode(id: String, scale: Double? = null) = NodeSpec(
+        id = id,
+        // Far wider than one short line of code: the card hugs the code at the frame's left edge.
+        frame = FrameSpec(x = 60.0, y = 80.0, w = 800.0, h = 120.0),
+        scale = scale?.let { ScaleValue.Uniform(it) },
+        origin = scale?.let { Vec2(0.0, 0.0) },
+        code = CodePayload(value = "val x = 1", language = "kotlin"),
+    )
+
+    @Test
+    fun `code card that hugs its code is outlined at the card, not the frame`() {
+        val node = huggingCode("hug")
+        val r = render(node, contentTag = "doc-warp-surface-hug")
+        val card = assertNotNull(r.contentBounds, "the drawn card")
+        assertTrue(card.width < 400f, "the fixture card hugs its code: $card")
+        assertRectNear(card, r.liveDrawnBounds, "Studio outline bounds")
+        assertRectNear(card, r.reviewBounds, "review target bounds")
+        // Layout edits keep the authored frame.
+        assertRectNear(Rect(60f, 80f, 860f, 200f), r.layoutBounds, "layout bounds")
+    }
+
+    @Test
+    fun `scaled code card that hugs its code is outlined at the scaled card`() {
+        val r = render(huggingCode("hug2", scale = 1.5), contentTag = "doc-warp-surface-hug2")
+        val unscaled = render(huggingCode("hug2"), contentTag = "doc-warp-surface-hug2").contentBounds!!
+        // 1.5x from the frame's top-left corner, which is also the card's.
+        val expected = Rect(60f, 80f, 60f + unscaled.width * 1.5f, 80f + unscaled.height * 1.5f)
+        assertRectNear(expected, r.liveDrawnBounds, "Studio outline bounds")
         assertRectNear(expected, r.reviewBounds, "review target bounds")
     }
 }

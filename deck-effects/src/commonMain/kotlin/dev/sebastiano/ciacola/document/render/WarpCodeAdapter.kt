@@ -27,6 +27,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,6 +87,7 @@ import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.bnorm.storyboard.easel.stableSegment
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -153,6 +155,11 @@ fun WarpCodeAdapter(
     modifier: Modifier = Modifier,
     fontResolverHandle: Any? = null,
     resolvedNodeProvider: (() -> NodeSpec)? = null,
+    /**
+     * Receives the card's size when it draws less than the node's box (a `fit` other than
+     * `fillWidth` / `compact` hugs the code), so Studio outlines the card, not the empty frame.
+     */
+    contentExtent: NodeContentExtent? = null,
 ) {
     val beatCount = slide.beats.size.coerceAtLeast(1)
     val density = LocalDensity.current
@@ -499,6 +506,15 @@ fun WarpCodeAdapter(
         val placeable = measurables.first().measure(innerConstraints)
         val outW = (liveWidthPx ?: placeable.width).coerceIn(constraints.minWidth, constraints.maxWidth)
         val outH = (liveHeightPx ?: placeable.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        // The card sits at the top-left corner. When it is narrower or shorter than the box, the
+        // part of the box to its right or below it is empty slide; report what the card covers.
+        contentExtent?.update(
+            if (placeable.width < outW || placeable.height < outH) {
+                Size(placeable.width.coerceAtMost(outW).toFloat(), placeable.height.coerceAtMost(outH).toFloat())
+            } else {
+                null
+            },
+        )
         layout(outW, outH) {
             placeable.place(0, 0)
         }
