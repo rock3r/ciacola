@@ -90,6 +90,10 @@ class NativePopupTextSelectionHandlesSpectreTest {
     fun withoutTheWorkaroundAKeyboardSelectionShowsTouchHandles(): Unit = runSpectreTest(timeout = 90.seconds) {
         withPopupTextArea(workaround = false) { automator ->
             selectAllWithTheKeyboard(automator)
+            // The handles show some frames after the selection; on a busy machine, later than the delay above.
+            automator.waitUntil(description = "Compose shows touch handles", timeout = 5.seconds) {
+                selectionHandleBounds(automator).size >= 2
+            }
             capture(automator, "435-before-select-all.png")
             assertEquals(2, selectionHandleBounds(automator).size, "Compose shows both touch handles")
         }
