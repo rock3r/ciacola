@@ -582,8 +582,9 @@ class NjptTimelineScrubbingSpectreTest {
                     )
                     if (sceneIndex == 2) {
                         assertTrue(
-                            automator.findByText("S3 · entrance", exact = false).isNotEmpty(),
-                            "Locked beat-0 entrance badge must format as 'S3 · entrance'",
+                            // The playhead readout says where it is in words (#250).
+                            automator.findByText("Slide 3 · entrance", exact = false).isNotEmpty(),
+                            "Locked beat-0 entrance readout must say 'Slide 3 · entrance'",
                         )
                         capture("njpt-05-this-slide-locked-beat0-entrance-left.png")
 

@@ -114,9 +114,11 @@ class HumanRealisticInteractionSpectreTest {
                 )
                 val scrubBounds = checkNotNull(scrubNode.boundsOnScreen)
                 val initialSliderVal = 60f
-                // Label scrubbing runs in dp (identical on 1x and 2x displays), and AWT points are dp.
-                val rightAwtDx = 64
-                val leftAwtDx = 52
+                // Label scrubbing runs in dp (identical on 1x and 2x displays), and AWT points are dp. The Size field
+                // (step 1) scrubs by step / 4 = 0.25 per dp (InspectorNumberField, #310/#311): 200 dp right takes
+                // 60 to 110, and 160 dp back left settles at 70.
+                val rightAwtDx = 200
+                val leftAwtDx = 160
 
                 val thumbStart = Point(scrubBounds.x + scrubBounds.width / 2, scrubBounds.y + scrubBounds.height / 2)
                 val dragRightTarget = Point(thumbStart.x + rightAwtDx, thumbStart.y)

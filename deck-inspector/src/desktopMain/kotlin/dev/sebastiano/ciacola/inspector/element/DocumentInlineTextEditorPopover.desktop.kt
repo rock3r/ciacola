@@ -37,6 +37,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -145,6 +152,9 @@ internal fun DocumentInlineTextEditorPopover(
             // While the editor has focus, no window key binding runs on its keys (Space, the arrows,
             // Backspace, Enter…), except a clicker's start button; ⌘⏎ / Ctrl+Enter saves the edit.
             .yieldShortcutsToEditor(except = setOf(StudioActions.SaveEdit, StudioActions.ClickerStart))
+            // The text field types a space from the KEY_TYPED event and lets the Space key-down
+            // bubble up. Keep that key-down here, or the deck's story navigation moves to the next step.
+            .onKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.Spacebar && !it.isCtrlPressed && !it.isMetaPressed && !it.isAltPressed }
             .testTag("ciacola-doc-inline-text-popover"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
