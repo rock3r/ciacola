@@ -26,7 +26,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -34,6 +36,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.studio.AppBarButton
 import java.awt.AWTEvent
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
@@ -45,6 +48,7 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.HorizontalProgressBar
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.slf4j.LoggerFactory
 
 /** Frames drawn at each sampled point, so the point is recorded and flushed to the GPU at least once. */
@@ -64,8 +68,8 @@ private const val INPUT_SETTLE_MS = 400L
 
 private const val ACTIVITY_POLL_MS = 100L
 
-/** How long "Presentation ready" stays in the Studio notice. */
-private const val READY_NOTICE_MS = 5_000L
+/** How long "Presentation ready" stays in the Studio notice, unless it is dismissed first. */
+internal const val READY_NOTICE_MS = 2_000L
 
 /** How often the warm-up checks that the frames it waits for still come. */
 private const val WATCH_POLL_MS = 100L
@@ -287,7 +291,8 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
 /**
  * The small Studio notice: what the warm-up is doing, a live preview of the slide it draws, how far
  * it got, Pause/Resume and Present now. When the whole deck is drawn it says "Presentation ready"
- * for a few seconds, then goes away. It is never shown while presenting.
+ * for [PresentationWarmUpController.readyNoticeMillis], or until its close button is clicked, then goes away. It is never shown
+ * while presenting. A shadow sets it apart from the stage and panels under it.
  */
 @Composable
 fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Unit, modifier: Modifier = Modifier) {
@@ -303,7 +308,7 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
             WarmUpPhase.Ready -> if (sawWork) {
                 sawWork = false
                 showReady = true
-                delay(READY_NOTICE_MS)
+                delay(controller.readyNoticeMillis)
                 showReady = false
             }
             WarmUpPhase.Idle -> showReady = false
@@ -317,17 +322,31 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
     val version = controller.progressVersion
     val progress = controller.progress
     val colors = JewelTheme.globalColors
+    val shape = RoundedCornerShape(6.dp)
     Column(
         modifier = modifier
             .width(280.dp)
-            .background(colors.panelBackground, RoundedCornerShape(6.dp))
-            .border(1.dp, colors.borders.normal, RoundedCornerShape(6.dp))
+            .shadow(elevation = 14.dp, shape = shape)
+            .background(colors.panelBackground, shape)
+            .border(1.dp, colors.borders.normal, shape)
             .padding(12.dp)
             .testTag("ciacola-warmup-notice"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!warming) {
-            Text("Presentation ready", modifier = Modifier.testTag("ciacola-warmup-ready"))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Presentation ready",
+                    modifier = Modifier.weight(1f).testTag("ciacola-warmup-ready"),
+                )
+                AppBarButton(
+                    icon = AllIconsKeys.Actions.Close,
+                    label = null,
+                    tooltip = "Dismiss",
+                    testTag = "ciacola-warmup-ready-dismiss",
+                    onClick = { showReady = false },
+                )
+            }
             return@Column
         }
         Text("Optimising presentation")
