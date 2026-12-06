@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -348,26 +349,30 @@ private fun SpeakerNotesEditor(
         modifier = Modifier.fillMaxSize().padding(10.dp).testTag("ciacola-presenter-notes-editor"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TextArea(
-            state = state,
-            lineLimits = TextFieldLineLimits.MultiLine(),
-            placeholder = { Text("What do you want to say on build ${(target?.beatIndex ?: 0) + 1}?") },
-            textStyle = JewelTheme.typography.regular.copy(
-                fontSize = controller.notesFontSizeSp.sp,
-                lineHeight = (controller.notesFontSizeSp * 1.45f).sp,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                // The notes editor owns every key but the Presenter View toggle (F2).
-                .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView))
-                .focusRequester(focusRequester)
-                // ⌘⏎ / Ctrl+Enter saves the notes.
-                .saveEditShortcut { save() }
-                // Esc cancels the edit.
-                .shortcut(StudioActions.Cancel) { cancel() }
-                .testTag("ciacola-presenter-notes-input"),
-        )
+        // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+        // It adds no layout node, so the field keeps its Column weight.
+        NoTouchSelectionHandles {
+            TextArea(
+                state = state,
+                lineLimits = TextFieldLineLimits.MultiLine(),
+                placeholder = { Text("What do you want to say on build ${(target?.beatIndex ?: 0) + 1}?") },
+                textStyle = JewelTheme.typography.regular.copy(
+                    fontSize = controller.notesFontSizeSp.sp,
+                    lineHeight = (controller.notesFontSizeSp * 1.45f).sp,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    // The notes editor owns every key but the Presenter View toggle (F2).
+                    .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView))
+                    .focusRequester(focusRequester)
+                    // ⌘⏎ / Ctrl+Enter saves the notes.
+                    .saveEditShortcut { save() }
+                    // Esc cancels the edit.
+                    .shortcut(StudioActions.Cancel) { cancel() }
+                    .testTag("ciacola-presenter-notes-input"),
+            )
+        }
         // Adding build notes on top of slide-wide context: keep that context visible while typing.
         val context = controller.resolvedCurrentNotes()
         if ((target?.beatIndex ?: 0) > 0 && context.slideNotes.isNotBlank() && context.slideNotes != initial) {

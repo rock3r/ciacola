@@ -23,6 +23,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.SearchTextField
@@ -43,14 +44,17 @@ fun KeyboardShortcutsPanel(rows: List<ShortcutReferenceRow>, modifier: Modifier 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     Column(modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SearchTextField(
-            state = searchState,
-            placeholder = { Text("Search shortcuts") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focusRequester)
-                .testTag("ciacola-shortcuts-search"),
-        )
+        // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+        NoTouchSelectionHandles {
+            SearchTextField(
+                state = searchState,
+                placeholder = { Text("Search shortcuts") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .testTag("ciacola-shortcuts-search"),
+            )
+        }
         if (visible.isEmpty()) {
             Box(Modifier.fillMaxSize().testTag("ciacola-shortcuts-empty"), contentAlignment = Alignment.Center) {
                 Text(

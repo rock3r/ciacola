@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -112,24 +113,28 @@ private fun SlideTitleRow(controller: DocumentElementInspectorController, slide:
         }
     }
     InspectorLabeledRow("Title") {
-        TextField(
-            state = edit.state,
-            readOnly = edit.readOnly,
-            enabled = LocalInspectorEnabled.current,
-            outline = if (edit.invalid) Outline.Error else Outline.None,
-            textStyle = inspectorBodyStyle(),
-            placeholder = { Text("Untitled", style = inspectorBodyStyle()) },
-            modifier = Modifier
-                .weight(1f)
-                .height(InspectorTokens.RowHeight)
-                .focusRequester(focusRequester)
-                .elementTextEdit(edit, controller)
-                // Enter saves the title; the field owns it ahead of the stage and timeline keys.
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
-                // Esc puts the saved title back.
-                .shortcut(StudioActions.Cancel) { edit.revert() }
-                .testTag("ciacola-doc-slide-title"),
-        )
+        // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+        // It adds no layout node, so the field stays the row's weighted child.
+        NoTouchSelectionHandles {
+            TextField(
+                state = edit.state,
+                readOnly = edit.readOnly,
+                enabled = LocalInspectorEnabled.current,
+                outline = if (edit.invalid) Outline.Error else Outline.None,
+                textStyle = inspectorBodyStyle(),
+                placeholder = { Text("Untitled", style = inspectorBodyStyle()) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(InspectorTokens.RowHeight)
+                    .focusRequester(focusRequester)
+                    .elementTextEdit(edit, controller)
+                    // Enter saves the title; the field owns it ahead of the stage and timeline keys.
+                    .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+                    // Esc puts the saved title back.
+                    .shortcut(StudioActions.Cancel) { edit.revert() }
+                    .testTag("ciacola-doc-slide-title"),
+            )
+        }
     }
 }
 

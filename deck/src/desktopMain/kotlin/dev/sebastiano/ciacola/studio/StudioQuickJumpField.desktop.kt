@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.bnorm.storyboard.easel.overview.OverviewQuickJumpField
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
@@ -32,22 +33,25 @@ private fun StudioQuickJumpField(field: OverviewQuickJumpField) {
     LaunchedEffect(searchState) {
         snapshotFlow { searchState.textFieldState.text.toString() }.collect { onQueryChange(it) }
     }
-    SearchTextField(
-        state = searchState,
-        placeholder = { Text("Slide number, title or text") },
-        // The decorated variant: a border and focus ring like the Overview's own field.
-        undecorated = false,
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusRequester(field.focusRequester)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key.isEnterKey()) {
-                    onSubmit()
-                    true
-                } else {
-                    false
+    // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+    NoTouchSelectionHandles {
+        SearchTextField(
+            state = searchState,
+            placeholder = { Text("Slide number, title or text") },
+            // The decorated variant: a border and focus ring like the Overview's own field.
+            undecorated = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(field.focusRequester)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key.isEnterKey()) {
+                        onSubmit()
+                        true
+                    } else {
+                        false
+                    }
                 }
-            }
-            .testTag("easel-overview-quick-jump-input"),
-    )
+                .testTag("easel-overview-quick-jump-input"),
+        )
+    }
 }

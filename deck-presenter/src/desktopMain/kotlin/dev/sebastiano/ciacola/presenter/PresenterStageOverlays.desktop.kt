@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.toMainKeyboardKey
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -435,16 +436,19 @@ internal fun QuickSlideJumpOverlay(
 
             InfoText("Enter slide number (1..$slideCount) or title:")
 
-            TextField(
-                state = inputState,
-                outline = if (validationError != null) Outline.Error else Outline.None,
-                placeholder = { Text("Slide # or title…") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
-                    .trackAuthoringTextInputFocus()
-                    .testTag("ciacola-presenter-jump-input"),
-            )
+            // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+            NoTouchSelectionHandles {
+                TextField(
+                    state = inputState,
+                    outline = if (validationError != null) Outline.Error else Outline.None,
+                    placeholder = { Text("Slide # or title…") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .trackAuthoringTextInputFocus()
+                        .testTag("ciacola-presenter-jump-input"),
+                )
+            }
 
             if (matches.isNotEmpty()) {
                 LazyColumn(

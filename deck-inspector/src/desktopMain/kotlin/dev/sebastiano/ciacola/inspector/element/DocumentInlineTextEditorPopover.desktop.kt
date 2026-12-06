@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -180,28 +181,31 @@ internal fun DocumentInlineTextEditorPopover(
             )
         }
 
-        TextArea(
-            state = textFieldState,
-            inputTransformation = provenanceRecorder,
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp, max = 140.dp)
-                .focusRequester(focusRequester)
-                .onFocusChanged { st -> controller.textInputHasFocus = st.isFocused }
-                .trackAuthoringTextInputFocus()
-                // Enter and ⌘⏎ / Ctrl+Enter commit; Shift+Enter stays a new line, and ⌘Z stays the field's undo.
-                // Once per press: the window's host latches a held Enter, so the press that opened the editor
-                // cannot commit it, and the one that commits it cannot reopen it from the stage.
-                .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
-                .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
-                // Esc cancels the edit and returns to the stage.
-                .shortcut(StudioActions.Cancel) {
-                    controller.cancelInlineTextEdit()
-                    onRestoreStageFocus?.invoke()
-                }
-                .testTag("ciacola-doc-inline-text-field"),
-        )
+        // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+        NoTouchSelectionHandles {
+            TextArea(
+                state = textFieldState,
+                inputTransformation = provenanceRecorder,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp, max = 140.dp)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { st -> controller.textInputHasFocus = st.isFocused }
+                    .trackAuthoringTextInputFocus()
+                    // Enter and ⌘⏎ / Ctrl+Enter commit; Shift+Enter stays a new line, and ⌘Z stays the field's undo.
+                    // Once per press: the window's host latches a held Enter, so the press that opened the editor
+                    // cannot commit it, and the one that commits it cannot reopen it from the stage.
+                    .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                    .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                    // Esc cancels the edit and returns to the stage.
+                    .shortcut(StudioActions.Cancel) {
+                        controller.cancelInlineTextEdit()
+                        onRestoreStageFocus?.invoke()
+                    }
+                    .testTag("ciacola-doc-inline-text-field"),
+            )
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             OutlinedButton(
