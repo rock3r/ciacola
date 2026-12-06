@@ -129,7 +129,7 @@ class StageFocusRestoreSpectreTest {
     /**
      * Waits until the stage holds the keyboard for [STAGE_KEYBOARD_HELD_FRAMES] frames in a row. After a
      * mode change or a closed popup, focus can reach the stage and leave it again for a few frames,
-     * while Studio keeps asking for it until it holds (StudioWorkspaceAuthoring). A key sent in that
+     * while Studio gives it back whenever it loses it (StudioWorkspaceAuthoring). A key sent in that
      * window has no recipient.
      */
     private suspend fun QaStudio.awaitStageKeyboard(description: String) {

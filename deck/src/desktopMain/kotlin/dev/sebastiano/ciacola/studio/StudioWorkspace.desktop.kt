@@ -247,6 +247,13 @@ class StudioWorkspaceController(
 
     internal var ioScope: CoroutineScope? = null
 
+    /**
+     * Counts pointer presses anywhere in the Studio window. Studio stops putting the keyboard back on
+     * the stage after a mode change once the user has clicked something.
+     */
+    var pointerPressCount: Int = 0
+        internal set
+
     /** Synced from [LocalPresentingFullscreen]; hides window chrome and blocks authoring shortcuts. */
     var isFullscreenPresenting: Boolean by mutableStateOf(false)
         internal set

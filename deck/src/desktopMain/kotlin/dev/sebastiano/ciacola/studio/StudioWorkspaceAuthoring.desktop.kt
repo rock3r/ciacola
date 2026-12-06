@@ -9,6 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.easel.Animatic
@@ -27,8 +28,10 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
 internal fun StudioWorkspaceController.pickImageAssetForInsertImpl(): String? {
@@ -318,26 +321,30 @@ fun StudioWorkspaceSyncEffects(
     // switchMode asks for stage focus in the same frame that the mode swaps the chrome, so the request
     // misses when that chrome held the keyboard (a clicker's F5 while an inspector field is focused, or
     // Shift+F5 back to Edit). Ask again once the new mode has composed, so the clicker's next key lands.
-    // The new mode can take a few frames to settle: the stage moves in the tree (its focus is cleared)
-    // and the presenting surface asks for focus for itself. Keep asking until the stage holds focus
-    // for a few frames in a row, but never take it from a text field.
+    // The stage can also lose focus later: when the chrome hides or comes back (the mode change, or
+    // the window entering or leaving full screen), the stage is rebuilt in a new place in the tree and
+    // the slide surface around it asks for focus for itself. On a busy machine that happens well after
+    // the stage first got focus. So for a fixed time after each change, give focus back to the stage
+    // whenever it loses it, but never while a text field, a popup or Studio chrome holds the keyboard,
+    // and never after the user has clicked somewhere (the inspector, a menu) since the change.
     val mode = workspace.mode
-    val lastMode = remember { mutableStateOf(mode) }
-    LaunchedEffect(mode) {
-        if (lastMode.value != mode) {
-            lastMode.value = mode
+    val fullscreen = workspace.isFullscreenPresenting
+    val lastLayout = remember { mutableStateOf(mode to fullscreen) }
+    LaunchedEffect(mode, fullscreen) {
+        val previous = lastLayout.value
+        if (previous == (mode to fullscreen)) return@LaunchedEffect
+        lastLayout.value = mode to fullscreen
+        val pressesAtChange = workspace.pointerPressCount
+        if (previous.first != mode) {
             withFrameNanos { }
             workspace.onRestoreStageFocus?.invoke()
-            var held = 0
-            repeat(STAGE_FOCUS_SETTLE_FRAMES) {
+        }
+        withTimeoutOrNull(STAGE_FOCUS_SETTLE_MS) {
+            while (true) {
+                snapshotFlow { workspace.isStageFocusedProvider() }.first { focused -> !focused }
                 withFrameNanos { }
-                if (workspace.isTextInputActiveProvider()) return@LaunchedEffect
-                if (workspace.isStageFocusedProvider()) {
-                    if (++held >= STAGE_FOCUS_HELD_FRAMES) return@LaunchedEffect
-                } else {
-                    held = 0
-                    workspace.onRestoreStageFocus?.invoke()
-                }
+                if (!workspace.mayReturnFocusToStage(pressesAtChange)) break
+                if (!workspace.isStageFocusedProvider()) workspace.onRestoreStageFocus?.invoke()
             }
         }
     }
@@ -545,8 +552,12 @@ internal fun importImageAssetWithResult(
     }
 }
 
-/** How many frames after a mode change Studio keeps putting the keyboard back on the stage. */
-private const val STAGE_FOCUS_SETTLE_FRAMES = 30
+/** How long after a mode or full-screen change Studio keeps putting the keyboard back on the stage. */
+private const val STAGE_FOCUS_SETTLE_MS = 2_000L
 
-/** How many frames in a row the stage must keep focus before Studio stops checking. */
-private const val STAGE_FOCUS_HELD_FRAMES = 3
+/**
+ * Whether Studio may take the keyboard back for the stage: no text field, popup, Studio chrome or
+ * overview holds it, and the user has not clicked anywhere since the press count was [pressesBefore].
+ */
+private fun StudioWorkspaceController.mayReturnFocusToStage(pressesBefore: Int): Boolean =
+    !isTextInputActiveProvider() && !chromeHasFocus && !overviewOpen && pointerPressCount == pressesBefore
