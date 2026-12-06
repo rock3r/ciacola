@@ -44,6 +44,9 @@ kotlin {
     }
 }
 
+/** Makes System.gc() start a concurrent G1 cycle instead of a full pause; see `compose.desktop` below. */
+val explicitGcConcurrentJvmArg = "-XX:+ExplicitGCInvokesConcurrent"
+
 val jbr25 = javaToolchains.launcherFor {
     languageVersion = JavaLanguageVersion.of(25)
     vendor = JvmVendorSpec.JETBRAINS
@@ -125,6 +128,12 @@ compose.desktop {
     application {
         mainClass = "dev.sebastiano.ciacola.MainKt"
         javaHome = jbr25.get().metadata.installationPath.asFile.absolutePath
+        // Skiko calls System.gc() every 30 seconds while a window draws, to free native Skia memory
+        // that garbage objects still hold. With G1 that is a full, stop-the-world collection: it
+        // held one frame for 40-60 ms every 30 seconds while presenting. This option makes those
+        // calls start a concurrent collection instead, which frees the same memory and pauses the
+        // app only for a few milliseconds. The packaged app passes the same option (see roast below).
+        jvmArgs += explicitGcConcurrentJvmArg
         // Name the macOS application menu and Dock item "Ciacola", for `:deck:run` and the packaged app.
         if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
             jvmArgs += listOf("-Xdock:name=Ciacola", "-Dapple.awt.application.name=Ciacola")
@@ -769,6 +778,7 @@ construo {
         // it: startup is slower, but the app still runs.
         vmArgs.addAll(
             "-XX:AOTCache=ciacola.aot",
+            explicitGcConcurrentJvmArg,
             "--enable-native-access=ALL-UNNAMED",
             "-Dapple.awt.application.name=Ciacola",
         )
