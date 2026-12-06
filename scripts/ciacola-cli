@@ -13,8 +13,8 @@
 # from staging at the same time. The command runs from the repository root, like the Gradle
 # tasks, so relative paths mean the same thing.
 #
-# When a Ciacola app runs with the same deck open and the same build, read-only commands (lint,
-# render, captures) run inside it instead (see AppCommandServer). --no-app always runs them here.
+# When a Ciacola app runs with the same deck open and the same build, lint, magic-move-pairs and
+# insights-ignore-list run inside it instead (see AppCommandRouting). --no-app always runs them here.
 #
 # Output and exit code are the tool's own. Gradle turns every failure into exit code 1; this
 # script keeps the tool's code (for example 3 when review-wait times out).
@@ -163,12 +163,22 @@ if [[ -z "$registry_dir" ]]; then
     registry_dir="$HOME/.local/share/ciacola/cli"
   fi
 fi
-case "${1:-}" in
+# Only these commands may involve the app: the ones it runs, and format, which must first check
+# that the app has no unsaved changes. A format anywhere in a --then chain counts.
+app_command=0
+first="${1:-}"
+case "${first#:deck:}" in
   lint | lintDeck | magic-move-pairs | magicMovePairs | insights-ignore-list | insightsIgnoreList | \
-    render-slides | renderSlides | export-video | exportVideo | capture-frames | captureFrames | \
-    capture-video | captureVideo | capture-request | format | formatDecks) app_command=1 ;;
-  *) app_command=0 ;;
+    format | formatDecks) app_command=1 ;;
 esac
+previous="--then"
+for arg in "$@"; do
+  name="${arg#:deck:}"
+  if [[ "$previous" == "--then" && ( "$name" == "format" || "$name" == "formatDecks" ) ]]; then
+    app_command=1
+  fi
+  previous="$arg"
+done
 if ((use_app == 1 && app_command == 1)) && compgen -G "$registry_dir/*.json" >/dev/null; then
   set +e
   "$java_bin" "${jvm_args[@]}" dev.sebastiano.ciacola.cli.AppCommandClient "$@"

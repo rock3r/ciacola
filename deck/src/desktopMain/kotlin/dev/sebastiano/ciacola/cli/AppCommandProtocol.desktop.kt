@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.cli
 
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -39,7 +40,8 @@ object AppCommandProtocol {
  * One request. [type] is `run` or `status`. For `run`, [steps] are the commands to run, one after
  * the other: each is the tool and the arguments DeckCli would pass to it, with every path made
  * absolute. [deckPath] is the canonical path of the deck they read. The app runs them only when
- * [deckPath] is the deck it has open and [stamp] is its own build stamp.
+ * [deckPath] is the deck it has open, [stamp] is its own build stamp and [environment] is its own
+ * [AppEnvironment] fingerprint.
  */
 @Serializable
 data class AppCommandRequest(
@@ -48,6 +50,7 @@ data class AppCommandRequest(
     val stamp: String,
     val deckPath: String? = null,
     val steps: List<AppCommandStep> = emptyList(),
+    val environment: String? = null,
 ) {
     companion object {
         const val TYPE_RUN: String = "run"
@@ -170,6 +173,29 @@ object AppBuildStamp {
         AppBuildStamp::class.java.classLoader.getResourceAsStream(RESOURCE)
             ?.use { it.readBytes().toString(StandardCharsets.UTF_8).trim() }
             ?.takeIf { it.isNotEmpty() }
+    }
+}
+
+/**
+ * A SHA-256 checksum of the environment variables the deck tools read: every `CIACOLA_*` (except
+ * the command line's own `CIACOLA_CLI_*`), `SYSTEMONE_*` and `XDG_*` variable, and `HOME`,
+ * `APPDATA` and `LOCALAPPDATA`. The app runs a command only when the command line has the same
+ * checksum, so a command never sees other settings or folders in the app than it would see on its
+ * own. Only the checksum leaves the process, never the values.
+ */
+object AppEnvironment {
+    private val prefixes = listOf("CIACOLA_", "SYSTEMONE_", "XDG_")
+    private val names = setOf("HOME", "APPDATA", "LOCALAPPDATA")
+
+    val current: String by lazy { fingerprint(System.getenv()) }
+
+    fun fingerprint(env: Map<String, String>): String {
+        val relevant = env.filterKeys { name ->
+            (name in names || prefixes.any(name::startsWith)) && !name.startsWith("CIACOLA_CLI_")
+        }
+        val text = relevant.toSortedMap().entries.joinToString("\n") { (name, value) -> "$name=$value" }
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(StandardCharsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 }
 

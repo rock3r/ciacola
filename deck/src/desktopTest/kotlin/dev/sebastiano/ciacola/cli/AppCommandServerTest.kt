@@ -52,14 +52,20 @@ class AppCommandServerTest {
             print("no newline")
             0
         },
-    ): AppCommandServer = AppCommandServer(registry, pid, stamp, runStep).start().also {
+        environment: String = "env-1",
+    ): AppCommandServer = AppCommandServer(registry, pid, stamp, runStep, environment).start().also {
         it.state = state
         servers += it
     }
 
     private class Result(val code: Int, val out: String, val err: String)
 
-    private fun client(vararg args: String, stamp: String = "stamp-1", isAlive: (Long) -> Boolean = { true }): Result {
+    private fun client(
+        vararg args: String,
+        stamp: String = "stamp-1",
+        environment: String = "env-1",
+        isAlive: (Long) -> Boolean = { true },
+    ): Result {
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val code = AppCommandClient.run(
@@ -69,6 +75,7 @@ class AppCommandServerTest {
             err = PrintStream(err, true, StandardCharsets.UTF_8),
             directory = registry,
             stamp = stamp,
+            environment = environment,
             isAlive = isAlive,
         )
         return Result(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8))
@@ -128,7 +135,7 @@ class AppCommandServerTest {
     @Test
     fun `the app refuses every command while it presents`() {
         server(state = AppCommandAppState(deckPath = canonicalDeckPath(deckFile.path), presenting = true))
-        val result = client("capture-frames", "--deck=talk", "--slide=1")
+        val result = client("lint", "--deck=talk")
         assertEquals(AppCommandClient.FALLBACK, result.code)
         assertTrue("presenting" in result.err)
     }
@@ -147,8 +154,12 @@ class AppCommandServerTest {
         val server = server()
         val deck = canonicalDeckPath(deckFile.path)
         val state = AppCommandAppState(deckPath = deck)
-        fun request(vararg args: String) =
-            AppCommandRequest(stamp = "stamp-1", deckPath = deck, steps = listOf(AppCommandStep("agent", args.toList())))
+        fun request(vararg args: String) = AppCommandRequest(
+            stamp = "stamp-1",
+            deckPath = deck,
+            steps = listOf(AppCommandStep("agent", args.toList())),
+            environment = "env-1",
+        )
         assertNull(server.refusalFor(request("--lint", "--dir=${decksDir.path}", "--deck=talk"), state))
         assertEquals(
             "it only runs read-only deck commands",
@@ -158,6 +169,50 @@ class AppCommandServerTest {
             "it has another deck open",
             server.refusalFor(request("--lint", "--dir=${decksDir.path}", "--deck=other"), state),
         )
+        assertEquals(
+            "it only runs read-only deck commands",
+            server.refusalFor(request("--render-slides", "--dir=${decksDir.path}", "--deck=talk"), state),
+        )
+    }
+
+    @Test
+    fun `commands that render on the event thread or read the environment never go to the app`() {
+        var ran = false
+        server(runStep = { ran = true; 0 })
+        val ownJvm = listOf(
+            listOf("render-slides", "--deck=talk"),
+            listOf("export-video", "--deck=talk"),
+            listOf("capture-frames", "--deck=talk", "--slide=1"),
+            listOf("capture-video", "--deck=talk", "--slide=1"),
+            listOf("capture-request", "req.json"),
+            listOf("lint", "--deck=talk", "--playback-check"),
+            listOf("lint", "--deck=talk", "--insights=all", "--visual-critique"),
+            listOf("lint", "--deck=talk", "--insights=all"),
+            listOf("lint", "--deck=talk", "--insights=off", "--insights=ALL"),
+            listOf("lint", "--deck=talk", "--then", "render-slides", "--deck=talk"),
+        )
+        for (args in ownJvm) {
+            assertEquals(AppCommandClient.FALLBACK, client(*args.toTypedArray()).code, args.toString())
+        }
+        assertFalse(ran)
+        assertTrue(AppCommandRouting.isReadOnly(listOf("--lint", "--deck=talk", "--insights=all", "--insights=off")))
+        assertEquals(0, client("lint", "--deck=talk", "--insights=structure").code)
+        assertTrue(ran)
+    }
+
+    @Test
+    fun `an app started with other environment variables does not run the command`() {
+        var ran = false
+        server(runStep = { ran = true; 0 }, environment = "env-app")
+        val result = client("lint", "--deck=talk", environment = "env-shell")
+        assertEquals(AppCommandClient.FALLBACK, result.code)
+        assertTrue("other environment variables" in result.err, result.err)
+        assertFalse(ran)
+        val base = mapOf("CIACOLA_INSIGHTS_MODEL" to "a", "PATH" to "/bin")
+        assertEquals(AppEnvironment.fingerprint(base), AppEnvironment.fingerprint(base + ("PATH" to "/usr/bin")))
+        assertEquals(AppEnvironment.fingerprint(base), AppEnvironment.fingerprint(base + ("CIACOLA_CLI_AOT" to "0")))
+        assertFalse(AppEnvironment.fingerprint(base) == AppEnvironment.fingerprint(base + ("CIACOLA_INSIGHTS_MODEL" to "b")))
+        assertFalse(AppEnvironment.fingerprint(base) == AppEnvironment.fingerprint(base + ("XDG_DATA_HOME" to "/x")))
     }
 
     @Test
@@ -168,6 +223,26 @@ class AppCommandServerTest {
         assertTrue("unsaved changes" in refused.err)
         server.state = AppCommandAppState(deckPath = canonicalDeckPath(deckFile.path))
         assertEquals(AppCommandClient.FALLBACK, client("format").code)
+    }
+
+    @Test
+    fun `a format step anywhere in a chain is checked before anything runs`() {
+        var ran = false
+        server(
+            state = AppCommandAppState(deckPath = canonicalDeckPath(deckFile.path), unsavedChanges = true),
+            runStep = { ran = true; 0 },
+        )
+        val chains = listOf(
+            listOf("lint", "--deck=talk", "--then", "format"),
+            listOf("verify-canonical", "--then", "formatDecks"),
+            listOf("lint", "--deck=talk", "--then", "lint", "--deck=talk", "--then", ":deck:formatDecks"),
+        )
+        for (chain in chains) {
+            val result = client(*chain.toTypedArray())
+            assertEquals(1, result.code, chain.toString())
+            assertTrue("unsaved changes" in result.err, chain.toString())
+        }
+        assertFalse(ran)
     }
 
     @Test
@@ -190,7 +265,7 @@ class AppCommandServerTest {
         servers += AppCommandServer(registry, ProcessHandle.current().pid(), "stamp-1").start().also {
             it.state = AppCommandAppState(deckPath = deck)
         }
-        val viaApp = client("lint", "--deck=foundation", "--insights=off")
+        val viaApp = client("lint", "--deck=foundation", "--insights=off", environment = AppEnvironment.current)
         val directOut = ByteArrayOutputStream()
         val originalOut = System.out
         val directCode = try {

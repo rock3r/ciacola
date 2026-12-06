@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.cli
 
-import dev.sebastiano.ciacola.capture.CaptureJson
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.decks.DeckCliTool
 import java.io.File
@@ -8,28 +7,29 @@ import java.io.File
 /**
  * Decides which commands a running app may run for the command line, and which deck they read.
  *
- * Only commands that read one deck and write nothing but their own output run in the app: lint,
- * magic-move-pairs, insights-ignore-list, render-slides, export-video and the captures. They read
- * the deck file on disk, as the command line does; they do not see edits the app has not saved.
- * Every other command runs in the command line's own JVM: the ones that read no single deck
- * (verify-canonical, style-guides, verify-rewrite), the review commands (they read the workspace's
- * `.storyboard` folder), and every command that writes. `format` is special: it rewrites deck files
- * on disk, so it is refused while the app has unsaved changes to one of them (see
- * [AppCommandClient]).
+ * The app runs only an allow-list of commands that read one deck, write nothing but their own
+ * output, never use the AWT event thread and do not depend on the environment: `lint` (without
+ * `--insights=all`, `--visual-critique` or `--playback-check`), `magic-move-pairs` and
+ * `insights-ignore-list`. They read the deck file on disk, as the command line does; they do not
+ * see edits the app has not saved.
+ *
+ * Everything else runs in the command line's own JVM. That includes `render-slides`,
+ * `export-video` and the captures: they render on the AWT event thread, which would freeze the
+ * app's windows while they run. `lint --insights=all` and `--visual-critique` read model settings
+ * and keys from environment variables, which the app may not share. `format` is special: it
+ * rewrites deck files on disk, so a chain with a `format` step anywhere is refused while the app
+ * has unsaved changes to one of them (see [AppCommandClient]).
  */
 internal object AppCommandRouting {
 
-    /** The mode flags of the commands that may run in the app. */
-    private val readOnlyModes = setOf(
-        "--lint",
-        "--magic-move-pairs",
-        "--insights-ignore-list",
-        "--render-slides",
-        "--export-video",
-        "--capture-frames",
-        "--capture-video",
-    )
-    private const val REQUEST_PREFIX = "--capture-request="
+    /** The mode flags of the commands that may run in the app. Any other mode runs on its own. */
+    private val appModes = setOf("--lint", "--magic-move-pairs", "--insights-ignore-list")
+
+    /**
+     * Flags that make a command render on the AWT event thread, or read model settings and keys
+     * from the environment. A step with one of them, or with `--insights=all`, runs on its own.
+     */
+    private val appRefusedFlags = setOf("--playback-check", "--visual-critique")
 
     /** System properties that the step's own arguments already carry (`--deck`, `--dir`). */
     private val propertiesInArgs = setOf("ciacola.deck", "ciacola.decks.dir")
@@ -41,18 +41,23 @@ internal object AppCommandRouting {
         /** Send these steps to the app that has [deckPath] open. */
         data class App(val deckPath: String, val steps: List<AppCommandStep>) : Decision
 
-        /** The steps format the decks in [decksDir] on disk. */
-        data class Format(val decksDir: String) : Decision
+        /** A step formats the decks in [decksDirs] on disk; the whole chain then runs on its own. */
+        data class Format(val decksDirs: List<String>) : Decision
 
         /** Run in this JVM; [reason] says why, for the message. */
         data class Direct(val reason: String) : Decision
     }
 
     fun decide(invocations: List<DeckCli.Invocation>, cwd: File): Decision {
-        if (invocations.size == 1 && isFormat(invocations.single())) {
-            val dir = invocations.single().args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
-                ?: return Decision.Direct("format has no decks folder")
-            return Decision.Format(canonicalDeckPath(absolute(dir, cwd)))
+        // Every format step, wherever it is in the chain, is checked before anything runs.
+        val formats = invocations.filter(::isFormat)
+        if (formats.isNotEmpty()) {
+            val dirs = formats.map { format ->
+                val dir = format.args.lastOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
+                    ?: return Decision.Format(emptyList())
+                canonicalDeckPath(absolute(dir, cwd))
+            }
+            return Decision.Format(dirs.distinct())
         }
         val steps = mutableListOf<AppCommandStep>()
         var deckPath: String? = null
@@ -74,18 +79,25 @@ internal object AppCommandRouting {
         invocation.tool == DeckCliTool.Canonicalizer && "--verify" !in invocation.args &&
             "--import-legacy-overrides" !in invocation.args
 
-    /** True when [args] are a read-only deck command; the app checks this again before it runs one. */
+    /**
+     * True when [args] are a command the app may run: exactly one mode flag, from the allow-list,
+     * and none of the refused flags. The app checks this again before it runs one.
+     */
     fun isReadOnly(args: List<String>): Boolean {
-        val modes = args.filter { it in readOnlyModes || it.startsWith(REQUEST_PREFIX) || isOtherMode(it) }
-        if (modes.size != 1) return false
-        return modes.single() in readOnlyModes || modes.single().startsWith(REQUEST_PREFIX)
+        val modes = args.filter(::isModeFlag)
+        if (modes.size != 1 || modes.single() !in appModes) return false
+        // The tool keeps the last --insights value.
+        val insights = args.lastOrNull { it.startsWith("--insights=") }?.removePrefix("--insights=")?.trim()?.lowercase()
+        return args.none { it in appRefusedFlags } && insights != "all"
     }
 
-    private fun isOtherMode(arg: String): Boolean =
-        arg in setOf(
-            "--verify-rewrite", "--insights-ignore-add", "--insights-ignore-restore", "--review-wait",
-            "--review-export", "--review-clear-applied", "--style-guides",
-        ) || arg.startsWith("--review-resolve=")
+    /** Every mode flag of the deck agent tool, so that a second mode is never missed. */
+    private fun isModeFlag(arg: String): Boolean =
+        arg in appModes || arg in setOf(
+            "--render-slides", "--export-video", "--capture-frames", "--capture-video", "--verify-rewrite",
+            "--insights-ignore-add", "--insights-ignore-restore", "--review-wait", "--review-export",
+            "--review-clear-applied", "--style-guides",
+        ) || arg.startsWith("--review-resolve=") || arg.startsWith("--capture-request=")
 
     /** The arguments with every path made absolute, or null when the step may not run in the app. */
     private fun absoluteStep(args: List<String>, cwd: File): AppCommandStep? {
@@ -98,34 +110,16 @@ internal object AppCommandRouting {
                     "--deck=" + absolute(arg.removePrefix("--deck="), cwd)
                 arg.startsWith("--style-guide=") && File(cwd, arg.removePrefix("--style-guide=")).isFile ->
                     "--style-guide=" + absolute(arg.removePrefix("--style-guide="), cwd)
-                arg.startsWith(REQUEST_PREFIX) -> REQUEST_PREFIX + absolute(arg.removePrefix(REQUEST_PREFIX), cwd)
                 else -> arg
             }
-        }
-        // A capture request names its own deck and folders: they must be absolute already.
-        absolute.firstOrNull { it.startsWith(REQUEST_PREFIX) }?.let { arg ->
-            val request = runCatching { CaptureJson.decodeRequest(File(arg.removePrefix(REQUEST_PREFIX)).readText()) }
-                .getOrNull() ?: return null
-            val relative = listOfNotNull(request.outDir, request.decksDir).any { !File(it).isAbsolute } ||
-                (looksLikePath(request.deck) && !File(request.deck).isAbsolute)
-            // Without a decks folder the app would look in its own default folder, not this one.
-            val noFolder = request.decksDir == null && !looksLikePath(request.deck)
-            if (relative || noFolder) return null
         }
         return AppCommandStep(tool = "agent", args = absolute)
     }
 
     /** The canonical path of the deck file [args] read, or null when it is not a file on disk. */
     fun deckPathOf(args: List<String>): String? {
-        val request = args.firstOrNull { it.startsWith(REQUEST_PREFIX) }
-        val (deck, dir) = if (request != null) {
-            val parsed = runCatching { CaptureJson.decodeRequest(File(request.removePrefix(REQUEST_PREFIX)).readText()) }
-                .getOrNull() ?: return null
-            parsed.deck to parsed.decksDir
-        } else {
-            val deck = args.lastOrNull { it.startsWith("--deck=") }?.removePrefix("--deck=")?.trim() ?: return null
-            deck to (args.lastOrNull { it.startsWith("--dir=") }?.removePrefix("--dir="))
-        }
+        val deck = args.lastOrNull { it.startsWith("--deck=") }?.removePrefix("--deck=")?.trim() ?: return null
+        val dir = args.lastOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
         val file = if (looksLikePath(deck)) File(deck) else File(dir ?: return null, "$deck.deck.json")
         return if (file.isFile) canonicalDeckPath(file.path) else null
     }

@@ -276,15 +276,21 @@ second. A Gradle call takes about four seconds even when the Gradle daemon is al
   reports every failure as exit code 1.
 - The script runs from the repository root, like the Gradle tasks, so relative paths mean the same.
 - `./gradlew :deck:<task>` still works. It is the same code.
-- When Ciacola runs with the same deck open and was built from the same code, read-only commands
-  (`lint`, `magic-move-pairs`, `insights-ignore-list`, `render-slides`, `export-video` and the
-  captures) run inside the app. This saves starting a new JVM: a lint then takes about 0.3 seconds.
-  The app reads the deck file on disk, not edits it has not saved yet, and the script says so on
+- When Ciacola runs with the same deck open, was built from the same code and has the same
+  `CIACOLA_*`, `SYSTEMONE_*` and `XDG_*` environment variables, three commands run inside the app:
+  `lint`, `magic-move-pairs` and `insights-ignore-list`. This saves starting a new JVM: a lint then
+  takes about 0.3 seconds. `lint` with `--insights=all`, `--visual-critique` or `--playback-check`
+  runs in its own JVM.
+- The app reads the deck file on disk, not edits it has not saved yet, and the script says so on
   stderr. The app never runs a command while it presents, and never changes the slide, the
-  selection, the undo history or the windows. Every other command runs in the script's own JVM.
-  `--no-app` as the first argument always runs the command in the script's own JVM.
+  selection, the undo history or the windows.
+- Every other command runs in the script's own JVM. That includes `render-slides`, `export-video`
+  and the captures: they render on the event thread that also draws the app's windows, so in the
+  app they would freeze it. `--no-app` as the first argument always runs the command in the
+  script's own JVM.
 - `format` refuses to run while the open app has unsaved changes to a deck in the same folder.
-  Save or undo them first. Without unsaved changes, the app reloads the formatted file.
+  This is also true for a `format` step later in a `--then` chain: no step runs. Save or undo the
+  changes first. Without unsaved changes, the app reloads the formatted file.
 
 To capture several frames or videos, prefer one `capture-request` file over many
 `capture-frames` calls: the deck loads once for all of them.

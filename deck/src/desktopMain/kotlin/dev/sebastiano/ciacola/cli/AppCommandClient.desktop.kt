@@ -38,6 +38,7 @@ object AppCommandClient {
         err: PrintStream = System.err,
         directory: Path = AppCommandRegistry.directory(),
         stamp: String? = AppBuildStamp.current,
+        environment: String = AppEnvironment.current,
         isAlive: (Long) -> Boolean = { pid -> ProcessHandle.of(pid).map { it.isAlive }.orElse(false) },
     ): Int {
         val invocations = runCatching { DeckCli.splitSteps(args).map(DeckCli::resolve) }.getOrNull() ?: return FALLBACK
@@ -55,7 +56,13 @@ object AppCommandClient {
                     )
                     return FALLBACK
                 }
-                send(entry, AppCommandRequest(stamp = stamp, deckPath = decision.deckPath, steps = decision.steps), out, err)
+                val request = AppCommandRequest(
+                    stamp = stamp,
+                    deckPath = decision.deckPath,
+                    steps = decision.steps,
+                    environment = environment,
+                )
+                send(entry, request, out, err)
             }
         }
     }
@@ -73,17 +80,23 @@ object AppCommandClient {
 
     /**
      * `format` rewrites deck files on disk. The open app reloads a deck file that changed on disk
-     * when it has no unsaved changes, so formatting is safe then and runs here. With unsaved changes
-     * the rewrite would conflict with them, so it is refused.
+     * when it has no unsaved changes, so formatting is safe then and the whole chain runs here.
+     * With unsaved changes the rewrite would conflict with them, so the whole chain is refused
+     * before any step runs. A format step without a decks folder is refused too, since its folder
+     * is unknown.
      */
     private fun checkFormat(
         decision: AppCommandRouting.Decision.Format,
         entries: List<AppCommandRegistryEntry>,
         err: PrintStream,
     ): Int {
+        if (decision.decksDirs.isEmpty()) {
+            err.println("ciacola-cli: not formatting: a format step has no decks folder (--dir=<folder>).")
+            return 1
+        }
         for (entry in entries) {
             val deckPath = entry.deckPath ?: continue
-            if (File(deckPath).parentFile?.let { canonicalDeckPath(it.path) } != decision.decksDir) continue
+            if (File(deckPath).parentFile?.let { canonicalDeckPath(it.path) } !in decision.decksDirs) continue
             val status = exchange(entry, AppCommandRequest(type = AppCommandRequest.TYPE_STATUS, stamp = ""))
                 .firstOrNull { it.status != null }?.status ?: continue
             if (status.unsavedChanges) {

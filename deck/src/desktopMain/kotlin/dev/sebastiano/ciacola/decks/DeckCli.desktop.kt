@@ -246,7 +246,7 @@ object DeckCli {
             |`agent <flags>` passes flags to the deck agent tool unchanged.
             |-D<name>=<value> sets a system property, such as -Dciacola.home.dir=<dir>.
             |--then runs the next command in the same JVM; it stops at the first failure.
-            |--no-app runs read-only commands here even when a Ciacola app has the deck open.
+            |--no-app runs lint and other light commands here even when a Ciacola app has the deck open.
             |
             |$names
             """.trimMargin(),
