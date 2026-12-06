@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
@@ -235,6 +236,7 @@ internal object DocumentDeckStructuralInsights {
     fun summarizeForDeckWide(
         slideIndex: Int,
         laidOut: List<LaidOutNode>,
+        themeSpec: DeckThemeSpec,
         stageWidth: Float,
         stageHeight: Float,
     ): DeckWideSlideSummary {
@@ -243,24 +245,45 @@ internal object DocumentDeckStructuralInsights {
         val leftAnchor = laidOut.asSequence()
             .filter { entry ->
                 val text = entry.node.text ?: return@filter false
-                if (text.value.plainText.isBlank() || isFullBleedOrBackdrop(entry, stageRect)) return@filter false
-                val contentLeft = entry.bounds.left + (text.surface?.padding?.left ?: 0.0).toFloat()
-                contentLeft in 16f..(stageRect.width * 0.25f) &&
-                    entry.bounds.top in 16f..(stageRect.height * 0.35f) &&
+                text.value.plainText.isNotBlank() &&
+                    !isFullBleedOrBackdrop(entry, stageRect) &&
+                    startsAtLeftEdge(text, themeSpec) &&
                     entry.bounds.width > 80f
             }
-            .minWithOrNull(compareBy<LaidOutNode> { it.bounds.top }.thenBy { it.bounds.left })
-        val contentMarginBounds = leftAnchor?.let { anchor ->
-            val padLeft = (anchor.node.text?.surface?.padding?.left ?: 0.0).toFloat()
-            if (padLeft > 0f) anchor.bounds.copy(left = anchor.bounds.left + padLeft) else anchor.bounds
-        }
+            .map { entry -> entry to textContentBoundsOnStage(entry) }
+            .filter { (_, content) ->
+                content.left in 16f..(stageRect.width * 0.25f) && content.top in 16f..(stageRect.height * 0.35f)
+            }
+            .minWithOrNull(compareBy<Pair<LaidOutNode, Rect>> { it.second.top }.thenBy { it.second.left })
         return DeckWideSlideSummary(
             slideIndex = slideIndex,
             structuralSignature = structuralSignature(laidOut, stageRect),
             firstForegroundNodeId = firstFg?.node?.id,
             firstForegroundBounds = firstFg?.bounds,
-            leftMarginAnchorNodeId = leftAnchor?.node?.id,
-            leftMarginAnchorBounds = contentMarginBounds,
+            leftMarginAnchorNodeId = leftAnchor?.first?.node?.id,
+            leftMarginAnchorBounds = leftAnchor?.second,
+        )
+    }
+
+    private fun startsAtLeftEdge(text: TextPayload, themeSpec: DeckThemeSpec): Boolean {
+        val align = text.align ?: DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec).align
+        return align.lowercase() !in setOf("center", "end", "right")
+    }
+
+    /** The text's box after its left padding, with the node's own scale applied around its origin. */
+    private fun textContentBoundsOnStage(entry: LaidOutNode): Rect {
+        val bounds = entry.bounds
+        val node = entry.node
+        val scaleX = (node.scale?.scaleX ?: 1.0).toFloat()
+        val scaleY = (node.scale?.scaleY ?: 1.0).toFloat()
+        val pivotX = bounds.left + bounds.width * (node.origin?.x ?: 0.5).toFloat()
+        val pivotY = bounds.top + bounds.height * (node.origin?.y ?: 0.5).toFloat()
+        val contentLeft = bounds.left + (node.text?.surface?.padding?.left ?: 0.0).toFloat()
+        return Rect(
+            left = pivotX + (contentLeft - pivotX) * scaleX,
+            top = pivotY + (bounds.top - pivotY) * scaleY,
+            right = pivotX + (bounds.right - pivotX) * scaleX,
+            bottom = pivotY + (bounds.bottom - pivotY) * scaleY,
         )
     }
 
@@ -341,7 +364,7 @@ internal object DocumentDeckStructuralInsights {
             val slide = document.slides[idx]
             val restingBeat = (slide.beats.size - 1).coerceAtLeast(0)
             val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, restingBeat, document, themeSpec)
-            summaries += summarizeForDeckWide(idx, laidOut, stageW, stageH)
+            summaries += summarizeForDeckWide(idx, laidOut, themeSpec, stageW, stageH)
             maybeYield()
         }
         val targetIndices = if (reevaluateNeighborhood) invalidatedIndices.toSet() else setOf(targetSlideIndex)
